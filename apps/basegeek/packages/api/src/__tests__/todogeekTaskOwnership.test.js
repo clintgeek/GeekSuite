@@ -74,31 +74,12 @@ describe('BUG 1 — ownership scoping', () => {
     expect((await Task.findById(t._id)).status).toBe('pending');
   });
 
-  test('migrateTaskToFuture cannot move another user’s task', async () => {
-    const t = await makeTask({ dueDate: new Date('2026-01-05T00:00:00Z') });
-    await expect(
-      resolvers.Mutation.migrateTaskToFuture(
-        null,
-        { id: String(t._id), futureDate: new Date('2026-02-01T00:00:00Z') },
-        ctx(BOB)
-      )
-    ).rejects.toThrow('Task not found');
-  });
-
-  test('addSubtask rejects a parent owned by someone else', async () => {
-    const parent = await makeTask();
-    await expect(
-      resolvers.Mutation.addSubtask(null, { parentId: String(parent._id), content: 'sub' }, ctx(BOB))
-    ).rejects.toThrow('Parent task not found');
-  });
-
   test('unauthenticated mutations throw Unauthorized', async () => {
     const t = await makeTask();
     for (const call of [
       () => resolvers.Mutation.updateTask(null, { id: String(t._id), input: {} }, ctx(null)),
       () => resolvers.Mutation.deleteTask(null, { id: String(t._id) }, ctx(null)),
       () => resolvers.Mutation.updateTaskStatus(null, { id: String(t._id), status: 'completed' }, ctx(null)),
-      () => resolvers.Mutation.migrateTaskToFuture(null, { id: String(t._id), futureDate: new Date() }, ctx(null)),
     ]) {
       await expect(call()).rejects.toThrow('Unauthorized');
     }

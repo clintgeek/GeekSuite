@@ -4,7 +4,7 @@
  * TodoGeek tags follow the suite standard (2026-10-01, DOCS/TAG_STANDARD.md,
  * `@geeksuite/tags`): lowercase kebab-case, `/` for nesting.
  *   1. every write path stores the standard spelling — createTask,
- *      updateTask, addSubtask, journal entries, templates;
+ *      updateTask;
  *   2. tags stored BEFORE the standard (`geekSuite` — Chef's real data had
  *      seven such spellings on 121 tasks) are still found by their standard
  *      spelling, and read back in it, until the migration rewrites them.
@@ -12,8 +12,6 @@
 import mongoose from 'mongoose';
 
 const { default: Task } = await import('../graphql/todogeek/models/Task.js');
-const { default: JournalEntry } = await import('../graphql/todogeek/models/JournalEntry.js');
-const { default: Template } = await import('../graphql/todogeek/models/Template.js');
 const { resolvers } = await import('../graphql/todogeek/resolvers.js');
 
 const ALICE = new mongoose.Types.ObjectId();
@@ -27,8 +25,6 @@ beforeAll(async () => {
 
 afterEach(async () => {
   await Task.deleteMany({});
-  await JournalEntry.deleteMany({});
-  await Template.deleteMany({});
 });
 
 afterAll(async () => {
@@ -49,27 +45,9 @@ describe('writes store the standard spelling', () => {
     expect(await stored(t._id)).toEqual(['off-ticket', 'lake-life']);
   });
 
-  test('addSubtask normalizes', async () => {
-    const parent = await Mutation.createTask(null, { content: 'p' }, ctx(ALICE));
-    const child = await Mutation.addSubtask(null, { parentId: String(parent._id), content: 'c', tags: ['jobSearch'] }, ctx(ALICE));
-    expect(await stored(child._id)).toEqual(['job-search']);
-  });
-
   test('a tag that grows past 100 when normalized is refused', async () => {
     await expect(Mutation.createTask(null, { content: 'x', tags: ['aB'.repeat(50)] }, ctx(ALICE)))
       .rejects.toMatchObject({ extensions: expect.objectContaining({ code: 'BAD_USER_INPUT' }) });
-  });
-
-  test('journal entries and templates store the standard spelling', async () => {
-    const e = await Mutation.createJournalEntry(null, { title: 't', content: 'c', tags: ['FarmLife', 'farm life'] }, ctx(ALICE));
-    expect((await JournalEntry.findById(e._id).lean()).tags).toEqual(['farm-life']);
-    await Mutation.updateJournalEntry(null, { id: String(e._id), tags: ['onCall'] }, ctx(ALICE));
-    expect((await JournalEntry.findById(e._id).lean()).tags).toEqual(['on-call']);
-
-    const tpl = await Mutation.createTemplate(null, { name: 'n', content: 'c', tags: ['HobbyCoding'] }, ctx(ALICE));
-    expect((await Template.findById(tpl._id).lean()).tags).toEqual(['hobby-coding']);
-    await Mutation.updateTemplate(null, { id: String(tpl._id), tags: ['Hobby Coding', 'x'] }, ctx(ALICE));
-    expect((await Template.findById(tpl._id).lean()).tags).toEqual(['hobby-coding', 'x']);
   });
 });
 
@@ -108,12 +86,5 @@ describe('legacy (pre-standard) tags are tolerated until the migration', () => {
     expect(resolvers.Task.tags(legacy.toObject())).toEqual(['geek-suite', 'off-ticket']);
     expect(resolvers.Task.tags(standard.toObject())).toEqual(['geek-suite']);
     expect(resolvers.Task.tags({ tags: null })).toBeNull();
-  });
-
-  test('journalEntries(tags:) finds legacy spellings', async () => {
-    await JournalEntry.create({ title: 'old', content: 'c', createdBy: ALICE, tags: ['geekSuite'] });
-    await JournalEntry.create({ title: 'new', content: 'c', createdBy: ALICE, tags: ['geek-suite'] });
-    const list = await Query.journalEntries(null, { tags: ['geek-suite'] }, ctx(ALICE));
-    expect(list.map((e) => e.title).sort()).toEqual(['new', 'old']);
   });
 });

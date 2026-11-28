@@ -406,7 +406,7 @@ describe('tick then un-tick on one occurrence (1.21)', () => {
 /* ───────────────────────── 1.12 anonymous reads ───────────────────────── */
 
 describe('a signed-out task read is UNAUTHENTICATED, never an empty list (1.12)', () => {
-  test.each(['allTasks', 'dailyTasks', 'weeklyTasks', 'monthlyTasks', 'tasks', 'taskTags', 'blockedTasks'])('%s', async (q) => {
+  test.each(['allTasks', 'dailyTasks', 'weeklyTasks', 'monthlyTasks', 'tasks', 'taskTags'])('%s', async (q) => {
     await expect(resolvers.Query[q](null, {}, ctx(null)))
       .rejects.toMatchObject({ extensions: { code: 'UNAUTHENTICATED' } });
   });

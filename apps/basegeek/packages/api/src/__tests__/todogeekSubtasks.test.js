@@ -1,20 +1,17 @@
 /**
  * todogeekSubtasks.test.js
  *
- * Covers the subtask surface the frontend UI was built on (SUITE_TODO #25):
- *   1. addSubtask creates an owned child AND keeps the parent's ordered
- *      `subtasks` array in step — the bug that made the fields useless.
- *   2. Nesting stops at one level.
- *   3. Task.subtasks resolves in the parent's stored order, is owner scoped,
+ * Covers the live subtask surface (the addSubtask / reorderSubtasks mutations
+ * were removed; children are set up directly with the model):
+ *   1. Task.subtasks resolves in the parent's stored order, is owner scoped,
  *      and costs nothing for a childless task.
- *   4. subtaskCount / completedSubtaskCount report the chip's "2/5".
- *   5. reorderSubtasks rewrites the order, and refuses a partial, duplicated,
- *      or foreign list rather than silently dropping a row.
- *   6. Deleting a child pulls it from the parent; deleting a parent takes its
+ *   2. subtaskCount / completedSubtaskCount report the chip's "2/5".
+ *   3. Deleting a child pulls it from the parent; deleting a parent takes its
  *      children with it.
- *   7. Task.parentTask resolves from a bare id (a mutation payload) as well as
+ *   4. Task.parentTask resolves from a bare id (a mutation payload) as well as
  *      from a populated document (a list view), so the Today caption works
  *      either way.
+ *   5. A dated subtask stays in the daily log.
  */
 
 import mongoose from 'mongoose';
@@ -35,12 +32,12 @@ const makeTask = (overrides = {}) =>
     ...overrides,
   });
 
-const addSubtask = (parent, content, extra = {}, user = ALICE) =>
-  resolvers.Mutation.addSubtask(
-    null,
-    { parentId: String(parent._id), content, ...extra },
-    ctx(user)
-  );
+/** Create a child owned by `user` and append it to the parent's ordered list. */
+const addSubtask = async (parent, content, extra = {}, user = ALICE) => {
+  const child = await makeTask({ content, createdBy: user, parentTask: parent._id, ...extra });
+  await Task.updateOne({ _id: parent._id }, { $push: { subtasks: child._id } });
+  return child;
+};
 
 beforeAll(async () => {
   await Task.db.asPromise();
@@ -55,45 +52,6 @@ afterAll(async () => {
   if (mongoose.connection.readyState !== 0) await mongoose.disconnect();
 });
 
-describe('addSubtask', () => {
-  test('creates an owned child and appends it to the parent’s ordered list', async () => {
-    const parent = await makeTask();
-
-    const first = await addSubtask(parent, 'Buy the paint');
-    const second = await addSubtask(parent, 'Tape the trim', { priority: 2, tags: ['house'] });
-
-    expect(String(first.parentTask)).toBe(String(parent._id));
-    expect(String(first.createdBy)).toBe(String(ALICE));
-    expect(second.priority).toBe(2);
-    expect(second.tags).toEqual(['house']);
-
-    const reloaded = await Task.findById(parent._id);
-    expect(reloaded.subtasks.map(String)).toEqual([String(first._id), String(second._id)]);
-  });
-
-  test('rejects a parent that is not the caller’s', async () => {
-    const parent = await makeTask({ createdBy: BOB });
-    await expect(addSubtask(parent, 'Sneak in')).rejects.toThrow(/Parent task not found/i);
-    expect(await Task.countDocuments({ createdBy: ALICE })).toBe(0);
-  });
-
-  test('refuses to nest more than one level deep', async () => {
-    const parent = await makeTask();
-    const child = await addSubtask(parent, 'Buy the paint');
-
-    await expect(addSubtask(child, 'Drive to the shop')).rejects.toThrow(
-      /cannot themselves have subtasks/i
-    );
-  });
-
-  test('is unauthorized without a caller', async () => {
-    const parent = await makeTask();
-    await expect(
-      resolvers.Mutation.addSubtask(null, { parentId: String(parent._id), content: 'x' }, {})
-    ).rejects.toThrow(/Unauthorized/i);
-  });
-});
-
 describe('Task.subtasks', () => {
   test('resolves in the parent’s stored order, not insertion order', async () => {
     const parent = await makeTask();
@@ -101,11 +59,7 @@ describe('Task.subtasks', () => {
     const b = await addSubtask(parent, 'B');
     const c = await addSubtask(parent, 'C');
 
-    await taskService.reorderSubtasks(
-      String(parent._id),
-      [String(c._id), String(a._id), String(b._id)],
-      String(ALICE)
-    );
+    await Task.updateOne({ _id: parent._id }, { $set: { subtasks: [c._id, a._id, b._id] } });
 
     const reloaded = await Task.findById(parent._id);
     const children = await resolvers.Task.subtasks(reloaded, {}, ctx(ALICE));
@@ -143,7 +97,7 @@ describe('Task.subtasks', () => {
   });
 
   test('surfaces a child the parent’s array never learned about, on the end', async () => {
-    // The shape rows written before addSubtask pushed would be in.
+    // The shape rows written before the parent's array was maintained would be in.
     const parent = await makeTask();
     const named = await addSubtask(parent, 'Named');
     const orphan = await makeTask({ content: 'Orphan', parentTask: parent._id });
@@ -182,79 +136,6 @@ describe('subtaskCount / completedSubtaskCount', () => {
     const parent = await makeTask();
     expect(resolvers.Task.subtaskCount(parent)).toBe(0);
     expect(await resolvers.Task.completedSubtaskCount(parent, {}, ctx(ALICE))).toBe(0);
-  });
-});
-
-describe('reorderSubtasks', () => {
-  test('rewrites the order and returns the parent', async () => {
-    const parent = await makeTask();
-    const a = await addSubtask(parent, 'A');
-    const b = await addSubtask(parent, 'B');
-
-    const returned = await resolvers.Mutation.reorderSubtasks(
-      null,
-      { parentId: String(parent._id), orderedSubtaskIds: [String(b._id), String(a._id)] },
-      ctx(ALICE)
-    );
-
-    expect(String(returned._id)).toBe(String(parent._id));
-    expect(returned.subtasks.map(String)).toEqual([String(b._id), String(a._id)]);
-  });
-
-  test('refuses a partial list rather than dropping the rest', async () => {
-    const parent = await makeTask();
-    const a = await addSubtask(parent, 'A');
-    await addSubtask(parent, 'B');
-
-    await expect(
-      resolvers.Mutation.reorderSubtasks(
-        null,
-        { parentId: String(parent._id), orderedSubtaskIds: [String(a._id)] },
-        ctx(ALICE)
-      )
-    ).rejects.toThrow(/every subtask exactly once/i);
-
-    const reloaded = await Task.findById(parent._id);
-    expect(reloaded.subtasks).toHaveLength(2);
-  });
-
-  test('refuses a duplicated id', async () => {
-    const parent = await makeTask();
-    const a = await addSubtask(parent, 'A');
-    await addSubtask(parent, 'B');
-
-    await expect(
-      resolvers.Mutation.reorderSubtasks(
-        null,
-        { parentId: String(parent._id), orderedSubtaskIds: [String(a._id), String(a._id)] },
-        ctx(ALICE)
-      )
-    ).rejects.toThrow(/duplicate subtask id/i);
-  });
-
-  test('refuses an id that is not this parent’s child', async () => {
-    const parent = await makeTask();
-    const a = await addSubtask(parent, 'A');
-    const stranger = await makeTask({ content: 'Unrelated' });
-
-    await expect(
-      resolvers.Mutation.reorderSubtasks(
-        null,
-        { parentId: String(parent._id), orderedSubtaskIds: [String(a._id), String(stranger._id)] },
-        ctx(ALICE)
-      )
-    ).rejects.toThrow(/not a subtask of this task/i);
-  });
-
-  test('another user’s parent is simply not found', async () => {
-    const parent = await makeTask({ createdBy: BOB });
-    await expect(
-      resolvers.Mutation.reorderSubtasks(
-        null,
-        { parentId: String(parent._id), orderedSubtaskIds: [] },
-        ctx(ALICE)
-      )
-    ).rejects.toThrow(/Task not found/i);
   });
 });
 

@@ -10,8 +10,6 @@
  *   3. a private task's reminder push NEVER carries its words, tags or note —
  *      not in the title, not in the body, not anywhere in the serialised
  *      payload a push service, an OS or a shared desktop would see;
- *   4. the AI weekly review's facts (the prompt) carry "Private task" in place
- *      of the title and no blocked reason.
  */
 
 import mongoose from 'mongoose';
@@ -22,7 +20,6 @@ const { default: PushSubscription } = await import('../graphql/todogeek/models/P
 const { default: reminderService, PRIVATE_TITLE } = await import(
   '../graphql/todogeek/services/reminderService.js'
 );
-const reviewService = await import('../graphql/todogeek/services/reviewService.js');
 const { resolvers } = await import('../graphql/todogeek/resolvers.js');
 
 const ALICE = new mongoose.Types.ObjectId();
@@ -163,34 +160,5 @@ describe('a private task’s reminder never carries its words', () => {
     });
     expect(payload.title).toBe(SECRET);
     expect(payload.tags).toEqual([SECRET_TAG]);
-  });
-});
-
-describe('the AI weekly review never sees a private task’s words', () => {
-  test('overdue and parked private tasks are "Private task", with no reason', async () => {
-    const MONDAY = new Date('2026-03-09T00:00:00.000Z');
-    await Task.create({
-      content: SECRET, private: true, createdBy: ALICE, status: 'pending',
-      dueDate: new Date('2026-03-10T00:00:00.000Z'), originalDate: MONDAY,
-    });
-    await Task.create({
-      content: 'Finish write-up for David', private: true, createdBy: ALICE, status: 'blocked',
-      blockedReason: 'waiting on David', blockedAt: new Date('2026-03-11T10:00:00.000Z'),
-      dueDate: new Date('2026-03-11T00:00:00.000Z'), originalDate: MONDAY,
-    });
-    await Task.create({
-      content: 'Order seed potatoes', createdBy: ALICE, status: 'pending',
-      dueDate: new Date('2026-03-10T00:00:00.000Z'), originalDate: MONDAY,
-    });
-
-    const facts = await reviewService.gatherFacts({ userId: ALICE, weekStart: MONDAY });
-    const prompt = JSON.stringify(reviewService.factsForModel(facts));
-    expect(prompt).not.toMatch(/Jane|David/);
-    const overdueTitles = facts.overdue.map((t) => t.title);
-    expect(overdueTitles).toContain('Order seed potatoes');
-    expect(overdueTitles).toContain(reviewService.PRIVATE_TASK_TITLE);
-    expect(facts.blocked).toEqual([
-      expect.objectContaining({ title: reviewService.PRIVATE_TASK_TITLE, reason: null }),
-    ]);
   });
 });

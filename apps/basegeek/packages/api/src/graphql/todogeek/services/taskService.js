@@ -1335,7 +1335,9 @@ class TaskService {
 
   /**
    * Park a task: it keeps its dueDate but drops out of every log view until it
-   * is unblocked. Blocking a virtual occurrence materializes a blocked
+   * is unblocked. Reached only through `updateTaskStatus(status: "blocked")`
+   * since the blockTask / unblockTask mutations were removed (2026-11-28).
+   * Blocking a virtual occurrence materializes a blocked
    * override for that date only, leaving the series master alone.
    *
    * Returns null when the id is not the caller's (indistinguishable from
@@ -1371,33 +1373,6 @@ class TaskService {
     };
 
     return this.updateStatusInternal(taskId, updateData, userId);
-  }
-
-  /**
-   * Un-park a task: back to pending with the blocked fields cleared. The
-   * original dueDate is left exactly as it was — if that date has since passed
-   * the task simply reappears in the log as overdue, which is the point.
-   */
-  async unblockTask(taskId, userId) {
-    this.requireUser(userId);
-    const target = await this.resolveOwnedTarget(taskId, userId);
-    if (!target) return null;
-    if (target.virtual || target.task.status !== 'blocked') {
-      throw badRequest('Task is not blocked');
-    }
-    return this.updateStatusInternal(
-      taskId,
-      { status: 'pending', blockedReason: null, blockedAt: null, updatedAt: new Date() },
-      userId
-    );
-  }
-
-  /** The owner's parked tasks, newest-blocked first. */
-  async getBlockedTasks(userId) {
-    this.requireUser(userId);
-    return this.taskModel.find({ createdBy: userId, status: 'blocked' })
-      .populate('parentTask', 'content status')
-      .sort({ blockedAt: -1, updatedAt: -1 });
   }
 
   async updateTaskStatus(taskId, status, userId, editScope = null) {
@@ -1458,47 +1433,17 @@ class TaskService {
   //
   // A subtask is an ordinary Task carrying `parentTask`; the parent keeps an
   // ordered `subtasks` array of their ids, and THAT array is the order of
-  // record — Mongo does not otherwise promise one. Two rules follow:
-  //
-  //   - every write that creates or removes a child must keep the array in
-  //     step (`addSubtask` pushes, `deleteTask` pulls), and
-  //   - reads order the children BY the array, appending any child the array
-  //     has never heard of (belt and braces for rows written before the push
-  //     existed) so a stray child is late, never invisible.
+  // record — Mongo does not otherwise promise one. Nothing creates subtasks
+  // any more (the addSubtask / reorderSubtasks mutations were removed
+  // 2026-11-28; the rows stay), but `deleteTask` still pulls a deleted child
+  // from its parent's array, and reads order the children BY the array,
+  // appending any child the array has never heard of so a stray child is
+  // late, never invisible.
   //
   // Subtasks are deliberately NOT filtered out of the log views: a subtask
   // with its own due date is real work on a real day. The client nests it
   // under its parent when both are on screen and shows the parent as a
   // caption when it is not.
-
-  /**
-   * Create a child of `parentId` and append it to the parent's ordered list.
-   * Returns `{ subtask, parent }` — the parent comes back so a caller can
-   * hand the client a fresh count without a second round trip.
-   */
-  async addSubtask({ parentId, userId, ...data }) {
-    this.requireUser(userId);
-    const parent = await this.findOwnedTask(parentId, userId);
-    if (!parent) throw badRequest('Parent task not found');
-    // One level only. A subtask of a subtask is a project, and this app is a
-    // task list — nesting deeper turns the daily log into an outliner.
-    if (parent.parentTask) throw badRequest('Subtasks cannot themselves have subtasks');
-
-    const subtask = await this.createTask({
-      ...data,
-      parentTask: parent._id,
-      createdBy: userId,
-      dueDate: data.dueDate ? new Date(data.dueDate) : null,
-    });
-
-    const updatedParent = await this.taskModel.findOneAndUpdate(
-      { _id: parent._id, createdBy: userId },
-      { $addToSet: { subtasks: subtask._id }, $set: { updatedAt: new Date() } },
-      { new: true }
-    );
-
-    return { subtask, parent: updatedParent ?? parent };
-  }
 
   /**
    * The children of `task`, in the parent's stored order. One query, owner
@@ -1533,40 +1478,6 @@ class TaskService {
       if (!named.has(String(child._id))) ordered.push(child);
     }
     return ordered;
-  }
-
-  /**
-   * Rewrite the parent's ordered child list. Ids that are not this parent's
-   * children are rejected outright rather than silently dropped — a reorder
-   * that quietly loses a row is worse than one that fails.
-   */
-  async reorderSubtasks(parentId, orderedSubtaskIds, userId) {
-    this.requireUser(userId);
-    const parent = await this.findOwnedTask(parentId, userId);
-    if (!parent) return null;
-
-    const requested = (orderedSubtaskIds ?? []).map(String);
-    if (new Set(requested).size !== requested.length) {
-      throw badRequest('reorderSubtasks received a duplicate subtask id');
-    }
-
-    const children = await this.taskModel
-      .find({ parentTask: parent._id, createdBy: userId })
-      .select('_id');
-    const owned = new Set(children.map((c) => String(c._id)));
-
-    for (const id of requested) {
-      if (!owned.has(id)) throw badRequest('reorderSubtasks received an id that is not a subtask of this task');
-    }
-    if (requested.length !== owned.size) {
-      throw badRequest('reorderSubtasks must list every subtask exactly once');
-    }
-
-    return this.taskModel.findOneAndUpdate(
-      { _id: parent._id, createdBy: userId },
-      { $set: { subtasks: requested, updatedAt: new Date() } },
-      { new: true }
-    );
   }
 
   /**

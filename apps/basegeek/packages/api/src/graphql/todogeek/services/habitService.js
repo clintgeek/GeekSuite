@@ -11,9 +11,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const STREAK_LOOKBACK_DAYS = 366;
 
 /**
- * HabitService — habits and their daily logs.
+ * HabitService — what is left of habits: the current streak, read-only.
  *
- * Ownership discipline mirrors collectionService: every method funnels through
+ * TodoGeek's habit screen and its GraphQL API were retired (screen 2026-09-29,
+ * API removed 2026-11-28); the Habit and HabitLog data stays. StartGeek's
+ * glance (`graphql/glance/resolvers.js`) still reads habits and their streak,
+ * so this service keeps exactly what that needs.
+ *
+ * Ownership discipline: every method funnels through
  * `requireUser`, every query carries `createdBy`, and an id belonging to
  * somebody else is indistinguishable from an id that does not exist.
  *
@@ -59,125 +64,11 @@ class HabitService {
     return `${d.getUTCFullYear()}-${m}-${day}`;
   }
 
-  /** Sorted, de-duplicated day numbers; anything out of 0-6 is dropped. */
-  normalizeDays(days) {
-    if (!Array.isArray(days)) return [];
-    const set = new Set();
-    for (const raw of days) {
-      const n = Number(raw);
-      if (Number.isInteger(n) && n >= 0 && n <= 6) set.add(n);
-    }
-    return [...set].sort((a, b) => a - b);
-  }
-
   /** Is this habit due on this (UTC-midnight) day? Empty schedule = every day. */
   isScheduled(habit, date) {
     const days = Array.isArray(habit?.daysOfWeek) ? habit.daysOfWeek : [];
     if (days.length === 0) return true;
     return days.includes(new Date(date).getUTCDay());
-  }
-
-  /** The user's habits — unarchived first, then alphabetical. */
-  async listHabits(userId, includeArchived = false) {
-    this.requireUser(userId);
-    const filter = { createdBy: userId };
-    if (!includeArchived) filter.archived = false;
-    return Habit.find(filter).sort({ archived: 1, name: 1 });
-  }
-
-  /**
-   * Load a habit by id, scoped to its owner. Null for a malformed id, a
-   * missing one, and somebody else's alike — callers must not tell them apart.
-   */
-  async findOwnedHabit(habitId, userId) {
-    this.requireUser(userId);
-    if (!mongoose.Types.ObjectId.isValid(habitId)) return null;
-    return Habit.findOne({ _id: habitId, createdBy: userId });
-  }
-
-  async createHabit({ name, daysOfWeek, color, createdBy }) {
-    this.requireUser(createdBy);
-    return new Habit({
-      name,
-      daysOfWeek: this.normalizeDays(daysOfWeek),
-      color: color ?? null,
-      createdBy,
-    }).save();
-  }
-
-  async updateHabit(habitId, updates, userId) {
-    this.requireUser(userId);
-    if (!mongoose.Types.ObjectId.isValid(habitId)) return null;
-
-    const safe = {};
-    if (updates?.name !== undefined) safe.name = updates.name;
-    if (updates?.daysOfWeek !== undefined) safe.daysOfWeek = this.normalizeDays(updates.daysOfWeek);
-    if (updates?.color !== undefined) safe.color = updates.color ?? null;
-    if (updates?.archived !== undefined) safe.archived = Boolean(updates.archived);
-
-    return Habit.findOneAndUpdate({ _id: habitId, createdBy: userId }, safe, {
-      new: true,
-      runValidators: true,
-    });
-  }
-
-  /** Deleting a habit takes its whole history with it — the logs mean nothing alone. */
-  async deleteHabit(habitId, userId) {
-    this.requireUser(userId);
-    const habit = await this.findOwnedHabit(habitId, userId);
-    if (!habit) return null;
-
-    await HabitLog.deleteMany({ createdBy: userId, habitId: habit._id });
-    await Habit.deleteOne({ _id: habit._id, createdBy: userId });
-    return habit;
-  }
-
-  /**
-   * Mark a day done, or un-mark it — whichever the current state is not.
-   *
-   * Returns `{ habit, done, log }`, or null when the habit is not the caller's.
-   * A concurrent duplicate create loses the unique index race and is reported
-   * as done rather than as an error: the caller asked for the day to be marked,
-   * and it is.
-   */
-  async toggleHabitLog(habitId, date, userId) {
-    this.requireUser(userId);
-    const habit = await this.findOwnedHabit(habitId, userId);
-    if (!habit) return null;
-
-    const day = this.toUtcMidnight(date);
-    if (!day) {
-      const err = new Error('Invalid date');
-      err.code = 'BAD_USER_INPUT';
-      throw err;
-    }
-
-    const removed = await HabitLog.findOneAndDelete({
-      habitId: habit._id,
-      createdBy: userId,
-      date: day,
-    });
-    if (removed) return { habit, done: false, log: null };
-
-    try {
-      const log = await HabitLog.create({ habitId: habit._id, createdBy: userId, date: day });
-      return { habit, done: true, log };
-    } catch (err) {
-      if (err?.code === 11000) {
-        const log = await HabitLog.findOne({ habitId: habit._id, createdBy: userId, date: day });
-        return { habit, done: true, log };
-      }
-      throw err;
-    }
-  }
-
-  /** Every log the user has in a date window, oldest first. */
-  async getLogs({ userId, startDate, endDate }) {
-    this.requireUser(userId);
-    const start = this.toUtcMidnight(startDate);
-    const end = this.toUtcMidnight(endDate);
-    if (!start || !end) return [];
-    return HabitLog.find({ createdBy: userId, date: { $gte: start, $lte: end } }).sort({ date: 1 });
   }
 
   /**
@@ -218,7 +109,7 @@ class HabitService {
     return this.countStreak(schedule, done, end);
   }
 
-  /** The streak walk itself — pure, shared by the single and batched paths. */
+  /** The streak walk itself — pure. */
   countStreak(schedule, done, end) {
     let streak = 0;
     let cursor = end;
@@ -236,55 +127,6 @@ class HabitService {
     return streak;
   }
 
-  /**
-   * Streaks for many habits with ONE HabitLog query (and at most one Habit
-   * query, only for habits handed over without their schedule). Takes the
-   * habit objects as the resolver sees them and returns Map<habit, streak>
-   * keyed by those same objects. Same answers as `getCurrentStreak`.
-   */
-  async getCurrentStreaksBatch(habits, userId, today = undefined) {
-    this.requireUser(userId);
-    const result = new Map();
-    const end = this.toUtcMidnight(today);
-    const idOf = (h) => h?._id ?? h?.id ?? h;
-    const valid = [];
-    for (const h of habits) {
-      result.set(h, 0);
-      if (end && mongoose.Types.ObjectId.isValid(idOf(h))) valid.push(h);
-    }
-    if (valid.length === 0) return result;
-    const start = new Date(end.getTime() - STREAK_LOOKBACK_DAYS * DAY_MS);
-
-    const logs = await HabitLog.find({
-      createdBy: userId,
-      habitId: { $in: valid.map((h) => idOf(h)) },
-      date: { $gte: start, $lte: end },
-    }).select('habitId date');
-    const doneByHabit = new Map();
-    for (const log of logs) {
-      const k = String(log.habitId);
-      if (!doneByHabit.has(k)) doneByHabit.set(k, new Set());
-      doneByHabit.get(k).add(this.dateKey(log.date));
-    }
-
-    const bare = valid.filter(
-      (h) => !(h && typeof h === 'object' && 'daysOfWeek' in h) && doneByHabit.has(String(idOf(h)))
-    );
-    const loaded = new Map();
-    if (bare.length > 0) {
-      const found = await Habit.find({ _id: { $in: bare.map((h) => idOf(h)) }, createdBy: userId }).select('daysOfWeek');
-      for (const f of found) loaded.set(String(f._id), f);
-    }
-
-    for (const h of valid) {
-      const done = doneByHabit.get(String(idOf(h)));
-      if (!done) continue; // no logs -> 0
-      const schedule = h && typeof h === 'object' && 'daysOfWeek' in h ? h : loaded.get(String(idOf(h)));
-      if (!schedule) continue;
-      result.set(h, this.countStreak(schedule, done, end));
-    }
-    return result;
-  }
 }
 
 export default new HabitService();

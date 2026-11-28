@@ -1,68 +1,21 @@
 import { format } from 'date-fns';
 import { GraphQLError } from 'graphql';
-import JournalEntry from './models/JournalEntry.js';
 import taskService from './services/taskService.js';
-import collectionService from './services/collectionService.js';
-import habitService from './services/habitService.js';
-import { batchLoad } from './batch.js';
 import reminderService, { effectiveHasDueTime } from './services/reminderService.js';
-import reviewService from './services/reviewService.js';
 import { normalizeTags } from '@geeksuite/tags';
 import { spellingsOf } from '../shared/tagSpellings.js';
 import {
   validateInput,
   createTaskSchema,
   updateTaskArgsSchema,
-  addSubtaskArgsSchema,
-  reorderSubtasksArgsSchema,
-  createHabitArgsSchema,
-  updateHabitArgsSchema,
-  toggleHabitLogArgsSchema,
-  createCollectionArgsSchema,
-  updateCollectionArgsSchema,
-  createJournalFromTemplateArgsSchema,
-  reviewDraftArgsSchema,
   saveDailyTaskOrderArgsSchema,
   dailyTaskOrderArgsSchema,
 } from './validation.js';
 
-const loadCollectionCounts = (collection, userId, context) =>
-  batchLoad(
-    context,
-    'collectionCounts',
-    String(collection._id ?? collection.id),
-    (ids) => collectionService.getCountsBatch(ids, userId)
-  );
-
-const loadHabitStreak = (habit, today, userId, context) =>
-  batchLoad(
-    context,
-    `habitStreak:${today || ''}`,
-    habit,
-    (habits) => habitService.getCurrentStreaksBatch(habits, userId, today || undefined)
-  );
-
 const validateCreateTask = validateInput(createTaskSchema);
 const validateUpdateTask = validateInput(updateTaskArgsSchema);
-const validateAddSubtask = validateInput(addSubtaskArgsSchema);
-const validateReorderSubtasks = validateInput(reorderSubtasksArgsSchema);
-const validateCreateHabit = validateInput(createHabitArgsSchema);
-const validateUpdateHabit = validateInput(updateHabitArgsSchema);
-const validateToggleHabitLog = validateInput(toggleHabitLogArgsSchema);
-const validateCreateCollection = validateInput(createCollectionArgsSchema);
-const validateUpdateCollection = validateInput(updateCollectionArgsSchema);
-const validateCreateJournalFromTemplate = validateInput(createJournalFromTemplateArgsSchema);
-const validateReviewDraft = validateInput(reviewDraftArgsSchema);
 const validateSaveDailyTaskOrder = validateInput(saveDailyTaskOrderArgsSchema);
 const validateDailyTaskOrder = validateInput(dailyTaskOrderArgsSchema);
-
-/**
- * Journal entries and templates take `tags` straight from GraphQL (no zod
- * schema of their own); they are written in the suite standard all the same.
- * Absent or null `tags` is left exactly as sent.
- */
-const withNormalizedTags = (fields) =>
-  Array.isArray(fields?.tags) ? { ...fields, tags: normalizeTags(fields.tags) } : fields;
 
 /** Every stored spelling of any of `tags`, for `$in` (`shared/tagSpellings.js`). */
 async function spellingsOfAll(Model, scope, tags) {
@@ -147,10 +100,6 @@ export const resolvers = {
       const userId = requireTaskReader(context);
       return taskService.getTasksForDateRange({ userId, startDate: new Date(), endDate: new Date(), viewType: 'all' });
     },
-    blockedTasks: async (_, __, context) => {
-      const userId = requireTaskReader(context);
-      return taskService.getBlockedTasks(userId);
-    },
     taskTags: async (_, __, context) => {
       const userId = requireTaskReader(context);
       return taskService.getTagsForUser(userId);
@@ -158,54 +107,6 @@ export const resolvers = {
     tasksByTag: async (_, { tag }, context) => {
       const userId = requireTaskReader(context);
       return taskService.getTasksByTags(userId, [tag]);
-    },
-    collections: async (_, __, context) => {
-      const userId = context.user?.id;
-      if (!userId) return [];
-      return collectionService.listCollections(userId);
-    },
-    collection: async (_, { id }, context) => {
-      const userId = context.user?.id;
-      if (!userId) return null;
-      return collectionService.findOwnedCollection(id, userId);
-    },
-    habits: async (_, { includeArchived = false }, context) => {
-      const userId = context.user?.id;
-      if (!userId) return [];
-      return habitService.listHabits(userId, includeArchived);
-    },
-    habitLogs: async (_, { startDate, endDate }, context) => {
-      const userId = context.user?.id;
-      if (!userId) return [];
-      return habitService.getLogs({ userId, startDate, endDate });
-    },
-    journalEntries: async (_, { type, tags }, context) => {
-      const userId = context.user?.id;
-      if (!userId) return [];
-      const filter = { createdBy: userId };
-      if (type) filter.type = type;
-      if (tags && tags.length > 0) filter.tags = { $in: await spellingsOfAll(JournalEntry, { createdBy: userId }, tags) };
-      return JournalEntry.find(filter).sort({ date: -1 });
-    },
-    journalEntry: async (_, { id }, context) => {
-      const userId = context.user?.id;
-      if (!userId) return null;
-      return JournalEntry.findOne({ _id: id, createdBy: userId });
-    },
-    templates: async (_, { type, isDefault }, context) => {
-      const userId = context.user?.id;
-      if (!userId) return [];
-      const filter = { createdBy: userId };
-      if (type) filter.type = type;
-      if (isDefault !== undefined) filter.isDefault = isDefault;
-      const { default: Template } = await import('./models/Template.js');
-      return Template.find(filter).sort({ name: 1 });
-    },
-    template: async (_, { id }, context) => {
-      const userId = context.user?.id;
-      if (!userId) return null;
-      const { default: Template } = await import('./models/Template.js');
-      return Template.findOne({ _id: id, createdBy: userId });
     },
 
     // Auth-gated even though the key is public: an unauthenticated caller has
@@ -219,32 +120,6 @@ export const resolvers = {
       const userId = context.user?.id;
       if (!userId) return [];
       return reminderService.listSubscriptions(userId);
-    },
-    /**
-     * The weekly review draft (AI_IDEAS.md #1).
-     *
-     * Read-only by construction: it gathers facts, words them, and returns.
-     * The opt-in lives server-side (`appPreferences.todogeek.aiReviewDraft`),
-     * so a client that forgets to check it still cannot cause a model call —
-     * this resolver reads the preference itself and hands the service the
-     * answer. Opted out, the query answers with the deterministic draft
-     * rather than an error: the facts are worth having either way.
-     */
-    reviewDraft: async (_, rawArgs, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      const { weekStart } = validateReviewDraft(rawArgs);
-
-      const { User } = await import('../../models/user.js');
-      const { getAppPreferences } = await import('../../lib/appPreferences.js');
-      const user = await User.findById(userId).select('appPreferences');
-      const optedIn = Boolean(user && getAppPreferences(user, 'todogeek').aiReviewDraft);
-
-      try {
-        return await reviewService.reviewDraft({ userId, weekStart, optedIn });
-      } catch (err) {
-        return rethrowUserError(err);
-      }
     },
   },
 
@@ -313,67 +188,6 @@ export const resolvers = {
       if (!task) throw new Error('Task not found');
       return task;
     },
-    blockTask: async (_, { id, reason }, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      let task;
-      try {
-        task = await taskService.blockTask(id, reason, userId);
-      } catch (err) {
-        rethrowUserError(err);
-      }
-      if (!task) throw new Error('Task not found');
-      return task;
-    },
-    unblockTask: async (_, { id }, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      let task;
-      try {
-        task = await taskService.unblockTask(id, userId);
-      } catch (err) {
-        rethrowUserError(err);
-      }
-      if (!task) throw new Error('Task not found');
-      return task;
-    },
-    addSubtask: async (_, rawArgs, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      const { parentId, ...data } = validateAddSubtask(rawArgs);
-      try {
-        const { subtask } = await taskService.addSubtask({ parentId, userId, ...data });
-        return subtask;
-      } catch (err) {
-        return rethrowUserError(err);
-      }
-    },
-    reorderSubtasks: async (_, rawArgs, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      const { parentId, orderedSubtaskIds } = validateReorderSubtasks(rawArgs);
-      let parent;
-      try {
-        parent = await taskService.reorderSubtasks(parentId, orderedSubtaskIds, userId);
-      } catch (err) {
-        return rethrowUserError(err);
-      }
-      if (!parent) throw new Error('Task not found');
-      return parent;
-    },
-    migrateTaskToFuture: async (_, { id, futureDate }, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      // Migrating always moves a single occurrence, never a whole series.
-      const task = await taskService.updateTask(
-        id,
-        { dueDate: new Date(futureDate), updatedAt: new Date() },
-        'THIS_INSTANCE',
-        userId
-      );
-      if (!task) throw new Error('Task not found');
-      return task;
-    },
     saveDailyTaskOrder: async (_, rawArgs, context) => {
       const userId = context.user?.id;
       if (!userId) throw new Error('Unauthorized');
@@ -385,126 +199,6 @@ export const resolvers = {
         return rethrowUserError(err);
       }
       return { success: true, updatedAt: doc.updatedAt.toISOString() };
-    },
-    createCollection: async (_, rawArgs, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      const { name, description } = validateCreateCollection(rawArgs);
-      return collectionService.createCollection({ name, description, createdBy: userId });
-    },
-    updateCollection: async (_, rawArgs, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      const { id, ...updates } = validateUpdateCollection(rawArgs);
-      const collection = await collectionService.updateCollection(id, updates, userId);
-      if (!collection) throw new Error('Collection not found');
-      return collection;
-    },
-    deleteCollection: async (_, { id, deleteTasks = false }, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      const collection = await collectionService.deleteCollection(id, deleteTasks, userId);
-      if (!collection) throw new Error('Collection not found');
-      return {
-        success: true,
-        message: deleteTasks
-          ? 'Collection and its entries deleted'
-          : 'Collection deleted; its entries were kept',
-      };
-    },
-    createHabit: async (_, rawArgs, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      const { name, daysOfWeek, color } = validateCreateHabit(rawArgs);
-      return habitService.createHabit({ name, daysOfWeek, color, createdBy: userId });
-    },
-    updateHabit: async (_, rawArgs, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      const { id, ...updates } = validateUpdateHabit(rawArgs);
-      const habit = await habitService.updateHabit(id, updates, userId);
-      if (!habit) throw new Error('Habit not found');
-      return habit;
-    },
-    deleteHabit: async (_, { id }, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      const habit = await habitService.deleteHabit(id, userId);
-      if (!habit) throw new Error('Habit not found');
-      return { success: true, message: 'Habit deleted with its history' };
-    },
-    toggleHabitLog: async (_, rawArgs, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      const { habitId, date } = validateToggleHabitLog(rawArgs);
-      const result = await habitService.toggleHabitLog(habitId, date, userId);
-      if (!result) throw new Error('Habit not found');
-      return result;
-    },
-    createJournalEntry: async (_, args, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      const entry = new JournalEntry({ ...withNormalizedTags(args), createdBy: userId, date: args.date ? new Date(args.date) : new Date() });
-      return entry.save();
-    },
-    updateJournalEntry: async (_, args, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      const { id, ...updateFields } = args;
-      const entry = await JournalEntry.findOneAndUpdate({ _id: id, createdBy: userId }, withNormalizedTags(updateFields), { new: true, runValidators: true });
-      if (!entry) throw new Error('Entry not found');
-      return entry;
-    },
-    deleteJournalEntry: async (_, { id }, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      const entry = await JournalEntry.findOneAndDelete({ _id: id, createdBy: userId });
-      if (!entry) throw new Error('Entry not found');
-      return { success: true, message: 'Entry deleted successfully' };
-    },
-    createJournalFromTemplate: async (_, rawArgs, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      const { templateId, date } = validateCreateJournalFromTemplate(rawArgs);
-      const { default: Template } = await import('./models/Template.js');
-      const template = await Template.findOne({ _id: templateId, createdBy: userId });
-      if (!template) throw new Error('Template not found');
-      const entry = new JournalEntry({
-        title: template.name,
-        content: template.content,
-        type: template.type,
-        date: date ? new Date(date) : new Date(),
-        tags: normalizeTags(template.tags),
-        templateId: template._id,
-        createdBy: userId,
-      });
-      await entry.save();
-      template.lastUsed = new Date();
-      await template.save();
-      return entry;
-    },
-    createTemplate: async (_, args, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      const { default: Template } = await import('./models/Template.js');
-      const template = new Template({ ...withNormalizedTags(args), createdBy: userId });
-      return template.save();
-    },
-    updateTemplate: async (_, { id, ...updateFields }, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      const { default: Template } = await import('./models/Template.js');
-      const template = await Template.findOneAndUpdate({ _id: id, createdBy: userId }, withNormalizedTags(updateFields), { new: true, runValidators: true });
-      if (!template) throw new Error('Template not found');
-      return template;
-    },
-    deleteTemplate: async (_, { id }, context) => {
-      const userId = context.user?.id;
-      if (!userId) throw new Error('Unauthorized');
-      const { default: Template } = await import('./models/Template.js');
-      const template = await Template.findOneAndDelete({ _id: id, createdBy: userId });
-      if (!template) throw new Error('Template not found');
-      return { success: true, message: 'Template deleted successfully' };
     },
 
     savePushSubscription: async (_, { input }, context) => {
@@ -558,56 +252,6 @@ export const resolvers = {
       if (!userId) return null;
       return taskService.getParentTask(task, userId);
     },
-  },
-  Collection: {
-    id: (collection) => collection._id ? collection._id.toString() : collection.id?.toString(),
-    // Counts and entries are resolved lazily so the list view never pays for
-    // the tasks it doesn't render.
-    tasks: async (collection, _, context) => {
-      const userId = context.user?.id;
-      if (!userId) return [];
-      return collectionService.getTasksForCollection(collection._id ?? collection.id, userId);
-    },
-    // Both counts share ONE batched aggregation per request, however many
-    // collections the list selects and whichever of the two fields it asks for.
-    taskCount: async (collection, _, context) => {
-      const userId = context.user?.id;
-      if (!userId) return 0;
-      const counts = await loadCollectionCounts(collection, userId, context);
-      return counts?.total ?? 0;
-    },
-    completedCount: async (collection, _, context) => {
-      const userId = context.user?.id;
-      if (!userId) return 0;
-      const counts = await loadCollectionCounts(collection, userId, context);
-      return counts?.completed ?? 0;
-    },
-  },
-  Habit: {
-    id: (habit) => (habit._id ? habit._id.toString() : habit.id?.toString()),
-    daysOfWeek: (habit) => habit.daysOfWeek ?? [],
-    archived: (habit) => Boolean(habit.archived),
-    // Resolved lazily and per-habit: the grid asks for it, a bare create does not.
-    currentStreak: async (habit, { today } = {}, context) => {
-      const userId = context.user?.id;
-      if (!userId) return 0;
-      // The caller's own day — see the field's comment in typeDefs. The
-      // `undefined` fallback is the old server-day behaviour, kept only for
-      // a caller that sends nothing.
-      return (await loadHabitStreak(habit, today, userId, context)) ?? 0;
-    },
-  },
-  HabitLog: {
-    id: (log) => (log._id ? log._id.toString() : log.id?.toString()),
-    habitId: (log) => (log.habitId ? log.habitId.toString() : null),
-  },
-  JournalEntry: {
-    id: (entry) => entry._id ? entry._id.toString() : entry.id?.toString(),
-    tags: (entry) => (Array.isArray(entry.tags) ? normalizeTags(entry.tags) : entry.tags),
-  },
-  Template: {
-    id: (template) => template._id ? template._id.toString() : template.id?.toString(),
-    tags: (template) => (Array.isArray(template.tags) ? normalizeTags(template.tags) : template.tags),
   },
   PushSubscription: { id: (sub) => (sub._id ? sub._id.toString() : sub.id?.toString()) },
 };

@@ -2,20 +2,21 @@
  * todogeekBlockedStatus.test.js
  *
  * Covers the "blocked" task state — a task parked because it is waiting on
- * something outside itself:
+ * something outside itself. The blockTask/unblockTask mutations and the
+ * blockedTasks query were removed; a task is parked with
+ * updateTaskStatus(id, 'blocked') and un-parked with updateTaskStatus(id,
+ * 'pending'). taskService.blockTask remains behind that.
  *   1. block/unblock round trip: blockedReason/blockedAt stamped and cleared,
  *      the original dueDate untouched throughout.
- *   2. invalid transitions (block a completed/cancelled task, unblock a task
- *      that is not blocked, an over-long reason) are BAD_USER_INPUT / 400.
- *   3. ownership: user B can neither block nor unblock user A's task, and it
- *      never appears in B's blockedTasks.
+ *   2. invalid transitions (block a completed/cancelled task, an over-long
+ *      reason) are BAD_USER_INPUT / 400.
+ *   3. ownership: user B can neither block nor unblock user A's task.
  *   4. a blocked task leaves every log view — it is not "due today" and not
  *      overdue — but is still in the `all` corpus, and comes straight back
  *      (as overdue, when its date has passed) on unblock.
- *   5. blockedTasks lists the owner's parked tasks, newest-blocked first.
- *   6. completing a blocked task directly is allowed and clears the blocked
- *      fields.
- *   7. recurrence: a blocked series master stops expanding, and blocking a
+ *   5. completing/cancelling a blocked task directly is allowed and clears
+ *      the blocked fields.
+ *   6. recurrence: a blocked series master stops expanding, and blocking a
  *      single virtual occurrence materializes exactly one blocked override
  *      without spawning a duplicate.
  */
@@ -39,6 +40,10 @@ const makeTask = (overrides = {}) =>
     originalDate: new Date('2026-01-05T00:00:00Z'),
     ...overrides,
   });
+
+/** Park / un-park through the surviving mutation. */
+const setStatus = (id, status, user = ALICE) =>
+  resolvers.Mutation.updateTaskStatus(null, { id: String(id), status }, ctx(user));
 
 /** Run a rejecting call and hand back the error for extension inspection. */
 const catchError = async (promise) => {
@@ -64,15 +69,11 @@ afterAll(async () => {
 });
 
 describe('block / unblock happy path', () => {
-  test('blockTask parks the task, keeps its dueDate, and stamps reason + blockedAt', async () => {
+  test('taskService.blockTask parks the task, keeps its dueDate, and stamps reason + blockedAt', async () => {
     const due = new Date('2026-01-09T00:00:00Z');
     const t = await makeTask({ dueDate: due });
 
-    const blocked = await resolvers.Mutation.blockTask(
-      null,
-      { id: String(t._id), reason: '  waiting on the vendor  ' },
-      ctx(ALICE)
-    );
+    const blocked = await taskService.blockTask(String(t._id), '  waiting on the vendor  ', ALICE);
 
     expect(blocked.status).toBe('blocked');
     expect(blocked.blockedReason).toBe('waiting on the vendor');
@@ -93,12 +94,12 @@ describe('block / unblock happy path', () => {
     expect(blocked.blockedAt).toBeInstanceOf(Date);
   });
 
-  test('unblockTask returns the task to pending and clears the blocked fields', async () => {
+  test('updateTaskStatus pending returns the task to pending and clears the blocked fields', async () => {
     const due = new Date('2026-01-09T00:00:00Z');
     const t = await makeTask({ dueDate: due });
     await taskService.blockTask(String(t._id), 'waiting', ALICE);
 
-    const unblocked = await resolvers.Mutation.unblockTask(null, { id: String(t._id) }, ctx(ALICE));
+    const unblocked = await setStatus(t._id, 'pending');
     expect(unblocked.status).toBe('pending');
     expect(unblocked.blockedReason).toBeNull();
     expect(unblocked.blockedAt).toBeNull();
@@ -136,7 +137,7 @@ describe('invalid transitions are 400-style errors', () => {
     await taskService.updateTaskStatus(String(t._id), 'completed', ALICE);
 
     const err = await catchError(
-      resolvers.Mutation.blockTask(null, { id: String(t._id), reason: 'nope' }, ctx(ALICE))
+      setStatus(t._id, 'blocked')
     );
     expect(err.message).toMatch(/completed task cannot be blocked/);
     expect(err.extensions?.code).toBe('BAD_USER_INPUT');
@@ -150,42 +151,26 @@ describe('invalid transitions are 400-style errors', () => {
   test('blocking a cancelled task is rejected', async () => {
     const t = await makeTask();
     await taskService.updateTaskStatus(String(t._id), 'cancelled', ALICE);
-    const err = await catchError(
-      resolvers.Mutation.blockTask(null, { id: String(t._id) }, ctx(ALICE))
-    );
+    const err = await catchError(setStatus(t._id, 'blocked'));
     expect(err.extensions?.code).toBe('BAD_USER_INPUT');
     expect((await Task.findById(t._id)).status).toBe('cancelled');
-  });
-
-  test('unblocking a task that is not blocked is rejected', async () => {
-    const t = await makeTask();
-    const err = await catchError(
-      resolvers.Mutation.unblockTask(null, { id: String(t._id) }, ctx(ALICE))
-    );
-    expect(err.message).toMatch(/not blocked/);
-    expect(err.extensions?.code).toBe('BAD_USER_INPUT');
   });
 
   test('an over-long reason is rejected before anything is written', async () => {
     const t = await makeTask();
     const err = await catchError(
-      resolvers.Mutation.blockTask(
-        null,
-        { id: String(t._id), reason: 'x'.repeat(MAX_BLOCKED_REASON + 1) },
-        ctx(ALICE)
-      )
+      taskService.blockTask(String(t._id), 'x'.repeat(MAX_BLOCKED_REASON + 1), ALICE)
     );
-    expect(err.extensions?.code).toBe('BAD_USER_INPUT');
+    // Service-level error: the code is on the error itself (no resolver wrapper).
+    expect(err.code).toBe('BAD_USER_INPUT');
     expect((await Task.findById(t._id)).status).toBe('pending');
   });
 });
 
-describe('ownership — block / unblock are scoped to the owner', () => {
+describe('ownership — blocking / un-parking are scoped to the owner', () => {
   test('user B cannot block user A’s task', async () => {
     const t = await makeTask();
-    await expect(
-      resolvers.Mutation.blockTask(null, { id: String(t._id), reason: 'mine now' }, ctx(BOB))
-    ).rejects.toThrow('Task not found');
+    await expect(setStatus(t._id, 'blocked', BOB)).rejects.toThrow('Task not found');
 
     const fresh = await Task.findById(t._id);
     expect(fresh.status).toBe('pending');
@@ -196,30 +181,16 @@ describe('ownership — block / unblock are scoped to the owner', () => {
   test('user B cannot unblock user A’s blocked task', async () => {
     const t = await makeTask();
     await taskService.blockTask(String(t._id), 'waiting', ALICE);
-    await expect(
-      resolvers.Mutation.unblockTask(null, { id: String(t._id) }, ctx(BOB))
-    ).rejects.toThrow('Task not found');
+    await expect(setStatus(t._id, 'pending', BOB)).rejects.toThrow('Task not found');
     expect((await Task.findById(t._id)).status).toBe('blocked');
   });
 
-  test('unauthenticated block / unblock throw Unauthorized', async () => {
+  test('unauthenticated block / un-park throw Unauthorized', async () => {
     const t = await makeTask();
-    await expect(
-      resolvers.Mutation.blockTask(null, { id: String(t._id) }, ctx(null))
-    ).rejects.toThrow('Unauthorized');
-    await expect(
-      resolvers.Mutation.unblockTask(null, { id: String(t._id) }, ctx(null))
-    ).rejects.toThrow('Unauthorized');
+    await expect(setStatus(t._id, 'blocked', null)).rejects.toThrow('Unauthorized');
+    await expect(setStatus(t._id, 'pending', null)).rejects.toThrow('Unauthorized');
   });
 
-  test('blockedTasks never leaks another user’s parked task', async () => {
-    const t = await makeTask();
-    await taskService.blockTask(String(t._id), 'waiting', ALICE);
-    expect(await resolvers.Query.blockedTasks(null, {}, ctx(BOB))).toHaveLength(0);
-    await expect(resolvers.Query.blockedTasks(null, {}, ctx(null)))
-      .rejects.toMatchObject({ extensions: { code: 'UNAUTHENTICATED' } });
-    expect(await resolvers.Query.blockedTasks(null, {}, ctx(ALICE))).toHaveLength(1);
-  });
 });
 
 describe('log views — a blocked task is neither due today nor overdue', () => {
@@ -241,7 +212,7 @@ describe('log views — a blocked task is neither due today nor overdue', () => 
     // The carry-forward ("overdue") branch of a later day must not pick it up.
     expect((await daily('2026-01-12')).some((x) => x.content === 'parked overdue')).toBe(false);
 
-    await taskService.unblockTask(String(t._id), ALICE);
+    await setStatus(t._id, 'pending');
     const back = await daily('2026-01-12');
     const row = back.find((x) => x.content === 'parked overdue');
     expect(row).toBeDefined();
@@ -274,31 +245,6 @@ describe('log views — a blocked task is neither due today nor overdue', () => 
   });
 });
 
-describe('blockedTasks query', () => {
-  test('lists only blocked tasks, newest-blocked first', async () => {
-    const older = await makeTask({ content: 'older block' });
-    const newer = await makeTask({ content: 'newer block' });
-    await makeTask({ content: 'still pending' });
-
-    await taskService.blockTask(String(older._id), 'first', ALICE);
-    await taskService.blockTask(String(newer._id), 'second', ALICE);
-    // Pin the timestamps so the ordering assertion cannot race the clock.
-    await Task.updateOne({ _id: older._id }, { $set: { blockedAt: new Date('2026-01-05T09:00:00Z') } });
-    await Task.updateOne({ _id: newer._id }, { $set: { blockedAt: new Date('2026-01-06T09:00:00Z') } });
-
-    const list = await resolvers.Query.blockedTasks(null, {}, ctx(ALICE));
-    expect(list.map((t) => t.content)).toEqual(['newer block', 'older block']);
-    expect(list.map((t) => t.blockedReason)).toEqual(['second', 'first']);
-  });
-
-  test('an unblocked task leaves the list', async () => {
-    const t = await makeTask();
-    await taskService.blockTask(String(t._id), 'waiting', ALICE);
-    await taskService.unblockTask(String(t._id), ALICE);
-    expect(await resolvers.Query.blockedTasks(null, {}, ctx(ALICE))).toHaveLength(0);
-  });
-});
-
 describe('completing straight from blocked', () => {
   test('a blocked task can be completed, and the blocked fields are cleared', async () => {
     const t = await makeTask({ dueDate: new Date('2026-01-05T00:00:00Z') });
@@ -317,7 +263,6 @@ describe('completing straight from blocked', () => {
     const fresh = await Task.findById(t._id);
     expect(fresh.blockedReason).toBeNull();
     expect(fresh.blockedAt).toBeNull();
-    expect(await resolvers.Query.blockedTasks(null, {}, ctx(ALICE))).toHaveLength(0);
   });
 
   test('cancelling from blocked clears them too', async () => {
@@ -406,8 +351,8 @@ describe('recurring series — blocking never spawns a duplicate', () => {
     });
     expect(otherDay.filter((t) => t.content === 'weekly standup')).toHaveLength(1);
 
-    // ...and the parked occurrence is exactly one row in the blocked list.
-    const list = await resolvers.Query.blockedTasks(null, {}, ctx(ALICE));
+    // ...and the parked occurrence is exactly one blocked row.
+    const list = await Task.find({ createdBy: ALICE, status: 'blocked' });
     expect(list).toHaveLength(1);
     expect(String(list[0]._id)).toBe(String(override._id));
   });
