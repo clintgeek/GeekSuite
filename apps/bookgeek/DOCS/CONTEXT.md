@@ -6,7 +6,8 @@ BookGeek is the **authoritative library manager** — replacing both CalibreWeb 
 
 - **BookGeek owns** the database, metadata, files, reading history, and recommendations
 - **Calibre CLI** is a headless processor (format conversion, metadata extraction)
-- **Gemini (via aiGeek)** provides AI-powered recommendations
+- **aiGeek** (basegeek's AI service) drafts the What-next reasons and book
+  metadata; nothing in BookGeek names a model or provider (see "AI" below)
 
 
 ### Per-reader shelves (2026-10-13)
@@ -64,7 +65,11 @@ Exclusive Shelf, My Review, Spoiler, Private Notes, Read Count, Owned Copies
 - **Database:** MongoDB via baseGeek
 - **Caching:** Redis via baseGeek
 - **Auth:** User management via baseGeek
-- **AI:** Gemini via aiGeek
+- **AI:** aiGeek, in-process at the gateway (`graphql/bookgeek/library.js` →
+  `services/aiFeatureRunner.js` as `{ app: 'bookgeek', feature: 'library' }`).
+  No `need:` is sent and no model is pinned: the model is whatever that
+  routing row resolves to, under one per-user daily cap. Off by default
+  (`appPreferences.bookgeek`); off, both features answer deterministically.
 - **Ebook Processing:** Calibre CLI (ebook-meta, ebook-convert, fetch-ebook-metadata)
 - **External APIs:** OpenLibrary (free), Google Books (optional)
 - **Deployment:** Docker, one container on port 1800 (`docker-compose.yml`); 1801 is only the Vite dev-server port
@@ -155,7 +160,7 @@ ebook-convert input.mobi output.epub
 1. **BookGeek owns everything** — database, files, metadata, reading history
 2. **Calibre is CLI-only** — never touches the database, just processes files
 3. **One-time import** — Calibre library and Goodreads are imported once, then retired
-4. **Gemini for recommendations** — on-demand, seed-based, via aiGeek
+4. **AI for recommendations** — on-demand, via aiGeek's routing (no provider named)
 5. **ISBN is primary key** — best identifier for matching and deduplication
 
 ---
@@ -407,8 +412,10 @@ S-D3 and S-D5).
   the device (`utils/readerPrefs.js`, localStorage in try/catch).
 - **Dead merge selection removed** (finding 8): the two-book merge behind
   `showMergeUi = false` in `useLibrary`/`LibraryActions`/`LibraryView`.
-  `POST /api/books/merge` is still in the API, unused by the web
-  (Settings' "Merge duplicates" is `/api/import/goodreads/dedupe`).
+  `POST /api/books/merge` stayed in the API with no caller (the UI was off
+  since the February import) until 2026-11-28, when it was deleted with its
+  `validation/schemas/enrichMerge.js`. Settings' "Merge duplicates" is
+  `/api/import/goodreads/dedupe`.
 - Not done: finding 7 (`$unset` of the legacy reader fields on `Book`) — a
   hard-to-undo data change, Chef's call.
 
@@ -416,26 +423,33 @@ S-D3 and S-D5).
 
 ## Shelves (2026-09-03)
 
-A book has one `shelf` string. Built-in ids: `reading`, `on-reader`, `unread`,
-`read`, `want-to-read`, `abandoned`, `need-to-find` (`unread` also matches a
+Each reader has one `shelf` string per book, in their own `BookReading`
+(since 2026-10-13, "Per-reader shelves" above; the old `Book.shelf` is read by
+nothing). Built-in ids: `reading`, `on-reader`, `unread`, `read`,
+`want-to-read`, `abandoned`, `need-to-find` (`unread` also matches a
 missing/empty shelf that is not finished). `on-reader` means "loaded on the
-e-reader"; its sidebar icon is a tablet.
+e-reader"; its sidebar icon is a tablet. The server-rendered Kindle page keeps
+its own copy of the list and the `unread` rule (`api/src/kindleShelves.js`,
+tested against the web's `BUILT_IN_SHELVES` and the gateway's `SHELF_NAMES`);
+it shows the shelves of the Kindle owner (`KINDLE_UI_USER_ID`, else Chef).
 
 **Custom shelves** are per-user definitions stored on the bookgeek `Profile`
 as `customShelves: [{ id, label }]`, `id = "custom-<slug of label>"`. Since
 2026-09-05 they are **GraphQL on basegeek's gateway**, not bookgeek REST:
 `addBookShelf(label)` and `removeBookShelf(id)` (the `POST/DELETE
 /api/profile/shelves` routes are deleted). Removing a shelf `$unset`s `shelf`
-on every book sitting on it and returns `clearedBooks`. Books are shared across
-users, so a custom shelf id on a book is visible to everyone; only the
-*definition* is per user. Limits: 20 shelves, 40-char labels.
+on the caller's own readings that sit on it (never another reader's, who may
+have a shelf with the same slug) and returns `clearedBooks`. A custom shelf is
+private to its reader, like every other shelf: the definition is on their
+Profile and the shelf id is on their `BookReading`. Limits: 20 shelves,
+40-char labels.
 
 **Where the list lives.** The live GraphQL for bookgeek is basegeek's
 `graphql/bookgeek/` module. (The unmounted dead copy that used to live under
 `api/src/graphql/` was deleted 2026-09-05 — see `DOCS/SUITE_TODO.md`.)
 Its `shelves` query counts the built-ins and then aggregates every other
-non-empty `shelf` value, so custom shelves get badge counts without basegeek
-knowing about profiles. The web app composes `BUILT_IN_SHELVES` plus
+non-empty `shelf` value on the caller's readings (joined to a live book), so
+custom shelves get badge counts without basegeek knowing about profiles. The web app composes `BUILT_IN_SHELVES` plus
 `profile.customShelves` into one `shelves` list (App.jsx) that every picker,
 pill, and filter reads; custom shelves fall back to the closed-book icon in
 `Sidebar.jsx`.
@@ -499,7 +513,7 @@ bookgeek** — nothing reads it any more.
 Everything that moves bytes or runs long: `GET /api/health`, book file
 upload/download/convert, covers (`GET|POST|DELETE /api/books/:id/cover`,
 `/cover/upload`, `/search-covers`), `POST /api/books/:id/enrich`,
-`POST /api/books/merge`, `/api/import/*` (Goodreads, dedupe, Calibre rescan),
+`/api/import/*` (Goodreads, dedupe, Calibre rescan),
 `/api/device-baskets`, `POST /api/books/:id/send-to-kindle`, and the
 server-rendered `/kindle*` and `/download-basket` pages. `authFetch` sends
 `credentials: "include"` and 401s log the user out.
@@ -559,8 +573,8 @@ Mongoose-CastError handling instead of validation reinterpreting it.
   beyond the id param and multer's own handling (file count 1 via
   `.single()`, size per the existing `uploadToTemp`/`upload` configs — both
   already sane, nothing added).
-- `enrichMerge.js` — `POST /api/books/:id/enrich` reads only the id param
-  (no body at all); `POST /api/books/merge` takes exactly two ids
+- `enrichMerge.js` *(deleted 2026-11-28 with the merge route)* — `POST /api/books/:id/enrich` reads only the id param
+  (no body at all); `POST /api/books/merge` took exactly two ids
   (`primaryId`/`secondaryId`), not an array — the general "id arrays <= 200"
   TODO_ORDER guidance for this family doesn't map onto the route as actually
   written, so bounded single ids is what's enforced. The handler's own
@@ -1138,7 +1152,8 @@ The routes are split across these modules:
   `kindleUi.js`.
 - `routes/healthRoutes.js`: `/api/health` and `/api/me`.
 - `routes/bookFileRoutes.js`: cover, upload, download, search-covers, enrich,
-  merge, send-to-kindle, and `DELETE /api/books/:id`.
+  send-to-kindle, the trash routes, and `DELETE /api/books/:id`. (The merge
+  route was deleted 2026-11-28.)
 - `services/enrichment.js` and `services/coverFiles.js`: the helpers those
   routes use.
 - `config.js`: reads env when a value is asked for, not at import time.
@@ -1330,7 +1345,10 @@ The spec is `DOCS/BOOKGEEK_CLEANUP_PLAN.md` Phase C.
 - `books` gained `filter: BookFilterInput` and `seed`. `bookFacets(filter)` is
   new. The flat args (`q`, `author`, `tag`, `shelf`, `owned`) keep their exact
   old semantics for old tabs. When a call sends both the flat args and
-  `filter`, both apply.
+  `filter`, both apply. *(2026-11-28: the web's `GetBooks` no longer declares
+  the flat args. The gateway still accepts them, because a bundle cached
+  before that deploy still declares them; they, `legacyConditions` in
+  `filters.js` and their tests can go two weeks after it ships.)*
 - `BookSavedFilter.filter: JSON` and `SaveLibraryFilterInput.filter` were
   added. The field is in `@geeksuite/schemas/bookgeek/profile` as `Mixed`.
 - `filter` and `seed` are checked with zod (`validation.js`
@@ -1351,9 +1369,14 @@ old "apply" showed:
   never applied them, so honouring them now would open a different list
   under the same name.
 
-New views save the whole filter plus the sort. They also write the legacy
-fields: the first shelf, the first tag and the search. That lets a tab still
-running the old bundle open something close.
+New views save the whole filter plus the sort. Until 2026-11-28 they also
+wrote the legacy fields (the first shelf, the first tag and the search) for
+tabs still on the pre-C2 bundle; that dual write is gone, because nothing
+reads the legacy fields of a view that has `filter` (the web's
+`savedViewSearch` and the gateway's `viewTags` both prefer `filter`). The
+reading side stays: `legacyViewFilter`, the `authorText` codec field (`?by=`)
+and its "Author contains" chip open the views stored in the old shape, and
+stored views are not migrated.
 
 ### Deleted
 

@@ -101,23 +101,26 @@ vocabulary, synonyms or drop list.
 - **Enrich (`POST /api/books/:id/enrich`) merges into `tags`.** It appends OpenLibrary
   subjects and ebook-meta tags, never removes any, and is where the catalogue headings came
   from.
-- **The Goodreads import, dedupe and manual merge never write `tags`.**
+- **The Goodreads import and dedupe never write `tags`.** (Nor did the manual merge,
+  deleted 2026-11-28.)
 
 ## As built (2026-09-26)
 
-**Storage for Chef's own tags.** `Book.myTags: [String]`. `tags` stays the edit target of
-nothing in BookGeek:
-- the rescan never touches `tags` or `myTags`;
-- the destructive `/calibre` re-import reads every Calibre book that has `myTags` before
-  it deletes anything. Each new document inherits the `myTags` of the book it replaces,
-  matched by ISBN, then Goodreads id, then title plus first author. A book with `myTags`
-  that is no longer in Calibre is kept instead of deleted, so it duplicates nothing and
-  loses nothing. The response reports `myTagsCarried` and `keptForMyTags`;
-- the manual merge unions both books' `myTags`.
+**Storage for a reader's own tags.** `myTags: [String]` on that reader's `BookReading`
+(per reader since 2026-10-13, `DOCS/PER_READER_SHELVES_PLAN.md`; it was `Book.myTags` when
+this was built, and that legacy copy is now read by nothing). The gateway's
+`readerOverlay` puts the caller's `myTags` on each book, so `Book.myTags` in GraphQL is
+always the caller's. `tags` stays the edit target of nothing in BookGeek's edit form:
+- the rescan never touches `tags` or any reader's `myTags`;
+- the destructive `/calibre` re-import and its `myTags` carry-over are gone (see
+  "Import behaviour" above);
+- merging duplicates (`mergeReadings`, used by the Goodreads dedupe) unions each reader's
+  `myTags` on the two books. (The manual merge route was deleted 2026-11-28.)
 
 **The web edit path moved.** "Edit metadata" had a *Tags* field that wrote `tags`. It is now
-*My tags* and writes `myTags`. `UpdateBookInput.tags` still exists for old tabs. A write
-to it rederives `libraryTags` and `unsortedTags`. The AI "Draft description & tags" fills
+*My tags* and writes `myTags`. `UpdateBookInput.tags` is still sent by Add book, which
+puts the shared Manga/Comic tag on a new book (`hooks/useAddBook.js`). A write to it
+rederives `libraryTags` and `unsortedTags`. The AI "Draft description & tags" fills
 My tags: nothing is saved until Chef saves, and what he saves is his. Existing raw tags
 were not moved into My tags.
 
@@ -175,7 +178,7 @@ were not moved into My tags.
   - `updateBook` rederives when `tags` is written, and stores `myTags` trimmed and deduped,
     never mapped.
 - Api:
-  - `/calibre` and the rescan's new books go through `withDerivedTags`;
+  - the rescan's new books go through `withDerivedTags` (`/calibre` did too, until it was removed);
   - enrich derives in the same `$set` as its merged `tags`.
 - The Book type resolves `libraryTags` and `unsortedTags` from `tags` when a document
   predates them, so the book page is never blank before the migration.
