@@ -122,6 +122,11 @@ NoteGeek provides multiple view and editor modes in `apps/notegeek/frontend/src/
 
 The rich-text (TipTap), code and mind map (React Flow) editors were removed on 2026-11-25 (§24).
 
+**Editor font size** (Settings, app preference `editorFontSize`; `utils/editorFontSize.js`): 16–24 px, default 16,
+for the Markdown editor's text box only (not its preview, not the read-only viewer). 16 is a floor: iOS zooms
+the page when a field under 16 px takes focus. Until 2026-11-28 the slider ran 10–24 (default 14) and the editor
+clamped to 16, so most of the range did nothing; a value stored below 16 now reads as 16.
+
 ---
 
 ## 5. Environment Configuration
@@ -757,7 +762,9 @@ Client half of §17 (local, not deployed; the gateway goes first). `frontend/src
   thumbnails fetch their own body when scrolled near (`NoteThumbContent`, cache-first). Home fetches `limit: 12`, shows a skeleton only with nothing on screen, shows list errors with Retry, and
   a store `deleteNote` drops the row instead of refetching every note.
 - **Open a note from cache (3.1).** `NotePage` shows a spinner only when `loading && !data` and an error only
-  when there is no cached note; `apolloClient.js` adds a `Query.note` to `Note:<id>` redirect (not in the shared
+  when there is no cached note; the read-only viewer (`NoteViewer.jsx`, its own `cache-and-network` query) says
+  "Loading note..." only with no note to show (fixed 2026-11-28: it flashed on every open of a cached note;
+  `__tests__/components/notes/viewerCacheFirst.test.jsx`); `apolloClient.js` adds a `Query.note` to `Note:<id>` redirect (not in the shared
   api-client). The cache is memory-only: offline cold start still shows nothing.
 - **Cache and write responses (5.7).** `UPDATE_NOTE` and `CREATE_NOTE` select `id title type tags createdAt
   updatedAt` (no `content`). `onNoteUpdated(cache, result, { variables, context })` writes the sent `content`
