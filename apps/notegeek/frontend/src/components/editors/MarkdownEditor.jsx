@@ -35,6 +35,7 @@ import WikiLinkPicker from './WikiLinkPicker';
 import { useTitleOptions, PICKER_LISTBOX_ID, pickerOptionId } from '../../hooks/useTitleOptions';
 import { openWikiLink, completeWikiLink } from '../../utils/wikiLinks';
 import { TOUCH_TARGET_MEDIA } from '../../hooks/useNoteFormFactor';
+import { EDITOR_FONT_DEFAULT, editorFontSize } from '../../utils/editorFontSize';
 
 /**
  * MarkdownEditor — markdown editing with live preview, rendered by
@@ -66,7 +67,7 @@ const FORMATS = [
     { label: 'Link', Icon: LinkIcon, apply: (t, a, b) => insertLink(t, a, b) },
 ];
 
-function MarkdownEditor({ content = '', setContent, isLoading, readOnly = false, fontSize = 14 }) {
+function MarkdownEditor({ content = '', setContent, isLoading, readOnly = false, fontSize = EDITOR_FONT_DEFAULT }) {
     const theme = useTheme();
     const isMobile = useMediaQuery('(max-width:600px)');
     const markdownPlugins = useMarkdownPlugins();
@@ -206,7 +207,7 @@ function MarkdownEditor({ content = '', setContent, isLoading, readOnly = false,
                 },
                 '& .MuiInputBase-input': {
                     fontFamily: theme.typography.fontFamily,
-                    fontSize: `${Math.max(fontSize, 16)}px`,
+                    fontSize: `${editorFontSize(fontSize)}px`,
                     lineHeight: 1.65,
                     '&::placeholder': { color: 'text.secondary', opacity: 1 },
                 },

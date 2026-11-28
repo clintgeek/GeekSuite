@@ -1,6 +1,7 @@
 import React, { lazy, Suspense } from 'react';
 import { Box, CircularProgress } from '@mui/material';
 import { useAppPreferences } from '@geeksuite/user';
+import { editorFontSize as readEditorFontSize } from '../../utils/editorFontSize';
 
 // Lazy load editors to reduce initial bundle size
 // Critical for low-memory devices like Fire tablets
@@ -44,7 +45,7 @@ function NoteTypeRouter({
   ...props
 }) {
   const { preferences: appPrefs } = useAppPreferences('notegeek');
-  const editorFontSize = appPrefs?.editorFontSize ?? 14;
+  const editorFontSize = readEditorFontSize(appPrefs?.editorFontSize);
 
   const renderEditor = () => {
     if (type === NOTE_TYPES.HANDWRITTEN) {

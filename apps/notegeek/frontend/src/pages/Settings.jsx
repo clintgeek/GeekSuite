@@ -27,6 +27,7 @@ import SketchIcon from '@mui/icons-material/GestureOutlined';
 import { useAppPreferences, useUser } from '@geeksuite/user';
 import { normalizeTag } from '@geeksuite/tags';
 import { DEFAULT_ONE_ON_ONE_TAG, oneOnOneRoot } from '../utils/oneOnOne';
+import { EDITOR_FONT_MAX, EDITOR_FONT_MIN, editorFontSize as readEditorFontSize } from '../utils/editorFontSize';
 import useAuthStore from '../store/authStore';
 import { useThemeMode } from '../theme/ThemeModeProvider';
 
@@ -102,7 +103,7 @@ function Settings() {
     const { mode, toggleMode } = useThemeMode();
     const { reset } = useUser();
     const { preferences: appPrefs, updateAppPreferences } = useAppPreferences('notegeek');
-    const editorFontSize = appPrefs?.editorFontSize ?? 14;
+    const editorFontSize = readEditorFontSize(appPrefs?.editorFontSize);
     const theme = useTheme();
     const isDark = mode === 'dark';
 
@@ -187,13 +188,13 @@ function Settings() {
                 <SettingsRow
                     icon={<FontSizeIcon sx={{ fontSize: 20, color: 'text.secondary' }} />}
                     primary={`Editor font size: ${editorFontSize}px`}
-                    secondary="Applies to all note editors"
+                    secondary="Applies to the typed-note editor"
                     action={
                         <Slider
                             value={editorFontSize}
                             onChange={handleFontSizeChange}
-                            min={10}
-                            max={24}
+                            min={EDITOR_FONT_MIN}
+                            max={EDITOR_FONT_MAX}
                             step={1}
                             valueLabelDisplay="auto"
                             sx={{ width: 120 }}
