@@ -30,7 +30,6 @@ export const DISPLAY_FONT = '"Bungee", "Space Grotesk", "Roboto", system-ui, san
 export const DISPLAY_WEIGHT = 400;
 export const HEADING_FONT = '"Space Grotesk", "Roboto", system-ui, -apple-system, "Segoe UI", sans-serif';
 export const BODY_FONT = '"Roboto", system-ui, -apple-system, "Segoe UI", "Helvetica", "Arial", sans-serif';
-export const MONO_FONT = '"Roboto Mono", ui-monospace, "SFMono-Regular", Menlo, monospace';
 
 /** The arcade colours. Mode-independent: a sticker is the same sticker on any table. */
 export const ARCADE = {

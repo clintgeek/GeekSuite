@@ -31,5 +31,3 @@ export const selectChipSx = {
     boxShadow: (t) => hardShadow(2, t.palette.mode === 'dark' ? ARCADE.magenta : ARCADE.ink),
   },
 };
-
-export const chipGroupSx = { display: 'flex', flexWrap: 'wrap', gap: 0.75, '& .MuiToggleButton-root': selectChipSx };

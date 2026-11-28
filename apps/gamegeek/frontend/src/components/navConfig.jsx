@@ -7,9 +7,7 @@
  * overlays on the library, so they keep the library's nav id and title — the
  * row under the sheet stays lit.
  *
- * Only two destinations exist tonight (Library, Settings). Tonight / Journal /
- * Stats (plan §5.2) get routes and a bottom nav when they are real, not as
- * placeholder tabs.
+ * Two destinations: Library and Settings.
  */
 import { matchPath } from 'react-router-dom';
 

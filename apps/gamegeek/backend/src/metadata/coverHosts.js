@@ -1,6 +1,6 @@
 /**
- * The only hosts GameGeek's cover pipeline (upload-by-URL, Steam import
- * background covers) is allowed to reach. Exact hostnames, not suffixes —
+ * The only hosts GameGeek's cover pipeline (upload-by-URL, enrichment
+ * covers) is allowed to reach. Exact hostnames, not suffixes —
  * see src/lib/coverFetch.js for why that distinction matters.
  *
  * DOCS/GameGeekPlan.md §4.3.

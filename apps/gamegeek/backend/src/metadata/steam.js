@@ -15,8 +15,8 @@ export function steamLibraryCoverUrl(appId) {
 /**
  * One `storesearch` result item → MetadataCandidate. Search results are
  * cheap and thin: title, appid, a guessed portrait cover, platforms=['pc'].
- * A full candidate (developers, genres, real release date) is one
- * `GET /api/metadata/steam/:appId` away — the plan explicitly skips
+ * A full candidate (developers, genres, real release date) needs appdetails
+ * (`normalizeSteamAppDetails`, used by enrichment) — the plan explicitly skips
  * appdetails-per-result here because it's too slow for a search box.
  */
 export function normalizeSteamSearchItem(item) {

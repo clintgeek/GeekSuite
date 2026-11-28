@@ -1,7 +1,7 @@
 /**
  * Calendar-date helpers.
  *
- * A session's `playedOn` and a playthrough's start/finish are CALENDAR days,
+ * A playthrough's start/finish are CALENDAR days,
  * stored as UTC midnight (the suite convention — @geeksuite/utils/dates is
  * server-side). So a day the user picks in their own timezone is sent as
  * `YYYY-MM-DDT00:00:00.000Z`, and one read back is formatted in UTC. Reading a

@@ -26,8 +26,3 @@ export function useProviders() {
   }, []);
   return providers;
 }
-
-export function resetProvidersCache() {
-  cached = null;
-  inflight = null;
-}
