@@ -1,22 +1,10 @@
 import React, { createContext, useContext, useState, useCallback, useRef, useMemo } from 'react';
 import { useApolloClient } from '@apollo/client';
-import { format, startOfWeek, startOfMonth, endOfMonth } from 'date-fns';
 import { localTimeZone } from '@geeksuite/task-grammar';
+import { GET_ALL_TASKS } from '../graphql/queries';
 import {
-  GET_ALL_TASKS, GET_DAILY_TASKS, GET_WEEKLY_TASKS, GET_MONTHLY_TASKS
-} from '../graphql/queries';
-import {
-  CREATE_TASK, UPDATE_TASK, DELETE_TASK, UPDATE_TASK_STATUS, MIGRATE_TASK_TO_FUTURE,
-  BLOCK_TASK, UNBLOCK_TASK, ADD_SUBTASK, REORDER_SUBTASKS
+  CREATE_TASK, UPDATE_TASK, DELETE_TASK, UPDATE_TASK_STATUS
 } from '../graphql/mutations';
-// The cache rule these `update` functions implement is written down at the
-// client setup — see `apolloClient.js`. In short: this context owns the log
-// views' React state, and the update functions own everything the Apollo
-// cache holds (collections, their counts, the tag index, subtask membership).
-import {
-  onTaskCreated, onTaskUpdated, onTaskStatusChanged, onTaskDeleted,
-  onSubtaskAdded, onSubtaskRemoved,
-} from '../graphql/cacheUpdates';
 import { avoidUtcMidnight, dueFields, withExplicitTime } from '../utils/dueDate';
 import { newClientId } from '../utils/clientId.js';
 // Pure sort module — keeps the comparator testable without this file's deps.
@@ -72,7 +60,6 @@ export const LoadingState = {
   CREATING: 'creating',
   UPDATING: 'updating',
   DELETING: 'deleting',
-  MIGRATING: 'migrating',
   ERROR: 'error'
 };
 
@@ -107,23 +94,6 @@ const findTaskInState = (state, taskId) => {
   if (Array.isArray(state)) return search(state);
   if (!state || typeof state !== 'object') return null;
 
-  for (const list of Object.values(state)) {
-    if (!Array.isArray(list)) continue;
-    const found = search(list);
-    if (found) return found;
-  }
-  return null;
-};
-
-/** The task that owns `taskId` as one of its steps, if any. */
-const findParentInState = (state, taskId) => {
-  const search = (list) => list.find(task => (
-    !sameTask(task, taskId) &&
-    (Array.isArray(task?.subtasks) ? task.subtasks : []).some(child => sameTask(child, taskId))
-  )) || null;
-
-  if (Array.isArray(state)) return search(state);
-  if (!state || typeof state !== 'object') return null;
   for (const list of Object.values(state)) {
     if (!Array.isArray(list)) continue;
     const found = search(list);
@@ -274,26 +244,6 @@ const buildOptimisticStatus = (snapshot, taskId, status, completedAt, cancelledA
   };
 };
 
-/**
- * The caller's UTC offset FOR A GIVEN DATE, in JavaScript's own sign
- * convention (minutes west of UTC: US-Central summer is 300).
- *
- * Per-date on purpose. `new Date().getTimezoneOffset()` is the offset for
- * NOW, which is the wrong answer when the page is showing a day on the other
- * side of a DST boundary — and it is the browser, not the gateway, that knows
- * this zone's rules.
- *
- * The gateway needs it because `dueDate` carries two kinds of value: UTC
- * midnight means a date, anything else is a real instant, and an evening
- * instant belongs to a different UTC day than the one the user is looking at.
- */
-const tzOffsetFor = (date) => {
-  const d = date instanceof Date ? date : new Date(date);
-  return Number.isNaN(d.getTime())
-    ? new Date().getTimezoneOffset()
-    : d.getTimezoneOffset();
-};
-
 const TaskContext = createContext();
 
 export const useTaskContext = () => {
@@ -332,8 +282,6 @@ const TaskProvider = ({ children }) => {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(LoadingState.IDLE);
   const [error, setError] = useState(null);
-  const [currentView, setCurrentView] = useState('daily');
-  const [currentDate, setCurrentDate] = useState(new Date());
 
   // Mirror of `tasks` for callbacks that must read the latest state without
   // taking a dependency on it (keeps their identity stable across re-renders).
@@ -347,8 +295,6 @@ const TaskProvider = ({ children }) => {
       return next;
     });
   }, []);
-
-  const getTaskFromState = useCallback((id) => findTaskInState(tasksRef.current, id), []);
 
   /* ---------- write sequencing (1.9) ---------- */
 
@@ -439,53 +385,12 @@ const TaskProvider = ({ children }) => {
 
   /* ---------- reads ---------- */
 
-  const runQuery = useCallback(async (viewType, date) => {
-    switch (viewType) {
-      case 'daily': {
-        const dateStr = format(date || new Date(), 'yyyy-MM-dd');
-        const dRes = await apolloClient.query({
-          query: GET_DAILY_TASKS,
-          variables: { tzOffsetMinutes: tzOffsetFor(date || new Date()), date: dateStr },
-          fetchPolicy: 'no-cache'
-        });
-        return dRes.data?.dailyTasks || [];
-      }
-      case 'weekly': {
-        // `weekStartsOn: 1` — Monday is the app's week (utils/reviewWeek.js).
-        const startDate = startOfWeek(date || new Date(), { weekStartsOn: 1 });
-        const wRes = await apolloClient.query({
-          query: GET_WEEKLY_TASKS,
-          variables: {
-            date: format(startDate, 'yyyy-MM-dd'),
-            tzOffsetMinutes: tzOffsetFor(startDate),
-          },
-          fetchPolicy: 'no-cache'
-        });
-        return wRes.data?.weeklyTasks || [];
-      }
-      case 'monthly': {
-        const monthStart = startOfMonth(date || new Date());
-        const monthEnd = endOfMonth(date || new Date());
-        const mRes = await apolloClient.query({
-          query: GET_MONTHLY_TASKS,
-          variables: {
-            startDate: format(monthStart, 'yyyy-MM-dd'),
-            endDate: format(monthEnd, 'yyyy-MM-dd'),
-            tzOffsetMinutes: tzOffsetFor(monthStart),
-          },
-          fetchPolicy: 'no-cache'
-        });
-        return mRes.data?.monthlyTasks || [];
-      }
-      case 'year':
-      default: {
-        const aRes = await apolloClient.query({
-          query: GET_ALL_TASKS,
-          fetchPolicy: 'no-cache'
-        });
-        return aRes.data?.allTasks || [];
-      }
-    }
+  const runQuery = useCallback(async () => {
+    const res = await apolloClient.query({
+      query: GET_ALL_TASKS,
+      fetchPolicy: 'no-cache'
+    });
+    return res.data?.allTasks || [];
   }, [apolloClient]);
 
   /**
@@ -495,7 +400,7 @@ const TaskProvider = ({ children }) => {
    *   'stale'      — every attempt overlapped a local write; nothing applied
    *   'error'      — failed (`error` is set); the list on screen is untouched
    */
-  const fetchTasks = useCallback(async (viewType, date) => {
+  const fetchTasks = useCallback(async () => {
     const mine = ++fetchSeq.current;
     setLoading(LoadingState.FETCHING);
     setError(null);
@@ -506,7 +411,7 @@ const TaskProvider = ({ children }) => {
         await writesSettled();
         if (mine !== fetchSeq.current) return { status: 'superseded' };
         const seqAtStart = writeSeq.current;
-        const responseData = await runQuery(viewType, date);
+        const responseData = await runQuery();
         if (mine !== fetchSeq.current) return { status: 'superseded' };
         // A local write began or ended while this read was out: the answer
         // may not include it. Read again.
@@ -518,8 +423,6 @@ const TaskProvider = ({ children }) => {
           continue;
         }
         commit(ingest(responseData));
-        setCurrentView(viewType);
-        setCurrentDate(date || new Date());
         return { status: 'ok' };
       }
       return { status: 'stale' };
@@ -563,9 +466,6 @@ const TaskProvider = ({ children }) => {
       const response = await apolloClient.mutate({
         mutation: CREATE_TASK,
         variables,
-        // Clause 3: a new task changes the tag index and, if it is filed, its
-        // collection's tallies. Both are the gateway's to compute.
-        update: onTaskCreated,
         context: WRITE_CONTEXT,
       });
 
@@ -640,14 +540,9 @@ const TaskProvider = ({ children }) => {
         )));
       }
 
-      // The result knows where the task landed; only the client knows where it
-      // came from, so the previous collection is closed over for the update.
-      const previousCollectionId = (snapshot || findTaskInState(tasksRef.current, taskId))?.collectionId ?? null;
-
       const response = await apolloClient.mutate({
         mutation: UPDATE_TASK,
         variables: { id: taskId, input: cleanUpdates, editScope },
-        update: onTaskUpdated(previousCollectionId),
         context: WRITE_CONTEXT,
       });
 
@@ -715,7 +610,6 @@ const TaskProvider = ({ children }) => {
         // wait on a round trip. Apollo writes this layer immediately and rolls
         // the whole thing back if the mutation rejects.
         optimisticResponse: buildOptimisticStatus(snapshot, id, newStatus, completedAt, cancelledAt),
-        update: onTaskStatusChanged(snapshot?.collectionId ?? null),
         context: WRITE_CONTEXT,
       });
       return { id, serverTask: response.data?.updateTaskStatus };
@@ -757,61 +651,6 @@ const TaskProvider = ({ children }) => {
   }, [apolloClient, handleApiError, beginWrite, endWrite, commit, resolveId]);
 
   /**
-   * Park a task ("blocked"). Not optimistic — `blockedAt` is the server's
-   * clock and the gateway refuses to block a completed/cancelled task.
-   */
-  const blockTask = useCallback(async (taskId, reason) => {
-    setError(null);
-    beginWrite();
-    try {
-      const response = await apolloClient.mutate({
-        mutation: BLOCK_TASK,
-        variables: { id: taskId, reason: reason?.trim() ? reason.trim() : null },
-        update: onTaskStatusChanged(findTaskInState(tasksRef.current, taskId)?.collectionId ?? null),
-      });
-
-      const serverTask = response.data?.blockTask;
-      if (serverTask) {
-        commit(prev => mapTasksState(prev, task => (
-          sameTask(task, taskId) ? { ...task, ...serverTask } : task
-        )));
-      }
-      return serverTask;
-    } catch (error) {
-      handleApiError(error, 'Failed to block task');
-      return undefined;
-    } finally {
-      endWrite();
-    }
-  }, [apolloClient, handleApiError, beginWrite, endWrite, commit]);
-
-  /** Un-park a task: back to `pending`, blocked fields cleared, dueDate kept. */
-  const unblockTask = useCallback(async (taskId) => {
-    setError(null);
-    beginWrite();
-    try {
-      const response = await apolloClient.mutate({
-        mutation: UNBLOCK_TASK,
-        variables: { id: taskId },
-        update: onTaskStatusChanged(findTaskInState(tasksRef.current, taskId)?.collectionId ?? null),
-      });
-
-      const serverTask = response.data?.unblockTask;
-      if (serverTask) {
-        commit(prev => mapTasksState(prev, task => (
-          sameTask(task, taskId) ? { ...task, ...serverTask } : task
-        )));
-      }
-      return serverTask;
-    } catch (error) {
-      handleApiError(error, 'Failed to unblock task');
-      return undefined;
-    } finally {
-      endWrite();
-    }
-  }, [apolloClient, handleApiError, beginWrite, endWrite, commit]);
-
-  /**
    * Delete a task. Returns TRUE only when the server confirmed it.
    *
    * `editScope` defaults to THIS_INSTANCE. (The retired screens prompted for a
@@ -822,23 +661,12 @@ const TaskProvider = ({ children }) => {
     const editScope = editScopeParam || 'THIS_INSTANCE';
     beginWrite();
     try {
-      const task = getTaskFromState(taskId) || getTaskFromState(rawTaskId);
       setLoading(LoadingState.DELETING);
       setError(null);
-
-      // A step is deleted like any other task; the difference is that its
-      // parent's list has to lose it too, on both sides — the Apollo cache
-      // (the `2/5` chip in a collection view) and this context's array.
-      const parent = findParentInState(tasksRef.current, taskId);
 
       await apolloClient.mutate({
         mutation: DELETE_TASK,
         variables: { id: taskId, editScope },
-        // `deleteTask` returns only `{ success }`, so the id and the
-        // collection are closed over here — clause 2 of the cache rule.
-        update: parent
-          ? onSubtaskRemoved(parent.id || parent._id, taskId)
-          : onTaskDeleted(taskId, task?.collectionId ?? null),
         context: WRITE_CONTEXT,
       });
 
@@ -851,7 +679,7 @@ const TaskProvider = ({ children }) => {
       setLoading(LoadingState.IDLE);
       endWrite();
     }
-  }, [apolloClient, handleApiError, getTaskFromState, beginWrite, endWrite, commit, resolveId]);
+  }, [apolloClient, handleApiError, beginWrite, endWrite, commit, resolveId]);
 
   /**
    * Drop the not-yet-materialised occurrences of a series that fall before
@@ -871,120 +699,11 @@ const TaskProvider = ({ children }) => {
     )) : prev));
   }, [commit]);
 
-  // Migration operations
-  const migrateTask = useCallback(async (taskId, targetDate) => {
-    beginWrite();
-    try {
-      setLoading(LoadingState.MIGRATING);
-      setError(null);
-
-      const response = await apolloClient.mutate({
-        mutation: MIGRATE_TASK_TO_FUTURE,
-        variables: { id: taskId, futureDate: format(targetDate, 'yyyy-MM-dd') },
-        update: onTaskUpdated(null),
-      });
-
-      const migratedTask = response.data?.migrateTaskToFuture;
-
-      // Merge the authoritative object in place, exactly like updateTaskStatus
-      // does (this once rebuilt a keyed-by-date object and threw on arrays).
-      if (migratedTask) {
-        commit(prev => mapTasksState(prev, task => (
-          sameTask(task, taskId) ? { ...task, ...migratedTask } : task
-        )));
-      }
-
-      return migratedTask;
-    } catch (error) {
-      handleApiError(error, 'Failed to migrate task');
-    } finally {
-      setLoading(LoadingState.IDLE);
-      endWrite();
-    }
-  }, [apolloClient, handleApiError, beginWrite, endWrite, commit]);
-
-  /**
-   * Add a step to an entry (gateway subtask API, kept). The step is appended
-   * to its parent's `subtasks` array, never added as a top-level row.
-   */
-  const addSubtask = useCallback(async (parentId, input) => {
-    setError(null);
-    beginWrite();
-    try {
-      const response = await apolloClient.mutate({
-        mutation: ADD_SUBTASK,
-        variables: {
-          parentId,
-          content: input?.content ?? '',
-          signifier: input?.signifier ?? '*',
-          priority: input?.priority ?? null,
-          tags: input?.tags ?? [],
-          dueDate: input?.dueDate ?? null,
-        },
-        update: onSubtaskAdded(parentId),
-      });
-
-      const subtask = response.data?.addSubtask;
-      if (!subtask) return undefined;
-
-      commit(prev => mapTasksState(prev, task => {
-        if (!sameTask(task, parentId)) return task;
-        const children = Array.isArray(task.subtasks) ? task.subtasks : [];
-        if (children.some(child => sameTask(child, subtask.id))) return task;
-        return { ...task, subtasks: [...children, subtask] };
-      }));
-
-      return subtask;
-    } catch (error) {
-      handleApiError(error, 'Failed to add subtask');
-      return undefined;
-    } finally {
-      endWrite();
-    }
-  }, [apolloClient, handleApiError, beginWrite, endWrite, commit]);
-
-  /**
-   * Reorder an entry's steps (optimistic; the pre-move order is restored on
-   * failure). `orderedSubtaskIds` must name every one of them exactly once.
-   */
-  const reorderSubtasks = useCallback(async (parentId, orderedSubtaskIds) => {
-    setError(null);
-    const snapshot = findTaskInState(tasksRef.current, parentId);
-    const previous = Array.isArray(snapshot?.subtasks) ? snapshot.subtasks : [];
-
-    const byId = new Map(previous.map(child => [String(child.id ?? child._id), child]));
-    const reordered = orderedSubtaskIds.map(id => byId.get(String(id))).filter(Boolean);
-    if (reordered.length === previous.length) {
-      commit(prev => mapTasksState(prev, task => (
-        sameTask(task, parentId) ? { ...task, subtasks: reordered } : task
-      )));
-    }
-
-    beginWrite();
-    try {
-      const response = await apolloClient.mutate({
-        mutation: REORDER_SUBTASKS,
-        variables: { parentId, orderedSubtaskIds },
-      });
-      return response.data?.reorderSubtasks;
-    } catch (error) {
-      commit(prev => mapTasksState(prev, task => (
-        sameTask(task, parentId) ? { ...task, subtasks: previous } : task
-      )));
-      handleApiError(error, 'Failed to reorder subtasks');
-      return undefined;
-    } finally {
-      endWrite();
-    }
-  }, [apolloClient, handleApiError, beginWrite, endWrite, commit]);
-
   const value = useMemo(() => ({
     // State
     tasks,
     loading,
     error,
-    currentView,
-    currentDate,
 
     // Error handling
     clearError,
@@ -994,16 +713,8 @@ const TaskProvider = ({ children }) => {
     createTask,
     updateTask,
     updateTaskStatus,
-    blockTask,
-    unblockTask,
     deleteTask,
-    migrateTask,
     skipEarlierOccurrences,
-
-    // Subtasks (removal is deleteTask — a step is an ordinary task)
-    addSubtask,
-    reorderSubtasks,
-    getTaskFromState,
 
     // Constants
     TaskError,
@@ -1012,20 +723,12 @@ const TaskProvider = ({ children }) => {
     tasks,
     loading,
     error,
-    currentView,
-    currentDate,
     fetchTasks,
     createTask,
     updateTask,
     updateTaskStatus,
-    blockTask,
-    unblockTask,
     deleteTask,
-    migrateTask,
     skipEarlierOccurrences,
-    addSubtask,
-    reorderSubtasks,
-    getTaskFromState,
     clearError
   ]);
 

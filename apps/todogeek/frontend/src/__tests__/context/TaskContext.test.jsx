@@ -3,19 +3,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, act } from '@testing-library/react';
 
 /**
- * Two state-patching defects found in the 2026-09-05 going-over. Both come
- * from the same fossil: this context once stored tasks as an object keyed by
- * date, and two callbacks still assumed that shape long after every log query
- * started returning a plain array.
+ * A state-patching defect found in the 2026-09-05 going-over, from a fossil:
+ * this context once stored tasks as an object keyed by date, and a callback
+ * still assumed that shape long after every log query started returning a
+ * plain array.
  *
- * 1. `migrateTask` ran `Object.entries(prev).forEach(([date, tasks]) =>
- *    tasks.filter(...))`. On an array, `Object.entries` yields `['0', task]`,
- *    so `tasks` was a task OBJECT and `.filter` threw — inside the try, after
- *    the mutation had already succeeded. Scheduling a task to a future date
- *    reported "Failed to migrate task" every single time, and the row never
- *    moved. (Had it not thrown it would have replaced the array with an
- *    object, which every consumer then has to defend against.)
- * 2. `updateTask` only looked at top-level rows, so editing a step from its
+ * `updateTask` only looked at top-level rows, so editing a step from its
  *    parent's expander left the old text on screen; and its object branch
  *    keyed the task by the *UTC* day of an instant `dueDate`, the same class
  *    BURN_REVIEW #8 fixed one file over.
@@ -74,47 +67,16 @@ function renderProvider() {
 }
 
 async function loadDaily() {
-  query.mockResolvedValue({ data: { dailyTasks: DAILY } });
+  query.mockResolvedValue({ data: { allTasks: DAILY } });
   renderProvider();
   await act(async () => {
-    await api.fetchTasks('daily', new Date('2026-09-05T12:00:00.000Z'));
+    await api.fetchTasks('year');
   });
   await screen.findByTestId('row-t1');
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-});
-
-describe('TaskContext.migrateTask', () => {
-  it('moves the task and reports no error (it used to throw on every call)', async () => {
-    await loadDaily();
-
-    mutate.mockResolvedValue({
-      data: {
-        migrateTaskToFuture: {
-          ...DAILY[0],
-          dueDate: '2026-09-12T00:00:00.000Z',
-          status: 'migrated_future',
-        },
-      },
-    });
-
-    let returned;
-    await act(async () => {
-      returned = await api.migrateTask('t1', new Date('2026-09-12T12:00:00.000Z'));
-    });
-
-    expect(returned?.dueDate).toBe('2026-09-12T00:00:00.000Z');
-    await waitFor(() => {
-      expect(screen.getByTestId('row-t1').textContent).toContain('2026-09-12T00:00:00.000Z');
-    });
-    // The failure this replaces: the mutation succeeded and the context still
-    // set an error, because the state patch threw after it.
-    expect(api.error).toBeNull();
-    // And the shape survives — an object here breaks every consumer.
-    expect(Array.isArray(api.tasks)).toBe(true);
-  });
 });
 
 describe('TaskContext.updateTask', () => {
