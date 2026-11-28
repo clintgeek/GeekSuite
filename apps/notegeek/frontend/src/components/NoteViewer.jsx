@@ -95,7 +95,11 @@ function NoteViewer() {
 
 
 
-    if (isLoadingSelected) {
+    // Only when there is nothing to show: `cache-and-network` keeps `loading`
+    // true while it re-checks a note it already has, and this used to flash
+    // "Loading note..." over the cached note on every open (as NotePage did,
+    // review 2026-11 3.1).
+    if (isLoadingSelected && !noteToView) {
         return (
             <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
                 <Typography color="text.secondary">Loading note...</Typography>
