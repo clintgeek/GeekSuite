@@ -8,7 +8,6 @@ import ThemeModeProvider from '../../theme/ThemeModeProvider';
 
 // Component Imports
 import TagSelector from '../../components/TagSelector';
-import NoteHeader from '../../components/NoteHeader';
 import Header from '../../components/Header';
 import NoteList from '../../components/NoteList';
 import SearchResults from '../../components/SearchResults';
@@ -38,12 +37,8 @@ const AllProviders = ({ children }) => (
 vi.mock('../../store/noteStore', () => {
     const store = {
         notes: [],
-        selectedNote: null,
         isLoadingList: false,
-        isLoadingSelected: false,
         fetchNotes: vi.fn(),
-        fetchNoteById: vi.fn(),
-        clearSelectedNote: vi.fn(),
         searchResults: [],
         isSearching: false,
         // SearchResults now clears results when the query is emptied — without
@@ -120,12 +115,6 @@ describe('Smoke Tests - Basic UI Components', () => {
     describe('TagSelector', () => {
         it('should render without crashing', () => {
             render(<TagSelector value={[]} onChange={vi.fn()} />, { wrapper: AllProviders });
-        });
-    });
-
-    describe('NoteHeader', () => {
-        it('should render without crashing', () => {
-            render(<NoteHeader onBurgerClick={vi.fn()} isMobile={false} opened={false} />, { wrapper: AllProviders });
         });
     });
 

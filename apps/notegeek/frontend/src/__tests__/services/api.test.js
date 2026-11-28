@@ -37,14 +37,8 @@ vi.mock('../../apolloClient', () => ({
 
 // Import after mocks
 import apiClient, {
-    loginApi,
-    registerApi,
-    logoutApi,
-    getMeApi,
     getNotesApi,
-    getNoteByIdApi,
     createNoteApi,
-    updateNoteApi,
     deleteNoteApi,
     getTagsApi,
     searchNotesApi,
@@ -53,13 +47,11 @@ import apiClient, {
 } from '../../services/api';
 import {
     GET_NOTES,
-    GET_NOTE_BY_ID,
     GET_TAGS,
     SEARCH_NOTES,
 } from '../../graphql/queries';
 import {
     CREATE_NOTE,
-    UPDATE_NOTE,
     DELETE_NOTE,
     RENAME_TAG,
     DELETE_TAG,
@@ -88,32 +80,6 @@ describe('API Service', () => {
     });
 
     // =========================================================================
-    // Auth endpoints (still REST via axios)
-    // =========================================================================
-    it('loginApi calls POST /auth/login', async () => {
-        const credentials = { email: 'test@test.com', password: 'password' };
-        apiClient.post.mockResolvedValueOnce({ data: { token: '123' } });
-        await loginApi(credentials);
-        expect(apiClient.post).toHaveBeenCalledWith('/auth/login', credentials);
-    });
-
-    it('registerApi calls POST /auth/register', async () => {
-        const userData = { email: 'test@test.com', password: 'password' };
-        await registerApi(userData);
-        expect(apiClient.post).toHaveBeenCalledWith('/auth/register', userData);
-    });
-
-    it('logoutApi calls POST /auth/logout', async () => {
-        await logoutApi();
-        expect(apiClient.post).toHaveBeenCalledWith('/auth/logout');
-    });
-
-    it('getMeApi calls GET /auth/me', async () => {
-        await getMeApi();
-        expect(apiClient.get).toHaveBeenCalledWith('/auth/me');
-    });
-
-    // =========================================================================
     // Notes endpoints (GraphQL)
     // =========================================================================
     it('getNotesApi calls apollo query with GET_NOTES and filters', async () => {
@@ -123,16 +89,6 @@ describe('API Service', () => {
         expect(mockApollo.query).toHaveBeenCalledWith({
             query: GET_NOTES,
             variables: filters,
-            fetchPolicy: 'network-only',
-        });
-    });
-
-    it('getNoteByIdApi calls apollo query with GET_NOTE_BY_ID', async () => {
-        mockApollo.query.mockResolvedValueOnce({ data: { note: { id: '123' } } });
-        await getNoteByIdApi('123');
-        expect(mockApollo.query).toHaveBeenCalledWith({
-            query: GET_NOTE_BY_ID,
-            variables: { id: '123' },
             fetchPolicy: 'network-only',
         });
     });
@@ -147,17 +103,6 @@ describe('API Service', () => {
         expect(mockApollo.mutate).toHaveBeenCalledWith({
             mutation: CREATE_NOTE,
             variables: note,
-            update: expect.any(Function),
-        });
-    });
-
-    it('updateNoteApi calls apollo mutate with UPDATE_NOTE', async () => {
-        const note = { title: 'Updated' };
-        mockApollo.mutate.mockResolvedValueOnce({ data: { updateNote: { id: '123' } } });
-        await updateNoteApi('123', note);
-        expect(mockApollo.mutate).toHaveBeenCalledWith({
-            mutation: UPDATE_NOTE,
-            variables: { id: '123', title: 'Updated' },
             update: expect.any(Function),
         });
     });

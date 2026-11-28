@@ -88,9 +88,7 @@ describe('onNotesArchived', () => {
 describe('the store behind Home and search (U8)', () => {
   vi.mock('../../services/api', () => ({
     getNotesApi: vi.fn(async () => ({ data: [{ id: 'a' }, { id: 'b' }] })),
-    getNoteByIdApi: vi.fn(),
     createNoteApi: vi.fn(),
-    updateNoteApi: vi.fn(),
     deleteNoteApi: vi.fn(),
     searchNotesApi: vi.fn(async () => ({ data: [{ _id: 'a' }, { _id: 'c' }] })),
   }));

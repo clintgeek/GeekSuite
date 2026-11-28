@@ -50,14 +50,12 @@ function useWritingFocus() {
  * and scroller — Related notes and Linked from (NoteFooter.jsx). A canvas
  * has nowhere to put it without shrinking the drawing, so it is ignored there.
  *
- * `actions` is still honoured as a phone-only footer for any caller that
- * wants one; the editor page no longer passes it (its controls live in the
- * head: Back, the save stamp and the ⋯ menu).
+ * The editor's controls live in the head (Back, the save stamp and the ⋯
+ * menu); there is no phone footer.
  */
 function NoteShell({
   header,
   children,
-  actions,
   toolbar,
   footer = null,
   variant = 'page',
@@ -118,7 +116,6 @@ function NoteShell({
         >
           {children}
         </Box>
-        {actions && <MobileFooter>{actions}</MobileFooter>}
       </Box>
     );
   }
@@ -200,25 +197,6 @@ function NoteShell({
           {footer}
         </Box>
       </Box>
-      {actions && <MobileFooter>{actions}</MobileFooter>}
-    </Box>
-  );
-}
-
-function MobileFooter({ children }) {
-  const theme = useTheme();
-  return (
-    <Box
-      data-mobile-actions
-      sx={{
-        flexShrink: 0,
-        display: { xs: 'block', md: 'none' },
-        bgcolor: surfaces(theme).paper,
-        borderTop: `1px solid ${theme.palette.divider}`,
-        pb: 'env(safe-area-inset-bottom)',
-      }}
-    >
-      {children}
     </Box>
   );
 }

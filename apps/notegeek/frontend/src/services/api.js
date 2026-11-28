@@ -2,11 +2,11 @@ import axios from 'axios';
 import { setupAxiosInterceptors } from '@geeksuite/auth';
 
 import { apolloClient } from '../apolloClient';
-import { SEARCH_NOTES, GET_NOTES, GET_NOTE_BY_ID, GET_TAGS } from '../graphql/queries';
-import { RENAME_TAG, DELETE_TAG, CREATE_NOTE, UPDATE_NOTE, DELETE_NOTE, RESTORE_NOTE } from '../graphql/mutations';
+import { SEARCH_NOTES, GET_NOTES, GET_TAGS } from '../graphql/queries';
+import { RENAME_TAG, DELETE_TAG, CREATE_NOTE, DELETE_NOTE, RESTORE_NOTE } from '../graphql/mutations';
 // Every mutation owns the cache consequences of its own write — see
 // graphql/cacheUpdates.js for what each of these owes and why.
-import { onNoteCreated, onNoteUpdated, onNoteDeleted, onNoteRestored, onTagsRewritten } from '../graphql/cacheUpdates';
+import { onNoteCreated, onNoteDeleted, onNoteRestored, onTagsRewritten } from '../graphql/cacheUpdates';
 
 // Define the base URL for the API
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
@@ -28,20 +28,10 @@ const apiClient = axios.create({
 // Add response interceptor for automatic 401 token refresh and requeueing
 setupAxiosInterceptors(apiClient);
 
-// Auth
-export const loginApi = (credentials) => apiClient.post('/auth/login', credentials);
-export const registerApi = (userData) => apiClient.post('/auth/register', userData);
-export const logoutApi = () => apiClient.post('/auth/logout');
-export const getMeApi = () => apiClient.get('/auth/me');
-
 // Notes
 export const getNotesApi = async (filters = {}) => {
     const { data } = await apolloClient.query({ query: GET_NOTES, variables: filters, fetchPolicy: 'network-only' });
     return { data: data.notes };
-};
-export const getNoteByIdApi = async (id) => {
-    const { data } = await apolloClient.query({ query: GET_NOTE_BY_ID, variables: { id }, fetchPolicy: 'network-only' });
-    return { data: data.note };
 };
 export const createNoteApi = async (noteData) => {
     const { data } = await apolloClient.mutate({
@@ -50,14 +40,6 @@ export const createNoteApi = async (noteData) => {
         update: onNoteCreated,
     });
     return { data: data.createNote };
-};
-export const updateNoteApi = async (id, noteData) => {
-    const { data } = await apolloClient.mutate({
-        mutation: UPDATE_NOTE,
-        variables: { id, ...noteData },
-        update: onNoteUpdated,
-    });
-    return { data: data.updateNote };
 };
 export const deleteNoteApi = async (id) => {
     const { data } = await apolloClient.mutate({

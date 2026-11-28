@@ -39,16 +39,6 @@ describe('NoteShell', () => {
         expect(screen.getByTestId('toolbar')).toBeInTheDocument();
     });
 
-    it('renders actions if provided', () => {
-        render(
-            <NoteShell actions={<div data-testid="actions">Actions</div>}>
-                <div>Content</div>
-            </NoteShell>,
-            { wrapper: ThemeWrapper }
-        );
-        expect(screen.getByTestId('actions')).toBeInTheDocument();
-    });
-
     it('applies hidden overflow to content when disableContentScroll is true', () => {
         const { container } = render(
             <NoteShell disableContentScroll={true}>

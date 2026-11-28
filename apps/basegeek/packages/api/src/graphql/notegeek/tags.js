@@ -18,16 +18,9 @@ import {
   escapeRegex,
   isUnder,
   swapPrefix,
-  subtreeRegex,
 } from '@geeksuite/tags';
 
 export { normalizeTag, normalizeTags, escapeRegex, swapPrefix };
-
-/**
- * A Mongo condition on the `tags` array: the tag itself OR anything beneath
- * it, for an already-normalized tag. `house` never matches `houseboat`.
- */
-export const subtreeCondition = (tag) => ({ $in: [subtreeRegex(tag)] });
 
 /** True when `tag` is `root` or sits beneath it. */
 export const isInSubtree = isUnder;

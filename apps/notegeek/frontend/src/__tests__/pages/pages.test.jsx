@@ -35,7 +35,6 @@ vi.mock('../../store/noteStore', () => {
         notes: [],
         createNote: vi.fn(),
         fetchNotes: vi.fn(),
-        clearSelectedNote: vi.fn(),
         isLoadingList: false,
         searchResults: [],
     };
