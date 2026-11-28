@@ -18,6 +18,7 @@ const KINDLE_READER_FALLBACK = "6818c2bddcf626909f6a93a1";
 const kindleReader = () => String(process.env.KINDLE_UI_USER_ID || "").trim() || KINDLE_READER_FALLBACK;
 import { escapeRegex, resolveInLibrary } from "../libraryPaths.js";
 import { sendMail } from "../services/emailService.js";
+import { KINDLE_SHELVES, kindleShelfMatch } from "../kindleShelves.js";
 import { normalizeDescription } from "../services/enrichment.js";
 import { dbConnected, kindlePin } from "../config.js";
 import {
@@ -141,20 +142,8 @@ router.get("/kindle", requireKindleAuth, async (req, res) => {
     const skip = (page - 1) * limit;
 
     const andConds = [];
-    if (shelf && shelf !== "all") {
-      if (shelf === "unread") {
-        andConds.push({
-          $or: [
-            { shelf: "unread" },
-            { shelf: { $exists: false } },
-            { shelf: null },
-            { shelf: "" },
-          ],
-        });
-      } else {
-        andConds.push({ shelf });
-      }
-    }
+    const shelfCond = kindleShelfMatch(shelf);
+    if (shelfCond) andConds.push(shelfCond);
     if (owned === "owned") {
       andConds.push({ owned: true });
     } else if (owned === "unowned") {
@@ -200,23 +189,13 @@ router.get("/kindle", requireKindleAuth, async (req, res) => {
     baseParams.set("dir", dir === -1 ? "desc" : "asc");
     if (q) baseParams.set("q", q);
 
-    const shelves = [
-      "all",
-      "unread",
-      "reading",
-      "read",
-      "want-to-read",
-      "abandoned",
-      "need-to-find",
-    ];
-
     const ownedOptions = [
       { id: "owned", label: "Owned" },
       { id: "unowned", label: "Unowned" },
       { id: "all", label: "All" },
     ];
 
-    const shelfOptionsHtml = shelves
+    const shelfOptionsHtml = KINDLE_SHELVES
       .map((s) => {
         const sel = s === shelf ? " selected" : "";
         return `<option value="${ escapeHtml(s) }"${ sel }>${ escapeHtml(s) }</option>`;
