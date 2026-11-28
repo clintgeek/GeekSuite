@@ -1,7 +1,8 @@
 /**
  * gamegeekWhatNext.test.js — "what should I play next?" (WHAT_NEXT_SPEC).
  *
- *   1. The candidate set is COMPUTED: owned, unplayed, this household only.
+ *   1. The candidate set is COMPUTED from the taste model: Playing first,
+ *      then Backlog/unshelved; owned, this household only. No hours anywhere.
  *      The model only ranks the shortlist; an invented id settles on the
  *      fallback.
  *   2. The switch is respected server-side: opt-in off → no model call.
@@ -90,7 +91,7 @@ async function plant() {
   const c1 = await mkGame({ title: 'Candidate One', description: 'never sent' });
   const c2 = await mkGame({ title: 'Candidate Two' });
   await Promise.all([mkVec(seed._id, vec(1, 0, 0)), mkVec(c1._id, vec(0.9, 0.1, 0)), mkVec(c2._id, vec(0.2, 0.9, 0))]);
-  await mkPlayer({ gameId: seed._id, favorite: true, rating: 5, hoursPlayed: 40 });
+  await mkPlayer({ gameId: seed._id, favorite: true, rating: 5 });
   return { seed, c1, c2 };
 }
 const sentPayload = () => JSON.parse(callAI.mock.calls[0][1].messages[1].content);
@@ -185,12 +186,13 @@ describe('gameWhatNext — what the model sees (X6)', () => {
     expect(sent.mood).toBe('short and chill');
     expect(sent.limit).toBe(5);
     expect(sent.seeds).toEqual([
-      { title: 'Loved Game', genres: [], rating: 5, hoursPlayed: 40, why: 'loved' },
+      { title: 'Loved Game', genres: [], rating: 5, why: 'loved' },
     ]);
+    expect(sent.avoid).toEqual([]);
     expect(sent.candidates).toHaveLength(2);
     expect(sent.candidates.map((c) => c.id)).toEqual(['c1', 'c2']); // short labels, never ObjectIds
     for (const c of sent.candidates) {
-      expect(Object.keys(c).sort()).toEqual(['because', 'genres', 'hoursToBeat', 'id', 'modes', 'tags', 'title', 'year']);
+      expect(Object.keys(c).sort()).toEqual(['because', 'genres', 'hoursToBeat', 'id', 'modes', 'playing', 'tags', 'title', 'year']);
     }
     // With a mood, the mood queue claims its top hit first (because null);
     // the seed-attributed pick follows.
@@ -208,7 +210,7 @@ describe('gameWhatNext — what the model sees (X6)', () => {
     const foreign = await mkGame({ title: 'Foreign Game', householdId: 'other-house' });
     await mkVec(foreign._id, vec(0.95, 0.05, 0), 'other-house');
     // Even a state row pointing at the foreign game must not seed it.
-    await mkPlayer({ gameId: foreign._id, favorite: true, rating: 5, hoursPlayed: 99 });
+    await mkPlayer({ gameId: foreign._id, favorite: true, rating: 5 });
     callAI.mockResolvedValue(JSON.stringify({ picks: [] }));
     await Q.gameWhatNext(null, { limit: 5 }, ctx(ALICE));
     const sent = sentPayload();
@@ -222,7 +224,7 @@ describe('gameWhatNext — what the model sees (X6)', () => {
     for (let i = 0; i < 5; i += 1) {
       seeds.push(await mkGame({ title: `The Elder Scrolls ${i}: A Rather Long Subtitle` }));
       await mkVec(seeds[i]._id, vec(1 - i * 0.1, i * 0.1, 0));
-      await mkPlayer({ gameId: seeds[i]._id, rating: 5, hoursPlayed: 30 + i });
+      await mkPlayer({ gameId: seeds[i]._id, rating: 5 });
     }
     for (let i = 0; i < 20; i += 1) {
       const g = await mkGame({
@@ -243,22 +245,133 @@ describe('gameWhatNext — what the model sees (X6)', () => {
 });
 
 describe('gameWhatNext — pre-vector fallback (W4)', () => {
-  test('no vectors at all → newest owned-unplayed, "recent additions" why', async () => {
+  test('no vectors at all → Playing first, then newest Backlog, each with its why', async () => {
     await setOptIn(true);
     const older = await mkGame({ title: 'Older Addition', createdAt: new Date('2026-01-01') });
     const newer = await mkGame({ title: 'Newer Addition', createdAt: new Date('2026-02-01') });
-    await mkGame({ title: 'Already Played', createdAt: new Date('2026-03-01') });
-    const played = await Game.findOne({ title: 'Already Played' }).lean();
-    await mkPlayer({ gameId: played._id, shelf: 'playing', hoursPlayed: 3 });
+    const ready = await mkGame({ title: 'Installed Game', createdAt: new Date('2025-01-01') });
+    const finished = await mkGame({ title: 'Finished Game', createdAt: new Date('2026-03-01') });
+    await mkPlayer({ gameId: ready._id, shelf: 'playing', hoursPlayed: 3 });
+    await mkPlayer({ gameId: finished._id, shelf: 'finished' });
     callAI.mockResolvedValue(JSON.stringify({ picks: [] }));
     const res = await Q.gameWhatNext(null, { limit: 5 }, ctx(ALICE));
     const sent = sentPayload();
-    expect(sent.candidates.map((c) => c.title)).toEqual(['Newer Addition', 'Older Addition']);
+    expect(sent.candidates.map((c) => c.title)).toEqual(['Installed Game', 'Newer Addition', 'Older Addition']);
+    expect(sent.candidates.map((c) => c.playing)).toEqual([true, false, false]);
     expect(sent.candidates[0].because).toBeNull();
     // And the deterministic fallback for the same set says why.
     await setOptIn(false);
     const off = await Q.gameWhatNext(null, { limit: 5 }, ctx(ALICE));
-    expect(off.picks[0]).toMatchObject({ gameId: String(newer._id), why: 'One of the most recent additions to your library.' });
-    expect(older).toBeDefined();
+    expect(off.picks.map((p) => p.gameId)).toEqual([String(ready._id), String(newer._id), String(older._id)]);
+    expect(off.picks[0].why).toBe('Installed and ready to play.');
+    expect(off.picks[1].why).toBe('One of the most recent additions to your library.');
+    expect(res).toBeDefined();
+  });
+});
+
+describe('gameWhatNext — the taste model (TASTE_MODEL.md)', () => {
+  test('a Playing game is a candidate, and Playing comes before Backlog', async () => {
+    await setOptIn(false);
+    const { c1, c2 } = await plant();
+    // Far from the seed — on similarity alone it would rank last.
+    const ready = await mkGame({ title: 'Installed Far Game' });
+    await mkVec(ready._id, vec(0, 0, 1));
+    await mkPlayer({ gameId: ready._id, shelf: 'playing', hoursPlayed: 12 });
+    const res = await Q.gameWhatNext(null, { limit: 5 }, ctx(ALICE));
+    expect(res.picks.map((p) => p.gameId)).toEqual([String(ready._id), String(c1._id), String(c2._id)]);
+  });
+
+  test('Playing never takes more than its share of the shortlist', async () => {
+    await setOptIn(true);
+    await plant();
+    for (let i = 0; i < library.PLAYING_SHORTLIST + 3; i += 1) {
+      const g = await mkGame({ title: `Installed ${i}` });
+      await mkVec(g._id, vec(0.95, 0.05, 0));
+      await mkPlayer({ gameId: g._id, shelf: 'playing' });
+    }
+    callAI.mockResolvedValue(JSON.stringify({ picks: [] }));
+    await Q.gameWhatNext(null, { limit: 5 }, ctx(ALICE));
+    const cands = sentPayload().candidates;
+    expect(cands.filter((c) => c.playing)).toHaveLength(library.PLAYING_SHORTLIST);
+    expect(cands.slice(0, library.PLAYING_SHORTLIST).every((c) => c.playing)).toBe(true);
+    expect(cands.map((c) => c.title)).toEqual(expect.arrayContaining(['Candidate One', 'Candidate Two']));
+  });
+
+  test('hours never seed and never exclude; lastPlayedAt never seeds', async () => {
+    await setOptIn(false);
+    const { c1, c2 } = await plant();
+    const grind = await mkGame({ title: 'Many Hours Unrated' });
+    const recent = await mkGame({ title: 'Recently Launched' });
+    const started = await mkGame({ title: 'Backlog With Hours' });
+    await Promise.all([mkVec(grind._id, vec(0, 1, 0)), mkVec(recent._id, vec(0, 0.9, 0.1)), mkVec(started._id, vec(0.8, 0.2, 0))]);
+    await mkPlayer({ gameId: grind._id, hoursPlayed: 200 });
+    await mkPlayer({ gameId: recent._id, lastPlayedAt: new Date() });
+    await mkPlayer({ gameId: started._id, shelf: 'backlog', hoursPlayed: 7 });
+    const res = await Q.gameWhatNext(null, { limit: 10 }, ctx(ALICE));
+    const ids = res.picks.map((p) => p.gameId);
+    // Neither hours nor a recent launch made a seed: both are still candidates,
+    // and every reason names the one loved game.
+    expect(ids).toEqual(expect.arrayContaining([String(grind._id), String(recent._id), String(started._id), String(c1._id), String(c2._id)]));
+    expect(res.picks.every((p) => p.why === 'Because you loved Loved Game.')).toBe(true);
+  });
+
+  test('On hold, Finished, Abandoned, Wishlist and 1–3★ games are never candidates', async () => {
+    await setOptIn(false);
+    const { c1, c2 } = await plant();
+    const out = [];
+    for (const [title, state] of [
+      ['On Hold Game', { shelf: 'on-hold' }],
+      ['Finished Game', { shelf: 'finished' }],
+      ['Abandoned Game', { shelf: 'abandoned' }],
+      ['Wishlist Game', { shelf: 'wishlist' }],
+      ['Three Star Backlog', { shelf: 'backlog', rating: 3 }],
+      ['One Star Playing', { shelf: 'playing', rating: 1 }],
+    ]) {
+      const g = await mkGame({ title });
+      await mkVec(g._id, vec(0.99, 0.01, 0));
+      await mkPlayer({ gameId: g._id, ...state });
+      out.push(String(g._id));
+    }
+    const res = await Q.gameWhatNext(null, { limit: 10 }, ctx(ALICE));
+    expect(res.picks.map((p) => p.gameId)).toEqual([String(c1._id), String(c2._id)]);
+    for (const id of out) expect(res.picks.map((p) => p.gameId)).not.toContain(id);
+  });
+
+  test('1–3★ games travel as "avoid", lowest first, with what the rating means', async () => {
+    await setOptIn(true);
+    await plant();
+    for (const [title, rating] of [['Okay Game', 3], ['Hated Game', 1], ['Meh Game', 2], ['Great Game', 4]]) {
+      const g = await mkGame({ title, genres: ['Puzzle'] });
+      await mkPlayer({ gameId: g._id, rating, shelf: 'finished' });
+    }
+    callAI.mockResolvedValue(JSON.stringify({ picks: [] }));
+    await Q.gameWhatNext(null, { limit: 5 }, ctx(ALICE));
+    const { avoid } = sentPayload();
+    expect(avoid.map((a) => [a.title, a.rating])).toEqual([['Hated Game', 1], ['Meh Game', 2], ['Okay Game', 3]]);
+    expect(avoid[0]).toEqual({ title: 'Hated Game', genres: ['Puzzle'], rating: 1, meaning: library.LOW_RATING_MEANING[1] });
+    expect(avoid[1].meaning).toMatch(/hook/);
+    expect(avoid[2].meaning).toMatch(/not their type/);
+  });
+
+  test('pickGameSeeds: favourite or 4–5★ only — hours and lastPlayedAt are not read', () => {
+    const ids = Array.from({ length: 4 }, () => String(new mongoose.Types.ObjectId()));
+    const rows = [
+      { gameId: ids[0], hoursPlayed: 500, lastPlayedAt: new Date() },
+      { gameId: ids[1], rating: 4 },
+      { gameId: ids[2], favorite: true },
+      { gameId: ids[3], rating: 3, hoursPlayed: 90 },
+    ];
+    const seeds = library.pickGameSeeds(rows, new Set(ids));
+    expect(seeds.map((s) => s.id)).toEqual([ids[2], ids[1]]);
+  });
+
+  test('no part of the prompt or payload mentions hours played', async () => {
+    expect(library.GAME_WHAT_NEXT_SYSTEM_PROMPT).not.toMatch(/hours they gave|many hours|played lately|hoursPlayed/);
+    expect(library.GAME_WHAT_NEXT_SYSTEM_PROMPT).toContain('"playing": true');
+    await setOptIn(true);
+    await plant();
+    callAI.mockResolvedValue(JSON.stringify({ picks: [] }));
+    await Q.gameWhatNext(null, { limit: 5 }, ctx(ALICE));
+    expect(callAI.mock.calls[0][1].messages[1].content).not.toContain('hoursPlayed');
   });
 });

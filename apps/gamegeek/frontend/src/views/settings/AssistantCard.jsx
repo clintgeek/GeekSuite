@@ -2,8 +2,9 @@
  * The "Play assistant" switch (DOCS/WHAT_NEXT_SPEC.md, X9).
  *
  * `appPreferences.gamegeek.playAssistant`, default off. On, the library gets
- * a "What should I play?" strip: the gateway shortlists owned unplayed
- * games from the local vectors and lets a model rank them once per ask —
+ * a "What should I play?" strip: the gateway shortlists the caller's Playing
+ * games, then owned unplayed ones, from the local vectors and lets a model
+ * rank them once per ask —
  * it is a suggestion, never a write. Optimistic like BookGeek's switch: a
  * failed save puts it straight back.
  */
@@ -44,7 +45,7 @@ export default function AssistantCard() {
     <SettingsCard
       id="play-assistant"
       title="Play assistant"
-      description="Adds a “What should I play?” strip above the library — owned, unplayed games picked by AI from your own favourites and recent plays. Off by default."
+      description="Adds a “What should I play?” strip above the library — installed games first, then unplayed ones, picked by AI from your own favourites and top ratings. Off by default."
     >
       <FormControlLabel
         control={<Switch checked={on} onChange={handleToggle} disabled={saving || !loaded} />}

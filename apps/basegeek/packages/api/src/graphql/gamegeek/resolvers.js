@@ -579,10 +579,10 @@ export const resolvers = {
     },
 
     // "Owned, haven't played, might enjoy" (D21). Seeds: the caller's
-    // GamePlayer rows that are favorite, rated ≥4, or the top 10 by
-    // hoursPlayed (≥5 h) — or likeIds, household-checked, when given.
-    // Candidates: owned household games the caller has no row for, or a
-    // zero-hour row on no shelf / the backlog shelf.
+    // GamePlayer rows that are favorite or rated ≥4 — or likeIds,
+    // household-checked, when given. Candidates: owned household games the
+    // caller has no row for, or a row on no shelf / the backlog shelf
+    // (`library.unplayedGameIds`). Hours are not a signal (TASTE_MODEL.md).
     gamesLike: async (_, rawArgs, { user } = {}) => {
       const userId = requireUser(user);
       const householdId = resolveHouseholdId(user);
@@ -602,12 +602,8 @@ export const resolvers = {
           { userId, householdId, $or: [{ favorite: true }, { rating: { $gte: 4 } }] },
           { gameId: 1, favorite: 1, rating: 1 },
         ).lean();
-        const mostPlayed = await GamePlayer.find(
-          { userId, householdId, hoursPlayed: { $gte: 5 } },
-          { gameId: 1, favorite: 1, rating: 1 },
-        ).sort({ hoursPlayed: -1 }).limit(10).lean();
         const byGame = new Map();
-        for (const row of [...loved, ...mostPlayed]) {
+        for (const row of loved) {
           const id = String(row.gameId);
           const weight = row.favorite || row.rating === 5 ? 2 : 1;
           const prev = byGame.get(id);

@@ -462,11 +462,14 @@ export const typeDefs = gql`
     gamesLike(likeIds: [ID!], q: String, limit: Int): GamesLikeResult!
     # The caller's whole owned library, compact, in one call.
     gameLibraryOverview(limit: Int): GameLibraryOverview!
-    # "What should I play?" — owned unplayed games ranked from five taste
-    # seeds by the local vectors, then by one model call (or the
-    # deterministic fallback). Opt-in: appPreferences.gamegeek.playAssistant.
+    # "What should I play?" — the caller's Playing games first, then owned
+    # Backlog / unshelved ones (apps/gamegeek/DOCS/TASTE_MODEL.md), ranked from
+    # up to five loved seeds by the local vectors, then by one model call (or
+    # the deterministic fallback). No hours. Opt-in: appPreferences.gamegeek.playAssistant.
     gameWhatNext(mood: String, limit: Int): GameWhatNextResult!
     # sort: title | dateAdded | releaseDate | rating | lastPlayed | hoursPlayed | timeToBeat | random
+    # (hoursPlayed is deprecated since 2026-11-16 — no current bundle offers it,
+    # kept for older tabs — removable after 2026-11-30)
     # (rating/lastPlayed/hoursPlayed are the CALLER's values; timeToBeat is main,
     # nulls last; random is ordered by seed, stable across pages). sortDir: asc | desc.
     # shelf: a shelf id, or "unshelved". owned: "true" | "false" | omitted.

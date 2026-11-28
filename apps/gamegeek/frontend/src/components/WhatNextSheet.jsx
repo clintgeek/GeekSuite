@@ -7,9 +7,10 @@
  * (bottom sheet on a phone, dialog on desktop) as compact rows: cover,
  * title, meta line and the whole `why`.
  *
- * The gateway computes the candidate set (owned, unplayed) and the model only
- * ranks it and writes the one-line reason, so a row here can be a bad
- * suggestion but never a game already played. Off by default: the caller
+ * The gateway computes the candidate set (apps/gamegeek/DOCS/TASTE_MODEL.md:
+ * the caller's Playing games first, then Backlog / unshelved) and the model
+ * only ranks it and writes the one-line reason, so a row here can be a bad
+ * suggestion but never a Finished, On hold or Abandoned game. Off by default: the caller
  * renders nothing unless the "Play assistant" switch in Settings is on.
  */
 import React, { useEffect, useState } from 'react';
@@ -133,7 +134,7 @@ export default function WhatNextSheet({
         </Box>
       ) : !error ? (
         <Typography sx={{ fontSize: '0.875rem', color: 'text.secondary', py: 2 }}>
-          Nothing to suggest right now — no unplayed games in the library.
+          Nothing to suggest right now — no installed or unplayed games in the library.
         </Typography>
       ) : null}
     </GeekSheet>

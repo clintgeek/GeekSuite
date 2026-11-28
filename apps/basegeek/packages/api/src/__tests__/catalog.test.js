@@ -325,7 +325,7 @@ describe('like (D21/D22)', () => {
     expect(res.reason).toBeNull();
     expect(titles).toContain('unplayed space game');
     expect(titles).not.toContain('loved space game'); // a seed, never a candidate
-    expect(titles).not.toContain('played space game'); // hoursPlayed > 0
+    expect(titles).not.toContain('played space game'); // on Playing: not "unplayed"
     const hit = res.items.find((i) => i.game.title === 'unplayed space game');
     expect(hit.closestTo.title).toBe('loved space game');
     // Meaning ranking: the spacey candidate outranks the soup one.
@@ -342,6 +342,19 @@ describe('like (D21/D22)', () => {
     await runCatalogScanOnce();
     const res = await gameResolvers.Query.gamesLike(null, {}, ctx(ALICE));
     expect(res.items.map((i) => i.game.title)).toContain('backlog space game');
+  });
+
+  test('hours alone never make a seed, and never take a game out of the candidates', async () => {
+    await mkGame({ title: 'many hours space game', description: 'space galaxy' });
+    const started = await mkGame({ title: 'started space game', description: 'space starship' });
+    const grind = await Game.findOne({ title: 'many hours space game' }).lean();
+    await mkPlayer({ gameId: grind._id, hoursPlayed: 80 });
+    await mkPlayer({ gameId: started._id, shelf: 'backlog', hoursPlayed: 4 });
+    await runCatalogScanOnce();
+    const res = await gameResolvers.Query.gamesLike(null, {}, ctx(ALICE));
+    expect(res).toMatchObject({ reason: 'no_seeds', items: [] });
+    const liked = await gameResolvers.Query.gamesLike(null, { likeIds: [String(grind._id)] }, ctx(ALICE));
+    expect(liked.items.map((i) => i.game.title)).toContain('started space game');
   });
 
   test('no seeds and no q → reason no_seeds', async () => {
@@ -532,40 +545,26 @@ describe('catalogSearch calibration', () => {
   });
 });
 
-describe('pickGameSeeds (X1)', () => {
+describe('pickGameSeeds (X1, as amended by TASTE_MODEL.md)', () => {
   const ids = (n) => Array.from({ length: n }, () => String(new mongoose.Types.ObjectId()));
   const row = (gameId, over = {}) => ({ gameId, favorite: false, rating: null, hoursPlayed: 0, lastPlayedAt: null, ...over });
 
-  test('3 loved (favorite → rating → hours) + 2 recent; only vector ids count', () => {
+  test('up to 5 loved (favorite → rating); hours and lastPlayedAt never seed; only vector ids count', () => {
     const [a, b, c, d, e, f, g] = ids(7);
     const vecIds = new Set([a, b, c, d, e, f]); // g has NO vector
     const rows = [
       row(d, { rating: 5 }),
       row(a, { favorite: true }),
       row(b, { rating: 4 }),
-      row(c, { hoursPlayed: 9 }),
+      row(c, { hoursPlayed: 9 }),                // hours are not a signal
       row(g, { favorite: true, rating: 5 }),     // best of all, but unindexed — must not take a slot
       row(e, { lastPlayedAt: new Date('2026-09-01') }),
-      row(f, { lastPlayedAt: new Date('2026-09-02') }),
+      row(f, { lastPlayedAt: new Date('2026-09-02'), rating: 4.5 }),
     ];
     const seeds = gameLibrary.pickGameSeeds(rows, vecIds);
-    expect(seeds.map((s) => s.id)).toEqual([a, d, b, f, e]);
-    expect(seeds.map((s) => s.why)).toEqual(['loved', 'loved', 'loved', 'recent', 'recent']);
+    expect(seeds.map((s) => s.id)).toEqual([a, d, f, b]);
+    expect(seeds.every((s) => s.why === 'loved')).toBe(true);
     expect(seeds.map((s) => s.id)).not.toContain(g);
-  });
-
-  test('a short pool is topped up from the other to five', () => {
-    const [a, b, c, d] = ids(4);
-    const vecIds = new Set([a, b, c, d]);
-    const rows = [
-      row(a, { favorite: true }),
-      row(b, { lastPlayedAt: new Date('2026-09-03') }),   // only recent
-      row(c, { rating: 5 }),
-      row(d, { hoursPlayed: 20, lastPlayedAt: new Date('2026-09-01') }),
-    ];
-    const seeds = gameLibrary.pickGameSeeds(rows, vecIds);
-    expect(seeds).toHaveLength(4);
-    expect(seeds.filter((s) => s.why === 'loved')).toHaveLength(3);
   });
 });
 
