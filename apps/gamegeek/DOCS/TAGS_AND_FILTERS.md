@@ -139,6 +139,10 @@ extend type Query {
   household-scoped like everything else.
 - **Played buckets** use the caller's `GamePlayer`: never = no hours and no lastPlayed;
   played = hours > 0 or lastPlayed; recent = lastPlayed within 30 days.
+  *(2026-11-28: hours are not a signal — `TASTE_MODEL.md` — and the import no longer
+  writes them, so for rows created since, only `lastPlayedAt` moves a game out of
+  "never"; older rows still count their stored hours. The section is left as is for the
+  UI/UX pass to decide.)*
 - **Sorts** add `timeToBeat` (main, nulls last) and `random` (seeded per session and
   stable while paginating: the client sends `seed`; add `seed: Int` to `games`). Every
   sort gets an order-asserting test, as today.

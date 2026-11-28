@@ -34,9 +34,12 @@ playtime, 44 titles owned on two stores.
 
 `POST /api/import/playnite` on the gamegeek backend. It needs auth and CSRF like every
 other write. The body is either multipart field `file` (≤ 20 MB) or `application/json`
-holding the export object. Flags come as query params or multipart fields:
+holding the export object. One flag, as a query param or multipart field:
 - `dryRun`: default **true**
-- `includeHidden`: default **false**
+
+There is no `includeHidden` (removed 2026-11-28): games hidden in Playnite are never
+imported, by either front door (§Hidden, removed, deleted, invalid). An old tab that still
+sends the field is ignored.
 
 Response (dry run and commit have the same shape; commit adds `committed: true`):
 
@@ -52,7 +55,7 @@ Response (dry run and commit have the same shape; commit adds `committed: true`)
   "samples": {
     "create":   [{ "title": "…", "storefront": "epic" }],
     "addCopy":  [{ "title": "…", "storefront": "gog" }],
-    "update":   [{ "title": "…", "hoursBefore": 1.2, "hoursAfter": 3.4 }],
+    "update":   [{ "title": "…" }],
     "notInFile":[{ "title": "…" }],
     "removedHidden":  [{ "title": "…" }],
     "movedToPlaying": [{ "title": "…", "shelfBefore": "backlog" }],
@@ -62,8 +65,8 @@ Response (dry run and commit have the same shape; commit adds `committed: true`)
 }
 ```
 
-Each sample list is capped at 20. The app no longer shows `hoursBefore`/`hoursAfter`
-(S-D2, 2026-11-16: no hours in the UI). `movedToPlaying` and `movedToBacklog` are per-user
+Each sample list is capped at 20. `update` samples carried `hoursBefore`/`hoursAfter` until
+2026-11-28; they went with the rest of the import's hours (§Per-user state). `movedToPlaying` and `movedToBacklog` are per-user
 outcomes (§Installed → Playing) and `gamesRemoved` counts games, so all three are outside the
 entry-bucket sum (§Hidden, removed, deleted, invalid), and a row the import creates is never
 counted as "moved". Errors are `{message, code}`: 400 `PLAYNITE_BAD_FILE` for
@@ -85,7 +88,8 @@ unparseable JSON or an unknown `schemaVersion`, 413 when the body is too large.
 | `categories` + `tags` | `tags` (deduped, capped) |
 | `releaseDate` `Y-M-D` | `releaseDate` at UTC midnight; unparseable → null |
 | `steamAppId` when confidence `exact` | `externalIds.steamAppId` |
-| `playniteId`, `providerGameId`, `sourceName`, `playtimeSeconds`, `lastActivity`, `hidden`, `isInstalled` | `copy.playnite.*` (`isInstalled` missing → `false`) |
+| `playniteId`, `providerGameId`, `sourceName`, `lastActivity`, `hidden`, `isInstalled` | `copy.playnite.*` (`isInstalled` missing → `false`) |
+| `playtimeSeconds` | **not written** since 2026-11-28 (read and validated, then ignored; a new copy gets the schema default 0). A copy imported before keeps the number it has. |
 | *(derived)* | `copy.playnite.installedChangedAt`: the import time at which `isInstalled` last flipped (either way); `null` until it first does. Filling a copy imported before the field existed (unknown → a value) is not a flip. |
 
 ## Matching (one Game, many copies)
@@ -105,13 +109,17 @@ Re-importing the same file is a no-op: 0 create, 0 addCopy, everything `unchange
 
 - **On first creation of the row:**
   - shelf: `playing` if any of the game's Playnite copies is installed (Playing means
-    "installed on the laptop, ready to go" — `TASTE_MODEL.md`); otherwise `backlog` if the
-    summed playtime is 0; otherwise `on-hold`. Recent `lastActivity` no longer means
-    playing (changed 2026-09-25).
+    "installed on the laptop, ready to go" — `TASTE_MODEL.md`); otherwise `backlog`.
+    **Changed 2026-11-28:** until then a game with playtime and no install went to
+    `on-hold`, which made playtime a signal the taste model says it is not. Recent
+    `lastActivity` no longer means playing (changed 2026-09-25).
   - `favorite` from Playnite
-- **Hours:** the sum of the game's Playnite copies' `playtimeSeconds` / 3600, rounded to
-  0.1, with `hoursSource: 'playnite'`. It overwrites only when the current source is
-  `playnite` or `steam`, or hours are 0. **Hours a person typed are never overwritten.**
+- **Hours: none** (changed 2026-11-28, following `TASTE_MODEL.md` "Hours are not a signal").
+  The import no longer sums playtime into `hoursPlayed`, no longer writes `hoursPlayed` /
+  `hoursSource` on a new or an existing row, and a difference in playtime alone is not an
+  **update** (it is `unchanged` and causes no write). Until then the preview's "Updated"
+  count was mostly playtime changes (178 of them in Chef's library). Hours already stored
+  are left as they are.
 - `lastPlayedAt` = the later of the existing value and the newest `lastActivity`.
 - After creation, an import **never changes favorite**, and changes the shelf only as
   §Installed → Playing below says. Hours and ratings are never touched by that rule.
@@ -176,9 +184,10 @@ Never overwrite the title or any field someone edited.
   game's last copy — the game is deleted with every household member's `GamePlayer` row.
   The delete is guarded in its filter (no copy outside the hidden set), so a Switch copy
   added since the plan was read keeps the game. Counted as `removedHidden` (entries) and
-  `gamesRemoved` (games). Unhidden later, it comes back like any new entry.
-  `includeHidden` (manual upload only) turns all of this off: hidden entries are then
-  created, and existing hidden copies kept and updated.
+  `gamesRemoved` (games). Unhidden later, it comes back like any new entry. There is no
+  override: the manual upload's "Include N games hidden in Playnite" switch
+  (`includeHidden`) was removed 2026-11-28; the preview now only says how many hidden games
+  are left out.
 - **Deleted in GameGeek** (Chef, 2026-10-09: "remember the delete"). The gateway's
   `deleteGame`, and `updateGame` dropping a Playnite copy, write a `PlayniteTombstone`
   (`gamegeek.playnitetombstones`, `@geeksuite/schemas/gamegeek/playniteTombstone`) per
@@ -252,9 +261,8 @@ files in the Nextcloud UI otherwise). The compose mount brings the parent in rea
   - `generatedAtUtc` no newer than the profile's `playnite.lastGeneratedAtUtc` →
     `skipped-older` — an older export never overwrites a newer one.
   - Otherwise the import runs — **exactly** this endpoint's commit path
-    (`playnite/runCommit.js`, shared with the upload route), always with
-    `includeHidden: false` (hidden games are never imported by the auto path; there is no
-    setting for it) — and the row becomes `imported`, with the plan's `counts`.
+    (`playnite/runCommit.js`, shared with the upload route; hidden games are never
+    imported) — and the row becomes `imported`, with the plan's `counts`.
   - A parse or commit failure is ledgered `failed` with the error message, and is not
     retried until the file's `sha256` changes (retrying identical bytes reproduces the
     identical failure).

@@ -55,6 +55,16 @@ of scope (*"we can forget notes for now"*).
 | X10 | UI: GameGeek gets a "What should I play?" panel modelled on BookGeek's `WhatNextShelf` + `useWhatNext`; both panels get the optional mood box and show `AI-picked` / fallback provenance as BookGeek does now. |
 | X11 | `games_like`/`books_like` (`recommendCatalog`) switch to the X3 round-robin too, so there is one shortlist implementation. |
 
+> **2026-11-28 — games: `apps/gamegeek/DOCS/TASTE_MODEL.md` governs.** X1, X5 and X6 predate
+> the no-hours decision (2026-11-16) and contradicted the taste model. The gateway now
+> follows TASTE_MODEL.md §Consequences item 4: seeds are favourites and 4–5★ only (no hours,
+> no `lastPlayedAt`, so no "recent" seeds); candidates are the caller's Playing games
+> first (at most 10 of the 20 shortlist slots), then Backlog/unshelved, never On hold,
+> Finished, Abandoned or a 1–3★ game; the payload drops `hoursPlayed`, adds `playing` per
+> candidate and an `avoid` list of 1–3★ games with their meaning. `gamesLike` lost its
+> hours seeds and its zero-hours candidate rule the same day. The rows above are kept as
+> the history of what was decided on 10-02.
+
 ## 5. Chef's part (configuration, not code)
 
 In aiGeek → App Routing → `gamegeek` (and `bookgeek`): `allowPaid` + `paidFirst` with a

@@ -42,7 +42,7 @@ labels did not change.
   a replay is welcome".
 - **Unrated** is unknown, never neutral.
 
-## Consequences for the app (item 2 is built; the rest is proposed)
+## Consequences for the app (all four are built)
 
 1. The shelf picker and the star rating show these definitions, so entering data stays
    consistent with this model.
@@ -54,3 +54,20 @@ labels did not change.
    and no Log session action or Sessions section. The gateway keeps `hoursPlayed`,
    `hoursSource`, `sessions`, `logGameSession` and `deleteGameSession` (marked
    `@deprecated`) for tabs running an older bundle; stored hours and sessions are untouched.
+   Since 2026-11-28 the Playnite import writes no hours either and no longer picks a new
+   game's shelf by playtime (`PLAYNITE_IMPORT.md` §Per-user state).
+4. **"What should I play?" follows this model** (built 2026-11-28, gateway
+   `graphql/gamegeek/library.js`; it was specified on 2026-10-02, before the no-hours
+   decision, and used hours until then):
+   - Candidates are the caller's **Playing** games first, then **Backlog** or unshelved
+     owned games. Playing takes at most half the 20-game shortlist, so a mood no installed
+     game fits still has Backlog to draw from; the model is told to prefer Playing, and
+     that a mood outranks it. Finished, On hold, Abandoned, Wishlist and custom shelves are
+     never candidates, nor is any game the caller rated 1–3★.
+   - Seeds ("what they like") are favourites and 4–5★ games, favourite first, up to five.
+   - 1–3★ games go to the model as **avoid**, each with what its rating means above (3★:
+     steer away from the type, not the craft; 2★: hooks without satisfying; 1★: avoid its
+     type and neighbours). The deterministic fallback does not use them.
+   - No hours anywhere, and no `lastPlayedAt` either: it comes from Playnite's activity
+     tracking, which is off, so the old "2 recent seeds" are gone and all five seeds are
+     loved ones.
