@@ -85,6 +85,31 @@ test('a date with no time is date-only, not an instant', () => {
   assert.notEqual(input.hasDueTime, true);
 });
 
+test('a repeat typed without a time is date-only, anchored on its day (no phantom 9am)', () => {
+  // Undated: today, date-only; DTSTART at today's UTC midnight, from `today`, not the real clock.
+  const plain = toCreateInput(parseTaskInput('water plants (daily)', { now: NOW }), { today: NOW, explicit: true, timeZone: 'America/Chicago' }).input;
+  assert.equal(plain.dueDate, '2026-11-16');
+  assert.equal(plain.hasDueTime, false);
+  assert.equal(plain.recurrenceRule, 'DTSTART:20261116T000000Z\nRRULE:FREQ=DAILY');
+  // Dated, still no time.
+  const dated = toCreateInput(parseTaskInput('bins /friday (weekly)', { now: NOW }), { today: NOW, explicit: true }).input;
+  assert.equal(dated.dueDate, '2026-11-20');
+  assert.equal(dated.hasDueTime, false);
+  assert.equal(dated.recurrenceRule, 'DTSTART:20261120T000000Z\nRRULE:FREQ=WEEKLY');
+  // Without `explicit` (NoteGeek) the value alone says date-only to the gateway's midnight rule.
+  const noteGeek = toCreateInput(parseTaskInput('water plants (daily)', { now: NOW }), { today: NOW }).input;
+  assert.equal(noteGeek.dueDate, '2026-11-16');
+  assert.equal('hasDueTime' in noteGeek, false);
+});
+
+test('a repeat typed WITH a time keeps that instant as its anchor', () => {
+  const { input } = toCreateInput(parseTaskInput('take meds /tomorrow 9pm (daily)', { now: NOW }), { today: NOW, explicit: true, timeZone: 'America/Chicago' });
+  assert.equal(input.hasDueTime, true);
+  assert.equal(new Date(input.dueDate).toISOString(), '2026-11-18T03:00:00.000Z');
+  assert.equal(input.recurrenceRule, 'DTSTART:20261118T030000Z\nRRULE:FREQ=DAILY');
+  assert.equal(input.timeZone, 'America/Chicago');
+});
+
 test('avoidUtcMidnight leaves every other instant alone', () => {
   const t = new Date('2026-11-17T15:30:00Z');
   assert.equal(avoidUtcMidnight(t).toISOString(), t.toISOString());

@@ -36,6 +36,12 @@ describe('the form model', () => {
     expect(changedFields(t, { ...initialForm(t), date: '' })).toEqual({ dueDate: null });
     expect(changedFields(t, initialForm(t))).toEqual({});
   });
+  it('re-anchors a date-only repeat on its day, not at a phantom 9am', () => {
+    const t = task({ id: 'virtual_m1_1790000000000', recurrenceRule: 'DTSTART:20260929T000000Z\nRRULE:FREQ=DAILY', hasDueTime: false });
+    expect(changedFields(t, { ...initialForm(t), repeat: 'weekly' })).toEqual({
+      recurrenceRule: 'DTSTART:20260929T000000Z\nRRULE:FREQ=WEEKLY',
+    });
+  });
   it('reads tags however they are typed', () => {
     // The suite tag standard: case folds, punctuation is dropped, / nests.
     expect(parseTagText('#work fd, #Work #bad!tag #GeekSuite #Home/Garage')).toEqual(['work', 'fd', 'badtag', 'geek-suite', 'home/garage']);

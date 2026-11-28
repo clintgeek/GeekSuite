@@ -13,9 +13,10 @@
  * - **A date without a time → date-only** (`yyyy-MM-dd`, stored as UTC
  *   midnight), for the same reason. A typed time (`/friday 2pm`,
  *   `tomorrow 2pm`) is sent as the instant.
- * - **Repeating entries are left exactly as before** — the RRULE's DTSTART is
- *   anchored on the parsed 09:00 instant, and the first occurrence has to
- *   agree with it. Repeats are Phase 2.
+ * - **Repeating entries follow the same rule** (2026-11-28): a repeat typed
+ *   with a time is anchored on that instant; one typed without a time is
+ *   date-only, its RRULE's DTSTART on the day's UTC midnight, so it no
+ *   longer shows a phantom "9am" or qualifies for a 9am push.
  * - **`~blocked` is a `#blocked` tag.** The parked state has no screen any
  *   more (SIMPLE_PLAN "Out of the UI"), so the token still parses but files
  *   the entry as an ordinary task tagged `blocked`, with any reason kept in

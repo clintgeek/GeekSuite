@@ -7,7 +7,9 @@
  *
  * - **No date → today, date-only.** A date without a time is date-only
  *   (`yyyy-MM-dd`); a typed time is sent as the instant.
- * - **Repeating entries** anchor their RRULE on the parsed 09:00 instant.
+ * - **Repeating entries** anchor their RRULE on the typed instant when a
+ *   time was typed; without one they are date-only too, anchored on the
+ *   day's UTC midnight (2026-11-28; they used to carry a phantom 09:00).
  * - A timed value is never exactly UTC midnight (`avoidUtcMidnight`), and
  *   with `{ explicit: true }` the input also says `hasDueTime` (contract C2)
  *   and, for a repeat, the browser's `timeZone`.
@@ -63,16 +65,30 @@ export function toCreateInput(parsed, { today = new Date(), explicit = false, ti
   let dueDate;
   let hasDueTime;
   let recurrenceRule = parsed.recurrenceRule || null;
-  if (recurrenceRule) {
-    // Repeats keep the 09:00 anchor (the RRULE's DTSTART), which every
-    // reader has always treated as a time.
-    const anchor = parsed.dueDate ? new Date(parsed.dueDate) : new Date(today);
-    if (!parsed.dueDate) anchor.setHours(9, 0, 0, 0);
+  if (recurrenceRule && parsed.dueDate && parsed.hasTime) {
+    // A timed repeat ("take meds (daily) 9pm"): the typed instant is the
+    // RRULE's DTSTART, and every occurrence is at that clock time.
+    const anchor = new Date(parsed.dueDate);
     dueDate = avoidUtcMidnight(anchor);
     hasDueTime = true;
     if (dueDate.getTime() !== anchor.getTime()) {
       recurrenceRule = buildRecurrenceRule(frequencyFromRecurrenceRule(recurrenceRule), dueDate) || recurrenceRule;
     }
+  } else if (recurrenceRule) {
+    // A repeat typed WITHOUT a time ("water plants (daily)") is date-only,
+    // like any other untimed task (2026-11-28). It used to be anchored at
+    // 09:00 local and sent as a timed instant, so it showed "9am", went red
+    // after nine and was eligible for a 9am push nobody asked for.
+    //
+    // The DTSTART is the day's UTC midnight — the date-only convention every
+    // reader shares (the gateway's midnight rule, TodoGeek's dueDayKey) — so
+    // each occurrence the gateway expands is itself a date-only instant on
+    // the right calendar day, even for a caller that does not send the
+    // explicit flag (NoteGeek). The parser's own 09:00 anchor is replaced.
+    const day = localDateString(parsed.dueDate ? new Date(parsed.dueDate) : today);
+    dueDate = day;
+    hasDueTime = false;
+    recurrenceRule = buildRecurrenceRule(frequencyFromRecurrenceRule(recurrenceRule), new Date(`${day}T00:00:00.000Z`)) || recurrenceRule;
   } else if (parsed.dueDate) {
     hasDueTime = Boolean(parsed.hasTime);
     dueDate = hasDueTime ? avoidUtcMidnight(parsed.dueDate) : localDateString(parsed.dueDate);

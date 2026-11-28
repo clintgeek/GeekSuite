@@ -218,20 +218,17 @@ test('the createTask input for a plain line, a dated line and a repeat, spelled 
   assert.deepEqual(vars('@ dentist /2026-11-20 (private)'), {
     content: 'dentist', signifier: '@', dueDate: '2026-11-20', hasDueTime: false, private: true, clientId: 'cid',
   })
-  // A repeat: anchored at its day's 09:00, timed, and the browser's zone
-  // rides along (TodoGeek's createTask adds localTimeZone() for a repeat the
-  // same way). Dated, because the grammar anchors an undated repeat's RRULE
-  // on the real clock, not on the `now` a test passes.
-  const nine = new Date(2026, 10, 19, 9, 0, 0, 0)
-  const start = nine.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
+  // A repeat typed without a time: date-only like any other untimed line,
+  // its RRULE anchored on the day's UTC midnight (task-grammar 2026-11-28;
+  // it used to carry a phantom 09:00). The browser's zone still rides along.
   const repeat = vars('vitamins /2026-11-19 (daily)')
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
   assert.deepEqual(repeat, {
     content: 'vitamins',
     signifier: '*',
-    dueDate: nine,
-    hasDueTime: true,
-    recurrenceRule: `DTSTART:${start}\nRRULE:FREQ=DAILY`,
+    dueDate: '2026-11-19',
+    hasDueTime: false,
+    recurrenceRule: 'DTSTART:20261119T000000Z\nRRULE:FREQ=DAILY',
     ...(zone ? { timeZone: zone } : {}),
     clientId: 'cid',
   })

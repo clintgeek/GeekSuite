@@ -59,8 +59,10 @@ export function changedFields(task, form) {
   if (form.note.trim() !== start.note.trim()) out.note = form.note.trim() || null;
   if (Boolean(form.private) !== start.private) out.private = Boolean(form.private);
   if ('recurrenceRule' in (task || {}) && isRepeating(task) && form.repeat !== start.repeat) {
+    // A date-only repeat is anchored on its day's UTC midnight (the
+    // date-only convention), not 09:00 local: no phantom time (2026-11-28).
     const anchor = formDueDate(form);
-    out.recurrenceRule = buildRecurrenceRule(form.repeat, anchor ? new Date(anchor.length === 10 ? `${anchor}T09:00:00` : anchor) : undefined);
+    out.recurrenceRule = buildRecurrenceRule(form.repeat, anchor ? new Date(anchor.length === 10 ? `${anchor}T00:00:00.000Z` : anchor) : undefined);
   }
   return out;
 }
