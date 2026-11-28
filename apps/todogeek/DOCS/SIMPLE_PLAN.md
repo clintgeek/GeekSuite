@@ -143,6 +143,8 @@ their own).
    screenshots before any build.
 4. **Delete the dead code** once Chef is happy: the removed screens, their resolvers where
    unused by other apps, and review §3's performance items that no longer apply.
+   *Status 2026-11-28: done for the frontend and the gateway (see the end of this file); review §3 not
+   revisited.*
 
 ## Done when (Phase 1)
 - Adding `call Dana tomorrow 2pm #work !high` from the phone takes one field and Enter, and
@@ -175,7 +177,8 @@ Decisions the spec left open, and how they were made. One commit; `git revert` t
 - **No date typed → today, date-only.** A date without a time → date-only. A typed time → the instant.
   The old box sent today at 09:00 local, which the gateway reads as a due *time*, so every quick-added task
   carried a phantom "9:00" and was eligible for a 9am push. Repeating entries keep the old 09:00 anchor so
-  the first occurrence agrees with the RRULE (Phase 2's business).
+  the first occurrence agrees with the RRULE (Phase 2's business). *(Fixed 2026-11-28: an untimed repeat is
+  date-only too, anchored on its day's UTC midnight; see the end of this file.)*
 - **Plain-word dates:** `today`, `tomorrow`, `monday`–`sunday`, `next week`, `next month`,
   `next <weekday>`, as the first or last words of what is left after the other tokens; optionally with a
   time after (`tomorrow 2pm`, `friday at 9:30am`) or, at the end, before (`2pm tomorrow`); at the end they
@@ -227,7 +230,7 @@ Decisions the spec left open, and how they were made. One commit; `git revert` t
 ### Retired
 - Review, Plan (weekly, monthly, backlog), Templates, Tags, Collections, Habits, Journal, Settings, and the
   legacy `/tasks/*` URLs redirect to `/today` (`RETIRED_PATHS` in `components/layout/navConfig.jsx`). Their
-  files, resolvers and data were untouched at the time (Phase 4); **the pages and components were deleted 2026-11-15**, the gateway resolvers and data remain. Settings went too: theme is the top-bar toggle,
+  files, resolvers and data were untouched at the time (Phase 4); **the pages and components were deleted 2026-11-15**, and the gateway resolvers 2026-11-28 (the data remains). Settings went too: theme is the top-bar toggle,
   reminders the sidebar switch; the account menu has no Settings row.
 
 ### Red Pen
@@ -269,3 +272,31 @@ What changed against this plan, from `DOCS/NOTEGEEK_TODOGEEK_REVIEW_2026-11.md`.
   expire in the data yet.
 - **Done is a neutral ink** (D7), not red.
 - **Retired pages and components are deleted**, not just redirected.
+
+
+## Cleanup and two fixes (2026-11-28, local, not deployed)
+
+From `DOCS/FRICTION_REVIEW_2026-11.md`. No change a person can see, apart from the two fixes.
+
+- **Phase 4, frontend:** the dead utils (`exportTasks`, `subtasks`, `taskAging`, `filterTasks`,
+  `normalizeTasks`, `provenanceLine`, `reviewWeek`, `constants`), `services/templateService`,
+  `components/auth/LoginForm`, `components/ThemeToggle`, every GraphQL document nothing sends, the Apollo
+  cache upkeep (`graphql/cacheUpdates.js`; every list read is `no-cache`), and TaskContext's members no
+  page calls (the daily/weekly/monthly fetch branches, block/unblock, migrate, add/reorder subtasks).
+- **Phase 4, gateway:** the habits, collections, templates, journal, AI weekly review, blocked list,
+  block/unblock, subtask add/reorder and `migrateTaskToFuture` operations, their services
+  (`collectionService`, `reviewService`, most of `habitService`) and the `JournalEntry` and `Template`
+  model files. **All data stays**: the collections are untouched and the Task type keeps every field
+  (subtasks, parentTask, blocked fields, collectionId), because TodoGeek still selects some of them.
+  Kept because something else uses them: `dailyTasks`/`weeklyTasks` (GeekDay), the `Habit`/`HabitLog`
+  models and `habitService.getCurrentStreak` (StartGeek's glance), the `Collection` model (the
+  collectionId ownership check), `taskService.blockTask` (`updateTaskStatus(status: "blocked")`).
+- **Fix: no phantom 9am on repeats.** A repeat typed without a time is date-only, its RRULE anchored on
+  the day's UTC midnight (`@geeksuite/task-grammar` `toCreateInput`, and the editor's Repeats change).
+  Existing series are not migrated; see `REMINDERS.md`.
+- **Fix: a reminder on a repeating task fires on every occurrence** (Phase 2's per-occurrence reminders,
+  review §2.4), at most the most recent occurrence once, inside the same 15-minute window as a one-off;
+  `Task.remindedOccurrence` records which. See `REMINDERS.md`. Still not built from Phase 2: plain-word
+  repeats, the Repeats choice on every task, "Next: …", "Remind me" per task.
+- **Docs:** `CONTEXT.md` keeps what is true today; the history moved to
+  `ARCHIVE/CONTEXT_HISTORY_2026-09_to_11.md`.

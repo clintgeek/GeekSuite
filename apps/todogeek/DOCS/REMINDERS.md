@@ -5,22 +5,36 @@ whole feature.
 
 ## The no-time-no-reminder rule
 
-TodoGeek's date convention is that a `dueDate` at **exactly UTC midnight** means
-"this day", with no time of day attached — it is a calendar date, and the app
-renders it as `today` / `tomorrow` / `Mar 14` rather than a clock time. Any other
-instant carries a real due time.
+Only a task with a **time** reminds. Whether `dueDate` carries one is the
+task's `hasDueTime` flag (contract C2, 2026-11-15); a row written before the
+flag falls back to the legacy convention, where a `dueDate` at **exactly UTC
+midnight** means "this day", with no time of day attached:
 
-Reminders follow that convention exactly:
+| `dueDate`                  | `hasDueTime`      | Meaning      | Reminder |
+| -------------------------- | ----------------- | ------------ | -------- |
+| `null`                     | —                 | undated      | no       |
+| `2026-03-15T00:00:00.000Z` | `false` or absent | date only    | no       |
+| `2026-03-15T14:30:00.000Z` | `true` or absent  | due at 14:30 | yes      |
 
-| `dueDate`                  | Meaning        | Reminder |
-| -------------------------- | -------------- | -------- |
-| `null`                     | undated        | no       |
-| `2026-03-15T00:00:00.000Z` | date only      | no       |
-| `2026-03-15T14:30:00.000Z` | due at 14:30   | yes      |
+The test is `effectiveHasDueTime(task)` in `reminderService.js`. There is
+deliberately no way to ask for a reminder on a date-only task: there would be
+no defensible instant to fire at.
 
-The test is `hasDueTime()` in `reminderService.js`. There is deliberately no way
-to ask for a reminder on a date-only task: there would be no defensible instant
-to fire at.
+**Repeats follow the same rule (2026-11-28).** A repeat typed without a time
+("water plants (daily)") is date-only: `@geeksuite/task-grammar`'s
+`toCreateInput` sends the day (`yyyy-MM-dd`) with `hasDueTime: false` and
+anchors the RRULE's DTSTART on that day's UTC midnight, so every occurrence is
+a date-only instant too. It used to be anchored at 09:00 local and sent as a
+timed instant, so it showed "9am", went red after nine and qualified for a 9am
+push. A repeat typed with a time ("take meds (daily) 9pm") is timed as before.
+
+Existing repeats are not migrated. A series typed without a time before
+2026-11-28 is stored at 09:00 with `hasDueTime: true` (or no flag, which the
+legacy rule reads as timed), indistinguishable from one typed "9am". Those
+keep showing 9am and, with per-occurrence reminders below, push at 9am on
+every occurrence on a subscribed device. Clearing the time in the editor for
+the whole series should make one date-only (`shiftSeries` moves DTSTART to
+the day's UTC midnight); that path was not checked end to end on 2026-11-28.
 
 ## Private tasks: no words in the push (2026-10-01)
 
@@ -40,38 +54,35 @@ was never sent. `push-sw.js` needs no change: it re-renders the body as
 `__tests__/todogeekPrivate.test.js`, which asserts on the whole serialised wire
 string, not just the fields.
 
-## Recurring tasks get ONE reminder — a known limitation
+## Repeating tasks remind on every occurrence (2026-11-28)
 
-**A repeating task with a due time notifies on its first occurrence and then
-goes silent, permanently.** This is not configurable and there is no warning in
-the UI. Written down here because a reminder that stops without saying so is
-worse than one that never existed.
+Occurrences of a series are **virtual** (`virtual_<masterId>_<epochMs>`,
+expanded per view window and never stored), so the sweep used to match only
+the series master: it fired on the first occurrence, `remindedAt` was stamped,
+and the series was silent for ever after. Now each tick also asks every
+pending, timed series master for its **latest occurrence inside the same
+missed window a one-off gets** (`reminderService.dueSeriesOccurrences`),
+computed the way the lists expand it: the zone's wall-clock correction, the
+master's `exdates`, and the D3 late floor (`skipMissedBefore`).
 
-Why it happens: the sweep queries real `Task` documents. Future occurrences of a
-series are **virtual** — `virtual_<masterId>_<epochMs>`, expanded per view
-window and never stored — so the only row the sweep can ever match is the series
-*master*. It fires once, `remindedAt` is stamped (`reminderService.js`), and
-nothing clears it: `taskService.updateTask` only resets `remindedAt` when
-`dueDate` actually moves, and a master's never does.
+- **At most one per series per tick**, the most recent, once. The master's new
+  optional field `remindedOccurrence` records which occurrence was last
+  notified; `remindedAt` is still stamped with when.
+- **No backlog after downtime.** An occurrence older than the 15-minute window
+  is never sent; the next one is. Same rule as a one-off.
+- **An occurrence with its own row** (moved, edited, ticked or cancelled: an
+  override row with `seriesId` + `originalDueDate`) is skipped by the series
+  pass. A pending override reminds as an ordinary task at its own `dueDate`;
+  a finished one does not remind.
+- **Untimed repeats never push** (`hasDueTime: false`).
+- **No migration.** A master reminded before the field existed has only
+  `remindedAt` (stamped at send time, so at or after the occurrence it was
+  for). An occurrence at or before that stamp counts as already notified, so
+  the next occurrence is the first new push.
+- The push's `taskId` is the occurrence's virtual id, so the notification tag
+  is per occurrence.
 
-So "take meds, daily, 9:00pm" pushes on day one and never again.
-
-### What fixing it would take
-
-`remindedAt` is a single timestamp meaning "already notified", which is enough
-for a one-shot task and not enough for a series. A fix needs it to mean "the
-occurrence I last notified for", so the sweep can ask *has this occurrence been
-notified* rather than *has this task been notified*:
-
-1. Widen the sweep to consider series masters, computing each one's next
-   occurrence inside the window from its RRULE.
-2. Compare that occurrence against `remindedAt` rather than testing it for null.
-3. Decide what a missed window does — if the app is down over 9pm, does the
-   9pm push arrive late or get skipped? The one-shot path currently fires late.
-
-Not a large change, but it alters the meaning of a stored field and needs a
-decision on (3), so it is deliberately not bundled with the 2026-09-21
-recurrence fixes.
+One-off tasks are unchanged.
 
 ## Where the scheduler lives
 
@@ -84,13 +95,16 @@ a client-side timer would only fire while the app happened to be open.
 
 Each tick (every 60 seconds):
 
-1. Find tasks that are `status: 'pending'`, `remindedAt: null`, and whose
-   `dueDate` falls in `(now - 15 minutes, now]`.
-2. Drop any whose `dueDate` is UTC midnight (see above).
-3. Push to every `PushSubscription` belonging to the task's `createdBy`.
-4. Stamp `remindedAt` — **whether or not any push succeeded**. A reminder fires
-   once; a user with no working device is a user with no reminders, not a user
-   accumulating a backlog of them.
+1. Find tasks that are `status: 'pending'`, `remindedAt: null`, not a series
+   master, and whose `dueDate` falls in `(now - 15 minutes, now]`.
+2. Drop any without a due time (`effectiveHasDueTime`, see above).
+3. Add each pending, timed series master's latest occurrence in the same
+   window that has not been notified (see "Repeating tasks" above).
+4. Push to every `PushSubscription` belonging to the task's `createdBy`.
+5. Stamp `remindedAt` (and, for a series, `remindedOccurrence`) **whether or
+   not any push succeeded**. A reminder fires once; a user with no working
+   device is a user with no reminders, not a user accumulating a backlog of
+   them.
 
 Two safety properties worth knowing:
 
@@ -171,7 +185,7 @@ so re-registering the same browser updates the row instead of duplicating it.
 
 ```sh
 cd apps/basegeek/packages/api
-node --experimental-vm-modules node_modules/jest/bin/jest.js todogeek --runInBand
+node --experimental-vm-modules node_modules/jest/bin/jest.js --forceExit todogeekReminders
 ```
 
 The push transport is injected (`reminderService.setTransport`), so nothing in
