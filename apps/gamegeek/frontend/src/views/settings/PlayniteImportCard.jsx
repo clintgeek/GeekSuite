@@ -1,7 +1,7 @@
 /**
- * Playnite: the primary way the library is fed. Pick an export, a dry run
- * runs automatically, then commit. Steam (below, demoted) stays around for
- * metadata later — this is where the games actually come from.
+ * Playnite: the only way the library is fed. Pick an export, a dry run runs
+ * automatically, then commit. Games hidden in Playnite are never imported
+ * (the preview says how many were left out).
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Typography } from '@mui/material';
@@ -67,8 +67,6 @@ export default function PlayniteImportCard({ profile }) {
 
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
-  const [includeHidden, setIncludeHidden] = useState(false);
-  const [hiddenCount, setHiddenCount] = useState(null);
   const [busy, setBusy] = useState(null); // 'dryRun' | 'commit' | null
   const [error, setError] = useState(null);
   const [dropStatus, setDropStatus] = useState(null);
@@ -81,13 +79,12 @@ export default function PlayniteImportCard({ profile }) {
     return () => { cancelled = true; };
   }, []);
 
-  const runDryRun = async (f, hidden) => {
+  const runDryRun = async (f) => {
     setBusy('dryRun');
     setError(null);
     try {
-      const result = await importPlaynite(f, { dryRun: true, includeHidden: hidden });
+      const result = await importPlaynite(f, { dryRun: true });
       setPreview(result);
-      if (!hidden) setHiddenCount(result?.counts?.skippedHidden ?? 0);
     } catch (err) {
       setPreview(null);
       setError(errorMessage(err));
@@ -102,21 +99,14 @@ export default function PlayniteImportCard({ profile }) {
     setFile(f);
     setPreview(null);
     setError(null);
-    setHiddenCount(null);
-    setIncludeHidden(false);
-    runDryRun(f, false);
-  };
-
-  const handleToggleIncludeHidden = (checked) => {
-    setIncludeHidden(checked);
-    if (file) runDryRun(file, checked);
+    runDryRun(f);
   };
 
   const handleCommit = async () => {
     if (!file) return;
     setBusy('commit');
     try {
-      const result = await importPlaynite(file, { dryRun: false, includeHidden });
+      const result = await importPlaynite(file, { dryRun: false });
       const s = previewSummary(result);
       const parts = [];
       if (s.create) parts.push(`${s.create} new`);
@@ -129,8 +119,6 @@ export default function PlayniteImportCard({ profile }) {
       notify(`Playnite import done — ${parts.join(', ') || 'nothing changed'}.`, { tone: s.removedHidden || s.gamesRemoved ? 'warning' : 'success' });
       setFile(null);
       setPreview(null);
-      setIncludeHidden(false);
-      setHiddenCount(null);
       if (inputRef.current) inputRef.current.value = '';
       // A bulk change: drop the cached lists (they reload fresh) and refresh the rest.
       resetLibraryLists(client);
@@ -208,7 +196,7 @@ export default function PlayniteImportCard({ profile }) {
       ) : null}
 
       {!error && busy !== 'dryRun' ? (
-        <PlaynitePreview preview={preview} includeHidden={includeHidden} onToggleIncludeHidden={handleToggleIncludeHidden} hiddenCount={hiddenCount} />
+        <PlaynitePreview preview={preview} />
       ) : null}
 
       {canCommit ? (

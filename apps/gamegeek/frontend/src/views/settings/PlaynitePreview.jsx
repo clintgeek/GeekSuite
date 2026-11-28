@@ -6,7 +6,7 @@
  * That error lives in the card (it blocks even showing this component).
  */
 import React, { useState } from 'react';
-import { Alert, Box, FormControlLabel, Switch, Typography } from '@mui/material';
+import { Alert, Box, Typography } from '@mui/material';
 import { shelfLabel, storefrontLabel } from '../../utils/vocab';
 import { DISPLAY_FONT, DISPLAY_WEIGHT } from '../../theme/theme';
 
@@ -124,7 +124,7 @@ function SampleList({ id, title, items, render }) {
   );
 }
 
-export default function PlaynitePreview({ preview, includeHidden, onToggleIncludeHidden, hiddenCount }) {
+export default function PlaynitePreview({ preview }) {
   if (!preview) return null;
 
   const s = previewSummary(preview);
@@ -145,13 +145,11 @@ export default function PlaynitePreview({ preview, includeHidden, onToggleInclud
         <Stat value={s.unchanged} label="Unchanged" />
       </Box>
 
-      {hiddenCount > 0 ? (
-        <FormControlLabel
-          sx={{ mt: 1.5, ml: 0, width: '100%', justifyContent: 'space-between', minHeight: 44 }}
-          labelPlacement="start"
-          control={<Switch checked={Boolean(includeHidden)} onChange={(e) => onToggleIncludeHidden(e.target.checked)} />}
-          label={<Typography sx={{ fontSize: '0.875rem' }}>Include {hiddenCount} {hiddenCount === 1 ? 'game' : 'games'} hidden in Playnite</Typography>}
-        />
+      {/* Hidden in Playnite means removed (Chef, 2026-10-09): never imported, only counted. */}
+      {s.skippedHidden > 0 ? (
+        <Typography data-testid="playnite-hidden-count" sx={{ fontSize: '0.8125rem', color: 'text.secondary', mt: 1.5, lineHeight: 1.6 }}>
+          {s.skippedHidden} {s.skippedHidden === 1 ? 'game' : 'games'} hidden in Playnite {s.skippedHidden === 1 ? 'is' : 'are'} left out.
+        </Typography>
       ) : null}
 
       {s.notInFile > 0 ? (

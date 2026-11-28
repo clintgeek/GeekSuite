@@ -3,8 +3,9 @@
  * (apps/gamegeek/DOCS/PLAYNITE_IMPORT.md).
  *
  * Body: multipart field `file`, or `application/json` holding the export.
- * Flags (query or multipart fields): `dryRun` (default true), `includeHidden`
- * (default false). Household-scoped via resolveHouseholdId(req.user).
+ * Flag (query or multipart field): `dryRun` (default true). Games hidden in
+ * Playnite are never imported — there is no flag for it (hidden means
+ * removed, Chef 2026-10-09). Household-scoped via resolveHouseholdId(req.user).
  *
  * Order matters: auth runs BEFORE the 20 MB body is read, so an anonymous
  * caller can't make this process buffer and parse a large upload. app.js
@@ -72,7 +73,6 @@ router.post('/playnite', authenticate, readBody, async (req, res, next) => {
   const isMultipart = req.is('multipart/form-data');
   const fields = isMultipart ? req.body ?? {} : {};
   const dryRun = parseFlag(req.query.dryRun ?? fields.dryRun, true);
-  const includeHidden = parseFlag(req.query.includeHidden ?? fields.includeHidden, false);
 
   let parsed;
   try {
@@ -95,7 +95,7 @@ router.post('/playnite', authenticate, readBody, async (req, res, next) => {
 
   try {
     const plan = await buildPlaynitePlan({
-      parsed, householdId, userId, includeHidden, now: new Date(), Game, GamePlayer, PlayniteTombstone,
+      parsed, householdId, userId, now: new Date(), Game, GamePlayer, PlayniteTombstone,
     });
 
     const body = {

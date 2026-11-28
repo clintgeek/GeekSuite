@@ -58,22 +58,18 @@ describe('PlayniteImportCard', () => {
     expect(box).toHaveTextContent("1 game from an earlier import isn't in this file");
 
     expect(importPlaynite).toHaveBeenCalledTimes(1);
-    expect(importPlaynite).toHaveBeenCalledWith(expect.any(File), { dryRun: true, includeHidden: false });
+    expect(importPlaynite).toHaveBeenCalledWith(expect.any(File), { dryRun: true });
   });
 
-  it('re-requests the dry run with includeHidden when the toggle is switched on', async () => {
+  it('hidden games are only counted: no switch to import them (hidden means removed)', async () => {
     importPlaynite.mockResolvedValueOnce(dryRunFixture());
     renderCard();
-    const file = selectFile();
+    selectFile();
     await waitFor(() => expect(screen.getByTestId('playnite-preview')).toBeInTheDocument());
-
-    importPlaynite.mockResolvedValueOnce(dryRunFixture({ counts: { create: 8, addCopy: 2, update: 3, unchanged: 10, skippedHidden: 4, notInFile: 1, invalid: 0 } }));
-    const toggle = screen.getByLabelText(/hidden in Playnite/i);
-    fireEvent.click(toggle);
-
-    await waitFor(() => expect(importPlaynite).toHaveBeenCalledTimes(2));
-    expect(importPlaynite).toHaveBeenLastCalledWith(file, { dryRun: true, includeHidden: true });
-    await waitFor(() => expect(screen.getByTestId('playnite-preview')).toHaveTextContent('8New games'));
+    expect(screen.getByTestId('playnite-hidden-count')).toHaveTextContent('4 games hidden in Playnite are left out.');
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByLabelText(/hidden in Playnite/i)).toBeNull();
   });
 
   it('commits with dryRun false and refetches the library', async () => {
@@ -86,7 +82,7 @@ describe('PlayniteImportCard', () => {
     importPlaynite.mockResolvedValueOnce(dryRunFixture({ committed: true }));
     fireEvent.click(commitButton);
 
-    await waitFor(() => expect(importPlaynite).toHaveBeenLastCalledWith(file, { dryRun: false, includeHidden: false }));
+    await waitFor(() => expect(importPlaynite).toHaveBeenLastCalledWith(file, { dryRun: false }));
     await screen.findByText(/Playnite import done/i);
     // The card resets once the import lands.
     expect(screen.queryByRole('button', { name: /Import \d+ games/ })).not.toBeInTheDocument();

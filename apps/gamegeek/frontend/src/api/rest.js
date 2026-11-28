@@ -59,8 +59,6 @@ export const getProviders = () => request('/metadata/providers');
 export const searchMetadata = (q, { limit = 12, signal } = {}) =>
   request(`/metadata/search?q=${encodeURIComponent(q)}&limit=${limit}`, { signal });
 
-export const getSteamCandidate = (appId) => request(`/metadata/steam/${encodeURIComponent(appId)}`);
-
 /** Store links, screenshots and trailers for the detail page (DOCS/METADATA_ENRICHMENT.md §Media and links). */
 export const getGameMedia = (gameId, { signal } = {}) =>
   request(`/games/${encodeURIComponent(gameId)}/media`, { signal });
@@ -79,14 +77,14 @@ export const deleteCover = (gameId) =>
 
 /**
  * Playnite: upload a Playnite Library Exporter export (schema v1). Multipart
- * — field `file`, flags as form fields so the same request works whether the
- * backend reads them as query params or multipart fields.
+ * — field `file`, the `dryRun` flag as a form field so the same request works
+ * whether the backend reads it as a query param or a multipart field. Games
+ * hidden in Playnite are never imported (there is no flag for it).
  */
-export function importPlaynite(file, { dryRun = true, includeHidden = false } = {}) {
+export function importPlaynite(file, { dryRun = true } = {}) {
   const form = new FormData();
   form.append('file', file);
   form.append('dryRun', String(Boolean(dryRun)));
-  form.append('includeHidden', String(Boolean(includeHidden)));
   return request('/import/playnite', { method: 'POST', body: form });
 }
 

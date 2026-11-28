@@ -11,7 +11,7 @@ import { commitPlayniteImport } from './commit.js';
 
 export const GAME_FIELDS = { title: 1, genres: 1, releaseDate: 1, platformsAvailable: 1, externalIds: 1, copies: 1 };
 export const PLAYER_FIELDS = {
-  gameId: 1, shelf: 1, hoursPlayed: 1, hoursSource: 1, lastPlayedAt: 1, installFlag: 1, installFlagDismissedAt: 1,
+  gameId: 1, shelf: 1, lastPlayedAt: 1, installFlag: 1, installFlagDismissedAt: 1,
 };
 
 /**
@@ -22,13 +22,12 @@ export const PLAYER_FIELDS = {
  * @param {object} params.parsed parse.js's `parseExport()` result
  * @param {string} params.householdId
  * @param {string} params.userId
- * @param {boolean} params.includeHidden
  * @param {Date} params.now
  * @param {object} params.Game mongoose model
  * @param {object} params.GamePlayer mongoose model
  * @param {object} params.PlayniteTombstone mongoose model (games deleted from GameGeek)
  */
-export async function buildPlaynitePlan({ parsed, householdId, userId, includeHidden, now, Game, GamePlayer, PlayniteTombstone }) {
+export async function buildPlaynitePlan({ parsed, householdId, userId, now, Game, GamePlayer, PlayniteTombstone }) {
   const [existingGames, existingPlayers, tombstones] = await Promise.all([
     Game.find({ householdId }, GAME_FIELDS).lean(),
     GamePlayer.find({ userId, householdId }, PLAYER_FIELDS).lean(),
@@ -39,7 +38,6 @@ export async function buildPlaynitePlan({ parsed, householdId, userId, includeHi
     existingGames,
     existingPlayers,
     userId,
-    includeHidden,
     deletedPlayniteIds: tombstones.map((t) => t.playniteId),
     now,
     seenPlayniteIds: parsed.seenPlayniteIds,

@@ -179,21 +179,8 @@ export async function commitPlayniteImport({ plan, householdId, userId, Game, Ga
       },
     });
   }
+  // Hours are never written (TASTE_MODEL.md): only lastPlayedAt moves forward.
   for (const p of playerUpdates) {
-    if (p.hoursPlayed !== undefined) {
-      playerOps.push({
-        updateOne: {
-          // Guard repeated at write time: manual hours are never overwritten.
-          filter: {
-            userId,
-            householdId,
-            gameId: p.gameId,
-            $or: [{ hoursSource: { $in: ['playnite', 'steam'] } }, { hoursPlayed: 0 }],
-          },
-          update: { $set: { hoursPlayed: p.hoursPlayed, hoursSource: 'playnite' } },
-        },
-      });
-    }
     if (p.lastPlayedAt) {
       playerOps.push({
         updateOne: { filter: { userId, householdId, gameId: p.gameId }, update: { $max: { lastPlayedAt: p.lastPlayedAt } } },

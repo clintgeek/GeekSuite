@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseExport } from '../src/playnite/parse.js';
-import { planPlayniteImport, inferShelf, mayOverwriteHours, SAMPLE_CAP } from '../src/playnite/importPlanner.js';
+import { planPlayniteImport, inferShelf, SAMPLE_CAP } from '../src/playnite/importPlanner.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(__dirname, 'fixtures', 'playnite-library.sample.json');
@@ -36,8 +36,8 @@ const entry = (over = {}) => ({
   ...over,
 });
 
-function plan({ entries = file.entries, games = [], players = [], includeHidden = false, now = NOW, ...rest } = {}) {
-  return planPlayniteImport({ entries, existingGames: games, existingPlayers: players, userId: USER, includeHidden, now, ...rest });
+function plan({ entries = file.entries, games = [], players = [], now = NOW, ...rest } = {}) {
+  return planPlayniteImport({ entries, existingGames: games, existingPlayers: players, userId: USER, now, ...rest });
 }
 
 /** Apply a plan to plain arrays the way commit.js applies it to Mongo. */
@@ -70,7 +70,6 @@ function applyPlan(p, { games = [], players = [] } = {}) {
   }
   for (const u of p.ops.playerUpdates) {
     const r = out.players.find((row) => String(row.gameId) === String(u.gameId));
-    if (u.hoursPlayed !== undefined) Object.assign(r, { hoursPlayed: u.hoursPlayed, hoursSource: 'playnite' });
     if (u.lastPlayedAt && (!r.lastPlayedAt || u.lastPlayedAt > r.lastPlayedAt)) r.lastPlayedAt = u.lastPlayedAt;
   }
   // structuredClone keeps Dates; re-hydrate nothing else.
@@ -86,39 +85,37 @@ const playerFor = (p, title) => {
 
 describe('planPlayniteImport — against the fixture', () => {
   test('every entry lands in exactly one bucket', () => {
-    for (const includeHidden of [false, true]) {
-      const p = plan({ includeHidden });
-      assert.equal(p.total, 14);
-      assert.equal(bucketSum(p.counts), 14);
-    }
+    const p = plan();
+    assert.equal(p.total, 14);
+    assert.equal(bucketSum(p.counts), 14);
   });
 
-  test('hidden entries are skipped unless includeHidden', () => {
+  test('hidden entries are always skipped — there is no override (hidden means removed)', () => {
     const p = plan();
     assert.equal(p.counts.skippedHidden, 4);
     assert.equal(p.counts.create, 10);
     assert.equal(createFor(p, '3 Count Bout'), undefined);
-
-    const all = plan({ includeHidden: true });
-    assert.equal(all.counts.skippedHidden, 0);
-    assert.ok(createFor(all, '3 Count Bout'));
+    // An old caller passing the retired flag changes nothing.
+    const legacy = plan({ includeHidden: true });
+    assert.equal(legacy.counts.skippedHidden, 4);
+    assert.equal(createFor(legacy, '3 Count Bout'), undefined);
   });
 
-  test("the 'Arcade Paradise' Epic + GOG pair is ONE game with two copies", () => {
-    const p = plan({ includeHidden: true }); // the GOG copy is hidden in Playnite
+  test("two visible copies with one normalized title are ONE game with two copies", () => {
+    const p = plan({ entries: [entry({ name: 'Arcade Paradise' }), entry({ playniteId: 'pid-2', name: 'ARCADE PARADISE™', sourceName: 'GOG' })] });
     const games = p.ops.creates.filter((c) => c.doc.title === 'Arcade Paradise');
     assert.equal(games.length, 1);
     assert.deepEqual(games[0].doc.copies.map((c) => c.storefront).sort(), ['epic', 'gog']);
     assert.equal(p.counts.addCopy, 1);
     assert.deepEqual(p.samples.addCopy, [{ title: 'Arcade Paradise', storefront: 'gog' }]);
 
-    // Without includeHidden only the visible Epic copy is imported.
+    // In the fixture the GOG copy is hidden in Playnite: only the Epic copy is imported.
     const visible = createFor(plan(), 'Arcade Paradise');
     assert.deepEqual(visible.doc.copies.map((c) => c.storefront), ['epic']);
   });
 
   test('create docs: storefront/format/platform, steamAppId exact, sortTitle, source', () => {
-    const p = plan({ includeHidden: true });
+    const p = plan();
     const albion = createFor(p, 'Albion Online').doc;
     assert.equal(albion.externalIds.steamAppId, '761890');
     assert.equal(albion.source, 'playnite-import');
@@ -133,13 +130,19 @@ describe('planPlayniteImport — against the fixture', () => {
     ]);
     assert.equal(ds.releaseDate.toISOString(), '2024-11-07T00:00:00.000Z');
 
-    const ace = createFor(p, 'Ace Attorney Investigations Collection').doc;
+    // Ace Attorney is hidden in the fixture's Playnite, so its Xbox mapping is checked on its own entry.
+    const ace = createFor(
+      plan({ entries: [entry({ name: 'Ace Attorney Investigations Collection', sourceName: 'Xbox', platforms: ['Microsoft Xbox One', 'Microsoft Xbox Series', 'PC (Windows)'] })] }),
+      'Ace Attorney Investigations Collection',
+    ).doc;
     assert.equal(ace.copies[0].platform, 'xbox-series');
     assert.deepEqual(ace.platformsAvailable.sort(), ['pc', 'xbox-one', 'xbox-series']);
 
     assert.equal(createFor(p, 'Fallout: New Vegas').doc.copies[0].storefront, 'other');
     assert.equal(createFor(p, 'BioShock 2 Remastered').doc.sortTitle, 'bioshock 02 remastered');
     for (const c of p.ops.creates) for (const copy of c.doc.copies) assert.equal('installDirectory' in copy.playnite, false);
+    // Nor playtime: the import stores no hours (TASTE_MODEL.md).
+    for (const c of p.ops.creates) for (const copy of c.doc.copies) assert.equal('playtimeSeconds' in copy.playnite, false);
   });
 
   test('favorite is carried on creation', () => {
@@ -149,24 +152,21 @@ describe('planPlayniteImport — against the fixture', () => {
     assert.equal(playerFor(p, 'Anno 1800').favorite, false);
   });
 
-  test('shelf inference on creation defers to isInstalled: installed → playing; else backlog / on-hold (rule 2h)', () => {
-    const p = plan({ includeHidden: true });
+  test('shelf on creation: installed → Playing, otherwise Backlog — playtime plays no part', () => {
+    const p = plan();
     assert.equal(playerFor(p, 'Fallout: New Vegas').shelf, 'playing'); // isInstalled, 0 playtime
     assert.equal(playerFor(p, 'Anno 1800').shelf, 'backlog'); // 0 playtime
-    // Played 2026-07-31, 15 days before NOW — recent activity no longer means playing.
-    assert.equal(playerFor(p, 'ANYU').shelf, 'on-hold');
-    assert.equal(playerFor(p, 'Albion Online').shelf, 'on-hold'); // last played 2024
-    assert.equal(playerFor(p, 'Ace Attorney Investigations Collection').shelf, 'on-hold');
+    // Played (698 s, last 2026-07-31), not installed → Backlog, not On hold.
+    assert.equal(playerFor(p, 'ANYU').shelf, 'backlog');
+    assert.equal(playerFor(p, 'Albion Online').shelf, 'backlog'); // 2700 s
   });
 
-  test('hours: summed seconds / 3600, rounded to 0.1, source playnite; lastPlayedAt = newest', () => {
-    const p = plan({ includeHidden: true });
-    assert.deepEqual(
-      (({ hoursPlayed, hoursSource }) => ({ hoursPlayed, hoursSource }))(playerFor(p, 'Albion Online')),
-      { hoursPlayed: 0.8, hoursSource: 'playnite' } // 2700 s
-    );
-    assert.equal(playerFor(p, 'ANYU').hoursPlayed, 0.2); // 698 s
-    assert.equal(playerFor(p, 'Ace Attorney Investigations Collection').hoursPlayed, 12.1); // 43680 s
+  test('no hours on a created row; lastPlayedAt = newest', () => {
+    const p = plan();
+    for (const pc of p.ops.playerCreates) {
+      assert.equal('hoursPlayed' in pc.doc, false);
+      assert.equal('hoursSource' in pc.doc, false);
+    }
     assert.equal(playerFor(p, 'ANYU').lastPlayedAt.toISOString(), '2026-07-31T03:23:59.000Z');
   });
 
@@ -186,37 +186,40 @@ describe('planPlayniteImport — against the fixture', () => {
 
 describe('planPlayniteImport — re-import', () => {
   test('re-importing its own committed output is a no-op: 0 create, 0 addCopy, all unchanged', () => {
-    for (const includeHidden of [false, true]) {
-      const first = plan({ includeHidden });
-      const state = applyPlan(first);
-      const again = plan({ includeHidden, games: state.games, players: state.players });
-      assert.equal(again.counts.create, 0);
-      assert.equal(again.counts.addCopy, 0);
-      assert.equal(again.counts.update, 0);
-      assert.equal(again.counts.unchanged, first.counts.create + first.counts.addCopy);
-      assert.equal(again.counts.skippedHidden, first.counts.skippedHidden);
-      assert.equal(again.ops.creates.length + again.ops.gameUpdates.length + again.ops.copyUpdates.length, 0);
-      assert.equal(again.ops.playerCreates.length + again.ops.playerUpdates.length, 0);
-      assert.equal(again.ops.installUpdates.length, 0);
-    }
+    const first = plan();
+    const state = applyPlan(first);
+    const again = plan({ games: state.games, players: state.players });
+    assert.equal(again.counts.create, 0);
+    assert.equal(again.counts.addCopy, 0);
+    assert.equal(again.counts.update, 0);
+    assert.equal(again.counts.unchanged, first.counts.create + first.counts.addCopy);
+    assert.equal(again.counts.skippedHidden, first.counts.skippedHidden);
+    assert.equal(again.ops.creates.length + again.ops.gameUpdates.length + again.ops.copyUpdates.length, 0);
+    assert.equal(again.ops.playerCreates.length + again.ops.playerUpdates.length, 0);
+    assert.equal(again.ops.installUpdates.length, 0);
   });
 
-  test('a previously skipped hidden entry is added on a later includeHidden run, as a copy', () => {
-    const state = applyPlan(plan());
-    const p = plan({ includeHidden: true, games: state.games, players: state.players });
-    assert.equal(p.counts.create, 3); // the three hidden games with no visible sibling
-    assert.equal(p.counts.addCopy, 1); // Arcade Paradise's GOG copy onto the Epic game
-    assert.equal(p.ops.gameUpdates.find((u) => u.pushCopies.length).pushCopies[0].storefront, 'gog');
-  });
-
-  test('with includeHidden, an already-imported copy that is now hidden is kept and updated', () => {
+  test('a playtime-only change is not an update and writes nothing (the 178 "Updated")', () => {
     const state = applyPlan(plan({ entries: [entry({ playtimeSeconds: 3600 })] }));
-    const p = plan({ entries: [entry({ hidden: true, playtimeSeconds: 7200 })], games: state.games, players: state.players, includeHidden: true });
-    assert.equal(p.counts.removedHidden, 0);
+    // A copy stored before this change still carries its old playtime.
+    state.games[0].copies[0].playnite.playtimeSeconds = 3600;
+    state.players[0].hoursPlayed = 1;
+    state.players[0].hoursSource = 'playnite';
+    const p = plan({ entries: [entry({ playtimeSeconds: 7200 })], games: state.games, players: state.players });
+    assert.equal(p.counts.update, 0);
+    assert.equal(p.counts.unchanged, 1);
+    assert.deepEqual(p.samples.update, []);
+    assert.deepEqual([p.ops.copyUpdates, p.ops.playerUpdates, p.ops.gameUpdates], [[], [], []]);
+  });
+
+  test('a copy updated for another reason keeps its stored playtime; no hours are written', () => {
+    const state = applyPlan(plan({ entries: [entry()] }));
+    state.games[0].copies[0].playnite.playtimeSeconds = 3600;
+    const p = plan({ entries: [entry({ providerGameId: 'new-id', playtimeSeconds: 7200 })], games: state.games, players: state.players });
     assert.equal(p.counts.update, 1);
-    assert.deepEqual(p.ops.copyUpdates[0].set.hidden, true);
-    assert.equal(p.ops.copyUpdates[0].set.playtimeSeconds, 7200);
-    assert.equal(p.ops.playerUpdates[0].hoursPlayed, 2);
+    assert.deepEqual(p.samples.update, [{ title: 'Hades' }]);
+    assert.equal('playtimeSeconds' in p.ops.copyUpdates[0].set, false);
+    assert.deepEqual(p.ops.playerUpdates, []);
   });
 
   test('hidden in Playnite (Chef, 2026-10-09): a game whose only copy is now hidden is removed', () => {
@@ -243,8 +246,7 @@ describe('planPlayniteImport — re-import', () => {
     assert.deepEqual(p.ops.copyRemovals, [{ gameId: state.games[0]._id, playniteIds: ['pid-1'] }]);
     assert.deepEqual(p.ops.gameDeletes, []);
     assert.equal(p.counts.gamesRemoved, 0);
-    // Hours now come from the copy that stays.
-    assert.equal(p.ops.playerUpdates[0].hoursPlayed, 2);
+    assert.deepEqual(p.ops.playerUpdates, []); // no hours to recompute
   });
 
   test('a manual (non-Playnite) copy keeps the game when its Playnite copy is hidden', () => {
@@ -297,41 +299,19 @@ describe('planPlayniteImport — re-import', () => {
   });
 });
 
-describe('planPlayniteImport — hours never overwrite what a person typed', () => {
+describe('planPlayniteImport — hours are never written (TASTE_MODEL.md)', () => {
   const game = { _id: 'g1', title: 'Hades', genres: ['Roguelike'], platformsAvailable: ['pc'], externalIds: {}, copies: [] };
-  const withHours = (hoursSource, hoursPlayed) =>
-    plan({
-      entries: [entry({ playtimeSeconds: 36000 })],
-      games: [structuredClone(game)],
-      players: [{ gameId: 'g1', hoursSource, hoursPlayed }],
-    });
-
-  test('manual hours are never overwritten', () => {
-    const p = withHours('manual', 3);
-    assert.equal(p.ops.playerUpdates.filter((u) => u.hoursPlayed !== undefined).length, 0);
+  test('whatever the row\'s hours source, the import leaves its hours alone', () => {
+    for (const [hoursSource, hoursPlayed] of [['manual', 3], ['manual', 0], ['steam', 3], ['playnite', 3]]) {
+      const p = plan({ entries: [entry({ playtimeSeconds: 36000 })], games: [structuredClone(game)], players: [{ gameId: 'g1', hoursSource, hoursPlayed }] });
+      assert.equal(p.ops.playerUpdates.filter((u) => 'hoursPlayed' in u).length, 0);
+    }
   });
 
-  test('steam or playnite hours are overwritten', () => {
-    assert.equal(withHours('steam', 3).ops.playerUpdates[0].hoursPlayed, 10);
-    assert.equal(withHours('playnite', 3).ops.playerUpdates[0].hoursPlayed, 10);
-  });
-
-  test('0 manual hours are filled', () => {
-    assert.equal(withHours('manual', 0).ops.playerUpdates[0].hoursPlayed, 10);
-  });
-
-  test('mayOverwriteHours: the rule itself', () => {
-    assert.equal(mayOverwriteHours({ hoursSource: 'manual', hoursPlayed: 3 }, 10), false);
-    assert.equal(mayOverwriteHours({ hoursSource: 'manual', hoursPlayed: 0 }, 10), true);
-    assert.equal(mayOverwriteHours({ hoursSource: 'steam', hoursPlayed: 3 }, 10), true);
-    assert.equal(mayOverwriteHours({ hoursSource: 'playnite', hoursPlayed: 10 }, 10), false); // no change
-    assert.equal(mayOverwriteHours({ hoursSource: 'steam', hoursPlayed: 5 }, 0), false); // a 0 never erases hours
-  });
-
-  test('inferShelf: installed → playing; no playtime → backlog; else on-hold', () => {
-    assert.equal(inferShelf({ playtimeSeconds: 0, installed: false }), 'backlog');
-    assert.equal(inferShelf({ playtimeSeconds: 60, installed: false }), 'on-hold');
-    assert.equal(inferShelf({ playtimeSeconds: 0, installed: true }), 'playing');
+  test('inferShelf: installed → playing; otherwise backlog, whatever the playtime', () => {
+    assert.equal(inferShelf({ installed: false }), 'backlog');
+    assert.equal(inferShelf({ playtimeSeconds: 60, installed: false }), 'backlog');
+    assert.equal(inferShelf({ installed: true }), 'playing');
     assert.equal(inferShelf({ playtimeSeconds: 99999, installed: true }), 'playing');
   });
 });
@@ -417,7 +397,7 @@ describe('planPlayniteImport — matching an existing library', () => {
   test('an existing game this user has no row for gets one, with an inferred shelf', () => {
     const games = [{ _id: 'g1', title: 'Hades', copies: [], genres: ['x'], releaseDate: new Date(), platformsAvailable: ['pc'] }];
     const p = plan({ entries: [entry({ playtimeSeconds: 600, lastActivity: '2026-08-10T00:00:00Z' })], games, players: [] });
-    assert.deepEqual(p.ops.playerCreates.map((c) => [c.gameId, c.doc.shelf]), [['g1', 'on-hold']]);
+    assert.deepEqual(p.ops.playerCreates.map((c) => [c.gameId, c.doc.shelf]), [['g1', 'backlog']]);
     const installed = plan({ entries: [entry({ playtimeSeconds: 600, isInstalled: true })], games, players: [] });
     assert.deepEqual(installed.ops.playerCreates.map((c) => [c.gameId, c.doc.shelf]), [['g1', 'playing']]);
     assert.equal(installed.counts.movedToPlaying, 0); // a new row is not a "move"

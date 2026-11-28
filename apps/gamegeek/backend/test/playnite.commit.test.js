@@ -124,29 +124,29 @@ describe('commitPlayniteImport', () => {
 
   test('copy updates touch only the playnite subdoc of the matching copy', async () => {
     const games = [{ _id: 'g1', title: 'Hades', genres: ['x'], releaseDate: new Date(), platformsAvailable: ['pc'], copies: [{ platform: 'switch', storefront: 'nintendo', playnite: { playniteId: 'pid-1', playtimeSeconds: 0 } }] }];
-    const { Game } = await run(planFor([entry({ playtimeSeconds: 3600 })], { games, players: [{ gameId: 'g1', hoursSource: 'playnite', hoursPlayed: 0 }] }));
+    const { Game } = await run(planFor([entry({ providerGameId: 'changed', playtimeSeconds: 3600 })], { games, players: [{ gameId: 'g1' }] }));
     const upd = allOps(Game).find((o) => o.updateOne?.arrayFilters).updateOne;
     assert.deepEqual(upd.arrayFilters, [{ 'c.playnite.playniteId': 'pid-1' }]);
+    // Never the playtime: stored playtime is left as it is (TASTE_MODEL.md).
     assert.deepEqual(Object.keys(upd.update.$set).sort(), [
       'copies.$[c].playnite.hidden',
       'copies.$[c].playnite.installedChangedAt',
       'copies.$[c].playnite.isInstalled',
       'copies.$[c].playnite.lastActivity',
-      'copies.$[c].playnite.playtimeSeconds',
       'copies.$[c].playnite.providerGameId',
       'copies.$[c].playnite.sourceName',
     ]);
     assert.equal(upd.filter.householdId, HOUSEHOLD);
   });
 
-  test('an hours write re-checks the manual guard in its filter; lastPlayedAt is a $max', async () => {
+  test('hours are never written; lastPlayedAt is a $max', async () => {
     const games = [{ _id: 'g1', title: 'Hades', genres: ['x'], releaseDate: new Date(), platformsAvailable: ['pc'], copies: [] }];
     const players = [{ gameId: 'g1', hoursSource: 'steam', hoursPlayed: 1 }];
     const { GamePlayer } = await run(planFor([entry({ playtimeSeconds: 7200, lastActivity: '2026-08-01T00:00:00Z' })], { games, players }));
-    const [hours, last] = allOps(GamePlayer).map((o) => o.updateOne);
-    assert.deepEqual(hours.filter.$or, [{ hoursSource: { $in: ['playnite', 'steam'] } }, { hoursPlayed: 0 }]);
-    assert.deepEqual(hours.update, { $set: { hoursPlayed: 2, hoursSource: 'playnite' } });
-    assert.deepEqual(last.update, { $max: { lastPlayedAt: new Date('2026-08-01T00:00:00Z') } });
+    const ops = allOps(GamePlayer).map((o) => o.updateOne);
+    assert.equal(ops.length, 1);
+    assert.deepEqual(ops[0].update, { $max: { lastPlayedAt: new Date('2026-08-01T00:00:00Z') } });
+    assert.equal(JSON.stringify(allOps(GamePlayer)).includes('hours'), false);
   });
 
   test('pushing copies onto an existing game is guarded against a double push', async () => {

@@ -21,7 +21,12 @@
  *   gameDeletes   games whose every copy was hidden in Playnite — the game and
  *                 every household member's row for it go
  *   playerCreates the importing user's first GamePlayer row for a game
- *   playerUpdates hours (guarded) and lastPlayedAt (a $max) on an existing row
+ *   playerUpdates lastPlayedAt (a $max) on an existing row
+ *
+ * Hours are not a signal (DOCS/TASTE_MODEL.md, S-D2 2026-11-16): the import
+ * never writes hoursPlayed, never stores a copy's playtime, never counts a
+ * playtime-only difference as an update, and never infers a shelf from it.
+ * Hours and playtime already stored are left as they are.
  *   installUpdates Playing follows isInstalled on an existing row: a move to
  *                 Playing, a move off it to Backlog, or clearing a leftover
  *                 "not installed anymore" flag (installDecision below)
@@ -33,28 +38,21 @@ const { INSTALL_PROMOTES_FROM } = constantsModule;
 
 export const SAMPLE_CAP = 20;
 
-/** Hours sources an import may overwrite. 'manual' is never on this list. */
-export const OVERWRITABLE_HOURS_SOURCES = Object.freeze(['playnite', 'steam']);
-
-export function round1(n) {
-  return Math.round(n * 10) / 10;
-}
-
-/** seconds → hours, one decimal. */
-export function hoursFromSeconds(seconds) {
-  return round1((Number(seconds) || 0) / 3600);
-}
-
 /**
  * Shelf for a GamePlayer row the import creates (and only then). Playing
  * means "installed on the laptop, ready to go" (DOCS/TASTE_MODEL.md), so:
- * any Playnite copy installed → playing; no playtime → backlog; else on-hold.
- * Recent activity no longer means playing.
+ * any Playnite copy installed → playing; otherwise backlog. Neither playtime
+ * nor recent activity plays a part (changed 2026-11-28: playtime used to send
+ * a played, uninstalled game to On hold).
  */
-export function inferShelf({ playtimeSeconds, installed }) {
-  if (installed) return 'playing';
-  if (!playtimeSeconds || playtimeSeconds <= 0) return 'backlog';
-  return 'on-hold';
+export function inferShelf({ installed }) {
+  return installed ? 'playing' : 'backlog';
+}
+
+/** The Playnite subdoc as the import writes it: everything but the playtime. */
+function withoutPlaytime(playnite) {
+  const { playtimeSeconds: _ignored, ...rest } = playnite;
+  return rest;
 }
 
 /**
@@ -113,20 +111,6 @@ export function installDecision({ playniteCopies, player, becameInstalled = fals
   return out;
 }
 
-/**
- * May the import write `targetHours` over this row? Manual hours someone
- * typed are never overwritten; a 0 is never written over non-zero hours (a
- * store that doesn't track playtime must not erase hours another source
- * measured).
- */
-export function mayOverwriteHours(player, targetHours) {
-  const current = Number(player?.hoursPlayed) || 0;
-  const eligible = OVERWRITABLE_HOURS_SOURCES.includes(player?.hoursSource) || current === 0;
-  if (!eligible) return false;
-  if (targetHours === 0 && current > 0) return false;
-  return round1(current) !== targetHours;
-}
-
 const time = (d) => (d ? new Date(d).getTime() : null);
 
 function storedPlaynite(p) {
@@ -134,7 +118,6 @@ function storedPlaynite(p) {
     playniteId: p.playniteId,
     providerGameId: p.providerGameId ?? null,
     sourceName: p.sourceName ?? null,
-    playtimeSeconds: Number(p.playtimeSeconds) || 0,
     lastActivity: p.lastActivity ? new Date(p.lastActivity) : null,
     hidden: p.hidden === true,
     // null = imported before isInstalled was stored: unknown, filled next import.
@@ -143,11 +126,11 @@ function storedPlaynite(p) {
   };
 }
 
+// Playtime is deliberately not compared: a playtime-only change is no update.
 function playniteDiffers(a, b) {
   return (
     a.providerGameId !== b.providerGameId ||
     a.sourceName !== b.sourceName ||
-    a.playtimeSeconds !== b.playtimeSeconds ||
     time(a.lastActivity) !== time(b.lastActivity) ||
     a.hidden !== b.hidden ||
     a.isInstalled !== b.isInstalled
@@ -161,7 +144,7 @@ function copyFromMapped(m) {
     storefront: m.storefront,
     acquiredAt: null,
     notes: '',
-    playnite: { ...m.playnite, installedChangedAt: null },
+    playnite: { ...withoutPlaytime(m.playnite), installedChangedAt: null },
   };
 }
 
@@ -175,11 +158,10 @@ function pushSample(list, item) {
  * @param {object[]} params.existingGames the household's games (lean):
  *   `_id, title, genres, releaseDate, platformsAvailable, externalIds, copies`
  * @param {object[]} params.existingPlayers this user's GamePlayer rows (lean):
- *   `gameId, shelf, hoursPlayed, hoursSource, lastPlayedAt, installFlag, installFlagDismissedAt`
+ *   `gameId, shelf, lastPlayedAt, installFlag, installFlagDismissedAt`
  * @param {string} params.userId
- * @param {boolean} [params.includeHidden=false] also create/keep hidden
- *   entries; when false a hidden entry is never created, and an already
- *   imported hidden copy is removed (Chef, 2026-10-09)
+ *   A hidden entry is never created, and an already imported copy that is now
+ *   hidden is removed (Chef, 2026-10-09: hidden means removed — no override).
  * @param {Iterable<string>} [params.deletedPlayniteIds] playniteIds someone
  *   deleted from GameGeek (PlayniteTombstone): never created or added again
  * @param {Date} params.now stamps install transitions
@@ -193,7 +175,6 @@ export function planPlayniteImport({
   existingGames,
   existingPlayers,
   userId,
-  includeHidden = false,
   deletedPlayniteIds,
   now,
   seenPlayniteIds,
@@ -278,7 +259,7 @@ export function planPlayniteImport({
     //    Playnite, remove it (Chef, 2026-10-09: DLC entries he hid kept
     //    showing up). Unhidden later, it comes back through 2–4 below.
     const hit = byPlayniteId.get(m.playniteId);
-    if (hit && !hit.isNew && m.hidden && !includeHidden) {
+    if (hit && !hit.isNew && m.hidden) {
       hit.removeCopies.push(m.playniteId);
       hit.playniteCopies.delete(m.playniteId);
       byPlayniteId.delete(m.playniteId);
@@ -292,7 +273,7 @@ export function planPlayniteImport({
       // An install transition is stamped with `now`; the first fill of a copy
       // imported before isInstalled existed (null → a value) is not one.
       const flipped = typeof before.isInstalled === 'boolean' && before.isInstalled !== m.playnite.isInstalled;
-      const after = { ...m.playnite, installedChangedAt: flipped ? now : before.installedChangedAt ?? null };
+      const after = { ...withoutPlaytime(m.playnite), installedChangedAt: flipped ? now : before.installedChangedAt ?? null };
       // Only the MOMENT a copy becomes installed promotes to Playing; after
       // that a shelf Chef picks by hand sticks (Chef, 2026-09-25: "it stays").
       if (flipped && m.playnite.isInstalled === true) hit.becameInstalled = true;
@@ -307,7 +288,7 @@ export function planPlayniteImport({
       continue;
     }
 
-    if (m.hidden && !includeHidden) {
+    if (m.hidden) {
       counts.skippedHidden += 1;
       continue;
     }
@@ -363,7 +344,7 @@ export function planPlayniteImport({
         source: 'playnite-import',
         createdBy: userId ?? null,
       },
-      playniteCopies: new Map([[m.playniteId, { ...m.playnite, installedChangedAt: null }]]),
+      playniteCopies: new Map([[m.playniteId, { ...withoutPlaytime(m.playnite), installedChangedAt: null }]]),
       entryKinds: [{ kind: 'create' }],
       mapped: [m],
       touched: true,
@@ -434,47 +415,32 @@ export function planPlayniteImport({
       }
     }
 
-    // Hours and lastPlayedAt come from every Playnite copy the game will
-    // have after the commit — including copies this file didn't mention.
-    let seconds = 0;
+    // lastPlayedAt comes from every Playnite copy the game will have after
+    // the commit — including copies this file didn't mention. No hours.
     let newest = null;
     for (const p of w.playniteCopies.values()) {
-      seconds += p.playtimeSeconds || 0;
       if (p.lastActivity && (!newest || p.lastActivity > newest)) newest = p.lastActivity;
     }
-    const hours = hoursFromSeconds(seconds);
     const ref = w.isNew ? { key: w.key } : { gameId: w.gameId };
     const player = w.isNew ? null : playersByGameId.get(w.gameId);
-    let hoursBefore = 0;
 
     if (!player) {
       playerCreates.push({
         ...ref,
         doc: {
-          shelf: inferShelf({
-            playtimeSeconds: seconds,
-            installed: [...w.playniteCopies.values()].some((p) => p.isInstalled === true),
-          }),
+          shelf: inferShelf({ installed: [...w.playniteCopies.values()].some((p) => p.isInstalled === true) }),
           favorite: w.mapped.some((m) => m.favorite),
-          hoursPlayed: hours,
-          hoursSource: 'playnite',
           lastPlayedAt: newest,
         },
       });
       if (!w.isNew) gameLevelChange = true;
-    } else {
-      hoursBefore = Number(player.hoursPlayed) || 0;
-      const upd = { gameId: w.gameId };
-      if (mayOverwriteHours(player, hours)) upd.hoursPlayed = hours;
-      if (newest && (!player.lastPlayedAt || newest > new Date(player.lastPlayedAt))) upd.lastPlayedAt = newest;
-      if (upd.hoursPlayed !== undefined || upd.lastPlayedAt) {
-        playerUpdates.push(upd);
-        gameLevelChange = true;
-      }
+    } else if (newest && (!player.lastPlayedAt || newest > new Date(player.lastPlayedAt))) {
+      playerUpdates.push({ gameId: w.gameId, lastPlayedAt: newest });
+      gameLevelChange = true;
     }
 
     // Classify this game's playniteId-matched entries. A game-level change
-    // (a fill, a new row, new hours) is credited to the first matched entry
+    // (a fill, a new row, a later lastPlayedAt) is credited to the first matched entry
     // unless a create/addCopy entry on the same game already explains it.
     const explainedByAdd = w.entryKinds.some((k) => k.kind !== 'match');
     let credited = explainedByAdd;
@@ -489,10 +455,7 @@ export function planPlayniteImport({
         counts.unchanged += 1;
       }
     }
-    if (anyUpdate) {
-      const hoursAfter = playerUpdates.find((u) => u.gameId === w.gameId)?.hoursPlayed ?? (player ? hoursBefore : hours);
-      pushSample(samples.update, { title: w.title, hoursBefore: player ? round1(hoursBefore) : null, hoursAfter: round1(hoursAfter) });
-    }
+    if (anyUpdate) pushSample(samples.update, { title: w.title });
   }
 
   // ── Playing follows isInstalled: every existing row of this user ───────
@@ -540,4 +503,4 @@ export function planPlayniteImport({
   };
 }
 
-export default { planPlayniteImport, inferShelf, installDecision, mayOverwriteHours, hoursFromSeconds, round1 };
+export default { planPlayniteImport, inferShelf, installDecision };

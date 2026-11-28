@@ -86,21 +86,22 @@ describe('POST /api/import/playnite', () => {
 
   test('multipart file: accepted, flags as fields ("true"/"false" strings)', async () => {
     const res = await post()
-      .field('includeHidden', 'true')
       .field('dryRun', 'true')
       .attach('file', Buffer.from(fixtureText), { filename: 'playnite-library.json', contentType: 'application/json' });
     assert.equal(res.status, 200);
-    assert.equal(res.body.counts.create, 13);
-    assert.equal(res.body.counts.addCopy, 1);
-    assert.equal(res.body.counts.skippedHidden, 0);
+    assert.equal(res.body.counts.create, 10);
+    assert.equal(res.body.counts.skippedHidden, 4);
     assert.equal(res.body.committed, false);
   });
 
-  test('includeHidden as a query param', async () => {
+  test('hidden means removed: an includeHidden flag (an old tab) imports nothing hidden', async () => {
     const res = await post('?includeHidden=true').send(fixture);
-    assert.equal(res.body.counts.skippedHidden, 0);
-    const off = await post('?includeHidden=false').send(fixture);
-    assert.equal(off.body.counts.skippedHidden, 4);
+    assert.equal(res.body.counts.skippedHidden, 4);
+    assert.equal(res.body.counts.create, 10);
+    const multipart = await post()
+      .field('includeHidden', 'true')
+      .attach('file', Buffer.from(fixtureText), { filename: 'playnite-library.json', contentType: 'application/json' });
+    assert.equal(multipart.body.counts.skippedHidden, 4);
   });
 
   test('dryRun=false commits: games, player rows and the profile stamp', async () => {

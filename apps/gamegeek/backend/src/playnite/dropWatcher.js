@@ -201,9 +201,9 @@ export async function processFile({ root, folder, userId, filename, settle, now 
 
   try {
     const counts = await withImportLock(async () => {
-      // Hidden games are never imported by the auto path — no setting, no override.
+      // Hidden games are never imported — no setting, no override.
       const plan = await buildPlaynitePlan({
-        parsed, householdId, userId, includeHidden: false, now: now(), Game, GamePlayer, PlayniteTombstone,
+        parsed, householdId, userId, now: now(), Game, GamePlayer, PlayniteTombstone,
       });
       await commitPlaynitePlan({
         plan, householdId, userId, generatedAtUtc: parsed.generatedAtUtc, source: 'folder', Game, GamePlayer, Profile,
