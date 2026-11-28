@@ -25,6 +25,8 @@ import { SelectButton, SelectingHeader } from './select/SelectControl';
 import SelectionBar from './select/SelectionBar';
 import ListColumn from './notes/ListColumn';
 
+const KEYBOARD_ONLY_SX = { display: 'none', '@media (hover: hover) and (pointer: fine)': { display: 'block' } };
+
 
 // ─── pieces ───────────────────────────────────────────────────────────────────
 
@@ -264,6 +266,10 @@ function SearchResults() {
                 <GeekEmptyState
                     title="Search by title, content, or tags"
                     description="Press / from anywhere to focus search"
+                    // A keyboard hint only where a keyboard is likely: the
+                    // same rule as GeekSlashHint (hover + fine pointer). A
+                    // phone has no "/" to press.
+                    descriptionSx={KEYBOARD_ONLY_SX}
                 />
             )}
         </ListColumn>
