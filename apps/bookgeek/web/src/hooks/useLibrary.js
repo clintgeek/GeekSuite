@@ -25,8 +25,6 @@ import { buildBooksCsv, booksCsvFilename, UTF8_BOM } from "../utils/exportBooksC
 import { PAGE_SIZE } from "../utils/libraryFilter";
 import { refreshShelfSummary } from "./useBookActions";
 
-export const LIBRARY_PAGE_SIZE = PAGE_SIZE;
-
 /**
  * The bookgeek API must answer before the grid is trusted: a failed health
  * check is the full-page "Could not load your library", as it always was.

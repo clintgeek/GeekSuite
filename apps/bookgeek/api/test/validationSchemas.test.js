@@ -18,7 +18,6 @@ import {
   downloadParamsSchema,
   DOWNLOAD_FORMATS,
 } from "../src/validation/schemas/kindle.js";
-import { mergeBodySchema } from "../src/validation/schemas/enrichMerge.js";
 import {
   searchCoversQuerySchema,
   manualCoverBodySchema,
@@ -100,39 +99,6 @@ describe("downloadParamsSchema", () => {
 
   test("rejects an unknown param key (strict)", () => {
     const result = downloadParamsSchema.safeParse({ id: "abc123", format: "epub", extra: "x" });
-    assert.equal(result.success, false);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// enrichMerge.js — mergeBodySchema
-// ---------------------------------------------------------------------------
-
-describe("mergeBodySchema", () => {
-  test("passes two ids", () => {
-    const result = mergeBodySchema.safeParse({ primaryId: "aaa", secondaryId: "bbb" });
-    assert.equal(result.success, true);
-  });
-
-  test("rejects a missing secondaryId (bounds: required)", () => {
-    const result = mergeBodySchema.safeParse({ primaryId: "aaa" });
-    assert.equal(result.success, false);
-  });
-
-  test("rejects an unknown body key (strict) — e.g. a stray 'force' flag", () => {
-    const result = mergeBodySchema.safeParse({
-      primaryId: "aaa",
-      secondaryId: "bbb",
-      force: true,
-    });
-    assert.equal(result.success, false);
-  });
-
-  test("rejects an id over the 64-char bound", () => {
-    const result = mergeBodySchema.safeParse({
-      primaryId: "a".repeat(65),
-      secondaryId: "bbb",
-    });
     assert.equal(result.success, false);
   });
 });

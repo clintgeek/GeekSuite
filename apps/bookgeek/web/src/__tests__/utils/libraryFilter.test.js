@@ -18,7 +18,6 @@ import {
   buildBooksVariables,
   canonicalSearch,
   hasShelfParam,
-  legacyFieldsFor,
   readLibraryState,
   savedViewSearch,
 } from "../../utils/libraryFilter";
@@ -150,16 +149,5 @@ describe("saved views", () => {
     const a = savedViewSearch(view);
     expect(a).toMatch(/^\?shelf=unread&sort=random&seed=\d+$/);
     expect(canonicalSearch(a)).toBe(canonicalSearch("?sort=random&shelf=unread&seed=1"));
-  });
-
-  it("a new view carries the legacy fields an old tab can still open", () => {
-    expect(legacyFieldsFor({ q: "dune", shelves: ["read"], tags: ["sf"] })).toEqual({
-      searchQuery: "dune",
-      authorFilter: "",
-      tagFilter: "sf",
-      shelfFilter: "read",
-    });
-    expect(legacyFieldsFor({ shelves: ["read", "unread"], tags: ["a", "b"] })).toMatchObject({ shelfFilter: "all", tagFilter: "" });
-    expect(legacyFieldsFor(null)).toEqual({ searchQuery: "", authorFilter: "", tagFilter: "", shelfFilter: "all" });
   });
 });

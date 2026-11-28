@@ -83,40 +83,39 @@ describe("Query.books — @geeksuite/collection's paged list, keyed by filter + 
 });
 
 describe("cache helpers", () => {
-  it("listShelves reads a list's shelves from filter.shelves or the flat shelf arg", () => {
+  it("listShelves reads a list's shelves from filter.shelves", () => {
     expect(listShelves({ filter: { shelves: ["read", "abandoned"] } })).toEqual(["read", "abandoned"]);
-    expect(listShelves({ shelf: "reading" })).toEqual(["reading"]);
-    expect(listShelves({ shelf: "all" })).toEqual([]);
+    expect(listShelves({ filter: { q: "dune" } })).toEqual([]);
     expect(listShelves({})).toEqual([]);
   });
 
   it("listArgs reads a stored list's key args", () => {
-    expect(listArgs('books:{"shelf":"reading","sort":"title"}')).toEqual({ shelf: "reading", sort: "title" });
+    expect(listArgs('books:{"filter":{"shelves":["reading"]},"sort":"title"}')).toEqual({ filter: { shelves: ["reading"] }, sort: "title" });
     expect(listArgs("books")).toEqual({});
   });
 
   it("removeBookFromLists takes the book out of every list, fixes totals, and drops the entity", () => {
     const { cache, write, read } = seededCache();
     write({ sort: "title" }, [makeBook(1), makeBook(2)]);
-    write({ sort: "title", shelf: "reading" }, [makeBook(2)]);
+    write({ sort: "title", filter: { shelves: ["reading"] } }, [makeBook(2)]);
     removeBookFromLists(cache, "b002");
     expect(read({ sort: "title" }).items.map((b) => b.id)).toEqual(["b001"]);
     expect(read({ sort: "title" }).total).toBe(1);
-    expect(read({ sort: "title", shelf: "reading" }).items).toEqual([]);
+    expect(read({ sort: "title", filter: { shelves: ["reading"] } }).items).toEqual([]);
     expect(cache.extract()["Book:b002"]).toBeUndefined();
   });
 
   it("applyShelfChangeToLists leaves only the lists the new shelf no longer matches", () => {
     const { cache, write, read } = seededCache();
     write({ sort: "title" }, [makeBook(1), makeBook(2)]);
-    write({ sort: "title", shelf: "reading" }, [makeBook(1), makeBook(2)]);
+    write({ sort: "title", filter: { shelves: ["reading"] } }, [makeBook(1), makeBook(2)]);
     applyShelfChangeToLists(cache, { ...makeBook(2), shelf: "read" });
     expect(read({ sort: "title" }).items).toHaveLength(2);
-    expect(read({ sort: "title", shelf: "reading" }).items.map((b) => b.id)).toEqual(["b001"]);
-    expect(read({ sort: "title", shelf: "reading" }).total).toBe(1);
+    expect(read({ sort: "title", filter: { shelves: ["reading"] } }).items.map((b) => b.id)).toEqual(["b001"]);
+    expect(read({ sort: "title", filter: { shelves: ["reading"] } }).total).toBe(1);
   });
 
-  it("applyShelfChangeToLists reads the faceted lists' filter.shelves too", () => {
+  it("applyShelfChangeToLists keeps a book on a list it still matches", () => {
     const { cache, write, read } = seededCache();
     write({ sort: "title", filter: { shelves: ["reading"] } }, [makeBook(1), makeBook(2)]);
     write({ sort: "title", filter: { shelves: ["reading", "read"] } }, [makeBook(1), makeBook(2)]);

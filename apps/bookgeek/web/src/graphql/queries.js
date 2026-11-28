@@ -2,13 +2,13 @@ import { gql } from '@apollo/client';
 
 /**
  * The library list. The faceted library sends `filter` (BookFilterInput, from
- * utils/libraryFilter.js `buildBooksVariables`) and `seed` for the shuffle;
- * the flat args stay declared for the CSV export's and any caller's use and
- * are what old tabs still send.
+ * utils/libraryFilter.js `buildBooksVariables`) and `seed` for the shuffle.
+ * The gateway still accepts the pre-C2 flat args (q/author/tag/shelf/owned)
+ * for bundles cached before 2026-11-28; nothing here sends them.
  */
 export const GET_BOOKS = gql`
-  query GetBooks($page: Int, $limit: Int, $sort: String, $sortDir: String, $author: String, $tag: String, $shelf: String, $owned: String, $q: String, $filter: BookFilterInput, $seed: Int) {
-    books(page: $page, limit: $limit, sort: $sort, sortDir: $sortDir, author: $author, tag: $tag, shelf: $shelf, owned: $owned, q: $q, filter: $filter, seed: $seed) {
+  query GetBooks($page: Int, $limit: Int, $sort: String, $sortDir: String, $filter: BookFilterInput, $seed: Int) {
+    books(page: $page, limit: $limit, sort: $sort, sortDir: $sortDir, filter: $filter, seed: $seed) {
       items {
         id
         title

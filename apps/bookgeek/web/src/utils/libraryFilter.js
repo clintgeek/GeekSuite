@@ -210,18 +210,3 @@ export function savedViewSearch(view) {
   const filter = Array.isArray(view.viewTags) ? { ...saved, tags: view.viewTags } : saved;
   return LIBRARY_CODEC.viewSearch({ filter, sort: view.sortBy, dir: view.sortDir });
 }
-
-/**
- * The legacy fields a new view is saved with as well, so a tab still running
- * the pre-C2 bundle opens something close to it (the first shelf, the first
- * tag, the search). The new library reads `filter` and ignores these.
- */
-export function legacyFieldsFor(filterInput) {
-  const f = filterInput ?? {};
-  return {
-    searchQuery: f.q ?? "",
-    authorFilter: f.authorText ?? "",
-    tagFilter: f.tags?.length === 1 ? f.tags[0] : "",
-    shelfFilter: f.shelves?.length === 1 ? f.shelves[0] : "all",
-  };
-}

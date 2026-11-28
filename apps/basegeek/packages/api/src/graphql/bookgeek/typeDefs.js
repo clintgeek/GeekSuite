@@ -168,7 +168,8 @@ export const typeDefs = gql`
     owned: Boolean
     rating: Float
     review: String
-    # Still accepted for old tabs; the web edits myTags. Rederives libraryTags/unsortedTags.
+    # The imported tags. Add book sends it for the shared Manga/Comic tag; the edit form
+    # writes myTags instead. Rederives libraryTags/unsortedTags.
     tags: [String]
     myTags: [String]
     language: String

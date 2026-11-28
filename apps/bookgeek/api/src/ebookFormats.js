@@ -14,11 +14,8 @@ const CALIBRE_EBOOK_CONVERT_BIN =
 
 const execFileAsync = promisify(execFile);
 
-import { CONVERTIBLE_FORMATS, DOWNLOAD_FORMATS, isAsIsFormat, isComicFormat } from "./formats.js";
+import { DOWNLOAD_FORMATS, isAsIsFormat, isComicFormat } from "./formats.js";
 import { isComicsPath } from "./comicsPaths.js";
-
-/** The formats `ensureFormat` will convert TO. Downloads accept more (formats.js). */
-export const SUPPORTED_FORMATS = CONVERTIBLE_FORMATS;
 
 /**
  * Re-exported so this module has one answer to "where is the library", not a

@@ -63,15 +63,15 @@ export function makeBook(i, over = {}) {
 }
 
 /**
- * A server-side library: pages of `books`, filtered by shelf (the flat `shelf`
- * arg or `filter.shelves`) and `filter.q` like the gateway, with facet counts
+ * A server-side library: pages of `books`, filtered by `filter.shelves` and
+ * `filter.q` like the gateway, with facet counts
  * for the panel (shelves only — enough for the counts to be real).
  */
 export function libraryServer(books) {
   const db = { books: [...books] };
   const matches = (b, v = {}, { except } = {}) => {
     const f = v.filter || {};
-    const shelves = f.shelves?.length ? f.shelves : v.shelf ? [v.shelf] : [];
+    const shelves = f.shelves ?? [];
     if (except !== "shelves" && shelves.length && !shelves.includes(b.shelf)) return false;
     if (f.q && !b.title.toLowerCase().includes(String(f.q).toLowerCase())) return false;
     return true;

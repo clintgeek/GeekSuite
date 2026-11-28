@@ -278,7 +278,7 @@ describe('LibraryView — desktop: the filter panel', () => {
     expect(router.location.search).toMatch(/^\?sort=random&seed=\d+$/);
   });
 
-  it('Save view saves the whole filter + sort, with the legacy fields for old tabs', async () => {
+  it('Save view saves the whole filter + sort, and no pre-C2 fields', async () => {
     const user = userEvent.setup();
     const { saved } = renderView({}, { url: '/?shelf=read&tag=fantasy&stars=4-5&sort=rating' });
     await user.click(screen.getByRole('button', { name: 'Save view' }));
@@ -291,10 +291,6 @@ describe('LibraryView — desktop: the filter panel', () => {
       filter: { shelves: ['read'], tags: ['fantasy'], ratingMin: 4, ratingMax: 5 },
       sortBy: 'rating',
       sortDir: 'desc',
-      searchQuery: '',
-      authorFilter: '',
-      tagFilter: 'fantasy',
-      shelfFilter: 'read',
     });
   });
 

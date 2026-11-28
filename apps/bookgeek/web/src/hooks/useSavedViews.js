@@ -6,7 +6,9 @@
  * over `libraryFilters` in the Apollo cache, so every reader updates at once.
  *
  * A new view is saved with the whole BookFilterInput as `filter` plus its
- * sort; views saved before Phase C2 have only the legacy fields and open
+ * sort, and nothing else (until 2026-11-28 it also wrote the pre-C2 fields
+ * for tabs still on the old bundle; nothing reads them back from a view
+ * that has `filter`). Views saved before Phase C2 have only the legacy fields and open
  * through utils/libraryFilter.js `savedViewSearch`, which maps them to the
  * list their old "apply" showed.
  */
@@ -14,7 +16,6 @@ import { useCallback } from "react";
 import { useMutation, useQuery } from "@apollo/client";
 import { GET_LIBRARY_FILTERS } from "../graphql/queries.js";
 import { DELETE_LIBRARY_FILTER, SAVE_LIBRARY_FILTER } from "../graphql/mutations.js";
-import { legacyFieldsFor } from "../utils/libraryFilter";
 
 const writeList = (field) => (cache, { data }) => {
   const list = data?.[field];
@@ -36,7 +37,6 @@ export function useSavedViews() {
             filter: filterInput ?? {},
             sortBy: sort,
             sortDir: sort === "random" ? "asc" : dir,
-            ...legacyFieldsFor(filterInput),
           },
         },
       }),

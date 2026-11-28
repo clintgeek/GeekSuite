@@ -8,7 +8,7 @@
 
 /**
  * Origin for the REST that legitimately stays on bookgeek's own API — file
- * upload/download, covers, metadata enrich, merge, imports and device baskets.
+ * upload/download, covers, metadata enrich, imports and device baskets.
  * Pure data moved to basegeek's gateway (see `../graphql/`).
  *
  * The suite convention (notegeek, storygeek): `VITE_API_URL` from

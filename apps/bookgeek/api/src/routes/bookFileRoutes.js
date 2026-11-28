@@ -1,7 +1,7 @@
 /**
  * Bytes and long jobs for one book: cover upload/pick/delete/serve, cover
  * search, file attach, download (with on-demand conversion), metadata
- * enrich, Goodreads merge, send-to-Kindle, and DELETE /api/books/:id (the
+ * enrich, send-to-Kindle, and DELETE /api/books/:id (the
  * only code that removes a book's files from disk). Plain data is GraphQL on
  * basegeek's gateway — see DOCS/CONTEXT.md "Which calls go where".
  *
@@ -14,7 +14,7 @@ import multer from "multer";
 import path from "path";
 import { Book, includingDeleted } from "../models/book.js";
 import { Profile } from "../models/profile.js";
-import { BookReading, mergeReadings, readerId } from "../models/bookReading.js";
+import { readerId } from "../models/bookReading.js";
 import {
   libraryRoot as libraryRootPath,
   resolveInLibrary,
@@ -32,7 +32,6 @@ import {
   searchCoversQuerySchema,
   manualCoverBodySchema,
 } from "../validation/schemas/covers.js";
-import { mergeBodySchema } from "../validation/schemas/enrichMerge.js";
 import { downloadParamsSchema } from "../validation/schemas/kindle.js";
 import { dbConnected, tempPath } from "../config.js";
 import { authenticateTokenOrKindle } from "../kindleUi.js";
@@ -376,81 +375,6 @@ router.post("/api/books/trash/purge-expired", authenticateToken, async (req, res
   }
   const purged = await purgeExpiredBooks();
   return res.json({ success: true, data: { purged } });
-});
-
-router.post("/api/books/merge", authenticateToken, validate({ body: mergeBodySchema }), async (req, res) => {
-  try {
-    if (!dbConnected()) {
-      return res.status(503).json({ error: "Database not connected" });
-    }
-
-    const { primaryId, secondaryId } = req.body || {};
-    if (!primaryId || !secondaryId || primaryId === secondaryId) {
-      return res.status(400).json({
-        error: "primaryId and secondaryId must be different book IDs",
-      });
-    }
-
-    const [a, b] = await Promise.all([
-      Book.findById(primaryId),
-      Book.findById(secondaryId),
-    ]);
-
-    if (!a || !b) {
-      return res.status(404).json({ error: "One or both books not found" });
-    }
-
-    const aIsGr = a.source === "goodreads-import";
-    const bIsGr = b.source === "goodreads-import";
-
-    if (aIsGr === bIsGr) {
-      return res.status(400).json({
-        error:
-          "Manual merge requires exactly one Goodreads-import book and one primary library book.",
-      });
-    }
-
-    const secondary = aIsGr ? a : b;
-    const primary = aIsGr ? b : a;
-
-    // Catalog fields fill the primary's blanks. Reader fields (shelf, rating,
-    // review, dates, read count, my tags) are each reader's own: every
-    // reader's record on the secondary fills THEIR record on the primary
-    // (PER_READER_SHELVES_PLAN.md) — myTags are unioned there, so the merged
-    // book still keeps both books' (DOCS/TAGS.md §4).
-    const update = {};
-
-    if (!primary.dateAdded && secondary.dateAdded) {
-      update.dateAdded = secondary.dateAdded;
-    }
-
-    if (!primary.goodreadsId && secondary.goodreadsId) {
-      update.goodreadsId = secondary.goodreadsId;
-    }
-
-    await mergeReadings(BookReading, secondary._id, primary._id);
-
-    let updatedPrimary = primary;
-    if (Object.keys(update).length > 0) {
-      await Book.updateOne({ _id: primary._id }, { $set: update }).exec();
-      updatedPrimary = await Book.findById(primary._id).lean();
-    } else {
-      updatedPrimary = await Book.findById(primary._id).lean();
-    }
-
-    await Book.deleteOne({ _id: secondary._id }).exec();
-
-    return res.json({
-      success: true,
-      data: {
-        primary: updatedPrimary,
-        deletedId: secondary._id,
-      },
-    });
-  } catch (err) {
-    console.error("/api/books/merge error", err);
-    return res.status(500).json({ error: "Failed to merge books" });
-  }
 });
 
 router.get("/api/books/:id/cover", authenticateTokenOrKindle, validate({ params: bookIdParamsSchema }), async (req, res) => {

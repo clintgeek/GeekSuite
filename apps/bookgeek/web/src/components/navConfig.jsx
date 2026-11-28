@@ -16,7 +16,6 @@ import { matchPath } from "react-router-dom";
 
 export const LIBRARY_PATH = "/";
 export const SETTINGS_PATH = "/settings";
-export const BOOK_PATH = "/book/:id";
 
 /** "profile" on /settings; everything else (the library, a sheet over it) is "library". */
 export function viewForPath(pathname = "/") {

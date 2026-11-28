@@ -17,7 +17,7 @@ import express from "express";
 
 import { validate } from "../src/validation/validate.js";
 import { downloadParamsSchema } from "../src/validation/schemas/kindle.js";
-import { mergeBodySchema } from "../src/validation/schemas/enrichMerge.js";
+import { manualCoverBodySchema } from "../src/validation/schemas/covers.js";
 import { calibreRescanQuerySchema } from "../src/validation/schemas/importJobs.js";
 
 let server;
@@ -41,9 +41,9 @@ before(async () => {
     }
   );
 
-  app.post("/api/books/merge", validate({ body: mergeBodySchema }), (req, res) => {
-    reached.push("merge");
-    res.json({ success: true, data: { primaryId: req.body.primaryId } });
+  app.post("/api/books/:id/cover", validate({ body: manualCoverBodySchema }), (req, res) => {
+    reached.push("cover");
+    res.json({ success: true, data: { provider: req.body.provider } });
   });
 
   app.post(
@@ -93,31 +93,31 @@ describe("validate() through a real app — the 400 envelope", () => {
     assert.ok(res.json.error.details.some((d) => d.path === "format"));
   });
 
-  test("a valid merge body reaches the handler", async () => {
-    const res = await send("/api/books/merge", {
+  test("a valid cover body reaches the handler", async () => {
+    const res = await send("/api/books/abc123/cover", {
       method: "POST",
-      body: { primaryId: "aaa", secondaryId: "bbb" },
+      body: { provider: "openlibrary", coverId: 12345 },
     });
     assert.equal(res.status, 200);
-    assert.deepEqual(reached, ["merge"]);
+    assert.deepEqual(reached, ["cover"]);
   });
 
-  test("a merge body missing secondaryId 400s with the same envelope shape, and never reaches the handler", async () => {
-    const res = await send("/api/books/merge", {
+  test("a cover body with an unknown provider 400s with the same envelope shape, and never reaches the handler", async () => {
+    const res = await send("/api/books/abc123/cover", {
       method: "POST",
-      body: { primaryId: "aaa" },
+      body: { provider: "amazon" },
     });
     assert.equal(res.status, 400);
     assert.deepEqual(reached, []);
     assert.equal(res.json.success, false);
     assert.equal(res.json.error.code, "VALIDATION_ERROR");
-    assert.ok(res.json.error.details.some((d) => d.path === "secondaryId"));
+    assert.ok(res.json.error.details.some((d) => d.path === "provider"));
   });
 
-  test("an unknown body key on a strict schema 400s too (e.g. a stray 'force' flag on merge)", async () => {
-    const res = await send("/api/books/merge", {
+  test("an unknown body key on a strict schema 400s too (e.g. a stray 'force' flag)", async () => {
+    const res = await send("/api/books/abc123/cover", {
       method: "POST",
-      body: { primaryId: "aaa", secondaryId: "bbb", force: true },
+      body: { provider: "openlibrary", force: true },
     });
     assert.equal(res.status, 400);
     assert.deepEqual(reached, []);

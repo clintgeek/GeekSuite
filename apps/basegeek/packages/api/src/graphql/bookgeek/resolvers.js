@@ -535,7 +535,7 @@ export const resolvers = {
       // Catalog fields go to the shared Book; reader fields (shelf, rating,
       // review, dates, progress, myTags) to the CALLER's BookReading only.
       const { catalog, reader } = splitReaderFields(input);
-      // `tags` is the import's; a write to it (an old tab) rederives the
+      // `tags` is the import's; a write to it (Add book's Manga/Comic tag) rederives the
       // canonical and Unsorted fields in the same $set. `myTags` is the
       // person's own, stored as typed (trimmed, deduped), never mapped.
       const set = { ...catalog };

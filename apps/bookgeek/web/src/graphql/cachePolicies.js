@@ -29,11 +29,9 @@ import { PAGE_SIZE, booksVariablesFor } from "../utils/libraryFilter.js";
 export const BOOK_TYPE_POLICIES = {
   Query: {
     fields: {
-      // `filter` + `seed` are the faceted library's; the flat args are kept
-      // so a list asked for the old way (the CSV export walks `no-cache`, but
-      // anything else) still gets its own list.
+      // One list per `filter` + sort (+ `seed` for a shuffle).
       books: pagedListPolicy({
-        keyArgs: ["q", "author", "tag", "shelf", "owned", "filter", "sort", "sortDir", "seed"],
+        keyArgs: ["filter", "sort", "sortDir", "seed"],
         itemsField: "items",
       }),
       book: {
@@ -87,10 +85,9 @@ export function removeBookFromLists(cache, bookId) {
   removeFromPagedLists(cache, { field: "books", itemsField: "items", typename: "Book", id: bookId });
 }
 
-/** The shelves a cached list is filtered to: `filter.shelves`, or the flat `shelf` arg. [] = any. */
+/** The shelves a cached list is filtered to (`filter.shelves`). [] = any. */
 export function listShelves(args = {}) {
-  if (Array.isArray(args.filter?.shelves) && args.filter.shelves.length) return args.filter.shelves;
-  return args.shelf && args.shelf !== "all" ? [args.shelf] : [];
+  return Array.isArray(args.filter?.shelves) ? args.filter.shelves : [];
 }
 
 /**
@@ -155,7 +152,7 @@ export function restBookToEntity(raw) {
 
 /**
  * Write a book that came back from bookgeek's own REST API (enrich, covers,
- * file upload, merge) over `Book:<id>`, so every list row and the open sheet
+ * file upload) over `Book:<id>`, so every list row and the open sheet
  * show it — the cache's version of the old `setBooks(prev.map(…))`.
  * Returns the id written, or null.
  */
