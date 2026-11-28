@@ -1,6 +1,12 @@
 import Task from '../models/Task.js';
 import PushSubscription from '../models/PushSubscription.js';
 import logger from '../../../lib/logger.js';
+import rrulePkg from 'rrule';
+// A cycle (taskService imports effectiveHasDueTime from here), safe because
+// both sides only use the other's hoisted functions at call time.
+import { correctForZone } from './taskService.js';
+
+const { rrulestr } = rrulePkg;
 
 /**
  * How far back a tick will reach for a reminder it has not yet sent.
@@ -242,41 +248,35 @@ class ReminderService {
   /**
    * One pass. Finds every pending, not-yet-reminded task whose due *time* has
    * arrived inside the missed-reminder window and pushes it to its owner's
-   * devices.
+   * devices; then every timed repeating series whose current occurrence has
+   * (`dueSeriesOccurrences`).
    *
    * `remindedAt` is stamped whether or not any device accepted the push: a
    * reminder is fired once, and a user with no working subscription is a user
    * with no reminders, not a user with a backlog of them.
    */
-
-  /**
-   * RECURRING TASKS GET ONE REMINDER, EVER — see DOCS/REMINDERS.md.
-   *
-   * This sweep matches real `Task` documents. Future occurrences of a series
-   * are virtual (`virtual_<masterId>_<epochMs>`) and have no row, so the only
-   * candidate is the series master: it fires once, `remindedAt` is stamped
-   * below, and nothing clears it — `taskService.updateTask` only resets
-   * `remindedAt` when `dueDate` moves, and a master's never does.
-   *
-   * "Take meds, daily, 9pm" therefore pushes on day one and is silent
-   * afterwards. Known, documented, and not fixed here: the fix changes what
-   * `remindedAt` MEANS (from "notified" to "the occurrence notified for") and
-   * needs a decision about missed windows.
-   */
   async tick(now = new Date()) {
     const upper = now instanceof Date ? now : new Date(now);
     const lower = new Date(upper.getTime() - MISSED_WINDOW_MS);
 
+    // One-off tasks, and the real rows of a series (a moved or edited
+    // occurrence is its own row, and reminds like any task). Series MASTERS
+    // are left to the series pass below, which reminds every occurrence.
     const candidates = await this.taskModel.find({
       status: 'pending',
       remindedAt: null,
+      isSeriesMaster: { $ne: true },
       dueDate: { $gt: lower, $lte: upper },
     });
 
     // A date-only task is due on a day, not at a moment — skip it. The
     // stored flag decides when there is one, so a task timed at 6 pm
     // US-Central (= UTC midnight) is reminded; legacy rows use the midnight rule.
-    const due = candidates.filter((task) => effectiveHasDueTime(task));
+    const due = candidates
+      .filter((task) => effectiveHasDueTime(task))
+      .map((task) => ({ task, payloadTask: task, stamp: { remindedAt: upper } }));
+    due.push(...(await this.dueSeriesOccurrences(lower, upper)));
+
     const summary = { considered: due.length, sent: 0, pruned: 0, failed: 0 };
     if (!due.length) return summary;
 
@@ -290,8 +290,8 @@ class ReminderService {
       return subsByUser.get(key);
     };
 
-    for (const task of due) {
-      const payload = this.buildPayload(task);
+    for (const { task, payloadTask, stamp } of due) {
+      const payload = this.buildPayload(payloadTask);
       const subs = await subsFor(task.createdBy);
       for (const sub of subs) {
         const result = await this.pushTo(sub, payload);
@@ -299,10 +299,84 @@ class ReminderService {
         else if (result === 'pruned') summary.pruned += 1;
         else summary.failed += 1;
       }
-      await this.taskModel.updateOne({ _id: task._id }, { $set: { remindedAt: upper } });
+      await this.taskModel.updateOne({ _id: task._id }, { $set: stamp });
     }
 
     return summary;
+  }
+
+  /**
+   * EVERY OCCURRENCE OF A TIMED REPEAT REMINDS (2026-11-28).
+   *
+   * Occurrences of a series are virtual (`virtual_<masterId>_<epochMs>`) and
+   * have no row, so they used to be invisible here: the master reminded on
+   * its first occurrence, `remindedAt` was stamped, and the series was silent
+   * for ever after. Now each pending, timed master is asked for its latest
+   * occurrence inside the SAME missed window a one-off gets,
+   * `(now - MISSED_WINDOW_MS, now]`, computed exactly as the lists expand it
+   * (wall-clock zone correction, exdates, the D3 late floor). So:
+   *
+   *   - at most one occurrence per series per tick, the most recent, once;
+   *   - a server down longer than the window comes back quiet: the missed
+   *     occurrences are never sent, the next one is;
+   *   - an occurrence with its own row (moved, edited, ticked or cancelled)
+   *     is skipped here: that row reminds as a one-off, or not at all.
+   *
+   * `remindedOccurrence` records which occurrence was last notified; the
+   * master's `remindedAt` is still stamped with when. A master reminded
+   * before this field existed has only `remindedAt` (its first occurrence,
+   * stamped at send time), and an occurrence at or before that stamp counts
+   * as notified, so the change needs no migration and sends nothing twice.
+   *
+   * An untimed series (date-only, `hasDueTime` false) never reminds.
+   */
+  async dueSeriesOccurrences(lower, upper) {
+    const masters = await this.taskModel.find({
+      status: 'pending',
+      isSeriesMaster: true,
+      recurrenceRule: { $type: 'string' },
+    });
+    const due = [];
+    for (const master of masters) {
+      if (!effectiveHasDueTime(master)) continue;
+      const occurrence = this.latestOccurrenceIn(master, lower, upper);
+      if (!occurrence) continue;
+      const at = occurrence.getTime();
+      if (master.remindedOccurrence && new Date(master.remindedOccurrence).getTime() >= at) continue;
+      if (!master.remindedOccurrence && master.remindedAt && new Date(master.remindedAt).getTime() >= at) continue;
+      const ownRow = await this.taskModel.exists({ seriesId: String(master._id), originalDueDate: occurrence });
+      if (ownRow) continue;
+      const base = typeof master.toObject === 'function' ? master.toObject() : master;
+      due.push({
+        task: master,
+        payloadTask: { ...base, dueDate: occurrence, _id: `virtual_${master._id}_${at}` },
+        stamp: { remindedAt: upper, remindedOccurrence: occurrence },
+      });
+    }
+    return due;
+  }
+
+  /** The master's latest occurrence in `(lower, upper]`, or null. */
+  latestOccurrenceIn(master, lower, upper) {
+    let rule;
+    try {
+      rule = rrulestr(master.recurrenceRule);
+    } catch {
+      return null;
+    }
+    const dtstart = rule.options?.dtstart;
+    const zone = master.timeZone || null;
+    const floor = master.skipMissedBefore ? new Date(master.skipMissedBefore).getTime() : null;
+    const exdates = new Set((master.exdates || []).map((d) => new Date(d).getTime()));
+    // A raw occurrence can move up to an hour either way under the zone
+    // correction, so the raw search is widened and the corrected one re-checked.
+    const SLACK = 2 * 60 * 60 * 1000;
+    const hits = rule
+      .between(new Date(lower.getTime() - SLACK), new Date(upper.getTime() + SLACK), true)
+      .map((raw) => correctForZone(raw, dtstart, zone))
+      .filter((d) => d > lower && d <= upper)
+      .filter((d) => !exdates.has(d.getTime()) && (floor === null || d.getTime() >= floor));
+    return hits.length ? hits[hits.length - 1] : null;
   }
 
   // ── Scheduler ──────────────────────────────────────────────────────────────

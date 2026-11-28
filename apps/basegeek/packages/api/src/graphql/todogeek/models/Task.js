@@ -56,13 +56,13 @@ const taskSchema = new mongoose.Schema({
   // dated view (daily/weekly/monthly) filters it out, so it is neither "due
   // today" nor "overdue". blockedAt is the mirror of completedAt/cancelledAt
   // and is cleared the moment the task leaves the blocked state.
-  // See taskService.blockTask / unblockTask.
+  // See taskService.blockTask (reached through updateTaskStatus).
   blockedReason: { type: String, trim: true, maxlength: 280, default: null },
   blockedAt: { type: Date, default: null },
   // "Private": the owner does not want this task's words on a shared screen.
   // The desktop UI hides the text until clicked; the server's part is that a
   // private task's reminder push never carries its text (reminderService
-  // .buildPayload) and the AI weekly review never sees it (reviewService).
+  // .buildPayload). (The AI weekly review that also hid it was removed 2026-11-28.)
   // Rows written before the field existed have no key; `default` covers them
   // on read, and the Task.private resolver coerces anything else to a boolean.
   private: { type: Boolean, default: false },
@@ -71,6 +71,13 @@ const taskSchema = new mongoose.Schema({
   // the same task twice; taskService.updateTask clears it whenever dueDate
   // moves, so a rescheduled task becomes eligible again. See reminderService.
   remindedAt: { type: Date, default: null },
+  // On a repeating series MASTER: the occurrence its last reminder was for
+  // (2026-11-28). Every occurrence of a timed repeat reminds, and this is
+  // how the sweep knows which one it already has (reminderService
+  // .dueSeriesOccurrences). NO default: absent on every row it has not been
+  // written to, and a master reminded before it existed falls back to
+  // `remindedAt`.
+  remindedOccurrence: { type: Date },
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },

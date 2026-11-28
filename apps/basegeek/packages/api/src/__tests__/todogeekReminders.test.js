@@ -385,6 +385,120 @@ describe('rescheduling re-arms the reminder', () => {
   });
 });
 
+describe('tick — repeating tasks remind on every occurrence', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const dt = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+  /** A daily series whose first occurrence was a week before NOW, at 14:29Z. */
+  const FIRST = new Date(NOW.getTime() - 7 * DAY - 60 * 1000);
+  const makeSeries = (overrides = {}) =>
+    makeTask({
+      content: 'Take meds',
+      dueDate: FIRST,
+      hasDueTime: true,
+      recurrenceRule: `DTSTART:${dt(FIRST)}\nRRULE:FREQ=DAILY`,
+      isSeriesMaster: true,
+      ...overrides,
+    });
+  const occurrenceOn = (daysAfterNow) => new Date(NOW.getTime() + daysAfterNow * DAY - 60 * 1000);
+
+  test('today’s occurrence reminds once, and tomorrow’s reminds again', async () => {
+    const transport = useTransport();
+    await subscribe();
+    const master = await makeSeries();
+
+    const first = await reminderService.tick(NOW);
+    expect(first).toMatchObject({ considered: 1, sent: 1 });
+    expect(transport.sends[0].payload.dueDate).toBe(occurrenceOn(0).toISOString());
+    expect(transport.sends[0].payload.taskId).toBe(`virtual_${master._id}_${occurrenceOn(0).getTime()}`);
+    const stamped = await Task.findById(master._id);
+    expect(stamped.remindedOccurrence.getTime()).toBe(occurrenceOn(0).getTime());
+
+    expect((await reminderService.tick(new Date(NOW.getTime() + 60 * 1000))).considered).toBe(0);
+
+    const next = await reminderService.tick(new Date(NOW.getTime() + DAY));
+    expect(next).toMatchObject({ considered: 1, sent: 1 });
+    expect(transport.sends[1].payload.dueDate).toBe(occurrenceOn(1).toISOString());
+  });
+
+  test('a series whose first occurrence is now reminds once, not once as a task and again as a series', async () => {
+    const transport = useTransport();
+    await subscribe();
+    const start = occurrenceOn(0);
+    await makeSeries({ dueDate: start, recurrenceRule: `DTSTART:${dt(start)}\nRRULE:FREQ=DAILY` });
+    expect(await reminderService.tick(NOW)).toMatchObject({ considered: 1, sent: 1 });
+    expect(transport.sends).toHaveLength(1);
+  });
+
+  test('a master reminded before the field existed (remindedAt only) reminds on its next occurrence, not again on the old one', async () => {
+    const transport = useTransport();
+    await subscribe();
+    await makeSeries({ remindedAt: NOW });
+    expect((await reminderService.tick(NOW)).considered).toBe(0);
+    const next = await reminderService.tick(new Date(NOW.getTime() + DAY));
+    expect(next).toMatchObject({ considered: 1, sent: 1 });
+    expect(transport.sends).toHaveLength(1);
+  });
+
+  test('after downtime: no backlog — missed occurrences are never sent, only the current one, once', async () => {
+    const transport = useTransport();
+    await subscribe();
+    await makeSeries();
+    // Down from before today's occurrence until 16 minutes after it.
+    expect((await reminderService.tick(new Date(NOW.getTime() + 15 * 60 * 1000))).considered).toBe(0);
+    // Back up three days later, just after that day's occurrence: one push.
+    const back = await reminderService.tick(new Date(NOW.getTime() + 3 * DAY));
+    expect(back).toMatchObject({ considered: 1, sent: 1 });
+    expect(transport.sends[0].payload.dueDate).toBe(occurrenceOn(3).toISOString());
+  });
+
+  test('an untimed (date-only) repeat never pushes', async () => {
+    const transport = useTransport();
+    await subscribe();
+    const day = new Date('2026-03-08T00:00:00.000Z');
+    await makeSeries({ dueDate: day, hasDueTime: false, recurrenceRule: `DTSTART:${dt(day)}\nRRULE:FREQ=DAILY` });
+    const summary = await reminderService.tick(new Date('2026-03-15T00:01:00.000Z'));
+    expect(summary.considered).toBe(0);
+    expect(transport.sendNotification).not.toHaveBeenCalled();
+  });
+
+  test('an occurrence with its own row is left to that row: ticked is silent, moved reminds once at its new time', async () => {
+    const transport = useTransport();
+    await subscribe();
+    const master = await makeSeries();
+    await makeTask({ content: 'Take meds', status: 'completed', seriesId: String(master._id), originalDueDate: occurrenceOn(0), dueDate: occurrenceOn(0) });
+    expect((await reminderService.tick(NOW)).considered).toBe(0);
+
+    await makeTask({ content: 'Take meds', seriesId: String(master._id), originalDueDate: occurrenceOn(1), dueDate: new Date(occurrenceOn(1).getTime() + 30 * 60 * 1000), hasDueTime: true });
+    expect((await reminderService.tick(new Date(NOW.getTime() + DAY))).considered).toBe(0);
+    const moved = await reminderService.tick(new Date(NOW.getTime() + DAY + 30 * 60 * 1000));
+    expect(moved).toMatchObject({ considered: 1, sent: 1 });
+    expect(transport.sends).toHaveLength(1);
+  });
+
+  test('a deleted occurrence (exdate), a finished series and another user’s devices are respected', async () => {
+    const transport = useTransport();
+    await subscribe(BOB, 'https://push.example/bob-phone');
+    await makeSeries({ exdates: [occurrenceOn(0)] });
+    await makeSeries({ status: 'completed' });
+    expect((await reminderService.tick(NOW)).considered).toBe(0);
+    const tomorrow = await reminderService.tick(new Date(NOW.getTime() + DAY));
+    expect(tomorrow).toMatchObject({ considered: 1, sent: 0 });
+    expect(transport.sendNotification).not.toHaveBeenCalled();
+  });
+
+  test('a zoned series keeps its wall-clock time across DST', async () => {
+    const transport = useTransport();
+    await subscribe();
+    // 9 pm Central on Fri 6 March (CST, 03:00Z); DST starts Sun 8 March.
+    const start = new Date('2026-03-07T03:00:00.000Z');
+    await makeSeries({ dueDate: start, timeZone: 'America/Chicago', recurrenceRule: `DTSTART:${dt(start)}\nRRULE:FREQ=DAILY` });
+    // 9 pm CDT on Sun 15 March is 02:00Z on the 16th.
+    const summary = await reminderService.tick(new Date('2026-03-16T02:01:00.000Z'));
+    expect(summary).toMatchObject({ considered: 1, sent: 1 });
+    expect(transport.sends[0].payload.dueDate).toBe('2026-03-16T02:00:00.000Z');
+  });
+});
+
 describe('scheduler', () => {
   test('start is a no-op without VAPID keys, and runs when configured', () => {
     delete process.env.VAPID_PUBLIC_KEY;
