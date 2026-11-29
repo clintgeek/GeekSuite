@@ -12,6 +12,15 @@
  *                             kebab-case, so `#GeekSuite` is `geek-suite`. Not
  *                             a tag: `C#`, `a#b`, `#1`.)
  *   Recurrence:               (daily)  (weekly)  (monthly)
+ *                             and, in plain words (2026-11-29), anywhere:
+ *                             every day  every weekday  every monday
+ *                             every week  every 2 weeks  every other week
+ *                             every month  every 3 months
+ *                             optionally with a time after it ("every day
+ *                             9pm"). "every monday" starts on the next
+ *                             Monday (today on a Monday); "every weekday"
+ *                             typed at the weekend starts on Monday. Any
+ *                             other word after "every" is plain words.
  *   Private:                  (private)  — hide the words on a desktop until
  *                             clicked (2026-10-01; see PenRow / PrivacyContext)
  *   Note:                     ^some note text  (must be last token)
@@ -164,21 +173,68 @@ function formatDtstart(date) {
   return new Date(date).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
 }
 
+const BYDAY_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+/** Monday to Friday, as an RRULE BYDAY list. */
+export const WEEKDAYS_BYDAY = ['MO', 'TU', 'WE', 'TH', 'FR'];
+
 /**
  * Build the canonical RRULE string the API's expansion code parses:
  *
  *   DTSTART:20260315T090000Z\nRRULE:FREQ=WEEKLY
  *
+ * With `options` (2026-11-29, plain-word repeats) the rule may also say how
+ * often and on which days: `{ interval: 2 }` → `;INTERVAL=2` ("every 2
+ * weeks"), `{ byDay: ['MO', … 'FR'] }` → `;BYDAY=MO,TU,WE,TH,FR` ("every
+ * weekday"). Without them the string is exactly what it always was.
+ *
  * @param {string} freq      'daily' | 'weekly' | 'monthly' (anything else → null)
  * @param {Date}   startDate DTSTART anchor; defaults to today at 09:00 local
+ * @param {{ interval?: number, byDay?: string[] }} [options]
  * @returns {string|null}
  */
-export function buildRecurrenceRule(freq, startDate) {
+export function buildRecurrenceRule(freq, startDate, { interval, byDay } = {}) {
   const FREQ = FREQ_BY_WORD[String(freq ?? '').toLowerCase()];
   if (!FREQ) return null;
   const start = startDate ? new Date(startDate) : defaultTime(new Date());
   if (isNaN(start.getTime())) return null;
-  return `DTSTART:${formatDtstart(start)}\nRRULE:FREQ=${FREQ}`;
+  let rule = `RRULE:FREQ=${FREQ}`;
+  const n = Number(interval);
+  if (Number.isInteger(n) && n > 1) rule += `;INTERVAL=${n}`;
+  const days = (Array.isArray(byDay) ? byDay : [])
+    .map((d) => String(d).toUpperCase())
+    .filter((d) => BYDAY_CODES.includes(d));
+  if (days.length) rule += `;BYDAY=${[...new Set(days)].join(',')}`;
+  return `DTSTART:${formatDtstart(start)}\n${rule}`;
+}
+
+/**
+ * The same rule with a new DTSTART: everything on the RRULE line (FREQ,
+ * INTERVAL, BYDAY) is kept. A rule with no DTSTART line gets one. Null for a
+ * missing rule or an unusable date.
+ */
+export function reanchorRecurrenceRule(rule, startDate) {
+  const text = String(rule ?? '');
+  const line = text.split(/\r?\n/).find((l) => /^RRULE:/i.test(l.trim()));
+  const start = new Date(startDate);
+  if (!line || Number.isNaN(start.getTime())) return null;
+  return `DTSTART:${formatDtstart(start)}\n${line.trim()}`;
+}
+
+/**
+ * What a rule says about how it repeats, read back from the RRULE line:
+ * `{ freq: 'daily'|'weekly'|'monthly'|'yearly', interval, byDay: [...] }`, or
+ * null when there is no rule it can read.
+ */
+export function recurrenceParts(rule) {
+  const text = String(rule ?? '');
+  const freq = text.match(/FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)/i);
+  if (!freq) return null;
+  const interval = Number(text.match(/INTERVAL=(\d+)/i)?.[1] || 1);
+  const byDay = (text.match(/BYDAY=([A-Z,]+)/i)?.[1] || '')
+    .split(',')
+    .map((d) => d.trim().toUpperCase())
+    .filter((d) => BYDAY_CODES.includes(d));
+  return { freq: freq[1].toLowerCase(), interval: interval > 0 ? interval : 1, byDay };
 }
 
 /**
@@ -189,6 +245,9 @@ export function frequencyFromRecurrenceRule(rule) {
   const match = String(rule ?? '').match(/FREQ=(DAILY|WEEKLY|MONTHLY)/i);
   return match ? match[1].toLowerCase() : 'none';
 }
+// Note: a rule with INTERVAL or BYDAY reads back as its plain frequency
+// here; to move a rule to a new start without losing them, use
+// `reanchorRecurrenceRule`.
 
 /* ---------- core patterns ---------- */
 
@@ -228,6 +287,68 @@ const NOT_A_DUE_DATE_AFTER = new Set([
   'for', 'until', 'till', 'til', 'since', 'after', 'before', 'from', 'of', 'about',
   'every', 'each', 'last', 'this', 'past', 'than', 'the', 'a', 'to', 'into', 'through',
 ]);
+
+/* ---------- plain-word repeats (2026-11-29) ---------- */
+
+/**
+ * "every day", "every weekday", "every monday", "every week", "every 2 weeks",
+ * "every other day", "every month", "every 3 months" — anywhere in the line,
+ * as whole words, optionally followed by an unmistakable time ("every day
+ * 9pm", "every monday at 8:30"). "every" followed by anything else is plain
+ * words: "notes for every team" is not a repeat.
+ */
+const EVERY = new RegExp(
+  '(?<![\\w#/(])every\\s+'
+  + '(day|weekdays?|week|month'
+  + '|other\\s+(?:day|week|month)'
+  + '|\\d{1,2}\\s+(?:days?|weeks?|months?)'
+  + `|${WEEKDAY}s?)`
+  + '(?![\\w/-])'
+  + `(\\s+(?:at\\s+)?${PLAIN_TIME}(?![\\w]))?`,
+  'i',
+);
+
+const EVERY_ALL = new RegExp(EVERY.source, 'gi');
+
+/**
+ * The first `EVERY` match that is the first or the last words of `masked`
+ * (with words left over), as a RegExp match; null when there is none.
+ */
+function findEvery(masked) {
+  for (const m of masked.matchAll(EVERY_ALL)) {
+    const before = masked.slice(0, m.index);
+    const after = masked.slice(m.index + m[0].length);
+    const atEnd = !after.trim();
+    const atStart = !before.trim() && /^(?:[,:]|\s|$)/.test(after);
+    if (!(atEnd || atStart)) continue;
+    if (!(before + after).replace(/[,:]/g, ' ').trim()) continue;
+    return m;
+  }
+  return null;
+}
+
+/**
+ * The `EVERY` phrase as a repeat: { freq, interval, byDay, weekday, weekdays }.
+ * Null for a count of 0 (the words stay words).
+ */
+function readEvery(phrase) {
+  const w = phrase.toLowerCase().replace(/\s+/g, ' ');
+  if (w === 'day') return { freq: 'daily', interval: 1 };
+  if (w === 'week') return { freq: 'weekly', interval: 1 };
+  if (w === 'month') return { freq: 'monthly', interval: 1 };
+  if (w === 'weekday' || w === 'weekdays') return { freq: 'weekly', interval: 1, byDay: WEEKDAYS_BYDAY, weekdays: true };
+  const other = w.match(/^other (day|week|month)$/);
+  if (other) return { freq: `${other[1] === 'day' ? 'dai' : other[1]}ly`, interval: 2 };
+  const counted = w.match(/^(\d{1,2}) (day|week|month)s?$/);
+  if (counted) {
+    const n = parseInt(counted[1], 10);
+    if (!n) return null;
+    return { freq: `${counted[2] === 'day' ? 'dai' : counted[2]}ly`, interval: n };
+  }
+  const day = DAY_NAMES[w.replace(/s$/, '')];
+  if (day !== undefined) return { freq: 'weekly', interval: 1, weekday: day };
+  return null;
+}
 
 function resolvePlainDay(word, now) {
   const w = word.toLowerCase().replace(/\s+/g, ' ');
@@ -326,8 +447,11 @@ export function parseTaskInputDetailed(text, { now = new Date() } = {}) {
   // 0. Recurrence — (daily) / (weekly) / (monthly). The RRULE itself is built
   //    at the end, once the due date (its DTSTART anchor) has been parsed.
   const recurrenceMatch = masked.match(PATTERNS.recurrence);
+  let repeat = null;
+  let repeatClock = null;
   if (recurrenceMatch) {
     recurrenceFreq = recurrenceMatch[1].toLowerCase();
+    repeat = { freq: recurrenceFreq, interval: 1 };
     take(recurrenceMatch.index, recurrenceMatch.index + recurrenceMatch[0].length, 'recurrence');
   }
 
@@ -457,6 +581,35 @@ export function parseTaskInputDetailed(text, { now = new Date() } = {}) {
     }
   }
 
+  // 4a. Plain-word repeats — "every monday", "every 2 weeks" (2026-11-29),
+  //     when no bracket repeat was typed. Like a plain-word date, only as the
+  //     FIRST or LAST words of what is left ("call mum every monday",
+  //     "every day: journal"), never mid-sentence ("tickets for every friday
+  //     show") and never the whole task. A time right after the phrase is the
+  //     repeat's time ("every day 9pm").
+  if (!repeat) {
+    const everyMatch = findEvery(masked);
+    const read = everyMatch && readEvery(everyMatch[1]);
+    if (read) {
+      repeat = read;
+      recurrenceFreq = read.freq;
+      const timePart = everyMatch[2] || '';
+      const phraseEnd = everyMatch.index + everyMatch[0].length - timePart.length;
+      take(everyMatch.index, phraseEnd, 'recurrence');
+      if (timePart) {
+        repeatClock = everyMatch[3];
+        const timeStart = phraseEnd + (timePart.length - timePart.trimStart().length);
+        take(timeStart, phraseEnd + timePart.length, 'date');
+      }
+      // "Every day: journal" — the colon goes with the phrase, as it does
+      // after a plain-word date at the start.
+      const after = phraseEnd + timePart.length;
+      if (!masked.slice(0, everyMatch.index).trim() && /[,:]/.test(masked[after] || '')) {
+        masked = `${masked.slice(0, after)} ${masked.slice(after + 1)}`;
+      }
+    }
+  }
+
   // 4b. Plain-word date — only when the slash grammar gave none.
   if (!dueDate) {
     const plain = findPlainDate(masked, now);
@@ -479,7 +632,30 @@ export function parseTaskInputDetailed(text, { now = new Date() } = {}) {
   const content = tidy(masked);
 
   // 6. Recurrence → RRULE, anchored on the due date when one was given.
-  const recurrenceRule = buildRecurrenceRule(recurrenceFreq, dueDate);
+  //    A plain-word repeat may move or time that date first: "every monday"
+  //    starts on the next Monday (today, on a Monday), "every weekday" typed
+  //    at the weekend starts on Monday, and "every day 9pm" is at 9pm.
+  if (repeat && (repeat.weekday !== undefined || repeat.weekdays || repeatClock)) {
+    const base = new Date(dueDate || now);
+    let moved = false;
+    if (repeat.weekday !== undefined && base.getDay() !== repeat.weekday) {
+      base.setDate(base.getDate() + ((repeat.weekday - base.getDay() + 7) % 7));
+      moved = true;
+    }
+    if (repeat.weekdays && (base.getDay() === 0 || base.getDay() === 6)) {
+      base.setDate(base.getDate() + (base.getDay() === 6 ? 2 : 1));
+      moved = true;
+    }
+    if (repeatClock && !hasTime) {
+      hasTime = applyClock(base, repeatClock);
+      moved = moved || hasTime;
+    }
+    if (moved || dueDate) {
+      if (!hasTime) defaultTime(base);
+      dueDate = base;
+    }
+  }
+  const recurrenceRule = buildRecurrenceRule(recurrenceFreq, dueDate, repeat || undefined);
 
   spans.sort((a, b) => a.start - b.start);
 

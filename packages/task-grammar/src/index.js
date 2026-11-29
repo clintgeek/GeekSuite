@@ -13,5 +13,8 @@ export {
   parseTaskInputDetailed,
   buildRecurrenceRule,
   frequencyFromRecurrenceRule,
+  reanchorRecurrenceRule,
+  recurrenceParts,
+  WEEKDAYS_BYDAY,
 } from './parseTaskInput.js';
 export { toCreateInput, avoidUtcMidnight, localTimeZone } from './createInput.js';

@@ -22,7 +22,7 @@
  * - `(private)` sends `private: true`, and only when true.
  */
 import { localDateString } from '@geeksuite/utils';
-import { buildRecurrenceRule, frequencyFromRecurrenceRule } from './parseTaskInput.js';
+import { reanchorRecurrenceRule } from './parseTaskInput.js';
 
 /**
  * A timed instant that is never EXACTLY UTC midnight.
@@ -76,7 +76,8 @@ export function toCreateInput(parsed, { today = new Date(), explicit = false, ti
     dueDate = avoidUtcMidnight(anchor);
     hasDueTime = true;
     if (dueDate.getTime() !== anchor.getTime()) {
-      recurrenceRule = buildRecurrenceRule(frequencyFromRecurrenceRule(recurrenceRule), dueDate) || recurrenceRule;
+      // The whole RRULE line is kept (INTERVAL, BYDAY), only DTSTART moves.
+      recurrenceRule = reanchorRecurrenceRule(recurrenceRule, dueDate) || recurrenceRule;
     }
   } else if (recurrenceRule) {
     // A repeat typed WITHOUT a time ("water plants (daily)") is date-only,
@@ -92,7 +93,7 @@ export function toCreateInput(parsed, { today = new Date(), explicit = false, ti
     const day = localDateString(parsed.dueDate ? new Date(parsed.dueDate) : today);
     dueDate = day;
     hasDueTime = false;
-    recurrenceRule = buildRecurrenceRule(frequencyFromRecurrenceRule(recurrenceRule), new Date(`${day}T00:00:00.000Z`)) || recurrenceRule;
+    recurrenceRule = reanchorRecurrenceRule(recurrenceRule, new Date(`${day}T00:00:00.000Z`)) || recurrenceRule;
   } else if (parsed.dueDate) {
     hasDueTime = Boolean(parsed.hasTime);
     dueDate = hasDueTime ? avoidUtcMidnight(parsed.dueDate) : localDateString(parsed.dueDate);

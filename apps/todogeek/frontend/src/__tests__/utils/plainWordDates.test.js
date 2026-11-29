@@ -74,11 +74,18 @@ describe('plain-word dates', () => {
   });
 
   it('is not read after words that make it about the day, not due on it', () => {
-    for (const text of ['buy tickets for friday', 'the notes from monday', 'water plants every monday', 'recap of last friday', 'wait until tomorrow']) {
+    for (const text of ['buy tickets for friday', 'the notes from monday', 'recap of last friday', 'wait until tomorrow']) {
       const r = p(text);
       expect(r.dueDate, text).toBeUndefined();
       expect(r.content, text).toBe(text);
     }
+  });
+
+  it('reads "every monday" at the end as a weekly repeat, not as words (2026-11-29)', () => {
+    // It was plain words ("every" stops a plain-word date); it is now a repeat.
+    const r = p('water plants every monday');
+    expect(r.content).toBe('water plants');
+    expect(r.recurrenceRule).toMatch(/RRULE:FREQ=WEEKLY$/);
   });
 
   it('is not read when it is the whole task, or a possessive', () => {
