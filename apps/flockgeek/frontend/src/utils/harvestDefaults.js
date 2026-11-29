@@ -1,7 +1,8 @@
 /**
  * Harvest defaults — what the quick harvest sheet remembers so the common
  * morning is three taps: FAB → usual count → Log (UX review 2026-11-18,
- * FlockGeek 1).
+ * FlockGeek 1). Since 2026-11-29 Home's Today line uses the same defaults to
+ * log a count in ONE tap (`hooks/useQuickLog.jsx`).
  *
  * Two pieces:
  *
@@ -34,6 +35,36 @@ export function rememberPen(locationId) {
   } catch {
     // No storage: the next sheet simply opens without a default pen.
   }
+}
+
+/**
+ * The pen a harvest defaults to: the one last logged to on this device if it
+ * still exists, else the only pen there is, else `''` (no default — with two
+ * or more pens and nothing remembered the app does not guess).
+ *
+ * @param {Array<{id: string}>} locations
+ */
+export function defaultPen(locations = []) {
+  const remembered = readLastPen();
+  if (remembered && locations.some((l) => l.id === remembered)) return remembered;
+  if (locations.length === 1) return locations[0].id;
+  return '';
+}
+
+/**
+ * Days since the last harvest, at least 1: how many days a harvest logged
+ * today covers. `lastDate` is a calendar day stored at UTC midnight, so it is
+ * read as that UTC day and set against the local `today`.
+ *
+ * @param {string|null|undefined} lastDate
+ * @param {Date} today local midnight
+ */
+export function daysSinceHarvest(lastDate, today) {
+  if (!lastDate) return 1;
+  const d = new Date(lastDate);
+  if (Number.isNaN(d.getTime())) return 1;
+  const lastLocal = new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  return Math.max(1, Math.round((today - lastLocal) / 86400000));
 }
 
 /** Used when there is no recent history to build from. */

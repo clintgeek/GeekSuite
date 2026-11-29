@@ -1,12 +1,8 @@
-import EggIcon from "@mui/icons-material/EggOutlined";
-import GroupIcon from "@mui/icons-material/GroupsOutlined";
-import BirdIcon from "@mui/icons-material/PetsOutlined";
 import { useEffect, useRef, useState } from "react";
-import { Box, Button, Stack, Typography, useMediaQuery } from "@mui/material";
+import { Box, Typography, useMediaQuery } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import { useQuery } from "@apollo/client";
 import { motion } from "framer-motion";
-import { Link as RouterLink } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import SummaryCards from "../components/home/SummaryCards";
 import RecentActivity from "../components/home/RecentActivity";
@@ -16,12 +12,6 @@ import TodayLine from "../components/home/TodayLine";
 import useHomeData from "../hooks/useHomeData";
 import { GET_LOCATIONS } from "../graphql/queries";
 import { GeekLoadError, geekLayout } from "@geeksuite/ui";
-
-const quickLinks = [
-  { label: "Log eggs", to: "/egg-log", icon: <EggIcon /> },
-  { label: "View birds", to: "/birds", icon: <BirdIcon /> },
-  { label: "Groups", to: "/groups", icon: <GroupIcon /> }
-];
 
 const getGreeting = () => {
   const hour = new Date().getHours();
@@ -43,8 +33,8 @@ const fadeUp = {
 const HomePage = () => {
   const { user } = useAuth();
   const homeData = useHomeData();
-  // Only for the thumb-zone harvest sheet: the same location list the Egg log
-  // hands `QuickHarvestEntry`, so the sheet can default and label the pen.
+  // The pens, for the Today line's one-tap counts and the thumb-zone harvest
+  // sheet: both default and label the pen from this list.
   const { data: locData } = useQuery(GET_LOCATIONS);
   const locations = locData?.flockLocations || [];
   const theme = useTheme();
@@ -85,15 +75,15 @@ const HomePage = () => {
 
       {/* Greeting header — left-hung, extra vertical air */}
       <motion.div variants={fadeUp}>
-        <Box sx={{ mb: 3, maxWidth: 520 }}>
+        <Box sx={{ mb: 2.5, maxWidth: 520 }}>
           <Typography variant="overline" sx={{ color: "text.muted", mb: 1, display: "block" }}>
             {new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}
           </Typography>
-          <Typography variant="h1" component="h1" sx={{ mb: 1.5, fontSize: { xs: "2rem", sm: "2.75rem" } }}>
+          {/* One line on a phone: the greeting used to wrap to three lines of
+              display serif plus a sentence of filler, pushing the day's job
+              half-way down the screen. */}
+          <Typography variant="h1" component="h1" sx={{ fontSize: { xs: "1.75rem", sm: "2.5rem" } }}>
             {getGreeting()}, {displayName}
-          </Typography>
-          <Typography variant="body1" color="text.secondary">
-            Here's what's happening with your flock today.
           </Typography>
         </Box>
       </motion.div>
@@ -104,6 +94,8 @@ const HomePage = () => {
         <motion.div variants={fadeUp}>
           <TodayLine
             today={homeData.today}
+            locations={locations}
+            locationsReady={locData !== undefined}
             locationName={locationName}
             isMobile={isMobile}
             lineRef={todayLineRef}
@@ -111,47 +103,6 @@ const HomePage = () => {
           />
         </motion.div>
       )}
-
-      {/* Primary CTA — promoted above the fold, full visual weight. Below `md`
-          the thumb-zone FAB *is* this action (it opens the harvest sheet in
-          place instead of routing away), so the button stands down. */}
-      <motion.div variants={fadeUp}>
-        <Box sx={{ mb: 4, maxWidth: 320, display: { xs: "none", md: "block" } }}>
-          <Button
-            component={RouterLink}
-            to="/egg-log"
-            variant="contained"
-            color="primary"
-            size="large"
-            startIcon={<EggIcon />}
-            sx={{ px: 4, py: 1.25, display: { xs: "none", md: "inline-flex" } }}
-          >
-            Log today's eggs
-          </Button>
-          {/* The phone's tab bar already has Birds and Groups. */}
-          <Stack direction="row" spacing={1.5} sx={{ mt: 2, display: { xs: "none", md: "flex" } }}>
-            {quickLinks.filter(l => l.to !== "/egg-log").map(({ label, to, icon }) => (
-              <Button
-                key={label}
-                component={RouterLink}
-                to={to}
-                variant="text"
-                color="inherit"
-                size="small"
-                startIcon={icon}
-                sx={{
-                  color: "text.secondary",
-                  px: 1,
-                  minHeight: 44,
-                  "&:hover": { color: "primary.main" }
-                }}
-              >
-                {label}
-              </Button>
-            ))}
-          </Stack>
-        </Box>
-      </motion.div>
 
       {/* A failed read must not draw as zeros ("0 eggs a day"): the cards and
           the activity list give way to one error with Retry. */}

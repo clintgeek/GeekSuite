@@ -5,31 +5,27 @@ import { SUMMARY_STATS } from '../fixtures';
 import { renderWithProviders } from '../testUtils';
 
 describe('SummaryCards', () => {
-  it('renders each stat value, deriving the hatch count from recentHatches', () => {
+  it('renders the three numbers, the egg rate first', () => {
     renderWithProviders(<SummaryCards stats={SUMMARY_STATS} />);
 
-    expect(screen.getByText('Total Birds')).toBeInTheDocument();
-    expect(screen.getByText('12')).toBeInTheDocument();
-
-    expect(screen.getByText('Laying Hens')).toBeInTheDocument();
-    expect(screen.getByText('7')).toBeInTheDocument();
-
-    expect(screen.getByText('Groups')).toBeInTheDocument();
-    expect(screen.getByText('4')).toBeInTheDocument();
-
-    expect(screen.getByText('Eggs / day')).toBeInTheDocument();
+    const labels = screen.getAllByText(/^(Eggs \/ day|Laying hens|Birds)$/).map((n) => n.textContent);
+    expect(labels).toEqual(['Eggs / day', 'Laying hens', 'Birds']);
     expect(screen.getByText('9.6')).toBeInTheDocument();
-
-    expect(screen.getByText('Hatches')).toBeInTheDocument();
-    // recentHatches has 3 entries in the fixture, not the raw hatchCount field.
-    expect(screen.getByText('3')).toBeInTheDocument();
+    expect(screen.getByText('7')).toBeInTheDocument();
+    expect(screen.getByText('12')).toBeInTheDocument();
   });
 
-  it('shows an em dash for a missing stat with no stats loaded', () => {
+  // Overnight pass 2026-11-29: "Groups" and "Hatches · recent" (which was in
+  // fact every hatch ever logged) left the front page.
+  it('no longer shows a group count or a hatch count', () => {
+    renderWithProviders(<SummaryCards stats={SUMMARY_STATS} />);
+    expect(screen.queryByText('Groups')).not.toBeInTheDocument();
+    expect(screen.queryByText('Hatches')).not.toBeInTheDocument();
+    expect(screen.queryByText('4')).not.toBeInTheDocument();
+  });
+
+  it('shows an em dash for each missing stat with no stats loaded', () => {
     renderWithProviders(<SummaryCards stats={undefined} />);
-    // birdsCount, layingHensCount, groupsCount, avgDailyEggs all missing;
-    // hatchCount resolves to 0 (an empty recentHatches list), so 4 dashes.
-    expect(screen.getAllByText('—')).toHaveLength(4);
-    expect(screen.getByText('0')).toBeInTheDocument();
+    expect(screen.getAllByText('—')).toHaveLength(3);
   });
 });

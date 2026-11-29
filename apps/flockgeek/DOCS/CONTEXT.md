@@ -522,3 +522,12 @@ counts are unaffected by this stream.
 - `lastEggProduction` (gateway): Home reads the last entry instead of the whole egg log.
   The egg-log page itself is still read unbounded (SUITE_TODO §11).
 - Home shows `GeekLoadError` on a failed load instead of an empty flock.
+
+## 2026-11-29 — overnight UI/UX pass
+
+See `DOCS/OVERNIGHT_2026-11-29.md`. In short: Home's Today line logs the day's
+eggs in one tap (count buttons for the remembered or only pen, Undo in the
+toast; `hooks/useQuickLog.jsx`); Home shows three numbers and no longer reads
+groups; phone lists use one summary line per record (`ResponsiveTable`
+`cardSummary`); Groups mark only Ended / Not started and hide search on short
+lists; logging wording ("Pick a count", "Pen", "Log an earlier day").

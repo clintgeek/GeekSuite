@@ -15,6 +15,8 @@ import {
   readLastPen,
   rememberPen,
   usualCounts,
+  defaultPen,
+  daysSinceHarvest,
 } from '../../utils/harvestDefaults';
 
 const { mockRecordEggProduction, mutationOptions, recent } = vi.hoisted(() => ({
@@ -84,7 +86,7 @@ describe('the remembered pen', () => {
     window.localStorage.setItem(LAST_PEN_KEY, 'south');
     renderWithProviders(<QuickHarvestEntry locations={PENS} />);
     await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Location / Pen' })).toHaveTextContent('South Run')
+      expect(screen.getByRole('combobox', { name: 'Pen' })).toHaveTextContent('South Run')
     );
   });
 
@@ -92,7 +94,7 @@ describe('the remembered pen', () => {
     const user = userEvent.setup();
     window.localStorage.setItem(LAST_PEN_KEY, 'gone');
     renderWithProviders(<QuickHarvestEntry locations={PENS} />);
-    expect(screen.getByRole('combobox', { name: 'Location / Pen' })).not.toHaveTextContent(/North|South|East/);
+    expect(screen.getByRole('combobox', { name: 'Pen' })).not.toHaveTextContent(/North|South|East/);
     // The display alone proves nothing: MUI's Select shows a blank for a
     // value that matches no option too. What is submitted is the proof — a
     // deleted pen's id must never reach the gateway (review 2026-11-20).
@@ -107,9 +109,9 @@ describe('the remembered pen', () => {
     window.localStorage.setItem(LAST_PEN_KEY, 'east');
     renderWithProviders(<QuickHarvestEntry locations={PENS} />);
     await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Location / Pen' })).toHaveTextContent('East Tractor')
+      expect(screen.getByRole('combobox', { name: 'Pen' })).toHaveTextContent('East Tractor')
     );
-    await user.click(screen.getByRole('combobox', { name: 'Location / Pen' }));
+    await user.click(screen.getByRole('combobox', { name: 'Pen' }));
     await user.click(await screen.findByRole('option', { name: 'North Coop' }));
     await user.click(screen.getByRole('button', { name: '3' }));
     await user.click(screen.getByRole('button', { name: /log 3 eggs/i }));
@@ -148,5 +150,25 @@ describe('three taps for the usual morning', () => {
     expect(screen.queryByRole('spinbutton', { name: 'Days observed' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Change days covered' }));
     expect(await screen.findByRole('spinbutton', { name: 'Days observed' })).toBeInTheDocument();
+  });
+});
+
+// 2026-11-29: Home's one-tap counts decide pen and days exactly as the sheet.
+describe('defaultPen and daysSinceHarvest', () => {
+  it('picks the remembered pen, else the only pen, else nothing', () => {
+    expect(defaultPen(PENS)).toBe('');
+    expect(defaultPen([PENS[0]])).toBe('north');
+    rememberPen('south');
+    expect(defaultPen(PENS)).toBe('south');
+    // A remembered pen that no longer exists is not a default.
+    expect(defaultPen([PENS[0], PENS[2]])).toBe('');
+  });
+
+  it('counts calendar days since a UTC-midnight harvest day, at least one', () => {
+    const today = new Date(2026, 10, 29); // local midnight, 29 Nov
+    expect(daysSinceHarvest('2026-11-26T00:00:00.000Z', today)).toBe(3);
+    expect(daysSinceHarvest('2026-11-29T00:00:00.000Z', today)).toBe(1);
+    expect(daysSinceHarvest(null, today)).toBe(1);
+    expect(daysSinceHarvest('nonsense', today)).toBe(1);
   });
 });

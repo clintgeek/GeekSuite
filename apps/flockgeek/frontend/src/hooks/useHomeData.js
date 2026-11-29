@@ -1,5 +1,5 @@
 import { useQuery } from '@apollo/client';
-import { GET_BIRDS, GET_FLOCK_GROUPS, GET_EGG_PRODUCTIONS, GET_HATCH_EVENTS } from '../graphql/queries';
+import { GET_BIRDS, GET_EGG_PRODUCTIONS, GET_HATCH_EVENTS } from '../graphql/queries';
 
 import { localDateString, utcDateString } from '@geeksuite/utils';
 
@@ -25,33 +25,31 @@ export function rollingWindow() {
 export default function useHomeData() {
   const { todayStr, rollingStartStr } = rollingWindow();
   const birds = useQuery(GET_BIRDS);
-  const groups = useQuery(GET_FLOCK_GROUPS);
   const eggs = useQuery(GET_EGG_PRODUCTIONS, {
     variables: { startDate: rollingStartStr, endDate: todayStr },
   });
   const hatches = useQuery(GET_HATCH_EVENTS);
-  const queries = [birds, groups, eggs, hatches];
+  // No groups read since 2026-11-29: Home no longer shows a group count, and
+  // a failed read of a number nobody sees must not blank the page.
+  const queries = [birds, eggs, hatches];
   const { data: birdsData } = birds;
-  const { data: groupsData } = groups;
   const { data: eggsData } = eggs;
   const { data: hatchesData } = hatches;
 
   const loading = queries.some((q) => q.loading);
   // SUITE_REVIEW_2026-11 (FlockGeek 2): only the birds error used to count,
   // so a failed egg read became "0 eggs a day" — the reassuring-wrong
-  // direction. Every card on Home is computed from one of these four reads,
+  // direction. Every card on Home is computed from one of these reads,
   // so ANY of them failing with nothing to show is a failed Home; a failed
   // background refetch that left earlier data in place is not.
   const error = queries.find((q) => q.error && !q.data)?.error || null;
   const refetch = () => Promise.all(queries.map((q) => q.refetch()));
 
   const birdsList = birdsData?.birds || [];
-  const groupsList = groupsData?.flockGroups || [];
   const eggsList = eggsData?.eggProductions || [];
   const hatchesList = hatchesData?.hatchEvents || [];
 
   const birdsCount = birdsList.filter(b => b.status === 'active').length;
-  const groupsCount = groupsList.length;
   const layingHensCount = birdsList.filter(
     b => (b.sex === 'hen' || b.sex === 'pullet') && b.status === 'active'
   ).length;
@@ -80,7 +78,7 @@ export default function useHomeData() {
   const eggItems = eggsList.slice(0, 5).map(e => ({
     id: `egg-${ e.id }`,
     type: 'egg',
-    text: `${ e.eggsCount } eggs logged`,
+    text: `${ e.eggsCount } egg${ e.eggsCount !== 1 ? 's' : '' } logged`,
     occurredAt: e.date || e.createdAt,
     calendarDay: !!e.date,
   }));
@@ -88,7 +86,8 @@ export default function useHomeData() {
   const hatchItems = hatchesList.slice(0, 5).map(h => ({
     id: `hatch-${ h.id }`,
     type: 'hatch',
-    text: `Hatch: ${ h.notes || '' }`,
+    // Was `Hatch: ${notes}`, which read "Hatch:" and nothing for most rows.
+    text: `${ h.eggsSet || 0 } egg${ h.eggsSet !== 1 ? 's' : '' } set to hatch`,
     occurredAt: h.setDate,
     calendarDay: true,
   }));
@@ -113,7 +112,7 @@ export default function useHomeData() {
     loading,
     error,
     refetch,
-    stats: { birdsCount, groupsCount, layingHensCount, avgDailyEggs, recentHatches: hatchesList },
+    stats: { birdsCount, layingHensCount, avgDailyEggs },
     today,
     items,
   };

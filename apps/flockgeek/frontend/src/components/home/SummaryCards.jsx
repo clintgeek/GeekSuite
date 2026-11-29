@@ -1,24 +1,25 @@
 import { Box, Typography } from "@mui/material";
 
+/**
+ * Three numbers, the day's egg rate first (overnight pass 2026-11-29). There
+ * used to be five: "Groups" (a count of folders nobody needs on the front
+ * page; the Groups tab has it) and "Hatches · recent", which was in fact
+ * every hatch ever logged. Both are on their own pages. On a phone the three
+ * sit in one row instead of a five-cell grid that took a third of the screen.
+ */
 const entries = [
-  { key: "birdsCount", label: "Total Birds", unit: "active" },
-  { key: "layingHensCount", label: "Laying Hens" },
-  { key: "groupsCount", label: "Groups" },
   { key: "avgDailyEggs", label: "Eggs / day", unit: "14d avg" },
-  { key: "hatchCount", label: "Hatches", unit: "recent" }
+  { key: "layingHensCount", label: "Laying hens" },
+  { key: "birdsCount", label: "Birds", unit: "active" }
 ];
 
 const SummaryCards = ({ stats }) => {
-  const data = {
-    ...stats,
-    hatchCount: (stats?.recentHatches || []).length
-  };
+  const data = stats || {};
 
   return (
     <Box
       sx={{
         display: "flex",
-        flexWrap: "wrap",
         borderTop: (theme) => `1px solid ${ theme.palette.divider }`,
         borderBottom: (theme) => `1px solid ${ theme.palette.divider }`
       }}
@@ -27,15 +28,12 @@ const SummaryCards = ({ stats }) => {
         <Box
           key={key}
           sx={{
-            flex: { xs: "1 1 50%", md: "1 1 0" },
+            flex: "1 1 0",
+            minWidth: 0,
             py: 1.75,
-            pr: 3,
-            borderRight: (theme) =>
-              i < entries.length - 1
-                ? { xs: i % 2 === 0 ? `1px solid ${ theme.palette.divider }` : "none", md: `1px solid ${ theme.palette.divider }` }
-                : "none",
-            pl: i === 0 ? 0 : { xs: i % 2 === 1 ? 2 : 0, md: 3 },
-            borderBottom: (theme) => ({ xs: i < 2 ? `1px solid ${ theme.palette.divider }` : "none", md: "none" })
+            pr: { xs: 1, md: 3 },
+            borderRight: (theme) => (i < entries.length - 1 ? `1px solid ${ theme.palette.divider }` : "none"),
+            pl: i === 0 ? 0 : { xs: 1.5, md: 3 }
           }}
         >
           <Typography
@@ -46,7 +44,7 @@ const SummaryCards = ({ stats }) => {
           >
             {label}
           </Typography>
-          <Box sx={{ display: "flex", alignItems: "baseline", gap: 0.75 }}>
+          <Box sx={{ display: "flex", alignItems: "baseline", flexWrap: "wrap", columnGap: 0.75 }}>
             <Typography
               component="span"
               sx={{

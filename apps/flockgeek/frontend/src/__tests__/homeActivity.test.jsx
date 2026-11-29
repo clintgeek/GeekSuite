@@ -17,7 +17,7 @@
 //    midnight — a made-up precision, and a day out west of UTC.
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
 import { MockedProvider } from '@apollo/client/testing';
 import { createFlockTheme } from '../theme/theme';
@@ -132,5 +132,36 @@ describe('RecentActivity — a calendar day is not an elapsed time', () => {
     ]);
 
     expect(screen.getByText('30m ago')).toBeInTheDocument();
+  });
+});
+
+// Overnight pass 2026-11-29: the feed read "1 eggs logged", and a hatch read
+// "Hatch:" followed by its notes, which are empty for most hatches.
+describe('useHomeData — activity wording', () => {
+  it('says "1 egg" and names a hatch by its eggs set', async () => {
+    let items = [];
+    function Probe() {
+      items = useHomeData().items;
+      return null;
+    }
+    const mocks = [
+      { request: { query: GET_BIRDS, variables: {} }, result: { data: { birds: [] } } },
+      {
+        request: { query: GET_HATCH_EVENTS, variables: {} },
+        result: { data: { hatchEvents: [{ id: 'h1', pairingId: null, setDate: '2026-11-01T00:00:00.000Z', hatchDate: null, eggsSet: 24, eggsFertile: null, chicksHatched: null, pullets: null, cockerels: null, notes: '' }] } },
+      },
+      {
+        request: { query: GET_EGG_PRODUCTIONS },
+        variableMatcher: () => true,
+        result: { data: { eggProductions: [{ id: 'e1', date: '2026-11-02T00:00:00.000Z', eggsCount: 1, daysObserved: 1, locationId: null, avgEggWeightGrams: null, eggColor: null, eggSize: null, source: null, quality: null, notes: null }] } },
+      },
+    ];
+    render(
+      <MockedProvider mocks={mocks}>
+        <ThemeProvider theme={theme}><Probe /></ThemeProvider>
+      </MockedProvider>
+    );
+    await waitFor(() => expect(items).toHaveLength(2));
+    expect(items.map((i) => i.text).sort()).toEqual(['1 egg logged', '24 eggs set to hatch']);
   });
 });

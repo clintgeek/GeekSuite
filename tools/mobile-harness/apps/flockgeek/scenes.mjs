@@ -38,7 +38,9 @@ export const scenes = [
   {
     // Home's "Today" line when nothing is logged yet (UX review 2026-11-18,
     // FlockGeek 2). Scene 01 covers the logged state: the fixture's first
-    // harvest is today.
+    // harvest is today. The fixture has three pens and the harness starts
+    // with empty storage, so this is the "which pen?" branch (Log eggs →
+    // the sheet); 01d is the one-tap branch.
     name: '01c-home-today-not-logged',
     async setup(page, h) {
       await graphqlRoute(page, {
@@ -52,6 +54,36 @@ export const scenes = [
       if (!(await page.getByText('not logged yet').count())) throw new Error('Home did not say today is not logged yet');
     },
     teardown: (page) => page.unroute('**/graphql'),
+  },
+
+  {
+    // One-tap egg log (overnight pass 2026-11-29): with a pen remembered on
+    // this device, the not-logged Today line is a row of big count buttons
+    // around the usual count at that pen, plus "Other". 01c above is the
+    // other branch: three pens and nothing remembered, so the app does not
+    // guess and offers the sheet.
+    name: '01d-home-one-tap-counts',
+    async setup(page, h) {
+      await graphqlRoute(page, {
+        ...OPS,
+        GetEggProductions: { eggProductions: EGGS.filter((e) => e.date.slice(0, 10) < localToday()) },
+        GetLastEggProduction: (vars) => ({
+          lastEggProduction:
+            EGGS.filter((e) => e.date.slice(0, 10) < localToday())
+              .find((e) => !vars?.locationId || e.locationId === vars.locationId) ?? null,
+        }),
+      });
+      await page.goto(h.base + '/', { waitUntil: 'networkidle' });
+      await page.evaluate(() => { try { localStorage.setItem('flockgeek:lastHarvestLocation', 'l1'); } catch { /* ignore */ } });
+      await page.reload({ waitUntil: 'networkidle' });
+      await h.settle(1500);
+      if (!(await page.getByText('How many eggs from North Coop?').count())) throw new Error('no one-tap counts for the remembered pen');
+      if ((await page.getByRole('button', { name: /^log \d+ eggs?$/i }).count()) < 5) throw new Error('fewer than five one-tap counts');
+    },
+    async teardown(page) {
+      await page.evaluate(() => { try { localStorage.removeItem('flockgeek:lastHarvestLocation'); } catch { /* ignore */ } });
+      await page.unroute('**/graphql');
+    },
   },
 
   {

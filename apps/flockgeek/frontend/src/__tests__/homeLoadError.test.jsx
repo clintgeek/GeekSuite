@@ -53,7 +53,7 @@ function renderHome(mocks) {
 }
 
 describe('Home — a failed read is not "0 eggs a day"', () => {
-  for (const which of ['eggs', 'groups', 'hatches', 'birds']) {
+  for (const which of ['eggs', 'hatches', 'birds']) {
     it(`shows the error with Retry, not zeros, when the ${which} read fails`, async () => {
       const mocks = Object.entries(ok).map(([k, m]) => (k === which ? failing(m) : m));
       renderHome(mocks);
@@ -66,12 +66,20 @@ describe('Home — a failed read is not "0 eggs a day"', () => {
   it('Retry reads again and the numbers come back', async () => {
     const user = userEvent.setup();
     // The egg read fails once, then answers (MockedProvider consumes each mock once).
-    const mocks = [ok.birds, ok.groups, ok.hatches, ok.locations, failing(ok.eggs),
-      ok.birds, ok.groups, ok.hatches, ok.eggs];
+    const mocks = [ok.birds, ok.hatches, ok.locations, failing(ok.eggs),
+      ok.birds, ok.hatches, ok.eggs];
     renderHome(mocks);
     await user.click(await screen.findByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.getByText('Eggs / day')).toBeInTheDocument());
     expect(screen.getByText('2')).toBeInTheDocument(); // 28 eggs / 14 days
+    expect(screen.queryByText("Couldn't load your flock's numbers")).not.toBeInTheDocument();
+  });
+
+  // 2026-11-29: Home shows no group count, so it no longer reads groups, and
+  // a groups outage cannot blank it.
+  it('a failing groups read does not take Home down', async () => {
+    renderHome([...Object.values(ok).filter((m) => m !== ok.groups), failing(ok.groups)]);
+    expect(await screen.findByText('Eggs / day')).toBeInTheDocument();
     expect(screen.queryByText("Couldn't load your flock's numbers")).not.toBeInTheDocument();
   });
 
