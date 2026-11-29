@@ -207,6 +207,22 @@ describe('free text', () => {
     expect(await q('.*')).toEqual([]);
   });
 
+  test('a word also matches where a thing is (any live place above it) and its type name', async () => {
+    // The place's name: everything inside it at any depth, never the place itself.
+    expect(await q('garage')).toEqual(['Drill', 'Glock 19']);
+    expect(await q('boathouse')).toEqual(['Fish finder', 'Wendy']);
+    expect(await q('wendy')).toEqual(['Fish finder', 'Wendy']); // the boat by name, the finder inside it
+    // The type's name.
+    expect(await q('firearm')).toEqual(['Glock 19']);
+    expect(await q('appliance')).toEqual(['Toaster']);
+    // Words still AND: a place and a name, a place and a type.
+    expect(await q('garage drill')).toEqual(['Drill']);
+    expect(await q('house tool')).toEqual(['Drill']);
+    expect(await q('kitchen drill')).toEqual([]);
+    // Still literal.
+    expect(await q('gar.ge')).toEqual([]);
+  });
+
   test('tokens and words combine; unknown keys are text', async () => {
     expect(await q('type:boat lund')).toEqual(['Wendy']);
     expect(await q('tag:fishing garmin')).toEqual(['Fish finder']);
@@ -254,7 +270,8 @@ describe('kinds: locations are not inventory', () => {
 
   test('by default no location is a result — not by name, not by any token', async () => {
     expect(await names()).toEqual(['Drill', 'Fish finder', 'Glock 19', 'Toaster', 'Wendy']);
-    expect(await q('garage')).toEqual([]);
+    // "garage" finds what is IN the Garage (a word names places too), never the Garage itself.
+    expect(await q('garage')).not.toContain('Garage');
     expect(await q('in:house')).not.toContain('Garage');
     expect(await q('missing:photo')).not.toContain('House');
   });

@@ -328,7 +328,8 @@ function matches(t, f = {}, skip = null) {
   if (skip !== 'kinds' && !f.kinds?.length && kindOf(t) === 'location') return false;
   if (f.q) {
     const words = String(f.q).toLowerCase().split(/\s+/).filter((w) => !w.includes(':'));
-    const hay = [t.name, t.notes, ...t.tags, ...Object.values(t.attributes)].join(' ').toLowerCase();
+    // A word also names where a thing is and its type (the gateway, 2026-11-29).
+    const hay = [t.name, t.notes, ...t.tags, ...Object.values(t.attributes), typeById.get(t.typeId)?.name ?? '', ...pathOf(t).filter((p) => !p.inTrash).map((p) => p.name)].join(' ').toLowerCase();
     if (!words.every((w) => hay.includes(w))) return false;
     const inTokens = [...String(f.q).matchAll(/in:(\S+)/gi)].map((m) => m[1].toLowerCase());
     if (inTokens.length && !inTokens.some((v) => pathOf(t).some((p) => p.name.toLowerCase() === v || p.id === v))) return false;

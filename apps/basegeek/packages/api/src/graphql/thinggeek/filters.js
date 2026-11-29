@@ -56,8 +56,10 @@ import { DUE_BUCKETS, dueBucketClause, dueWithinClause, occurrenceStages, todayL
  * Tokens AND with the structured filter fields of the same dimension.
  *
  * Remaining words: each word (AND) must appear, case-insensitively and
- * regex-escaped (the ReDoS rule), in the name, notes, a tag, or a
- * stringified attribute value. Identifier attributes (serials, VIN) ARE
+ * regex-escaped (the ReDoS rule), in the name, notes, a tag, a
+ * stringified attribute value, the thing's TYPE name, or the name of any
+ * live thing it is inside (2026-11-29: "garage drill" = a drill somewhere
+ * in the Garage, with no token grammar to learn). Identifier attributes (serials, VIN) ARE
  * searched: a member typing their serial should find the thing, and search
  * never leaves the household. (The no-AI rule for identifiers is about what
  * leaves the box, not what a member may look up.)
@@ -251,7 +253,22 @@ function containerIdsFor(tree, value) {
   return [...out];
 }
 
-/** Type ids per kind: `{ location: [ObjectId], container: [ObjectId] }` (items are "neither"). */
+/**
+ * A free-text word → the parentIds whose children are "in a place with that
+ * word in its name": every LIVE thing whose name matches, and everything
+ * inside it at any depth (the same reach as `in:`, by substring rather than
+ * whole name). The named thing itself is matched by its own name, not this.
+ */
+function insideNamed(tree, re) {
+  const named = new Set();
+  for (const [id, n] of tree.byId) if (tree.isLive(id) && re.test(String(n.name ?? ''))) named.add(id);
+  if (!named.size) return [];
+  const out = [];
+  for (const id of tree.byId.keys()) if (tree.pathOf(id).some((p) => named.has(String(p._id)))) out.push(id);
+  return out;
+}
+
+/** Type ids per kind:`{ location: [ObjectId], container: [ObjectId] }` (items are "neither"). */
 function typeIdsByKind(types) {
   const out = { location: [], container: [] };
   for (const t of types ?? []) {
@@ -474,7 +491,16 @@ export function buildConditions(filter = {}, { types = [], tree = buildThingTree
     stages.push(attrTextStage);
     const perWord = words.map((w) => {
       const needle = { $regex: searchRegex(w), $options: 'i' };
-      return { $or: [{ name: needle }, { notes: needle }, { tags: needle }, { [ATTR_TEXT]: needle }] };
+      const alternatives = [{ name: needle }, { notes: needle }, { tags: needle }, { [ATTR_TEXT]: needle }];
+      // A plain word also names WHERE a thing is and WHAT it is (2026-11-29):
+      // "garage" finds everything inside the Garage, "boat" every Boat — no
+      // `in:` / `type:` needed. Same literal, case-insensitive match as above.
+      const re = new RegExp(searchRegex(w), 'i');
+      const typeIds = types.filter((t) => re.test(String(t.name ?? ''))).map((t) => t._id);
+      if (typeIds.length) alternatives.push({ typeId: { $in: typeIds } });
+      const inside = insideNamed(tree, re);
+      if (inside.length) alternatives.push({ parentId: { $in: toObjectIds(inside) } });
+      return { $or: alternatives };
     });
     add('q', perWord.length === 1 ? perWord[0] : { $and: perWord });
   }
