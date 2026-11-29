@@ -219,11 +219,23 @@ describe('LibraryView — desktop: the filter panel', () => {
     expect(within(panel).getByRole('heading', { level: 2, name: 'Filters' })).toHaveStyle({ fontFamily: '"DM Serif Display", Georgia, serif' });
   });
 
-  it('shows the live counts beside each option, custom shelves by their label', () => {
+  it('opens Shelf, Author and Tags; Format, Copy, Year last read and My rating start closed (2026-11-29)', () => {
+    renderView();
+    const panel = screen.getByTestId('filter-panel');
+    const expanded = (title) => within(panel).getByRole('button', { name: new RegExp(`^${ title }`) }).getAttribute('aria-expanded');
+    expect(['Shelf', 'Author', 'Tags'].map(expanded)).toEqual(['true', 'true', 'true']);
+    expect(['Format', 'Copy', 'Year last read', 'My rating'].map(expanded)).toEqual(['false', 'false', 'false', 'false']);
+  });
+
+  it('shows the live counts beside each option, custom shelves by their label', async () => {
+    const user = userEvent.setup();
     renderView();
     const panel = screen.getByTestId('filter-panel');
     expect(within(panel).getByRole('checkbox', { name: 'Read, 118 books' })).toBeInTheDocument();
     expect(within(panel).getByRole('checkbox', { name: 'Comfort reads, 1 book' })).toBeInTheDocument();
+    // Format and Copy start closed: open them.
+    await user.click(within(panel).getByRole('button', { name: /^Format/ }));
+    await user.click(within(panel).getByRole('button', { name: /^Copy/ }));
     expect(within(panel).getByRole('checkbox', { name: 'EPUB, 4 books' })).toBeInTheDocument();
     expect(within(panel).getByRole('checkbox', { name: 'Books I own, 3 books' })).toBeInTheDocument();
   });

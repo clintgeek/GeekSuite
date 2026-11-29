@@ -193,8 +193,14 @@ export function sectionsFor(facets, filter = {}) {
   return shown.map((s) => (s.id === "tags" ? { ...s, groupOf } : s));
 }
 
-/** Sections open until the person closes them. The rest start closed. */
-export const DEFAULT_OPEN = { shelf: true, author: true, tags: true, format: true, copy: true, read: true, rating: true };
+/**
+ * Sections open until the person closes them. The rest start closed.
+ * Since the overnight pass of 2026-11-29 that is the three a person browses
+ * by (shelf, author, tags); format, copy, year read and rating were all open
+ * too, which made the panel nine sections long. A device that already
+ * remembers its own open/closed set (SECTIONS_OPEN_KEY) keeps it.
+ */
+export const DEFAULT_OPEN = { shelf: true, author: true, tags: true };
 
 /** localStorage key for the remembered open/closed sections. */
 export const SECTIONS_OPEN_KEY = "bookgeek.filterSections";
