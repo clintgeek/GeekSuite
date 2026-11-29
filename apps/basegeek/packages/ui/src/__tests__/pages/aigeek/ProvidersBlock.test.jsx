@@ -208,6 +208,20 @@ describe('ProvidersBlock', () => {
     expect(screen.getByLabelText('API key')).toHaveAttribute('placeholder', '…cd34');
   });
 
+  it('a row that opened itself does not take focus, so the page does not load scrolled to it', () => {
+    // A focused field is scrolled into view by the browser: the whole AIGeek
+    // page used to open past its instruments and attention list, at this box,
+    // with the phone keyboard up.
+    renderWithProviders(<ProvidersBlock {...baseProps({ status: STATUS })} />);
+    expect(screen.getByLabelText('API key')).not.toHaveFocus();
+  });
+
+  it('a row you open yourself puts the cursor in the key field', async () => {
+    renderWithProviders(<ProvidersBlock {...baseProps()} />);
+    await openRow(/add key/i);
+    expect(screen.getByLabelText('API key')).toHaveFocus();
+  });
+
   it('lets you close a row that opened itself, and leaves it closed', async () => {
     // The refusal stays in `status` until the next discovery run, so a naive
     // "open when failed" would spring back open every time it was dismissed.

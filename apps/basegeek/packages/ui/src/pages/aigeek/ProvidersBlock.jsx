@@ -151,6 +151,7 @@ function ProviderRow({
   statusKnown,
   saving,
   open,
+  focusOnOpen = true,
   justSaved,
   onToggle,
   onCancel,
@@ -254,9 +255,13 @@ function ProviderRow({
         >
           <TextField
             fullWidth
-            // The row was opened to type in this box; opening it and then
-            // asking for a click is a step with no decision in it.
-            autoFocus
+            // A row you opened was opened to type in this box; opening it and
+            // then asking for a click is a step with no decision in it. A row
+            // that opened itself (a refused listing) must not take focus: the
+            // browser scrolls to a focused field, so the page used to load
+            // already scrolled past the instruments and the attention list to
+            // this box, with the phone keyboard up (2026-11-29).
+            autoFocus={focusOnOpen}
             label="API key"
             type="password"
             autoComplete="new-password"
@@ -329,12 +334,23 @@ export default function ProvidersBlock({
   // Which rows have their key editor revealed. Opened by the user, or by a
   // failed listing below.
   const [opened, setOpened] = useState(() => new Set());
-  const toggle = (provider) => setOpened(prev => {
-    const next = new Set(prev);
-    if (next.has(provider)) next.delete(provider);
-    else next.add(provider);
-    return next;
-  });
+  // Rows that opened themselves, still open and not yet touched by the person.
+  // Their field does not take focus (see ProviderRow's `autoFocus`).
+  const [selfOpened, setSelfOpened] = useState(() => new Set());
+  const toggle = (provider) => {
+    setSelfOpened(prev => {
+      if (!prev.has(provider)) return prev;
+      const next = new Set(prev);
+      next.delete(provider);
+      return next;
+    });
+    setOpened(prev => {
+      const next = new Set(prev);
+      if (next.has(provider)) next.delete(provider);
+      else next.add(provider);
+      return next;
+    });
+  };
   const byProvider = status?.catalog?.byProvider || null;
   const labels = status?.catalog?.labels || {};
   const quotaByProvider = status?.catalog?.quota || {};
@@ -358,6 +374,7 @@ export default function ProvidersBlock({
     const fresh = [...listingFailed].filter(p => !seeded.current.has(p));
     if (fresh.length === 0) return;
     fresh.forEach(p => seeded.current.add(p));
+    setSelfOpened(prev => new Set([...prev, ...fresh]));
     setOpened(prev => new Set([...prev, ...fresh]));
   }, [listingFailed]);
 
@@ -393,6 +410,7 @@ export default function ProvidersBlock({
           saving={savingProvider === provider}
           onFieldChange={onFieldChange}
           open={opened.has(provider)}
+          focusOnOpen={!selfOpened.has(provider)}
           justSaved={justSaved === provider}
           onToggle={(p) => { setJustSaved(null); toggle(p); }}
           onCancel={(p) => {
