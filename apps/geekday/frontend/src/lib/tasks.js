@@ -34,7 +34,14 @@ export function dueDayKey(task) {
   return hasDueTime(task) ? localDateString(task.dueDate) : utcDateString(task.dueDate);
 }
 
-const priorityRank = (task) => (task.priority >= 1 && task.priority <= 3 ? task.priority : 4);
+/**
+ * TodoGeek has one flag (2026-11-29): important is priority 1, or the old
+ * "!" kind of task. Medium and low stay in the data and rank like no priority.
+ */
+export const isImportant = (task) => Number(task?.priority) === 1 || task?.signifier === '!';
+
+/** Important first; every other task is equal. */
+const priorityRank = (task) => (isImportant(task) ? 1 : 2);
 const dueMs = (task) => (task.dueDate ? new Date(task.dueDate).getTime() : Number.MAX_SAFE_INTEGER);
 const createdMs = (task) => (task.createdAt ? new Date(task.createdAt).getTime() : 0);
 

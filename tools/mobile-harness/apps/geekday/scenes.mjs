@@ -122,6 +122,40 @@ const dayScenes = [
     },
   },
   {
+    // A plain-word repeat (task-grammar, 2026-11-29) is previewed in words, not "Repeats".
+    name: '04b-add-repeat-hint',
+    goto: '/',
+    wait: 1800,
+    viewports: tablet,
+    async setup(page) {
+      await page.locator('[data-testid="add-task-input"]').fill('water plants every monday');
+      await page.waitForTimeout(200);
+      const hint = await page.locator('[data-testid="add-task-hint"]').innerText();
+      if (!/every Monday/.test(hint)) throw new Error(`the add hint did not say "every Monday": "${hint}"`);
+    },
+  },
+  {
+    // The phone (2026-11-29): the whole date is readable (it was cut to "Thursda…"), the list has
+    // the larger share of the screen, a task with no date is an ordinary to-do, and priority is one
+    // word, "Important".
+    name: '11-day-phone',
+    goto: '/',
+    wait: 1800,
+    viewports: ['phone'],
+    async setup(page) {
+      const title = await must(page, '[data-testid="day-title"]', 'the date');
+      const cut = await title.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+      if (cut) throw new Error('the date is cut off on the phone');
+      const agenda = await (await must(page, '[data-testid="agenda"]', 'the agenda')).boundingBox();
+      const ink = await (await must(page, '[data-testid="ink-pane"]', 'the ink page')).boundingBox();
+      if (agenda.height <= ink.height) throw new Error(`the list (${Math.round(agenda.height)}px) is not taller than the ink page (${Math.round(ink.height)}px)`);
+      const undated = page.locator('[data-testid="task-row"]', { hasText: 'Order seed catalogues' });
+      if ((await undated.getAttribute('data-task-tone')) !== 'untimed') throw new Error('the task with no date is not an ordinary to-do');
+      const text = await page.locator('[data-testid="agenda"]').innerText();
+      if (!/Important/.test(text) || /\bHigh\b|Overdue/i.test(text)) throw new Error('the list still says High or Overdue');
+    },
+  },
+  {
     name: '05-ink-written',
     goto: '/',
     wait: 1800,

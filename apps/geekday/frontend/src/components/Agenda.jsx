@@ -1,6 +1,6 @@
 /**
  * The agenda strip: the day's TodoGeek tasks beside the ink page
- * (spec reqs 1–4, 13). Overdue, then timed, then untimed, then what is done.
+ * (spec reqs 1–4, 13). Late, then timed, then untimed, then what is done.
  */
 import React, { useId, useMemo, useState } from 'react';
 import { Box, ButtonBase, CircularProgress, IconButton, InputBase, Tooltip, Typography } from '@mui/material';
@@ -11,8 +11,9 @@ import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import ReplayRounded from '@mui/icons-material/ReplayRounded';
 import { GeekLoadError } from '@geeksuite/ui';
 import { describeReading, readTask } from '../lib/capture.js';
-import { relativeName, shortDay } from '../lib/days.js';
-import { clockLabel, dueDayKey, isDone, nextDayKey, openCount } from '../lib/tasks.js';
+import { keyToDate, relativeName, shortDay } from '../lib/days.js';
+import { describeRepeat } from '../lib/repeats.js';
+import { clockLabel, dueDayKey, isDone, isImportant, nextDayKey, openCount } from '../lib/tasks.js';
 import { DISPLAY_FONT } from '../theme/theme.js';
 
 const TARGET = 44;
@@ -62,7 +63,9 @@ function TaskRow({ task, dayKey, tone, onToggle, onMove, now }) {
   const dueKey = dueDayKey(task);
   // An overdue row says which day it was due; its date is never changed for it.
   const from = tone === 'overdue' && dueKey ? relativeName(dueKey, now) || shortDay(dueKey, now) : '';
-  const meta = [from, time, task.priority === 1 ? 'High' : '', task.recurrenceRule || task.seriesId ? 'Repeats' : '']
+  // A repeat in words when the row carries its rule ("every Monday"); an occurrence without one just "Repeats".
+  const repeat = task.recurrenceRule ? describeRepeat(task.recurrenceRule, keyToDate(dueKey || dayKey)) : '';
+  const meta = [from, time, isImportant(task) ? 'Important' : '', repeat || (task.recurrenceRule || task.seriesId ? 'Repeats' : '')]
     .filter(Boolean)
     .join(' · ');
   const target = nextDayKey(dayKey);
@@ -334,7 +337,8 @@ export default function Agenda({ dayKey, today, tasks, onToggle, onMove, onAdd, 
 
         {status === 'ready' ? (
           <>
-            <Section title="Overdue" tone="overdue" tasks={groups.overdue} {...rowProps} />
+            {/* "Late", TodoGeek's word (2026-11-29). Only a task that was given a date can be late; one with no date is in To do. */}
+            <Section title="Late" tone="overdue" tasks={groups.overdue} {...rowProps} />
             <Section title="Scheduled" tone="timed" tasks={groups.timed} {...rowProps} />
             <Section title="To do" tone="untimed" tasks={groups.untimed} {...rowProps} />
             <DoneSection tasks={groups.done} {...rowProps} />

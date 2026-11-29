@@ -1,6 +1,6 @@
 // Runs in America/Chicago (vitest.config.js): calendar days must survive a real offset.
 import { describe, expect, it } from 'vitest';
-import { clockLabel, dueDayKey, dueFieldsOn, groupDayTasks, hasDueTime, nextTask, openCount } from '../../lib/tasks.js';
+import { clockLabel, dueDayKey, dueFieldsOn, groupDayTasks, hasDueTime, isImportant, nextTask, openCount } from '../../lib/tasks.js';
 import { addDays, anchorFor, isDayKey, keyToDate, noteTagsFor, noteTitleFor, relativeName, todayKey, tzOffsetFor } from '../../lib/days.js';
 
 const TODAY = '2026-11-20';
@@ -114,6 +114,38 @@ describe('groupDayTasks', () => {
     const finished = [task({ content: 'quick thing', dueDate: null, status: 'completed', completedAt: '2026-11-20T16:00:00.000Z' })];
     expect(names(groupDayTasks(finished, TODAY, TODAY).done)).toEqual(['quick thing']);
     expect(groupDayTasks(finished, '2026-11-19', TODAY).done).toEqual([]);
+  });
+
+  it('puts a task with no date in today’s To do as an ordinary to-do, never late, and on no other day (2026-11-29)', () => {
+    // TodoGeek now saves a task typed without a date with NO date; `dailyTasks` returns it for any day asked.
+    const undated = [task({ content: 'call the bank', dueDate: null, hasDueTime: false })];
+    const today = groupDayTasks(undated, TODAY, TODAY);
+    expect(names(today.untimed)).toEqual(['call the bank']);
+    expect(today.overdue).toEqual([]);
+    // Not repeated on every future day's page as if due then, nor on a past day's.
+    for (const day of ['2026-11-21', '2026-11-27', '2026-11-19']) {
+      const g = groupDayTasks(undated, day, TODAY);
+      expect(openCount(g)).toBe(0);
+    }
+  });
+
+  it('sorts important first and every other task equal: medium and low are not ranked (one flag, 2026-11-29)', () => {
+    const rows = [
+      task({ id: 'a', content: 'low, oldest', dueDate: dateOnly(TODAY), priority: 3, createdAt: '2026-11-18T10:00:00.000Z' }),
+      task({ id: 'b', content: 'none', dueDate: dateOnly(TODAY), priority: null, createdAt: '2026-11-18T11:00:00.000Z' }),
+      task({ id: 'c', content: 'medium, newest', dueDate: dateOnly(TODAY), priority: 2, createdAt: '2026-11-18T12:00:00.000Z' }),
+      task({ id: 'd', content: 'important', dueDate: dateOnly(TODAY), priority: 1, createdAt: '2026-11-18T13:00:00.000Z' }),
+      task({ id: 'e', content: 'old ! kind', dueDate: dateOnly(TODAY), signifier: '!', createdAt: '2026-11-18T14:00:00.000Z' }),
+    ];
+    expect(names(groupDayTasks(rows, TODAY, TODAY).untimed)).toEqual(['important', 'old ! kind', 'low, oldest', 'none', 'medium, newest']);
+  });
+
+  it('knows an important task: priority 1 or the old "!" kind', () => {
+    expect(isImportant(task({ priority: 1 }))).toBe(true);
+    expect(isImportant(task({ signifier: '!' }))).toBe(true);
+    expect(isImportant(task({ priority: 2 }))).toBe(false);
+    expect(isImportant(task({ priority: 3 }))).toBe(false);
+    expect(isImportant(task({}))).toBe(false);
   });
 
   it('tolerates an empty or missing list', () => {

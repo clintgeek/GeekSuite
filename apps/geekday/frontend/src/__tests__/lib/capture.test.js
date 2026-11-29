@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { describeReading, expandWeekdays, newClientId, readTask, transcriptToText } from '../../lib/capture.js';
 import { describeWeather, fetchWeather, HOME } from '../../lib/weather.js';
+import { keyToDate } from '../../lib/days.js';
+import { describeRepeat, ordinal } from '../../lib/repeats.js';
 
 // Friday 20 November 2026, 9am Central.
 const NOW = new Date(2026, 10, 20, 9, 0, 0);
@@ -51,6 +53,27 @@ describe('readTask', () => {
     expect(readTask('call mom on sun', TODAY, NOW).dayKey).toBe('2026-11-22');
   });
 
+  it('settles priority to one flag the way TodoGeek does (2026-11-29)', () => {
+    // !medium / !low are read out of the words and set nothing.
+    expect(readTask('call bank !medium', TODAY, NOW).input).toMatchObject({ content: 'call bank' });
+    expect(readTask('call bank !medium', TODAY, NOW).input.priority).toBeUndefined();
+    expect(readTask('call bank !low', TODAY, NOW).input.priority).toBeUndefined();
+    // A leading ! is the flag on an ordinary task, not a separate kind.
+    expect(readTask('! call bank', TODAY, NOW).input).toMatchObject({ content: 'call bank', signifier: '*', priority: 1 });
+    expect(readTask('call bank !high', TODAY, NOW).input.priority).toBe(1);
+    // A leading ? is not a kind: it stays in the words.
+    expect(readTask('? ask about the gate', TODAY, NOW).input).toMatchObject({ content: '? ask about the gate', signifier: '*' });
+  });
+
+  it('captures "water plants every monday" on a day page as a weekly repeat on Mondays', () => {
+    // Tuesday's page: the repeat starts on the next Monday and is date-only.
+    const reading = readTask('water plants every monday', '2026-11-24', NOW);
+    expect(reading.input).toMatchObject({ content: 'water plants', dueDate: '2026-11-30', hasDueTime: false });
+    expect(reading.dayKey).toBe('2026-11-30');
+    expect(keyToDate(reading.dayKey).getDay()).toBe(1);
+    expect(reading.input.recurrenceRule).toMatch(/RRULE:FREQ=WEEKLY(?!;INTERVAL)/);
+  });
+
   it('answers no input for blank text', () => {
     expect(readTask('   ', TODAY, NOW).input).toBeNull();
     expect(readTask('', TODAY, NOW).input).toBeNull();
@@ -74,11 +97,47 @@ describe('expandWeekdays', () => {
 describe('describeReading', () => {
   it('says the day first, then the time and the rest', () => {
     const parts = describeReading(readTask('call vet fri 2pm !high #animals', TODAY, NOW), NOW, 'en-US');
-    expect(parts).toEqual(['Fri, Nov 27', '2:00 PM', 'High priority', '#animals']);
+    expect(parts).toEqual(['Fri, Nov 27', '2:00 PM', '#animals', 'Important']);
+  });
+
+  it('never says Medium or Low priority: TodoGeek has one flag (2026-11-29)', () => {
+    for (const text of ['call bank !medium', 'call bank !low']) {
+      const parts = describeReading(readTask(text, TODAY, NOW), NOW, 'en-US');
+      expect(parts.join(' ')).not.toMatch(/priority|Medium|Low|Important/);
+    }
+  });
+
+  it('says a repeat in plain words, not "Repeats"', () => {
+    const parts = describeReading(readTask('water plants every monday', '2026-11-24', NOW), NOW, 'en-US');
+    expect(parts).toEqual(['Mon, Nov 30', 'every Monday']);
+    expect(describeReading(readTask('water plants every 2 weeks', '2026-11-24', NOW), NOW, 'en-US')).toEqual(['Tue, Nov 24', 'every 2 weeks']);
   });
 
   it('is empty when there is nothing to create', () => {
     expect(describeReading(readTask('', TODAY, NOW), NOW)).toEqual([]);
+  });
+});
+
+describe('describeRepeat', () => {
+  const monday = new Date(2026, 10, 30);
+  it('says a rule in plain words', () => {
+    expect(describeRepeat('DTSTART:20261130T000000Z\nRRULE:FREQ=WEEKLY', monday)).toBe('every Monday');
+    expect(describeRepeat('RRULE:FREQ=WEEKLY;INTERVAL=2', monday)).toBe('every 2 weeks');
+    expect(describeRepeat('RRULE:FREQ=DAILY', monday)).toBe('every day');
+    expect(describeRepeat('RRULE:FREQ=DAILY;INTERVAL=3', monday)).toBe('every 3 days');
+    expect(describeRepeat('RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', monday)).toBe('every weekday');
+    expect(describeRepeat('RRULE:FREQ=WEEKLY;BYDAY=MO,TH', monday)).toBe('every Monday and Thursday');
+    expect(describeRepeat('RRULE:FREQ=MONTHLY', monday)).toBe('every month on the 30th');
+    expect(describeRepeat('RRULE:FREQ=WEEKLY')).toBe('every week');
+  });
+
+  it('is empty without a rule', () => {
+    expect(describeRepeat(null)).toBe('');
+    expect(describeRepeat('nonsense')).toBe('');
+  });
+
+  it('writes ordinals', () => {
+    expect([1, 2, 3, 11, 12, 13, 21, 22, 28].map(ordinal)).toEqual(['1st', '2nd', '3rd', '11th', '12th', '13th', '21st', '22nd', '28th']);
   });
 });
 

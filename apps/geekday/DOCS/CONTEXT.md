@@ -27,14 +27,14 @@ Every operation it sends is in `frontend/src/graphql/documents.js`.
 |---|---|
 | `pages/DayPage.jsx` | The page: routes `/` (today, follows midnight) and `/day/<yyyy-MM-dd>`; day flip by buttons, arrow keys, `t`, and a finger swipe; `w` opens the week |
 | `pages/WeekPage.jsx`, `components/week/`, `hooks/useWeek*.js`, `lib/week.js` | The week spread: `/week` and `/week/<yyyy-MM-dd>`, Monday to Sunday plus "Not scheduled" |
-| `components/Agenda.jsx` | Overdue / Scheduled / To do / Done, tick, move to next day, the add box |
+| `components/Agenda.jsx` | Late / Scheduled / To do / Done, tick, move to next day, the add box |
 | `components/InkPane.jsx` | Hosts the canvas; shows saving, saved, not saved, conflict |
 | `components/ConfirmTaskDialog.jsx` | Circle to task: read, correct, create |
 | `components/DockedView.jsx` | The idle clock face |
 | `ink/` | The canvas: tldraw 2.4.6, trimmed from NoteGeek's sketch editor. The pen helpers it shares with NoteGeek (pen button, pen key, two-finger tap, Fine pen, palm rule, lasso geometry, sketch export, snapshot check) are `@geeksuite/ink` (`packages/ink`); `ink/penPrefs.js` binds that package's `createPenPrefs` to GeekDay's own keys. Local here: `InkCanvas.jsx`, `inkSaver.js`, the scrolling page (`pageCamera.js`, `pageGestures.js`), and the paper and templates (`pageTemplate.js`, `PagePaper.jsx`, `paperLook.js`, `PageMenu.jsx`) |
 | `store/dayNoteStore.js` | Finding, creating and saving a day's note; retries; conflicts |
 | `hooks/useDayTasks.js` | A day's tasks with optimistic tick / move / add |
-| `lib/tasks.js`, `lib/days.js`, `lib/capture.js` | Pure rules: grouping, day keys, text → task |
+| `lib/tasks.js`, `lib/days.js`, `lib/capture.js`, `lib/repeats.js` | Pure rules: grouping, day keys, text → task, a repeat in words |
 | `theme/theme.js` | "Desk Diary" |
 
 ## Rules worth knowing before changing anything
@@ -64,14 +64,31 @@ an empty day. `InkPane` shows "This page can't be opened" with "Try again" and
 nothing is transcribed or saved.
 
 **Tasks** come from `dailyTasks(date, tzOffsetMinutes)`, one flat list, grouped
-in the browser (`lib/tasks.js`) by the same rules as TodoGeek's Today. Overdue
-and undated tasks appear on today's page only. GeekDay never re-dates a task
+in the browser (`lib/tasks.js`) by the same rules as TodoGeek's Today. Late
+(dated before today) and undated tasks appear on today's page only. A task with
+no date (TodoGeek saves one typed without a date with none, since 2026-11-29) is
+an ordinary to-do in today's "To do", never "Late", and is not shown on any
+other day's page. The section is called "Late", TodoGeek's word (it said
+"Overdue"; the internal tone is still `overdue`). GeekDay never re-dates a task
 unless the user presses the move arrow (spec req 13).
+
+**One flag** (TodoGeek, 2026-11-29): important is priority 1 or the old `!`
+kind (`isImportant` in `lib/tasks.js`). Important sorts first and every other
+task is equal; a row says "Important", never High / Medium / Low. Priority 2
+and 3 stay in the data and are read without error. Capture settles the shared
+grammar's reading as TodoGeek's add box does (`settleOneFlag` in
+`lib/capture.js`): `!high` or a leading `!` is the flag, `!medium` / `!low` set
+nothing, a leading `?` stays in the words.
 
 **Text → task** (`lib/capture.js`) is `@geeksuite/task-grammar`, read against
 the day on screen. GeekDay adds one thing: weekday abbreviations ("fri"),
 which the shared grammar does not know. "sat", "sun" and "wed" count as days
-only beside a time or after on / by / due / next / this.
+only beside a time or after on / by / due / next / this. A task typed with no
+date is stamped with the day on screen (GeekDay's capture is NOT switched to
+TodoGeek's undated rule: a task captured on a day page is for that day). Plain
+word repeats ("water plants every monday", "every 2 weeks") come from the
+shared grammar; the add box, the confirm step and a repeating row say them in
+words (`lib/repeats.js`, the same words as TodoGeek's `describeRepeat`).
 
 **Circle to task** sends the lassoed strokes as a PNG to `transcribeSketch`
 **without a `noteId`**. With one, the gateway would store the crop's reading
@@ -161,7 +178,10 @@ pictures are drawn as SVG from the note's stroke points, without tldraw.
 - No keyboard scrolling of the ink page; trackpad pinch does not zoom in desktop Safari (Ctrl + wheel does).
 - Tasks cannot be added from the week page. Its ink pictures come from the saved note, one fetch per day.
 - Phone and desktop are not designed for (spec §3). Below 600 px the agenda
-  stacks above the ink.
+  stacks above the ink and takes 60% of the height (2026-11-29; it was 42%);
+  the header puts the buttons on the Today line and the date under them at
+  full width, and hides the Yesterday / Tomorrow marker (the Today button is
+  there instead).
 - Not verified on a device: pen latency, palm rejection (now also while
   scrolling), the Lenovo pen button, real handwriting through the
   transcriber, the wake lock, dragging a task with a pen or finger.

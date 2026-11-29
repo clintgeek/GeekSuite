@@ -51,6 +51,15 @@ describe('DockedView (spec reqs 14, 16)', () => {
     expect(screen.getByTestId('docked-weather')).toHaveTextContent('High 70° · Low 48°');
   });
 
+  it('calls a task from an earlier day "Late", TodoGeek’s word', async () => {
+    renderDay(<DockedView today={TODAY} onWake={vi.fn()} />, {
+      mocks: [tasksMock([makeTask({ content: 'Pay the feed bill', dueDate: dateOnly('2026-11-18') })])],
+    });
+    expect(await screen.findByText('Pay the feed bill')).toBeInTheDocument();
+    expect(screen.getByTestId('docked-next')).toHaveTextContent(/^Late/);
+    expect(screen.getByTestId('docked-next')).not.toHaveTextContent(/Overdue/);
+  });
+
   it('says the list is clear only once it knows', async () => {
     renderDay(<DockedView today={TODAY} onWake={vi.fn()} />, { mocks: [tasksMock([])] });
     expect(screen.getByTestId('docked-next')).toBeEmptyDOMElement();

@@ -382,7 +382,7 @@ describe('the week spread', () => {
   it('an empty week says nothing is waiting, and is not an error', async () => {
     open([weekMock([]), waitingMock([]), ...noteMocks()]);
     await ready();
-    expect(screen.getByTestId('week-unscheduled-empty')).toBeInTheDocument();
+    expect(screen.getByTestId('week-unscheduled-empty')).toHaveTextContent('Nothing late, and nothing waiting for a day.');
     expect(screen.queryByTestId('week-task')).not.toBeInTheDocument();
     expect(screen.getAllByTestId('week-count')).toHaveLength(8);
   });

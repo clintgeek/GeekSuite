@@ -320,7 +320,7 @@ export function UnscheduledCell({ group, today, now, ready, fit, capacity, lifte
         empty={
           ready ? (
             <Typography data-testid="week-unscheduled-empty" sx={{ px: 1.5, pt: 0.5, fontSize: '0.875rem', lineHeight: 1.45, color: 'text.secondary' }}>
-              Nothing overdue, and nothing waiting for a day.
+              Nothing late, and nothing waiting for a day.
             </Typography>
           ) : null
         }

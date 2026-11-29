@@ -33,10 +33,11 @@ function setup({ list = LIST, status = 'ready', stale = false, dayKey = TODAY, .
 }
 
 describe('Agenda', () => {
-  it('lists the day as overdue, scheduled and to do (spec req 1)', () => {
+  it('lists the day as late, scheduled and to do (spec req 1)', () => {
     setup();
     const section = (name) => screen.getByRole('region', { name: new RegExp(`^${name}`) });
-    expect(within(section('Overdue')).getByText('Pay the feed bill')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /^Overdue/ })).not.toBeInTheDocument();
+    expect(within(section('Late')).getByText('Pay the feed bill')).toBeInTheDocument();
     expect(within(section('Scheduled')).getByText('Call the vet')).toBeInTheDocument();
     expect(within(section('Scheduled')).getByText(/2:00\sPM/)).toBeInTheDocument();
     expect(within(section('To do')).getByText('Buy layer pellets')).toBeInTheDocument();
@@ -48,6 +49,43 @@ describe('Agenda', () => {
     const row = screen.getByText('Pay the feed bill').closest('[data-testid="task-row"]');
     expect(row).toHaveAttribute('data-task-tone', 'overdue');
     expect(within(row).getByText(/Wed, Nov 18/)).toBeInTheDocument();
+  });
+
+  it('shows a task with no date as an ordinary to-do on today’s page: no late tone, no date (2026-11-29)', () => {
+    setup({ list: [...LIST, makeTask({ content: 'Call the bank', dueDate: null })] });
+    const row = screen.getByText('Call the bank').closest('[data-testid="task-row"]');
+    expect(row).toHaveAttribute('data-task-tone', 'untimed');
+    expect(within(screen.getByRole('region', { name: /^To do/ })).getByText('Call the bank')).toBeInTheDocument();
+    expect(row.textContent).toBe('Call the bank');
+  });
+
+  it('does not repeat a task with no date on another day’s page', () => {
+    setup({ dayKey: '2026-11-21', list: [makeTask({ content: 'Call the bank', dueDate: null })] });
+    expect(screen.queryByText('Call the bank')).not.toBeInTheDocument();
+    expect(screen.getByTestId('agenda-empty')).toBeInTheDocument();
+  });
+
+  it('marks only important tasks, and says "Important", never Medium or Low (one flag)', () => {
+    setup({
+      list: [
+        makeTask({ content: 'Flagged', dueDate: dateOnly(TODAY), priority: 1 }),
+        makeTask({ content: 'Was medium', dueDate: dateOnly(TODAY), priority: 2 }),
+        makeTask({ content: 'Was low', dueDate: dateOnly(TODAY), priority: 3 }),
+      ],
+    });
+    const rowOf = (name) => screen.getByText(name).closest('[data-testid="task-row"]');
+    expect(within(rowOf('Flagged')).getByText('Important')).toBeInTheDocument();
+    expect(rowOf('Was medium').textContent).toBe('Was medium');
+    expect(rowOf('Was low').textContent).toBe('Was low');
+    expect(screen.queryByText(/High|Medium|Low/)).not.toBeInTheDocument();
+  });
+
+  it('says a repeating task’s repeat in words', () => {
+    setup({
+      list: [makeTask({ content: 'Water plants', dueDate: dateOnly(TODAY), recurrenceRule: 'DTSTART:20261120T000000Z\nRRULE:FREQ=WEEKLY' })],
+    });
+    const row = screen.getByText('Water plants').closest('[data-testid="task-row"]');
+    expect(within(row).getByText('every Friday')).toBeInTheDocument();
   });
 
   it('ticks a task (spec req 2)', async () => {
@@ -86,6 +124,16 @@ describe('Agenda', () => {
     expect(reading.input).toMatchObject({ content: 'call vet', hasDueTime: true });
     expect(text).toBe('call vet fri 2pm');
     expect(input).toHaveValue('');
+  });
+
+  it('previews "water plants every monday" as a Monday repeat in plain words, and adds it so', async () => {
+    const props = setup({ dayKey: '2026-11-24', list: [] });
+    await userEvent.type(screen.getByRole('textbox', { name: 'Add a task' }), 'water plants every monday');
+    expect(screen.getByTestId('add-task-hint')).toHaveTextContent('Mon, Nov 30 · every Monday');
+    await userEvent.keyboard('{Enter}');
+    const [reading] = props.onAdd.mock.calls[0];
+    expect(reading.input).toMatchObject({ content: 'water plants', dueDate: '2026-11-30', hasDueTime: false });
+    expect(reading.input.recurrenceRule).toMatch(/FREQ=WEEKLY/);
   });
 
   it('keeps the typed text when the add fails', async () => {

@@ -18,7 +18,8 @@
  */
 import { localTimeZone, parseTaskInputDetailed, toCreateInput } from '@geeksuite/task-grammar';
 import { localDateString, utcDateString } from '@geeksuite/utils';
-import { anchorFor, shortDay } from './days.js';
+import { anchorFor, keyToDate, shortDay } from './days.js';
+import { describeRepeat } from './repeats.js';
 
 const WEEKDAYS = {
   mon: 'monday',
@@ -60,12 +61,37 @@ export function expandWeekdays(text) {
   return changed ? parts.join('') : null;
 }
 
+/**
+ * One flag (TodoGeek, 2026-11-29): a task is important or it is not. The
+ * shared grammar still reads three levels and a "!" kind, so a reading is
+ * settled the way TodoGeek's add box settles it
+ * (apps/todogeek/frontend/src/utils/parseTaskInput.js):
+ *   `!high` or a leading `!`  → important (priority 1, an ordinary task)
+ *   `!medium`, `!low`         → read out of the words, set nothing
+ *   a leading `?`             → not a kind; it stays in the words
+ */
+export function settleOneFlag(parsed, text) {
+  let { priority, signifier, content } = parsed;
+  if (priority && priority !== 1) priority = undefined;
+  if (signifier === '!') {
+    signifier = '*';
+    priority = 1;
+  }
+  if (signifier === '?') {
+    const gap = /^\s*\?\s/.test(String(text ?? '')) ? ' ' : '';
+    signifier = '*';
+    if (content) content = `?${gap}${content}`;
+  }
+  return { ...parsed, content, priority, signifier };
+}
+
 function parse(text, anchor) {
-  const plain = parseTaskInputDetailed(text, { now: anchor });
+  const read = (words) => settleOneFlag(parseTaskInputDetailed(words, { now: anchor }), words);
+  const plain = read(text);
   if (plain.dueDate) return plain;
   const expanded = expandWeekdays(text);
   if (!expanded) return plain;
-  const again = parseTaskInputDetailed(expanded, { now: anchor });
+  const again = read(expanded);
   return again.dueDate ? again : plain;
 }
 
@@ -91,20 +117,19 @@ export function readTask(text, dayKey, now = new Date()) {
   return { input: { ...input, dueDate }, dayKey: dueKey || dayKey, timed };
 }
 
-const PRIORITY = { 1: 'High priority', 2: 'Medium priority', 3: 'Low priority' };
-
 /**
- * What a reading means, as short parts the confirm step shows:
- * ["Fri, Nov 27", "2:00 PM", "High priority", "#home", "Repeats"].
+ * What a reading means, as short parts the add box and the confirm step show:
+ * ["Mon, Nov 30", "2:00 PM", "every Monday", "#home", "Important"].
+ * Only priority 1 is said: TodoGeek has one flag (2026-11-29).
  */
 export function describeReading(reading, now = new Date(), locale) {
   const { input, dayKey, timed } = reading;
   if (!input) return [];
   const parts = [shortDay(dayKey, now, locale)];
   if (timed) parts.push(new Date(input.dueDate).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' }));
-  if (input.priority && PRIORITY[input.priority]) parts.push(PRIORITY[input.priority]);
+  if (input.recurrenceRule) parts.push(describeRepeat(input.recurrenceRule, keyToDate(dayKey)) || 'repeats');
   for (const tag of input.tags || []) parts.push(`#${tag}`);
-  if (input.recurrenceRule) parts.push('Repeats');
+  if (input.priority === 1) parts.push('Important');
   if (input.private) parts.push('Private');
   return parts;
 }

@@ -19,7 +19,7 @@ import { DISPLAY_FONT, DOCK } from '../theme/theme.js';
 
 const TASK_POLL_MS = 5 * 60 * 1000;
 
-const KIND_LABEL = { timed: 'Next', late: 'Still to do', overdue: 'Overdue', untimed: 'To do' };
+const KIND_LABEL = { timed: 'Next', late: 'Still to do', overdue: 'Late', untimed: 'To do' };
 
 function useWeather() {
   const [weather, setWeather] = useState(null);
