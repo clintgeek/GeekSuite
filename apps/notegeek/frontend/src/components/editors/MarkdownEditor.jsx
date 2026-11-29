@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
     Box,
     TextField,
@@ -24,7 +24,6 @@ import { insertLink, toggleLinePrefix, toggleWrap } from '../../utils/markdownFo
 // tear down.
 import Edit from '@mui/icons-material/Edit';
 import Visibility from '@mui/icons-material/Visibility';
-import VerticalSplit from '@mui/icons-material/VerticalSplit';
 import ReactMarkdown from 'react-markdown';
 // See NoteViewer: the preview and the viewer must agree about what markdown
 // is, or the editor shows something the saved note will not.
@@ -36,10 +35,42 @@ import { useTitleOptions, PICKER_LISTBOX_ID, pickerOptionId } from '../../hooks/
 import { openWikiLink, completeWikiLink } from '../../utils/wikiLinks';
 import { TOUCH_TARGET_MEDIA } from '../../hooks/useNoteFormFactor';
 import { EDITOR_FONT_DEFAULT, editorFontSize } from '../../utils/editorFontSize';
+import { caretRect } from '../../utils/caretPosition';
+
+/** The nearest ancestor that scrolls vertically (NoteShell's page), or null. */
+function scrollParentOf(el) {
+    for (let node = el?.parentElement; node; node = node.parentElement) {
+        const { overflowY } = window.getComputedStyle(node);
+        if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight) return node;
+    }
+    return null;
+}
 
 /**
- * MarkdownEditor — markdown editing with live preview, rendered by
- * react-markdown. Three modes: edit, preview, split (desktop only).
+ * Bring the caret into view: the textarea grows with its text and the PAGE
+ * scrolls (NoteShell), so focusing it scrolls to its top, not to the caret.
+ * The caret goes about a third of the way down, above where a phone's
+ * keyboard will rise.
+ */
+function scrollCaretIntoView(textarea, index) {
+    const scroller = scrollParentOf(textarea);
+    const rect = caretRect(textarea, index);
+    if (!scroller || !rect) return;
+    const box = scroller.getBoundingClientRect();
+    const target = scroller.scrollTop + (rect.top - box.top) - box.height / 3;
+    scroller.scrollTop = Math.max(0, target);
+}
+
+/**
+ * MarkdownEditor — markdown editing with a preview, rendered by
+ * react-markdown. Two modes: edit and preview. (Split, source and preview
+ * side by side, was removed overnight 2026-11-29: the same text drawn a third
+ * way. The read-only viewer is the rendered note, one tap away.)
+ *
+ * `autoFocus` puts the caret in the body when it opens (a new typed note:
+ * the first thing anyone does is type). `initialCaret` puts it at that
+ * character and scrolls it into view (a tap on the viewer's text, see
+ * utils/tapToWrite.js); it implies focus.
  *
  * The toolbar (EditorToolbar) carries markdown formatting — heading, bold,
  * italic, list, checklist, quote, code, link — as edits to the textarea's
@@ -67,7 +98,7 @@ const FORMATS = [
     { label: 'Link', Icon: LinkIcon, apply: (t, a, b) => insertLink(t, a, b) },
 ];
 
-function MarkdownEditor({ content = '', setContent, isLoading, readOnly = false, fontSize = EDITOR_FONT_DEFAULT }) {
+function MarkdownEditor({ content = '', setContent, isLoading, readOnly = false, fontSize = EDITOR_FONT_DEFAULT, autoFocus = false, initialCaret = null }) {
     const theme = useTheme();
     const isMobile = useMediaQuery('(max-width:600px)');
     const markdownPlugins = useMarkdownPlugins();
@@ -84,6 +115,21 @@ function MarkdownEditor({ content = '', setContent, isLoading, readOnly = false,
         el.focus({ preventScroll: true });
         el.setSelectionRange(sel.start, sel.end);
     });
+
+    // The caret where writing starts: once, when the editor opens.
+    const focusedOnce = useRef(false);
+    useEffect(() => {
+        if (focusedOnce.current || readOnly || isLoading) return;
+        const wantsCaret = Number.isInteger(initialCaret);
+        if (!wantsCaret && !autoFocus) return;
+        const el = inputRef.current;
+        if (!el) return;
+        focusedOnce.current = true;
+        const at = wantsCaret ? Math.max(0, Math.min(initialCaret, el.value.length)) : el.value.length;
+        el.focus({ preventScroll: true });
+        el.setSelectionRange(at, at);
+        if (wantsCaret) scrollCaretIntoView(el, at);
+    }, [autoFocus, initialCaret, readOnly, isLoading]);
 
     // ── The [[ picker ─────────────────────────────────────────────────────
     // Open while the caret sits right after an unfinished `[[query`. Esc
@@ -143,7 +189,6 @@ function MarkdownEditor({ content = '', setContent, isLoading, readOnly = false,
         pendingSelection.current = { start: edit.start, end: edit.end };
         setContent(edit.text);
     };
-    // On mobile, only allow edit or preview (no split)
     const handleViewModeChange = (event, newMode) => {
         if (newMode !== null) {
             setViewMode(newMode);
@@ -339,12 +384,6 @@ function MarkdownEditor({ content = '', setContent, isLoading, readOnly = false,
                                 <Edit fontSize="small" />
                                 {!isMobile && 'Edit'}
                             </ToggleButton>
-                            {!isMobile && (
-                                <ToggleButton value="split" aria-label="split mode">
-                                    <VerticalSplit fontSize="small" />
-                                    Split
-                                </ToggleButton>
-                            )}
                             <ToggleButton value="preview" aria-label="preview mode">
                                 <Visibility fontSize="small" />
                                 {!isMobile && 'Preview'}
@@ -376,7 +415,7 @@ function MarkdownEditor({ content = '', setContent, isLoading, readOnly = false,
             )}
 
             {/* Content area — grows; the page scrolls */}
-            <Box sx={{ flex: '1 0 auto', display: 'flex', gap: viewMode === 'split' ? '24px' : 0 }}>
+            <Box sx={{ flex: '1 0 auto', display: 'flex' }}>
                 {viewMode === 'edit' && (
                     <Box sx={{ width: '100%' }}>
                         {renderEditor()}
@@ -389,16 +428,6 @@ function MarkdownEditor({ content = '', setContent, isLoading, readOnly = false,
                     </Box>
                 )}
 
-                {viewMode === 'split' && (
-                    <>
-                        <Box sx={{ width: '50%', pr: '24px', borderRight: 1, borderColor: 'divider' }}>
-                            {renderEditor()}
-                        </Box>
-                        <Box sx={{ width: '50%' }}>
-                            {renderPreview()}
-                        </Box>
-                    </>
-                )}
             </Box>
 
         </Box>

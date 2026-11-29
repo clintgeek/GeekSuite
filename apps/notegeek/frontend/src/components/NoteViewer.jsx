@@ -10,25 +10,22 @@ import {
     Paper,
     Typography,
     Box,
-    IconButton,
-    Tooltip,
+    Button,
     useTheme,
     alpha,
     Fade,
 } from '@mui/material';
 import { GeekEmptyState, GeekErrorState } from '@geeksuite/ui';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@apollo/client';
 import { GET_NOTE_BY_ID } from '../graphql/queries';
 import LockIcon from '@mui/icons-material/Lock';
 import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
-import PrintOutlined from '@mui/icons-material/PrintOutlined';
-import CallMerge from '@mui/icons-material/CallMerge';
-import ArchiveOutlined from '@mui/icons-material/ArchiveOutlined';
-import UnarchiveOutlined from '@mui/icons-material/UnarchiveOutlined';
+import NoteActions, { BackButton } from './notes/NoteActions';
+import { usePinNote } from '../hooks/usePinNote';
+import { useToast } from '@geeksuite/ui';
+import { caretFromTap, isWriteTap, rehypeSourceOffsets, textOffsetAt } from '../utils/tapToWrite';
 import ArchivedBanner from './notes/ArchivedBanner';
 import DeletedBanner from './notes/DeletedBanner';
 import { useNoteArchiveState } from '../hooks/useNoteArchiveState';
@@ -42,8 +39,11 @@ import { useNoteLinks, markdownPluginsFor } from '../hooks/useNoteLinks';
 import useNotePrint from '../hooks/useNotePrint';
 import TypeIcon from './notes/TypeIcon';
 import { noteTypeMeta, normalizeNoteType } from './notes/noteTypeMeta';
-import { border, glow, surfaces } from '../theme/tokens';
+import { border, glow, surfaces, tapTarget44 } from '../theme/tokens';
+import { TOUCH_TARGET_MEDIA } from '../hooks/useNoteFormFactor';
 
+// Source offsets on the rendered blocks, so a tap can put the caret there.
+const VIEWER_REHYPE_PLUGINS = [rehypeSourceOffsets];
 
 function NoteViewer() {
     const theme = useTheme();
@@ -55,6 +55,9 @@ function NoteViewer() {
 
     const { id } = useParams();
     const navigate = useNavigate();
+    const location = useLocation();
+    const { notify } = useToast();
+    const [setPinned, { loading: isPinning }] = usePinNote();
 
     const { data, loading: isLoadingSelected, error, refetch } = useQuery(GET_NOTE_BY_ID, {
         variables: { id },
@@ -83,9 +86,49 @@ function NoteViewer() {
     // and Delete would all act on a note that is in the bin.
     const inBin = Boolean(deletedAt);
 
-    const handleEdit = () => {
+    // `state.caret`: where the editor puts the caret (NoteEditorPage →
+    // MarkdownEditor `initialCaret`). The Edit button puts it at the end.
+    const handleEdit = (caret) => {
         if (noteToView) {
-            navigate(`/notes/${ noteToView.id || noteToView._id }/edit`);
+            const content = noteToView.content || '';
+            navigate(`/notes/${ noteToView.id || noteToView._id }/edit`, {
+                state: { caret: Number.isInteger(caret) ? caret : content.length },
+            });
+        }
+    };
+
+    // Tap to write (utils/tapToWrite.js, overnight 2026-11-29): a tap on the
+    // text opens the editor with the caret at that spot. Links, tags, task
+    // boxes, tables and code keep their own taps, and a text selection is
+    // left alone. Not in Recently deleted, which is read-only.
+    const handleBodyClick = (event) => {
+        if (inBin || !noteToView || !isWriteTap(event)) return;
+        const content = noteToView.content || '';
+        const block = event.target.closest?.('[data-src-start]');
+        if (!block) {
+            handleEdit(content.length);
+            return;
+        }
+        const start = Number(block.getAttribute('data-src-start'));
+        const end = Number(block.getAttribute('data-src-end'));
+        handleEdit(caretFromTap(content, start, end, textOffsetAt(block, event.clientX, event.clientY)));
+    };
+
+    // Back returns to where the note was opened from (Home, search, a tag, a
+    // [[link]]), like the editor's Back. It used to go to /notes from
+    // everywhere. A note opened straight from an address has nowhere to go
+    // back to, so that still lands on /notes.
+    const handleBack = () => {
+        if (location.key && location.key !== 'default') navigate(-1);
+        else navigate('/notes');
+    };
+
+    const handlePin = async () => {
+        const noteId = noteToView?.id || noteToView?._id || id;
+        try {
+            await setPinned(noteId, !noteToView?.pinned);
+        } catch (err) {
+            notify(err?.message || 'Could not update the pin.', { tone: 'error' });
         }
     };
 
@@ -133,7 +176,9 @@ function NoteViewer() {
     return (
         <Fade in timeout={300}>
             <Box sx={{ maxWidth: 720, mx: 'auto', py: { xs: 2, sm: 3 } }}>
-                {/* Action bar — receded, a tool not a feature */}
+                {/* Action bar — receded, a tool not a feature. One labelled Edit
+                    and the same ⋯ menu as the editor (overnight 2026-11-29: it was
+                    five bare icons, Archive and Delete side by side). */}
                 <Box
                     sx={{
                         display: 'flex',
@@ -143,19 +188,7 @@ function NoteViewer() {
                         px: 0.5,
                     }}
                 >
-                    <IconButton
-                        onClick={() => navigate('/notes')}
-                        aria-label="Back to notes"
-                        size="small"
-                        sx={{
-                            color: 'text.secondary',
-                            borderRadius: 1.5,
-                            transition: 'color 100ms ease',
-                            '&:hover': { color: 'text.primary' },
-                        }}
-                    >
-                        <ArrowBackIcon sx={{ fontSize: 18 }} />
-                    </IconButton>
+                    <BackButton onBack={handleBack} />
 
                     {/* The type, quietly: glyph + name, as in the editor's meta line */}
                     <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'text.secondary', fontSize: '0.8125rem' }}>
@@ -166,95 +199,38 @@ function NoteViewer() {
                     <Box sx={{ flex: 1 }} />
 
                     {!inBin && (
-                    <Tooltip title="Edit" arrow>
-                        <IconButton
-                            onClick={handleEdit}
+                        <Button
+                            onClick={() => handleEdit()}
+                            variant="text"
+                            color="inherit"
                             size="small"
+                            startIcon={<EditIcon sx={{ fontSize: '17px !important' }} />}
                             sx={{
-                                color: 'primary.main',
+                                color: 'text.primary',
                                 borderRadius: 1.5,
-                                transition: 'all 120ms ease',
+                                px: 1.25,
+                                fontWeight: 600,
+                                [TOUCH_TARGET_MEDIA]: { ...tapTarget44 },
                                 '&:hover': { bgcolor: glow(theme).soft },
                                 '&:focus-visible': { boxShadow: `0 0 0 3px ${ glow(theme).ring }` },
                             }}
                         >
-                            <EditIcon sx={{ fontSize: 17 }} />
-                        </IconButton>
-                    </Tooltip>
+                            Edit
+                        </Button>
                     )}
 
-                    {!inBin && canFoldInto(noteToView) ? (
-                        <Tooltip title="Fold in new info" arrow>
-                            <IconButton
-                                onClick={() => setFoldInOpen(true)}
-                                aria-label="Fold in new info"
-                                size="small"
-                                sx={{
-                                    color: 'text.secondary',
-                                    borderRadius: 1.5,
-                                    transition: 'all 120ms ease',
-                                    '&:hover': { color: 'text.primary', bgcolor: glow(theme).soft },
-                                    '&:focus-visible': { boxShadow: `0 0 0 3px ${ glow(theme).ring }` },
-                                }}
-                            >
-                                <CallMerge sx={{ fontSize: 17 }} />
-                            </IconButton>
-                        </Tooltip>
-                    ) : null}
-
-                    <Tooltip title="Print or save as PDF" arrow>
-                        <IconButton
-                            onClick={handlePrint}
-                            aria-label="Print or save as PDF"
-                            size="small"
-                            sx={{
-                                color: 'text.secondary',
-                                borderRadius: 1.5,
-                                transition: 'all 120ms ease',
-                                '&:hover': { color: 'text.primary', bgcolor: glow(theme).soft },
-                                '&:focus-visible': { boxShadow: `0 0 0 3px ${ glow(theme).ring }` },
-                            }}
-                        >
-                            <PrintOutlined sx={{ fontSize: 17 }} />
-                        </IconButton>
-                    </Tooltip>
-
-                    {!inBin && (
-                    <Tooltip title={archived ? 'Restore from archive' : 'Archive'} arrow>
-                        <IconButton
-                            onClick={handleArchiveToggle}
-                            disabled={isArchiving}
-                            aria-label={archived ? 'Restore from archive' : 'Archive'}
-                            size="small"
-                            sx={{
-                                color: 'text.secondary',
-                                borderRadius: 1.5,
-                                transition: 'all 120ms ease',
-                                '&:hover': { color: 'text.primary', bgcolor: glow(theme).soft },
-                                '&:focus-visible': { boxShadow: `0 0 0 3px ${ glow(theme).ring }` },
-                            }}
-                        >
-                            {archived ? <UnarchiveOutlined sx={{ fontSize: 17 }} /> : <ArchiveOutlined sx={{ fontSize: 17 }} />}
-                        </IconButton>
-                    </Tooltip>
-                    )}
-
-                    {!inBin && (
-                    <Tooltip title="Delete" arrow>
-                        <IconButton
-                            onClick={handleDeleteClick}
-                            size="small"
-                            sx={{
-                                color: 'text.secondary',
-                                borderRadius: 1.5,
-                                transition: 'all 120ms ease',
-                                '&:hover': { color: 'error.main', bgcolor: alpha(theme.palette.error.main, 0.06) },
-                            }}
-                        >
-                            <DeleteIcon sx={{ fontSize: 17 }} />
-                        </IconButton>
-                    </Tooltip>
-                    )}
+                    <NoteActions
+                        onPin={inBin ? undefined : handlePin}
+                        pinned={Boolean(noteToView.pinned)}
+                        isPinning={isPinning}
+                        onFoldIn={!inBin && canFoldInto(noteToView) ? () => setFoldInOpen(true) : undefined}
+                        onPrint={handlePrint}
+                        onArchive={inBin ? undefined : handleArchiveToggle}
+                        archived={archived}
+                        isArchiving={isArchiving}
+                        onDelete={handleDeleteClick}
+                        canDelete={!inBin}
+                    />
                 </Box>
 
                 {deletedAt ? (
@@ -358,9 +334,13 @@ function NoteViewer() {
                         {/* Divider */}
                         <Box sx={{ mx: { xs: 2.5, sm: 3.5 }, height: '1px', bgcolor: alpha(theme.palette.divider, 0.4) }} />
 
-                        {/* Content — reading space, generous breathing room */}
+                        {/* Content — reading space, generous breathing room. A tap on
+                            the text opens the editor there (handleBodyClick). */}
                         <Box
+                            onClick={handleBodyClick}
+                            data-tap-to-write={inBin ? undefined : ''}
                             sx={{
+                                cursor: inBin ? 'auto' : 'text',
                                 ...markdownOverflowSx,
                                 px: { xs: 2.5, sm: 3.5 },
                                 py: { xs: 2.5, sm: 3 },
@@ -477,7 +457,7 @@ function NoteViewer() {
                                 },
                             }}
                         >
-                            <ReactMarkdown remarkPlugins={markdownPlugins} components={MARKDOWN_COMPONENTS}>{noteToView.content || ''}</ReactMarkdown>
+                            <ReactMarkdown remarkPlugins={markdownPlugins} rehypePlugins={VIEWER_REHYPE_PLUGINS} components={MARKDOWN_COMPONENTS}>{noteToView.content || ''}</ReactMarkdown>
                         </Box>
                     </Box>
                 </Paper>

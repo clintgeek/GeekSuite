@@ -98,4 +98,39 @@ describe('MarkdownEditor', () => {
         fireEvent.click(screen.getByLabelText('preview mode'));
         expect(screen.queryByRole('button', { name: 'Bold' })).not.toBeInTheDocument();
     });
+
+    // Overnight 2026-11-29: where the caret starts, and no third view.
+    describe('where writing starts', () => {
+        it('puts no caret anywhere by default (an opened note is not grabbed)', () => {
+            render(<MarkdownEditor content="Some text" setContent={mockSetContent} />, { wrapper: AllProviders });
+            expect(screen.getByRole('textbox', { name: 'Note body' })).not.toHaveFocus();
+        });
+
+        it('autoFocus: the caret is in the body, at the end', () => {
+            render(<MarkdownEditor content="Some text" setContent={mockSetContent} autoFocus />, { wrapper: AllProviders });
+            const body = screen.getByRole('textbox', { name: 'Note body' });
+            expect(body).toHaveFocus();
+            expect(body.selectionStart).toBe('Some text'.length);
+        });
+
+        it('initialCaret: the caret is at that character', () => {
+            render(<MarkdownEditor content={'## Roadmap\n\nDraft agenda'} setContent={mockSetContent} initialCaret={5} />, { wrapper: AllProviders });
+            const body = screen.getByRole('textbox', { name: 'Note body' });
+            expect(body).toHaveFocus();
+            expect(body.selectionStart).toBe(5);
+            expect(body.selectionEnd).toBe(5);
+        });
+
+        it('never focuses a read-only note', () => {
+            render(<MarkdownEditor content="x" setContent={mockSetContent} readOnly autoFocus />, { wrapper: AllProviders });
+            expect(document.activeElement).toBe(document.body);
+        });
+    });
+
+    it('offers Edit and Preview, and no Split', () => {
+        render(<MarkdownEditor content="x" setContent={mockSetContent} />, { wrapper: AllProviders });
+        expect(screen.getByLabelText('edit mode')).toBeInTheDocument();
+        expect(screen.getByLabelText('preview mode')).toBeInTheDocument();
+        expect(screen.queryByLabelText('split mode')).not.toBeInTheDocument();
+    });
 });

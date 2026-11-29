@@ -761,6 +761,103 @@ export const scenes = [
   // scrolls on single-note routes, so the viewer brings its own scroller.
   { name: '03v-viewer', goto: '/notes/n1', wait: 1200 },
   {
+    // Overnight 2026-11-29: the viewer's actions are one labelled Edit and the
+    // editor's own ⋯ menu (it was five bare icons, Archive beside Delete).
+    name: '03vm-viewer-menu',
+    goto: '/notes/n1',
+    wait: 1200,
+    async setup(page, h) {
+      if (!(await page.getByRole('button', { name: 'Edit', exact: true }).count())) throw new Error('the viewer has no labelled Edit');
+      for (const name of ['Archive', 'Delete', 'Fold in new info']) {
+        if (await page.getByRole('button', { name, exact: true }).count()) throw new Error(`the viewer still has a bare "${name}" button`);
+      }
+      await page.getByRole('button', { name: /more note actions/i }).first().click();
+      await h.settle(400);
+      const items = (await page.getByRole('menuitem').allInnerTexts()).map((t) => t.split('\n')[0].trim());
+      for (const want of ['Pin', 'Print or save as PDF', 'Archive', 'Delete note']) {
+        if (!items.includes(want)) throw new Error(`the viewer's menu has no "${want}" (has: ${items.join(' / ')})`);
+      }
+    },
+    teardown: (page, h) => h.esc(400),
+  },
+  {
+    // Overnight 2026-11-29: a tap on the rendered text opens the editor with
+    // the caret in the tapped line, ready to type. Tapped mid-word in a list
+    // item, so the caret must land inside that item's source line.
+    name: '03vt-viewer-tap-to-write',
+    async setup(page, h) {
+      await openNote(page, h, NOTE_N1, '/notes/n1');
+      const item = page.locator('[data-tap-to-write] li').first();
+      if (!(await item.count())) throw new Error('the viewer rendered no list item to tap');
+      const text = (await item.innerText()).trim();
+      const box = await item.boundingBox();
+      await page.mouse.click(box.x + Math.min(box.width - 4, 60), box.y + box.height / 2);
+      await page.waitForURL(/\/notes\/n1\/edit$/, { timeout: 5000 });
+      await h.settle(1200);
+      const at = await page.evaluate(() => {
+        const el = document.activeElement;
+        if (!el || el.getAttribute('aria-label') !== 'Note body') return null;
+        const start = el.value.lastIndexOf('\n', el.selectionStart - 1) + 1;
+        const end = el.value.indexOf('\n', el.selectionStart);
+        return el.value.slice(start, end === -1 ? undefined : end);
+      });
+      if (at === null) throw new Error('the editor opened without the caret in the body');
+      if (!at.includes(text.slice(0, 12))) throw new Error(`the caret is on "${at}", not the tapped line "${text}"`);
+    },
+  },
+  {
+    // Overnight 2026-11-29: "Type a note" opens with the caret in the body
+    // (it used to be nowhere: a tap before the first letter).
+    name: '01t-new-typed-caret',
+    goto: '/notes/new',
+    wait: 1400,
+    async setup(page) {
+      const focused = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+      if (focused !== 'Note body') throw new Error(`a new typed note opened with focus on "${focused}", not the body`);
+    },
+  },
+  {
+    // Overnight 2026-11-29: the sort is one button naming the order, with a
+    // menu; it was three buttons in the row above the first note.
+    name: '02s-notes-sort-menu',
+    goto: '/notes',
+    wait: 1200,
+    async setup(page, h) {
+      for (const name of ['Created', 'A-Z']) {
+        if (await page.getByRole('button', { name, exact: true }).count()) throw new Error(`the list still has a "${name}" button`);
+      }
+      await page.getByRole('button', { name: 'Sort: Recent' }).click();
+      await h.settle(400);
+      if ((await page.getByRole('menuitemradio').count()) !== 3) throw new Error('the sort menu does not offer three orders');
+    },
+    teardown: (page, h) => h.esc(400),
+  },
+  {
+    // Overnight 2026-11-29: a quick capture has no title; its row is named
+    // by its first words, not "Untitled".
+    name: '02u-untitled-row',
+    async setup(page, h) {
+      await bootstrapChef(page);
+      const capture = {
+        __typename: 'Note', id: 'qc1', title: '', type: 'markdown', tags: [], pinned: false, pinnedAt: null,
+        preview: 'call the roofer about the quote before Friday, and ask whether the flashing is covered by the old warranty',
+        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+      };
+      await graphqlRoute(page, {
+        ...OPS,
+        GetNotesPage: (vars) => {
+          const page1 = OPS.GetNotesPage(vars);
+          return { notesPage: { ...page1.notesPage, notes: [capture, ...page1.notesPage.notes] } };
+        },
+      });
+      await page.goto(h.base + '/notes', { waitUntil: 'networkidle' });
+      await h.settle(1200);
+      const row = page.locator('[data-note-row]').filter({ hasText: 'call the roofer' }).first();
+      if (!(await row.count())) throw new Error('the untitled capture is not listed by its words');
+      if (await row.getByText('Untitled').count()) throw new Error('the capture is still called "Untitled"');
+    },
+  },
+  {
     // The phone's Tags sheet (Graphite: there is no drawer). The LAST tag
     // must be reachable by scrolling.
     name: '03t-tag-sheet',
@@ -860,18 +957,15 @@ export const scenes = [
       await h.settle(500);
       if (!(await page.locator('table').count())) throw new Error('the preview table did not render');
       await assertNoMarkdownOverflow(page);
-      // Split (desktop only) puts source and preview side by side in the
-      // same column, the tightest fit of all.
-      const split = page.getByRole('button', { name: 'split mode' });
-      if (await split.count()) {
-        await split.click();
-        await h.settle(500);
-        await assertNoMarkdownOverflow(page);
-      }
+      // Split (source and preview side by side) was removed overnight
+      // 2026-11-29: Edit and Preview are the two views.
+      if (await page.getByRole('button', { name: 'split mode' }).count()) throw new Error('the editor still offers Split');
     },
   },
   {
-    // The editor's ⋯ menu: Save now, Version history, Compose, Delete.
+    // The editor's ⋯ menu: Pin, Version history, Fold in, Compose, Print,
+    // Archive, Delete. No "Save now" in an app that autosaves (overnight
+    // 2026-11-29).
     name: '06-editor-menu',
     goto: '/notes/n1/edit',
     wait: 1200,
@@ -883,6 +977,9 @@ export const scenes = [
       if (!(await page.getByRole('menuitem', { name: /version history/i }).count())) {
         throw new Error('⋯ menu has no Version history item');
       }
+      if (await page.getByRole('menuitem', { name: /save now/i }).count()) throw new Error('the ⋯ menu still offers "Save now"');
+      const items = (await page.getByRole('menuitem').allInnerTexts()).map((t) => t.split('\n')[0].trim());
+      if (items[0] !== 'Pin' || items[items.length - 1] !== 'Delete note') throw new Error(`menu order: ${items.join(' / ')}`);
     },
     teardown: (page, h) => h.esc(400),
   },
@@ -1626,13 +1723,16 @@ export const scenes = [
     teardown: (page, h) => h.esc(400),
   },
   {
-    // The read-only viewer (/notes/:id) prints too, from its own button.
+    // The read-only viewer (/notes/:id) prints too, from its ⋯ menu (the
+    // same menu as the editor's since overnight 2026-11-29).
     name: '14v-print-viewer',
     async setup(page, h) {
       await openNote(page, h, NOTE_PRINT, '/notes/np');
       await stubPrint(page);
       const before = await page.title();
-      await page.getByRole('button', { name: 'Print or save as PDF' }).first().click();
+      await page.getByRole('button', { name: /more note actions/i }).first().click();
+      await h.settle(300);
+      await page.getByRole('menuitem', { name: /print or save as pdf/i }).click();
       const printed = await printedOnce(page, h, before);
       if (printed.title !== 'Deploy checklist') throw new Error(`viewer printed with document.title "${printed.title}"`);
       await assertPrintMedia(page);
@@ -1929,7 +2029,11 @@ export const scenes = [
       const banner = page.locator('[data-archived-banner]');
       if (!(await banner.count())) throw new Error('no archived banner');
       if (!(await banner.getByRole('button', { name: 'Restore' }).count())) throw new Error('the banner has no Restore');
-      if (!(await page.getByRole('button', { name: 'Restore from archive' }).count())) throw new Error('the viewer still offers Archive');
+      await page.getByRole('button', { name: /more note actions/i }).first().click();
+      await h.settle(300);
+      if (!(await page.getByRole('menuitem', { name: 'Restore from archive' }).count())) throw new Error('the viewer still offers Archive');
+      if (await page.getByRole('menuitem', { name: /^Archive$/ }).count()) throw new Error('the viewer offers Archive on an archived note');
+      await h.esc(300);
     },
   },
 
@@ -3640,6 +3744,29 @@ export const scenes = [
       },
     ];
   })(),
+  {
+    // Settings had no scene until overnight 2026-11-29, when its two rows
+    // that did nothing went and the 1:1 tag moved behind "More settings".
+    name: '33a-settings',
+    goto: '/settings',
+    wait: 1000,
+    async setup(page) {
+      for (const gone of ['Managed by GeekSuite', 'NoteGeek v1.0']) {
+        if (await page.getByText(gone).count()) throw new Error(`Settings still shows "${gone}"`);
+      }
+      if (await page.getByTestId('one-on-one-tag').count()) throw new Error('the 1:1 tag is shown before "More settings"');
+    },
+  },
+  {
+    name: '33b-settings-more',
+    goto: '/settings',
+    wait: 1000,
+    async setup(page, h) {
+      await page.getByRole('button', { name: 'More settings' }).click();
+      await h.settle(300);
+      if (!(await page.getByTestId('one-on-one-tag').count())) throw new Error('"More settings" does not show the 1:1 tag');
+    },
+  },
 ].map(withCleanDrafts);
 
 // Known, ticketed violations. Each one should die when the app is fixed —

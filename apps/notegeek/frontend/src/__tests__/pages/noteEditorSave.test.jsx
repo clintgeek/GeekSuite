@@ -47,9 +47,11 @@ vi.mock('@geeksuite/ui', async () => {
 });
 
 // The editors pull in TipTap / ReactFlow / tldraw; none of that is under test.
+// It records the props it is given, so where the caret starts can be checked.
+const routerProps = vi.hoisted(() => []);
 vi.mock('../../components/notes/NoteTypeRouter', async () => {
   const actual = await vi.importActual('../../components/notes/NoteTypeRouter');
-  return { ...actual, default: () => null };
+  return { ...actual, default: (props) => { routerProps.push(props); return null; } };
 });
 
 import NoteEditorPage from '../../pages/NoteEditorPage';
@@ -137,7 +139,7 @@ describe('NoteEditorPage — one save at a time', () => {
 
     await act(async () => { pressSave(); });          // create, still pending
     // The second request comes in the way the real ones do — Cmd/Ctrl+S
-    // again, the ⋯ menu's "Save now", or (in production) the unmount flush.
+    // again, or (in production) the unmount flush.
     await act(async () => { pressSave(); });
     await act(async () => { resolveCreate(); await Promise.resolve(); });
 
@@ -206,6 +208,29 @@ describe('NoteEditorPage — one New', () => {
     await act(async () => { pressSave(); await Promise.resolve(); });
     await waitFor(() => expect(createNote).toHaveBeenCalledTimes(1));
     expect(createNote.mock.calls[0][0].variables.type).toBe('markdown');
+  });
+
+  // Overnight 2026-11-29: "Type a note" then the first letter, no tap between.
+  it('a new typed note opens with the caret in the body', async () => {
+    routerProps.length = 0;
+    renderEditor('/notes/new');
+    await screen.findByPlaceholderText(/untitled/i);
+    expect(routerProps.at(-1)).toMatchObject({ type: 'markdown', autoFocus: true, initialCaret: null });
+  });
+
+  it('opening a saved note from the viewer passes on where it was tapped', async () => {
+    routerProps.length = 0;
+    render(
+      <ThemeProvider theme={theme}>
+        <MemoryRouter initialEntries={[{ pathname: '/notes/n9/edit', state: { caret: 12 } }]}>
+          <Routes>
+            <Route path="/notes/:id/edit" element={<NoteEditorPage />} />
+          </Routes>
+        </MemoryRouter>
+      </ThemeProvider>
+    );
+    await screen.findByPlaceholderText(/untitled/i);
+    expect(routerProps.at(-1)).toMatchObject({ autoFocus: false, initialCaret: 12 });
   });
 
   it('opens a plain Markdown note from an old ?type=text (or code, or mindmap) link', async () => {
@@ -320,11 +345,13 @@ describe('NoteEditorPage — the save stamp', () => {
     expect(createNote).not.toHaveBeenCalled();
   });
 
-  it('"Save now" in the ⋯ menu saves', async () => {
+  // "Save now" left the ⋯ menu (overnight 2026-11-29); the shortcut stays.
+  it('Ctrl/Cmd+S saves at once, and the ⋯ menu has no "Save now"', async () => {
     renderEditor();
     await typeTitle('Roof quote');
     await act(async () => { screen.getByRole('button', { name: 'More note actions' }).click(); });
-    await act(async () => { screen.getByRole('menuitem', { name: /save now/i }).click(); });
+    expect(screen.queryByRole('menuitem', { name: /save now/i })).toBeNull();
+    await act(async () => { pressSave(); await Promise.resolve(); });
     await waitFor(() => expect(createNote).toHaveBeenCalledTimes(1));
   });
 

@@ -15,7 +15,6 @@ import { glow, tapTarget44 } from '../../theme/tokens';
 // Deep-import (see MarkdownEditor.jsx for why) instead of the
 // '@mui/icons-material' barrel.
 import MoreHoriz from '@mui/icons-material/MoreHoriz';
-import SaveOutlined from '@mui/icons-material/SaveOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import AutoAwesomeMosaic from '@mui/icons-material/AutoAwesomeMosaic';
 import HistoryIcon from '@mui/icons-material/History';
@@ -32,7 +31,6 @@ import UnarchiveOutlined from '@mui/icons-material/UnarchiveOutlined';
 import { TOUCH_TARGET_MEDIA } from '../../hooks/useNoteFormFactor';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.userAgent || '');
-const SAVE_SHORTCUT = isMac ? '⌘S' : 'Ctrl+S';
 const PRINT_SHORTCUT = isMac ? '⌘P' : 'Ctrl+P';
 
 /**
@@ -42,9 +40,12 @@ const PRINT_SHORTCUT = isMac ? '⌘P' : 'Ctrl+P';
  * shows where that stands). What remains:
  *
  *   - `BackButton` — flushes a pending save and leaves (the page's handler).
- *   - the ⋯ menu: Print or save as PDF, Pin, Version history, Save now,
- *     Fold in new info (saved Markdown notes), Compose, Convert handwriting
- *     to text (sketches only), Delete.
+ *   - the ⋯ menu, the same on the editor and the read-only viewer: Pin,
+ *     Version history, Fold in new info (saved Markdown notes), Compose,
+ *     the handwriting verbs (sketches only), Print or save as PDF, Archive,
+ *     then Delete. What you do to a note comes first; putting it away last
+ *     (overnight 2026-11-29: Print used to lead and "Save now" sat in the
+ *     middle of an app that autosaves).
  *
  * The ⋯ menu only calls the page's handlers. It does not mount anything:
  * `NoteHistoryDialog` stays mounted by the page, and only while open (its
@@ -79,7 +80,9 @@ export function BackButton({ onBack }) {
 }
 
 function NoteActions({
-  onSave,
+  // `onSave` is still passed by the editor page but no longer drawn: "Save
+  // now" was an item in an app that autosaves (overnight 2026-11-29). A failed
+  // save shows Retry in the head, and Ctrl/Cmd+S still saves at once.
   onDelete,
   canDelete = true,
   // Compose is offered only when the page can act on the result; no
@@ -94,7 +97,7 @@ function NoteActions({
   // Pin / unpin. Offered only when the handler is passed (a brand-new,
   // never-saved note has nothing to pin yet — see NoteEditorPage). The
   // label and icon flip on `pinned`; a menu item, not a toggle switch, so
-  // it reads the same way "Save now" and "Delete" do.
+  // it reads the same way "Archive" and "Delete" do.
   onPin,
   pinned = false,
   isPinning = false,
@@ -174,19 +177,6 @@ function NoteActions({
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
         slotProps={{ paper: { sx: { minWidth: 232, mt: '4px' } } }}
       >
-        {onPrint && (
-          <MenuItem onClick={run(onPrint)} disabled={isPrinting} sx={itemSx}>
-            <ListItemIcon><PrintOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Print or save as PDF</ListItemText>
-            <Typography
-              variant="caption"
-              aria-hidden
-              sx={{ ml: 2, color: 'text.secondary', display: { xs: 'none', md: 'inline' } }}
-            >
-              {PRINT_SHORTCUT}
-            </Typography>
-          </MenuItem>
-        )}
         {onPin && (
           <MenuItem onClick={run(onPin)} disabled={isPinning} sx={itemSx}>
             <ListItemIcon>
@@ -199,21 +189,6 @@ function NoteActions({
           <MenuItem onClick={run(onHistory)} sx={itemSx}>
             <ListItemIcon><HistoryIcon fontSize="small" /></ListItemIcon>
             <ListItemText>Version history</ListItemText>
-          </MenuItem>
-        )}
-        {/* Save now is an escape hatch in an app that autosaves, not the
-            first thing offered (review 2026-11-18). */}
-        {onSave && (
-          <MenuItem onClick={run(onSave)} sx={itemSx}>
-            <ListItemIcon><SaveOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Save now</ListItemText>
-            <Typography
-              variant="caption"
-              aria-hidden
-              sx={{ ml: 2, color: 'text.secondary', display: { xs: 'none', md: 'inline' } }}
-            >
-              {SAVE_SHORTCUT}
-            </Typography>
           </MenuItem>
         )}
         {onFoldIn && (
@@ -265,6 +240,19 @@ function NoteActions({
               secondary={canTranscribe ? null : 'Write something first'}
               secondaryTypographyProps={{ sx: { fontFamily: theme.typography.fontFamilyMono, fontSize: '0.75rem' } }}
             />
+          </MenuItem>
+        )}
+        {onPrint && (
+          <MenuItem onClick={run(onPrint)} disabled={isPrinting} sx={itemSx}>
+            <ListItemIcon><PrintOutlined fontSize="small" /></ListItemIcon>
+            <ListItemText>Print or save as PDF</ListItemText>
+            <Typography
+              variant="caption"
+              aria-hidden
+              sx={{ ml: 2, color: 'text.secondary', display: { xs: 'none', md: 'inline' } }}
+            >
+              {PRINT_SHORTCUT}
+            </Typography>
           </MenuItem>
         )}
         {onArchive && (

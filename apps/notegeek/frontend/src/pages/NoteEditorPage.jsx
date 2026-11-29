@@ -1185,7 +1185,12 @@ function NoteEditorPage({ editorKey } = {}) {
           onChange={handleContentChange}
           readOnly={readOnlyMeta}
           isLoading={isLoadingSelected}
-          {...(isHandwritten ? { sketchApiRef, onInkEdit, noteId: savedNoteId, startSheet: isNewNote ? startSheet : null, onLoadError: () => markUnreadable(true), find: sketchFind || (findQuery ? { query: findQuery, loading: true } : null) } : {})}
+          {...(isHandwritten ? { sketchApiRef, onInkEdit, noteId: savedNoteId, startSheet: isNewNote ? startSheet : null, onLoadError: () => markUnreadable(true), find: sketchFind || (findQuery ? { query: findQuery, loading: true } : null) } : {
+            // Where the caret starts (overnight 2026-11-29): in the body of a
+            // new typed note, or where the viewer was tapped (state.caret).
+            autoFocus: isNewNote,
+            initialCaret: Number.isInteger(location.state?.caret) ? location.state.caret : null,
+          })}
         />
         )}
       </NoteShell>

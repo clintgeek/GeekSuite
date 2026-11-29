@@ -10,8 +10,7 @@ const ThemeWrapper = ({ children }) => <ThemeProvider theme={theme}>{children}</
 /**
  * Since the Lab Notebook pass the editor has no Save button: it autosaves,
  * and the SaveStamp says where that stands. What NoteActions still owns is
- * the ⋯ menu (Save now, Version history, Compose, Delete) and, for mind
- * maps, the View/Edit toggle. These tests open the menu the way a person
+ * the ⋯ menu (Pin, Version history, Compose, Print, Archive, Delete). These tests open the menu the way a person
  * does and query by ROLE: MUI copies a Tooltip's title onto a wrapper, so a
  * label query can match two elements.
  */
@@ -35,11 +34,29 @@ describe('NoteActions', () => {
         expect(screen.getByRole('button', { name: 'More note actions' })).toHaveAttribute('aria-haspopup', 'menu');
     });
 
-    it('"Save now" in the menu saves', () => {
+    // The app autosaves; a failed save has Retry in the head and Ctrl/Cmd+S
+    // still saves (overnight 2026-11-29).
+    it('offers no "Save now", even when the page passes a save handler', () => {
         render(<NoteActions onSave={mockOnSave} onDelete={mockOnDelete} />, { wrapper: ThemeWrapper });
         const menu = openMenu();
-        fireEvent.click(within(menu).getByRole('menuitem', { name: /save now/i }));
-        expect(mockOnSave).toHaveBeenCalledTimes(1);
+        expect(within(menu).queryByRole('menuitem', { name: /save/i })).not.toBeInTheDocument();
+    });
+
+    it('puts what you do to a note first, Print after, and putting it away last', () => {
+        const fn = () => {};
+        render(
+            <NoteActions
+                onDelete={mockOnDelete} onPin={fn} onHistory={fn} onFoldIn={fn} onCompose={fn}
+                onPrint={fn} onArchive={fn}
+            />,
+            { wrapper: ThemeWrapper },
+        );
+        const menu = openMenu();
+        const names = within(menu).getAllByRole('menuitem').map((el) => el.textContent.replace(/(⌘|Ctrl\+)P$/, '').trim());
+        expect(names).toEqual([
+            'Pin', 'Version history', 'Fold in new info', 'Compose a document',
+            'Print or save as PDF', 'Archive', 'Delete note',
+        ]);
     });
 
     it('Delete is in the menu and calls back (the confirm dialog is the page\'s)', () => {

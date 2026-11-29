@@ -117,7 +117,14 @@ The gateway sanitizes markdown/HTML on write (`apps/basegeek/packages/api/src/gr
 ## 4. Frontend Editor Engines
 
 NoteGeek provides multiple view and editor modes in `apps/notegeek/frontend/src/components/`:
-- **Markdown**: a textarea editor with a Markdown toolbar and preview (`MarkdownEditor.jsx`).
+- **Markdown**: a textarea editor with a Markdown toolbar and a preview (`MarkdownEditor.jsx`). Two views,
+  Edit and Preview; Split was removed 2026-11-29. `autoFocus` (a new typed note) puts the caret in the body;
+  `initialCaret` (from the viewer's `location.state.caret`) puts it at a character and scrolls it into view.
+- **The read-only viewer** (`NoteViewer.jsx`, a saved typed note at `/notes/:id`): a tap on the rendered text
+  opens the editor with the caret at that spot (`utils/tapToWrite.js`: a rehype plugin writes each block's
+  source range as `data-src-start`/`data-src-end`; links, tags, task boxes, tables, code and a text selection
+  keep their own taps). Its head is Back (to where the note was opened from, else `/notes`), a labelled Edit,
+  and the editor's ⋯ menu (`NoteActions`). See `OVERNIGHT_2026-11-29.md`.
 - **Handwritten / Canvas**: Mobile-optimized touch sketch canvas (`HandwrittenEditor.jsx` with viewport-fit handling).
 
 The rich-text (TipTap), code and mind map (React Flow) editors were removed on 2026-11-25 (§24).
@@ -164,7 +171,8 @@ Replaced the Lab Notebook on 2026-09-29 (Chef-approved). TodoGeek became paper +
 - **Loud only when it matters.** The one other colour is the error ink, used by the save alert and nothing decorative.
 - **Type:** Spline Sans (titles, body, labels) + Spline Sans Mono (small metadata only: dates, counts, code), both self-hosted variable fonts (`@fontsource-variable/spline-sans`, `…/spline-sans-mono`, imported in `src/main.jsx`). Nothing is uppercased or letterspaced; section labels are sentence-case sans. Spline Sans sets a tight word space, so the theme adds `word-spacing: 0.06em` to body and form controls.
 - **The grid:** a faint 16px engineering grid (`gridBackground` in `theme/tokens.js`) on the desk from `md` up and behind Home's capture box. Copy that needs contrast sits on a solid sheet.
-- **Quiet rows** (`components/notes/NoteRow.jsx`): title, preview, then a meta line of the type as a small graphite glyph with an accessible name (`TypeIcon.jsx`, e.g. "Handwritten note"), plain tags ("work · planning"), and lowercase mono time. The notes list filters by type with one row of quiet chips (icon + short plural label; the active one highlighted).
+- **Quiet rows** (`components/notes/NoteRow.jsx`): title (a note with none is named by its first words,
+  `utils/noteTitle.js`, 2026-11-29), preview, then a meta line of the type as a small graphite glyph with an accessible name (`TypeIcon.jsx`, e.g. "Handwritten note"), plain tags ("work · planning"), and lowercase mono time. The notes list filters by type with one row of quiet chips (icon + short plural label; the active one highlighted), and sorts from one button naming the order ("Recent ▾") with a menu (three buttons until 2026-11-29).
 - **Save status** (`components/notes/SaveStatus.jsx`, states in `utils/saveStamp.js`): QUIET `SaveStatus` — small lowercase mono in the meta line under the title ("saved · 3m ago", "editing", "saving…"), always the page's one `role="status"`; LOUD `SaveAlert` — error ink on its tint with a Retry, in the head row beside ⋯, only when a save failed or you are offline with unsaved edits. On a phone the docked toolbar repeats the alert (via `store/editorChromeStore.js`). A repeated failure toasts once.
 - **One New.** A new note is a Typed (Markdown) note: `/notes/new` opens straight into it (no type picker). Phone: the tab bar's New opens `components/new/NewNoteSheet.jsx` (type a note, photo of a page, write by hand); Home's capture box saves a Typed note (§24). Desktop: a split button in the top bar (`NewNoteMenu.jsx`). Any other `?type=` opens a plain new Markdown note (§24).
 - **Home is capture, then a short list** — four start tiles (Write, 1:1, Meeting, Photo), the typing box, and six notes under "Pick up where you left off" (§24); no greeting, no "Continue" cards.
@@ -190,7 +198,7 @@ Layout facts this pass depends on:
 
 Added 2026-09-30. The browser's own print path, no PDF library: `window.print()` plus a print stylesheet. Android Chrome and the installed PWA offer **Save as PDF** in that dialog; so does desktop.
 
-- **Where:** "Print or save as PDF" in the editor's ⋯ menu (every type), a print button in the read-only viewer's action bar (`NoteViewer.jsx`), and **Ctrl/Cmd+P** while a note is open (`hooks/useNotePrint.js` takes the shortcut so it runs the same path).
+- **Where:** "Print or save as PDF" in the editor's ⋯ menu (every type), the same item in the read-only viewer's ⋯ menu (`NoteViewer.jsx`, which uses the editor's `NoteActions` since 2026-11-29), and **Ctrl/Cmd+P** while a note is open (`hooks/useNotePrint.js` takes the shortcut so it runs the same path).
 - **The paper copy** is `components/notes/NotePrintView.jsx`, portalled to `<body>` and `display: none` on screen. In print, `notePrint.css` hides every other child of `<body>` (the app, MUI menus/dialogs/backdrops, toasts) and releases the frame's fixed-height layout, so a long note flows onto more pages. Black on white, `@page` margins 18/16/20mm, Spline Sans 11pt, 20pt title, a mono meta line (updated date, code language, tags). Because it is mounted whenever a note is open, even the browser menu's Print gets the note, not the chrome.
 - **Per type:** markdown renders with GFM (real tables, borders, header row repeats, rows don't split; code blocks wrap instead of clipping; links print their URL after them in 8pt; task boxes as ☑/☐); any non-sketch type prints as Markdown (§24); a **sketch** is exported by tldraw right before the dialog (`exportSketchForPrint` in `utils/sketchExport.js`: light ink on white, up to 3000px, no size cap) and printed scaled to the page; a **photo sketch** prints one page per photographed page, each with the ink that overlaps it.
 - **Filename:** `document.title` becomes the note's title while printing (so "Save as PDF" suggests it) and is restored on `afterprint` — not after `print()` returns, because on Android it returns at once.
@@ -496,7 +504,7 @@ to produce the note's text: it can only name a place and what to add there.
   row for the sighting, 0 dropped. gpt-4.1-mini puts a replace's explanation in `reason`, so `why` falls back to it.
 - **UI (2026-10-01; needs the gateway above live first — the bundle sends `foldInPreview` / `foldInApply`):**
   - **Entry points:** "Fold in new info" in the editor's ⋯ menu (a saved Typed note only — an unsaved draft or
-    a handwritten note gets no item); a merge glyph in the read-only viewer's action bar (Markdown, unlocked);
+    a handwritten note gets no item); the same item in the read-only viewer's ⋯ menu (Markdown, unlocked; a bare merge glyph until 2026-11-29);
     **Share → NoteGeek** (`pages/ShareTarget.jsx`) now lands on a choice — "Save as a new note" (one tap; it used
     to create the note on arrival, which made "add this to my spiders note" impossible without a duplicate) or
     "Add to an existing note"; and on Home, a "Fold into an existing note" button beside Save while a capture is
@@ -628,7 +636,7 @@ Spec: `DOCS/COMPOSE_MANY_AND_ARCHIVE_SPEC.md` §5 (U1–U9). Needs §14/§15's g
   Without `sourceCount`/`offer`/`skippedSummary`/`saving` the dialog is exactly the single-note one.
 - **Archive anywhere:** `hooks/useArchiveNotes.jsx` owns both mutations, their cache update and toasts (Undo calls
   through a ref, so it works after the archiving component unmounts). Editor ⋯ menu: "Archive" / "Restore from
-  archive" (saved notes); viewer action bar: an Archive / Restore icon button. A note opened directly while archived
+  archive" (saved notes); viewer: the same item in its ⋯ menu (an icon button until 2026-11-29). A note opened directly while archived
   shows `components/notes/ArchivedBanner.jsx` ("Archived Oct 8, 2026 · Restore"; in the editor's `belowMeta`, above
   the viewer's sheet). Archived state comes from its own small query `NOTE_ARCHIVE_STATE` (`hooks/useNoteArchiveState.js`)
   so `GET_NOTE_BY_ID` and its many mocks are untouched. Editing an archived note does not restore it.
@@ -827,7 +835,7 @@ Spec: `DOCS/TEMPLATES_SPEC.md` (repo root). No gateway operation, schema or stor
 What: `DOCS/ONE_ON_ONE_SPEC.md`. No gateway change, no new stored field.
 
 - **Model.** A person is a tag one level under the 1:1 tag (app preference `oneOnOneTag`,
-  default `fd/1on1`; Settings → 1:1s). A 1:1 is a handwritten note with that tag. Helpers:
+  default `fd/1on1`; Settings → More settings → 1:1s since 2026-11-29). A 1:1 is a handwritten note with that tag. Helpers:
   `utils/oneOnOne.js` (pure). Hooks: `components/oneOnOne/useOneOnOne.js`.
 - **New 1:1.** `/notes/new?type=handwritten&oneOnOne=<slug>` seeds title, tag and
   `startSheet` (NoteEditorPage). `HandwrittenEditor` places the sheet with

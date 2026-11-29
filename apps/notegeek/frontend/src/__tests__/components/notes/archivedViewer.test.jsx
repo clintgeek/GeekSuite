@@ -8,7 +8,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { MockedProvider } from '@apollo/client/testing';
@@ -58,6 +58,13 @@ function renderViewer(mocks) {
 
 beforeEach(() => { vi.clearAllMocks(); });
 
+// The viewer's actions are in the same ⋯ menu as the editor's (overnight
+// 2026-11-29); only Edit is a button of its own.
+async function openMenu() {
+  fireEvent.click(await screen.findByRole('button', { name: 'More note actions' }));
+  return screen.findByRole('menu');
+}
+
 describe('an archived note opened directly', () => {
   it('shows "Archived <date>" with Restore, and Restore brings it back', async () => {
     const restored = vi.fn(() => ({ data: { restoreNotes: { __typename: 'ArchiveResult', ids: ['n1'], count: 1 } } }));
@@ -74,8 +81,12 @@ describe('an archived note opened directly', () => {
     expect(banner).toHaveTextContent('Archived Oct 8, 2026');
     // The note itself is all there.
     expect(screen.getAllByText('Patch the flashing.').length).toBeGreaterThan(0);
-    // The action bar offers Restore, not Archive.
-    expect(screen.getByRole('button', { name: 'Restore from archive' })).toBeInTheDocument();
+    // The menu offers Restore, not Archive.
+    const menu = await openMenu();
+    expect(within(menu).getByRole('menuitem', { name: 'Restore from archive' })).toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: 'Archive' })).toBeNull();
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
 
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
     await waitFor(() => expect(restored).toHaveBeenCalledTimes(1));
@@ -94,8 +105,8 @@ describe('Archive from the viewer', () => {
     ]);
     await screen.findAllByText('Patch the flashing.');
     expect(document.querySelector('[data-archived-banner]')).toBeNull();
-    const btn = await screen.findByRole('button', { name: 'Archive' });
-    fireEvent.click(btn);
+    const menu = await openMenu();
+    fireEvent.click(await within(menu).findByRole('menuitem', { name: 'Archive' }));
     await waitFor(() => expect(archived).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(document.querySelector('[data-archived-banner]')).not.toBeNull());
     expect(await screen.findByText('Archived 1 note')).toBeInTheDocument();
@@ -120,16 +131,20 @@ describe('a note in Recently deleted, opened directly', () => {
     });
     expect(screen.getAllByText('Patch the flashing.').length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Restore' })).toBeInTheDocument();
-    for (const name of ['Edit', 'Fold in new info', 'Archive', 'Delete']) {
-      expect(screen.queryByRole('button', { name })).toBeNull();
-    }
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    // Print is all the menu has left.
+    const menu = await openMenu();
+    expect(within(menu).getAllByRole('menuitem').map((el) => el.textContent.replace(/(⌘|Ctrl\+)P$/, '').trim()))
+      .toEqual(['Print or save as PDF']);
   });
 
   it('a note that is not deleted keeps its actions', async () => {
     renderViewer([noteMock, stateMock(false)]);
     await screen.findAllByText('Patch the flashing.');
-    await screen.findByRole('button', { name: 'Archive' });
     expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+    const menu = await openMenu();
+    for (const name of ['Pin', 'Fold in new info', 'Print or save as PDF', 'Archive', 'Delete note']) {
+      expect(await within(menu).findByRole('menuitem', { name: new RegExp(`^${name}`) })).toBeInTheDocument();
+    }
   });
 });
