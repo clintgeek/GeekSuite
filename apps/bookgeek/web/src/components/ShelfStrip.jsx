@@ -20,11 +20,14 @@
  * the fifth used to end flush at the edge, so nothing said the row scrolls.
  * The edge with more shelves beyond it now fades out, so the last tab that
  * fits reads as running on past the screen.
+ *
+ * Only shelves with books (overnight 2026-11-29): an empty built-in shelf is
+ * not a sign (navConfig `visibleShelves`); custom shelves always are.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Box, ButtonBase } from "@mui/material";
 import { SERIF_FONT, SIGN_YELLOW } from "../theme/theme";
-import { shelfCount } from "./navConfig";
+import { shelfCount, visibleShelves } from "./navConfig";
 
 export default function ShelfStrip({
   shelves,
@@ -32,9 +35,10 @@ export default function ShelfStrip({
   value,
   onChange,
 }) {
+  // Empty built-in shelves are left out (navConfig `visibleShelves`).
   const entries = [
     { id: "all", label: "All" },
-    ...shelves.filter((s) => s.id !== "all"),
+    ...visibleShelves(shelves, shelfSummary, value).filter((s) => s.id !== "all"),
   ];
 
   const stripRef = useRef(null);

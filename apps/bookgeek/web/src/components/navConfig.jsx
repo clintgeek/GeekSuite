@@ -87,3 +87,22 @@ export function shelfCount(shelfSummary, shelfId) {
 export function isFabHidden({ activeView, selectMode, basketBookIds }) {
   return activeView !== "library" || Boolean(selectMode) || (basketBookIds?.length ?? 0) > 0;
 }
+
+/**
+ * The shelves the phone strip and the sidebar list (overnight 2026-11-29):
+ * a built-in shelf with no books on it is left out, so a reader who never
+ * uses Need to find or On Reader is not shown them, and someone who has just
+ * started sees All, Unread and Reading rather than nine signs. Kept: every
+ * custom shelf (the reader made it), the shelf being viewed, and everything
+ * until the counts have loaded (no shelf vanishes on a guess). The Shelf
+ * picker on a book and the Filters panel still list every shelf, so an empty
+ * shelf is one move away from showing up again.
+ */
+export function visibleShelves(shelves, shelfSummary, activeShelf) {
+  const list = Array.isArray(shelves) ? shelves : [];
+  if (!shelfSummary) return list;
+  return list.filter((shelf) => {
+    if (shelf.id === "all" || shelf.custom || shelf.id === activeShelf) return true;
+    return (shelfCount(shelfSummary, shelf.id) ?? 0) > 0;
+  });
+}

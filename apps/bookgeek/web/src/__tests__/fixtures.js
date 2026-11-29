@@ -133,7 +133,7 @@ export const SHELVES = [
   { id: 'unread', label: 'Unread' },
   { id: 'read', label: 'Read' },
   { id: 'want-to-read', label: 'Want to read' },
-  { id: 'abandoned', label: 'Abandoned' },
+  { id: 'abandoned', label: 'Gave up' },
   { id: 'need-to-find', label: 'Need to find' },
   { id: 'custom-comfort-reads', label: 'Comfort reads', custom: true },
 ];

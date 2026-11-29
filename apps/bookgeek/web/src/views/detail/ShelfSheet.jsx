@@ -1,9 +1,12 @@
 /**
  * ShelfSheet — the shelf picker that replaced the 11px native `<select>`.
  *
- * 44px rows, a shelf-colored dot per row, a check on the current shelf. The
- * first row clears the shelf; `handleUpdateShelf` in `App.jsx` is the same
- * mutation the old select fired.
+ * 44px rows, a shelf-colored dot per row, a check on the current shelf.
+ *
+ * There is no "No shelf" row any more (overnight 2026-11-29): no shelf and
+ * Unread were the same list (the unread rule is "unread or empty, and not
+ * finished"), so a book with no shelf shows its check on Unread, and
+ * choosing Unread is how a shelf is cleared.
  */
 import React from "react";
 import {
@@ -21,23 +24,22 @@ import { bookId, shelfColor } from "./bookFacts";
 export default function ShelfSheet({ open, onClose, book, shelves, shelfSavingId, handleUpdateShelf }) {
   const theme = useTheme();
   const saving = Boolean(shelfSavingId) && shelfSavingId === bookId(book);
-  const options = [
-    { id: "", label: "No shelf" },
-    ...(Array.isArray(shelves) ? shelves.filter((s) => s.id !== "all") : []),
-  ];
+  const options = Array.isArray(shelves) ? shelves.filter((s) => s.id !== "all") : [];
+  // No shelf reads as Unread unless the book is finished (the unread rule).
+  const current = book.shelf || (book.dateFinished ? "" : "unread");
 
   return (
     <GeekSheet open={open} onClose={onClose} title="Shelf" maxWidth="xs">
       <List disablePadding sx={{ pb: 1 }}>
         {options.map((shelf) => {
-          const selected = (book.shelf || "") === shelf.id;
+          const selected = current === shelf.id;
           return (
             <ListItemButton
-              key={shelf.id || "none"}
+              key={shelf.id}
               disabled={saving}
               selected={selected}
               onClick={() => {
-                handleUpdateShelf(book, shelf.id);
+                if (!selected) handleUpdateShelf(book, shelf.id);
                 onClose();
               }}
               sx={{ minHeight: 44, borderRadius: 1 }}
@@ -48,8 +50,7 @@ export default function ShelfSheet({ open, onClose, book, shelves, shelfSavingId
                     width: 10,
                     height: 10,
                     borderRadius: "50%",
-                    bgcolor: shelf.id ? shelfColor(theme, shelf.id) : "transparent",
-                    border: (t) => (shelf.id ? "none" : `1px solid ${t.palette.divider}`),
+                    bgcolor: shelfColor(theme, shelf.id),
                   }}
                 />
               </ListItemIcon>

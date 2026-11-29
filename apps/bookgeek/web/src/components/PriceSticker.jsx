@@ -28,9 +28,8 @@ import { Box } from "@mui/material";
 import { STICKER, HAND_FONT } from "../theme/theme";
 
 /**
- * The words on each shelf's sticker. "Abandoned" doesn't fit a price tag at
- * a legible size, so it reads "Gave up" — the card's caption still says
- * Abandoned.
+ * The words on each shelf's sticker. The `abandoned` shelf reads "Gave up",
+ * on the sticker and (since 2026-11-29) everywhere else too.
  */
 const LINES = {
   reading: ["Reading"],

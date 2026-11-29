@@ -10,7 +10,8 @@ import { useApolloClient } from "@apollo/client";
 import { GET_BOOK_PROFILE } from "../graphql/queries.js";
 
 // Built-in shelves. The user's custom shelves (from their profile) are
-// appended; see `shelves` below.
+// appended; see `shelves` below. `abandoned` is labelled "Gave up", the word
+// its sticker always wore (overnight 2026-11-29); the id is unchanged.
 const GENERIC_SHELF_PILL =
   "rounded-full border border-stone-500/70 bg-stone-100 px-1.5 py-0.5 text-[9px] font-medium text-stone-900 dark:bg-stone-900/40 dark:text-stone-200";
 
@@ -21,7 +22,7 @@ export const BUILT_IN_SHELVES = [
   { id: "unread", label: "Unread", pillClass: "rounded-full border border-slate-500/70 bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium text-slate-900 dark:bg-slate-900/40 dark:text-slate-200" },
   { id: "read", label: "Read", pillClass: "rounded-full border border-sky-500/70 bg-sky-100 px-1.5 py-0.5 text-[9px] font-medium text-sky-900 dark:bg-sky-900/40 dark:text-sky-200" },
   { id: "want-to-read", label: "Want to read", pillClass: "rounded-full border border-violet-500/70 bg-violet-100 px-1.5 py-0.5 text-[9px] font-medium text-violet-900 dark:bg-violet-900/40 dark:text-violet-200" },
-  { id: "abandoned", label: "Abandoned", pillClass: "rounded-full border border-rose-500/70 bg-rose-100 px-1.5 py-0.5 text-[9px] font-medium text-rose-900 dark:bg-rose-900/40 dark:text-rose-200" },
+  { id: "abandoned", label: "Gave up", pillClass: "rounded-full border border-rose-500/70 bg-rose-100 px-1.5 py-0.5 text-[9px] font-medium text-rose-900 dark:bg-rose-900/40 dark:text-rose-200" },
   { id: "need-to-find", label: "Need to find", pillClass: "rounded-full border border-orange-500/70 bg-orange-100 px-1.5 py-0.5 text-[9px] font-medium text-orange-900 dark:bg-orange-900/40 dark:text-orange-200" },
 ];
 

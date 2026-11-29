@@ -5,6 +5,28 @@ import ShelfStrip from '../../components/ShelfStrip';
 import { SHELVES, SHELF_SUMMARY } from '../fixtures';
 import { renderWithProviders } from '../testUtils';
 
+describe('ShelfStrip — only shelves with books (overnight 2026-11-29)', () => {
+  const sparse = {
+    total: 554,
+    shelves: [
+      { id: 'reading', count: 0 },
+      { id: 'unread', count: 554 },
+      { id: 'abandoned', count: 0 },
+    ],
+  };
+
+  it('leaves out an empty built-in shelf, keeps custom shelves and the shelf being viewed', () => {
+    renderWithProviders(<ShelfStrip shelves={SHELVES} shelfSummary={sparse} value="need-to-find" onChange={vi.fn()} />);
+    const names = screen.getAllByRole('tab').map((t) => t.textContent.replace(/\d+/g, '').trim());
+    expect(names).toEqual(['All', 'Unread', 'Need to find', 'Comfort reads']);
+  });
+
+  it('shows every shelf until the counts have loaded', () => {
+    renderWithProviders(<ShelfStrip shelves={SHELVES} shelfSummary={null} value="all" onChange={vi.fn()} />);
+    expect(screen.getAllByRole('tab')).toHaveLength(SHELVES.length);
+  });
+});
+
 describe('ShelfStrip', () => {
   it('renders "All" plus every shelf, with counts from the summary', () => {
     renderWithProviders(

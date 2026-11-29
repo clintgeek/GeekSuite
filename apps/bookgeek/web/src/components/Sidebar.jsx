@@ -51,7 +51,8 @@ import {
   LIBRARY_NAV_ID,
   activeNavId,
   shelfCount,
-  shelfNavId
+  shelfNavId,
+  visibleShelves
 } from './navConfig';
 
 /** One glyph per built-in shelf in hooks/useProfile.js's `BUILT_IN_SHELVES`; custom shelves fall back to `ShelfIcon`. */
@@ -162,7 +163,9 @@ const Sidebar = ({
 
   // "All books" is not repeated as a shelf row: the Library row *is* the
   // unfiltered library, so picking it clears the shelf filter.
-  const shelfItems = shelves
+  // Empty built-in shelves are left out, as on the phone strip
+  // (navConfig `visibleShelves`).
+  const shelfItems = visibleShelves(shelves, shelfSummary, shelfFilter)
     .filter((shelf) => shelf.id !== "all")
     .map((shelf) => ({
       id: shelfNavId(shelf.id),
