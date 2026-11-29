@@ -1,11 +1,14 @@
 /**
- * TagChips — the pinned tags, one tap to filter any view (DOCS/SIMPLE_PLAN.md
- * § "Filters"). Tags are the only organisation TodoGeek has left.
+ * TagChips — the pinned tags, one tap to filter Today or Upcoming
+ * (DOCS/SIMPLE_PLAN.md § "Filters"). Tags are the only organisation TodoGeek
+ * has left. Since 2026-11-29 (UX review §8) the chips are on those two pages
+ * only: Done and Search show none and clear a filter left on (typing `#work`
+ * in Search is its filter).
  *
  * Chef picks the pins ("Pin tags…" opens the list of every tag he has used,
  * most used first); they are stored per user in `appPreferences.todogeek.
  * pinnedTags` (hooks/usePinnedTags.js), so they follow him between devices.
- * Which pin is ACTIVE is this session's, shared by every view.
+ * Which pin is ACTIVE is this session's, shared by Today and Upcoming.
  */
 import { useState } from 'react';
 import { Box, Button, ButtonBase, Checkbox, FormControlLabel } from '@mui/material';

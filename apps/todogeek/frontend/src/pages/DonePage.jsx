@@ -3,10 +3,9 @@
  * row's square puts it back on the list (with Undo). DOCS/SIMPLE_PLAN.md §
  * "Three views".
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Box, Button } from '@mui/material';
 import { usePen } from '../context/PenContext';
-import TagChips from '../components/pen/TagChips';
 import PenPage, { PenLoadError, PenLoading } from '../components/pen/PenPage';
 import usePenRows from '../components/pen/usePenRows';
 import { EmptyLine, PageTitle, SectionCaption } from '../components/pen/PenHeadings';
@@ -17,7 +16,11 @@ const PAGE = 60;
 const DonePage = () => {
   const pen = usePen();
   const [limit, setLimit] = useState(PAGE);
-  const groups = useMemo(() => doneGroups(pen.visible), [pen.visible]);
+  // The tag filter belongs to Today and Upcoming (2026-11-29, §8): Done shows
+  // everything finished, and leaving those pages clears the filter.
+  const { tagFilter, setTagFilter } = pen;
+  useEffect(() => { if (tagFilter) setTagFilter(null); }, [tagFilter, setTagFilter]);
+  const groups = useMemo(() => doneGroups(pen.corpus), [pen.corpus]);
   const total = groups.reduce((n, g) => n + g.tasks.length, 0);
   const shown = useMemo(() => limitGroups(groups, limit), [groups, limit]);
   const order = useMemo(() => shown.flatMap((g) => g.tasks), [shown]);
@@ -26,8 +29,9 @@ const DonePage = () => {
   return (
     <PenPage>
       <PageTitle aside={pen.loaded ? `${total} crossed off` : null}>Done</PageTitle>
-      {/* No search box here (UX review 2026-11-29 §7): Search lists finished tasks too. */}
-      <Box sx={{ pb: 4 }}><TagChips /></Box>
+      {/* No search box here (UX review 2026-11-29 §7): Search lists finished
+          tasks too. No tag chips either (§8): `#work` in Search finds them. */}
+      <Box sx={{ pb: 2 }} />
 
       {pen.loadError && !(pen.corpus?.length) ? <PenLoadError onRetry={pen.refresh} /> : !pen.loaded ? <PenLoading /> : (
         <>

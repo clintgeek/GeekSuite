@@ -3,12 +3,11 @@
  * first (soonest first), then what is done. The query lives in the URL (?q=),
  * so Back returns to it.
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Box } from '@mui/material';
 import { slashFocusProps } from '@geeksuite/ui';
 import { usePen } from '../context/PenContext';
-import TagChips from '../components/pen/TagChips';
 import SearchField from '../components/pen/SearchField';
 import PenPage, { PenLoadError, PenLoading } from '../components/pen/PenPage';
 import usePenRows from '../components/pen/usePenRows';
@@ -22,7 +21,11 @@ const SearchPage = () => {
   const pen = usePen();
   const [params, setParams] = useSearchParams();
   const query = params.get('q') || '';
-  const results = useMemo(() => searchTasks(pen.visible, query), [pen.visible, query]);
+  // No tag chips on Search (2026-11-29, §8): typing `#work` is the filter
+  // here, and a chip left on from Today no longer hides rows silently.
+  const { tagFilter, setTagFilter } = pen;
+  useEffect(() => { if (tagFilter) setTagFilter(null); }, [tagFilter, setTagFilter]);
+  const results = useMemo(() => searchTasks(pen.corpus, query), [pen.corpus, query]);
   const doneShown = useMemo(() => results.done.slice(0, DONE_CAP), [results]);
   const order = useMemo(() => [...results.open, ...doneShown], [results, doneShown]);
   const { renderRow, sheet } = usePenRows(order);
@@ -30,7 +33,7 @@ const SearchPage = () => {
   return (
     <PenPage>
       <PageTitle>Search</PageTitle>
-      <Box sx={{ pb: 4, display: 'grid', gap: 3 }}>
+      <Box sx={{ pb: 4 }}>
         <SearchField
           value={query}
           onChange={(e) => setParams(e.target.value ? { q: e.target.value } : {}, { replace: true })}
@@ -40,7 +43,6 @@ const SearchPage = () => {
           label="Search tasks"
           inputProps={slashFocusProps(40)}
         />
-        <TagChips />
       </Box>
 
       {pen.loadError && !(pen.corpus?.length) ? <PenLoadError onRetry={pen.refresh} /> : !pen.loaded ? <PenLoading /> : (

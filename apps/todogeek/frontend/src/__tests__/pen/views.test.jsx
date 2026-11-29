@@ -23,6 +23,7 @@ vi.mock('../../hooks/useDailyOrder', () => ({ default: () => ({ ids: [], loaded:
 const { default: TodayPage } = await import('../../pages/TodayPage');
 const { default: UpcomingPage } = await import('../../pages/UpcomingPage');
 const { default: DonePage } = await import('../../pages/DonePage');
+const { default: SearchPage } = await import('../../pages/SearchPage');
 
 const now = new Date(2026, 8, 29, 10, 0);
 const on = (m, d) => `2026-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}T00:00:00.000Z`;
@@ -146,13 +147,35 @@ describe('Done', () => {
   });
 
   // 2026-11-29: the search box went from Done (Search lists finished tasks too).
-  it('has no search box: the list and the tag chips only', () => {
+  it('has no search box and no tag chips: the list only (2026-11-29 §7, §8)', () => {
     mount(DonePage);
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByPlaceholderText(/search/i)).toBeNull();
     expect(screen.getByText('Finished')).toBeInTheDocument();
     expect(screen.getByText('1 crossed off')).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Filter by tag' })).toBeNull();
+  });
+
+  it('shows every finished task and clears a tag filter left on from Today (§8)', () => {
+    setPen('home');
+    mount(DonePage);
+    expect(screen.getByText('Finished')).toBeInTheDocument();
+    expect(pen.setTagFilter).toHaveBeenCalledWith(null);
+  });
+});
+
+describe('Search and the tag filter (2026-11-29, §8)', () => {
+  it('has no chips, searches everything, and clears a filter left on from Today', () => {
+    setPen('home');
+    mount(SearchPage);
+    expect(screen.queryByRole('navigation', { name: 'Filter by tag' })).toBeNull();
+    expect(pen.setTagFilter).toHaveBeenCalledWith(null);
+  });
+  it('Upcoming keeps the filter and its chips', () => {
+    setPen('work');
+    mount(UpcomingPage);
     expect(screen.getByRole('navigation', { name: 'Filter by tag' })).toBeInTheDocument();
+    expect(pen.setTagFilter).not.toHaveBeenCalled();
   });
 });
