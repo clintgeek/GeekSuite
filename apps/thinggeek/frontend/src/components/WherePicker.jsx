@@ -3,9 +3,10 @@
  *
  *   WherePicker  a field ("Where it is: House › Garage") that opens a sheet
  *                (bottom sheet on a phone, dialog at md+) with a filter box,
- *                the LOCATIONS AND CONTAINERS in reading order, and an inline
- *                "New location" row — the moment you're adding the drill is
- *                the moment you know where it lives. The add flow and the
+ *                the LOCATIONS AND CONTAINERS in reading order, and a
+ *                "New location…" button that opens an inline form — the
+ *                moment you're adding the drill is the moment you know where
+ *                it lives. The add flow and the
  *                editor use it.
  *   MoveSheet    "Move to…": the same list over EVERY live thing (an item
  *                may hold things too — the camera's memory card), minus the
@@ -110,19 +111,45 @@ export function WhereList({ value, onPick, exclude, mode = 'where', allowNone = 
   );
 }
 
-/** Make a new location on the spot, inside any location or container. */
-function NewLocationRow({ initialName = '', defaultParentId = null, onCreated }) {
+/**
+ * Make a new location on the spot, inside any location or container. Folded
+ * to one "New location…" button until asked for (2026-11-29): picking a place
+ * is the sheet's job, and the three-control form under the list took a
+ * quarter of a phone's sheet every time. What the filter box holds becomes
+ * the new name, so "Find a place: attic" → nothing → "New location “attic”…".
+ */
+function NewLocationRow({ filterText = '', defaultParentId = null, onCreated }) {
   const { notify } = useToast();
   const location = useLocation();
   const { nodes } = useThingTree();
   const { createThing } = useThingActions();
   const locationType = useLocationType();
-  const [name, setName] = useState(initialName);
+  const [expanded, setExpanded] = useState(false);
+  const [name, setName] = useState('');
   const [parentId, setParentId] = useState(defaultParentId ?? '');
   const [busy, setBusy] = useState(false);
   const ordered = useMemo(() => flattenTree(buildTree(nodes, (n) => isParentKind(kindOf(n)))), [nodes]);
 
   if (!locationType) return null;
+
+  if (!expanded) {
+    const typed = filterText.trim();
+    return (
+      <Box sx={{ mt: 1.5, pt: 1, borderTop: 1, borderColor: 'divider' }}>
+        <Button
+          startIcon={<NewPlaceIcon />}
+          data-testid="new-location-open"
+          onClick={() => {
+            setName(typed);
+            setExpanded(true);
+          }}
+          sx={{ color: 'text.primary', minHeight: 44, justifyContent: 'flex-start', textAlign: 'left' }}
+        >
+          {typed ? `New location “${typed}”…` : 'New location…'}
+        </Button>
+      </Box>
+    );
+  }
 
   const submit = async () => {
     const trimmed = name.trim();
@@ -149,7 +176,7 @@ function NewLocationRow({ initialName = '', defaultParentId = null, onCreated })
       }}
       sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr auto' }, alignItems: 'center', mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider' }}
     >
-      <TextField size="small" label="New location" placeholder="Shelf 2" value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 200 }} />
+      <TextField size="small" autoFocus label="New location" placeholder="Shelf 2" value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 200 }} />
       <TextField size="small" select label="Inside" value={parentId} onChange={(e) => setParentId(e.target.value)}>
         <MenuItem value="">Top level</MenuItem>
         {ordered.map(({ node, depth }) => (
@@ -252,7 +279,7 @@ export default function WherePicker({
         <Box sx={{ maxHeight: { xs: '45vh', md: 360 }, overflowY: 'auto', mx: -0.5, px: 0.5 }}>
           <WhereList value={value} onPick={pick} exclude={exclude} allowNone={allowNone} noneLabel={noneLabel} filterText={filterText} />
         </Box>
-        {allowCreate ? <NewLocationRow key={open ? 'open' : 'closed'} initialName={filterText} defaultParentId={value} onCreated={pick} /> : null}
+        {allowCreate ? <NewLocationRow key={open ? 'open' : 'closed'} filterText={filterText} defaultParentId={value} onCreated={pick} /> : null}
       </GeekSheet>
     </>
   );

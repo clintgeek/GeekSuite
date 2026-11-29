@@ -17,6 +17,10 @@
  * unit's door rolls up onto it), with Add here. A place with no photo yet
  * leads with its fleet-livery mural instead of an empty photo slot, and the
  * mural carries the page's heading.
+ *
+ * A place's page (2026-11-29): on a phone a location or container leads with
+ * Inside; a location drops Claim readiness and Value (it isn't inventory) and
+ * the empty Details / Dates / Accessories / Documents sections.
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { Box, Button, CircularProgress, useMediaQuery } from '@mui/material';
@@ -68,14 +72,25 @@ export function ThingDetailBody({ thing, onPanel, onFix, uploads, onRetry, attic
     setHeading(articleRef.current?.querySelector('#thing-name') ?? null);
   }, [mural, thing.id]);
   const phone = useMediaQuery((t) => t.breakpoints.down('md'), { noSsr: true });
+  // A location (a house, a room, a shelf) is not inventory (THINGGEEK_PLAN
+  // "Containment"): no claim readiness or value — they read "everything is on
+  // file" for a room — and no empty fill-me-in sections. What it holds comes
+  // first. Anything it does have (a date, a document, an accessory) still shows,
+  // and Edit / the action bar still reach every section.
+  const isLocation = kind === 'location';
   const contains = showsContents(thing) ? <ContainsSection thing={thing} /> : null;
-  const details = <DetailsSection thing={thing} onEdit={edit('details')} />;
-  const dates = <DatesSection dates={thing.dates ?? []} onEdit={edit('dates')} />;
-  const relationships = <RelationshipsSection relationships={thing.relationships ?? []} onEdit={edit('relationships')} />;
+  const details = !isLocation || (thing.fields ?? []).length ? <DetailsSection thing={thing} onEdit={edit('details')} /> : null;
+  const dates = !isLocation || (thing.dates ?? []).length ? <DatesSection dates={thing.dates ?? []} onEdit={edit('dates')} /> : null;
+  const relationships = !isLocation || (thing.relationships ?? []).length ? <RelationshipsSection relationships={thing.relationships ?? []} onEdit={edit('relationships')} /> : null;
   const notes = <NotesSection notes={thing.notes} onEdit={edit('notes')} />;
-  const readiness = <ReadinessPanel thing={thing} onFix={onFix} />;
-  const value = <ValueSection thing={thing} onEdit={edit('value')} />;
-  const documents = <DocumentsSection documents={thing.documents ?? []} uploads={docUploads} onAdd={() => onPanel('document')} onRetry={onRetry} />;
+  const readiness = isLocation ? null : <ReadinessPanel thing={thing} onFix={onFix} />;
+  const value = isLocation ? null : <ValueSection thing={thing} onEdit={edit('value')} />;
+  const documents =
+    !isLocation || (thing.documents ?? []).length || docUploads.length ? (
+      <DocumentsSection documents={thing.documents ?? []} uploads={docUploads} onAdd={() => onPanel('document')} onRetry={onRetry} />
+    ) : null;
+  // A place (location or container) is opened to see what is in it: Inside leads on a phone.
+  const insideFirst = isParentKind(kind);
   // Once the name has scrolled under the pinned action bar, the top bar names the thing.
   // Only a phone pins the bar; on a desktop the name just has to leave the top.
   useTitleWhenScrolledPast(pathname, thing.name, heading, scrollRoot, phone ? ACTION_BAR_PX : 0);
@@ -104,7 +119,8 @@ export function ThingDetailBody({ thing, onPanel, onFix, uploads, onRetry, attic
         key={thing.id}
         sx={{
           display: 'grid',
-          gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1.15fr) minmax(0, 1fr)' },
+          // A location has no insurance column, so a desk shows it as one column too.
+          gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: isLocation ? 'minmax(0, 1fr)' : 'minmax(0, 1.15fr) minmax(0, 1fr)' },
           alignItems: 'start',
           gap: 1.5,
           px: { xs: 1.5, md: 0 },
@@ -113,12 +129,14 @@ export function ThingDetailBody({ thing, onPanel, onFix, uploads, onRetry, attic
         }}
       >
         {phone ? (
-          // Phone: one column, with the insurance payoff (readiness, value, receipts) right under the action bar.
+          // Phone: one column. A place leads with what is inside it; a thing, with the
+          // insurance payoff (readiness, value, receipts) right under the action bar.
           <Box sx={{ display: 'grid', gap: 1.5, minWidth: 0 }}>
+            {insideFirst ? contains : null}
             {readiness}
             {value}
             {documents}
-            {contains}
+            {insideFirst ? null : contains}
             {details}
             {dates}
             {relationships}

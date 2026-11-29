@@ -9,8 +9,9 @@
  * 390px). The top level lists the places that aren't inside anything;
  * tapping one shows ITS contents — places first (they drill further), then
  * the things kept there (they open their page) — under a label breadcrumb
- * back up (Where › House › Garage), with "Add here", "Move" and its own
- * page in place. The level lives in the URL (`?at=<id>`), so Back walks back
+ * back up (Where › House › Garage), with "Add here" and "Walk this room" in
+ * view and the rest (its own page, labels, rename, move) behind the level's
+ * ⋯ (2026-11-29). The level lives in the URL (`?at=<id>`), so Back walks back
  * up and a level can be linked to.
  *
  * md+: the whole yard as rows of units (the tree), each unit's door
@@ -322,7 +323,7 @@ const aisleSx = { m: 0, p: 0, display: 'grid', gridTemplateColumns: 'repeat(auto
 
 const sheetSx = { border: 1, borderColor: 'border', borderRadius: '3px', bgcolor: 'background.card', overflow: 'hidden', boxShadow: '0 3px 0 rgba(40, 25, 10, 0.2)' };
 
-function DrillDown({ at, live, byId, onMenu, onAddHere, onMove, onAddLocation, onWalk, locationType }) {
+function DrillDown({ at, live, byId, onMenu, onAddHere, onAddLocation, onWalk, locationType }) {
   const node = at ? byId.get(at) : null;
   const path = node ? levelPath(node.id, byId) : [];
   const children = useMemo(() => {
@@ -385,24 +386,25 @@ function DrillDown({ at, live, byId, onMenu, onAddHere, onMove, onAddLocation, o
               </Box>
             }
           />
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1 }}>
+          {/* The two jobs a level is opened for stay in view; the rarer ones (move it,
+              its own page, labels, rename…) sit behind one ⋯ (2026-11-29; it was five
+              buttons over two rows). */}
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, mt: 1 }}>
             <Button variant="contained" color="hero" disableElevation startIcon={<AddIcon />} onClick={() => onAddHere(node)} data-testid="where-add-here" sx={{ fontWeight: 800, border: 2, borderStyle: 'solid', borderColor: 'hero.contrastText' }}>
               Add here
             </Button>
             <Button variant="outlined" startIcon={<WalkIcon />} onClick={() => onWalk(node)} data-testid="where-walk" sx={{ color: 'text.primary', borderColor: 'text.primary' }}>
               Walk this room
             </Button>
-            <Button variant="outlined" startIcon={<MoveIcon />} onClick={() => onMove(node)} data-testid="where-move" sx={{ color: 'text.primary', borderColor: 'text.primary' }}>
-              Move
-            </Button>
-            <Button component={RouterLink} to={thingPath(node.id)} startIcon={<OpenIcon />} sx={{ color: 'text.primary' }}>
-              Its page
-            </Button>
-            {places.length ? (
-              <Button component={RouterLink} to={labelsPath(places.map((p) => p.id))} startIcon={<LabelIcon />} data-testid="where-print-labels" sx={{ color: 'text.primary' }}>
-                Print labels
-              </Button>
-            ) : null}
+            <IconButton
+              aria-label={`More for ${node.name}`}
+              aria-haspopup="menu"
+              data-testid="where-level-more"
+              onClick={(e) => onMenu(e.currentTarget, node, { level: true, labelIds: places.map((p) => p.id) })}
+              sx={{ ml: 'auto', width: 44, height: 44, color: 'text.primary', border: 1, borderColor: 'text.primary', borderRadius: '8px' }}
+            >
+              <MoreIcon />
+            </IconButton>
           </Box>
         </Box>
       ) : null}
@@ -489,7 +491,8 @@ export default function WhereView() {
       else next.add(id);
       return next;
     });
-  const onMenu = (anchor, n) => setMenu({ anchor, node: n });
+  // `extra.level`: opened from a level's own header (adds its page and its labels).
+  const onMenu = (anchor, n, extra = {}) => setMenu({ anchor, node: n, ...extra });
 
   const addLocation = async (name) => {
     try {
@@ -553,7 +556,6 @@ export default function WhereView() {
         byId={byId}
         onMenu={onMenu}
         onAddHere={addHere}
-        onMove={(n) => open('move', n)}
         onAddLocation={(n) => open('add', n)}
         onWalk={walkHere}
         locationType={locationType}
@@ -627,7 +629,8 @@ export default function WhereView() {
       ) : null}
 
       <Menu anchorEl={menu?.anchor} open={Boolean(menu)} onClose={() => setMenu(null)}>
-        {menuIsParent ? (
+        {/* A level's own ⋯ leaves out Add here / Walk: they are the buttons beside it. */}
+        {menuIsParent && !menu?.level ? (
           <MenuItem onClick={() => addHere(menuNode)} sx={{ minHeight: 44 }}>
             <ListItemIcon>
               <AddIcon fontSize="small" />
@@ -635,7 +638,7 @@ export default function WhereView() {
             Add a thing here
           </MenuItem>
         ) : null}
-        {menuIsParent ? (
+        {menuIsParent && !menu?.level ? (
           <MenuItem onClick={() => walkHere(menuNode)} sx={{ minHeight: 44 }}>
             <ListItemIcon>
               <WalkIcon fontSize="small" />
@@ -663,6 +666,22 @@ export default function WhereView() {
           </ListItemIcon>
           Move to…
         </MenuItem>
+        {menu?.level && menuNode ? (
+          <MenuItem component={RouterLink} to={thingPath(menuNode.id)} onClick={() => setMenu(null)} data-testid="where-open-page" sx={{ minHeight: 44 }}>
+            <ListItemIcon>
+              <OpenIcon fontSize="small" />
+            </ListItemIcon>
+            Notes, photos & details
+          </MenuItem>
+        ) : null}
+        {menu?.level && menu.labelIds?.length ? (
+          <MenuItem component={RouterLink} to={labelsPath(menu.labelIds)} onClick={() => setMenu(null)} data-testid="where-print-labels" sx={{ minHeight: 44 }}>
+            <ListItemIcon>
+              <LabelIcon fontSize="small" />
+            </ListItemIcon>
+            Print labels for these places
+          </MenuItem>
+        ) : null}
         {menuNode && (menuNode.childCount ?? 0) > 0 ? (
           <MenuItem component={RouterLink} to={libraryLinkWith('within', menuNode.id)} onClick={() => setMenu(null)} sx={{ minHeight: 44 }}>
             <ListItemIcon>

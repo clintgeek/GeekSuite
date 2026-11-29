@@ -90,6 +90,19 @@ describe('the "where is it?" picker', () => {
     expect(within(list).getAllByRole('option').map((o) => o.textContent)).toEqual(['Nowhere yet', 'House5', 'Garage4', 'Shelf 2', 'Van1', 'Wendy']);
     expect(within(list).getByRole('option', { name: /^Van/ })).toHaveAttribute('aria-selected', 'true');
   });
+
+  it('making a new location is one folded button until asked for; it takes the name from the filter', async () => {
+    renderWithProviders(<WherePicker value={null} onChange={() => {}} />, { mocks: [treeMock(), typesMock] });
+    fireEvent.click(await screen.findByRole('button', { name: /^Where it is: / }));
+    await screen.findByRole('listbox', { name: 'Where it is' });
+    // Folded: no form under the list.
+    expect(screen.queryByRole('textbox', { name: 'New location' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Inside' })).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Find a place' }), { target: { value: 'Attic' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'New location “Attic”…' }));
+    expect(screen.getByRole('textbox', { name: 'New location' })).toHaveValue('Attic');
+    expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled();
+  });
 });
 
 describe('the Where page on a phone: a drill-down, not a tree', () => {
@@ -149,6 +162,24 @@ describe('the Where page on a phone: a drill-down, not a tree', () => {
       fireEvent.click(screen.getByTestId('where-add-here'));
     });
     expect(await screen.findByText('Adding into n-garage')).toBeInTheDocument();
+  });
+
+  it('a level shows two actions, Add here and Walk this room; its page, labels, rename and move sit behind its ⋯', async () => {
+    renderAt('/where?at=n-garage');
+    const level = await screen.findByTestId('where-level');
+    expect(within(level).getByTestId('where-add-here')).toBeInTheDocument();
+    expect(within(level).getByTestId('where-walk')).toBeInTheDocument();
+    for (const gone of [/^Move$/, /^Its page$/, /^Print labels$/]) expect(within(level).queryByRole('button', { name: gone })).toBeNull();
+    expect(within(level).queryByRole('link', { name: /Its page|Print labels/ })).toBeNull();
+    fireEvent.click(within(level).getByRole('button', { name: 'More for Garage' }));
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getByRole('menuitem', { name: 'Notes, photos & details' })).toHaveAttribute('href', '/thing/n-garage');
+    expect(within(menu).getByRole('menuitem', { name: 'Print labels for these places' }).getAttribute('href')).toMatch(/^\/labels\?/);
+    expect(within(menu).getByRole('menuitem', { name: 'Move to…' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Rename' })).toBeInTheDocument();
+    // Not twice: Add here and Walk are the buttons beside it.
+    expect(within(menu).queryByRole('menuitem', { name: 'Add a thing here' })).toBeNull();
+    expect(within(menu).queryByRole('menuitem', { name: 'Walk this room' })).toBeNull();
   });
 
   it('an unknown level falls back to the top', async () => {

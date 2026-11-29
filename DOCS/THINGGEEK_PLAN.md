@@ -158,7 +158,10 @@ All other starter types are `item`.
 ## Deterministic search, no AI
 
 The search box parses tokens and passes the rest through as text over name, notes,
-tags and attribute values:
+tags and attribute values — and, since 2026-11-29, the thing's type name and the names of
+the live places it is inside, so a plain "garage" or "boat" works without `in:` / `type:`
+(the tokens still work; the search helper now leads with plain words —
+`apps/thinggeek/DOCS/OVERNIGHT_2026-11-29.md`):
 - `type:firearm`, `tag:fishing`, `in:garage` (any ancestor, through locations and containers)
 - `before:2020` / `after:2023-06` (acquired)
 - `expiring:90d` / `due:30d`
@@ -251,7 +254,9 @@ U-Haul inspired storage and rental than actual literal prep for moving workflow.
   labels (heavy frame; Large adds CONTENTS / LOCATION captions), still black on white.
   **Trash** is plain.
 - **Thing page:** a full page on every size; a place with no photo leads with its mural
-  (which carries the h1); the black action bar.
+  (which carries the h1); the black action bar. *(2026-11-29: on a phone a location or
+  container leads with Inside; a location shows no Claim readiness or Value and hides its
+  empty Details / Dates / Accessories / Documents.)*
 
 ## Files
 

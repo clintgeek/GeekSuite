@@ -146,6 +146,54 @@ describe('where it is', () => {
   });
 });
 
+describe("a place's page", () => {
+  const room = (over = {}) =>
+    makeThing({ id: 'n-garage', name: 'Garage', type: typeRef('ty-location'), kind: 'location', fields: [], relationships: [], dates: [], documents: [], value: null, acquired: null, missing: [], notes: null, ...over });
+
+  it('a location is not inventory: no claim readiness, no value, no empty fill-me-in sections', () => {
+    renderWithProviders(body(room()));
+    expect(screen.queryByTestId('readiness')).toBeNull();
+    expect(screen.queryByText(/Everything an insurer asks for/)).toBeNull();
+    expect(screen.queryByRole('heading', { level: 2, name: /^Value/ })).toBeNull();
+    for (const name of ['Details', 'Dates', 'Accessories', 'Documents']) {
+      expect(screen.queryByRole('heading', { level: 2, name: new RegExp(`^${name}`) })).toBeNull();
+    }
+    // What a room is for, and the place for its details, stay.
+    expect(screen.getByRole('region', { name: /^Inside Garage/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Notes' })).toBeInTheDocument();
+  });
+
+  it('what a location does have still shows: a date, a document', () => {
+    const lease = { __typename: 'ThingDocument', id: 'doc1', fileId: 'f1', role: 'other', title: 'Shop lease', url: '/api/files/f1', mime: 'application/pdf', size: 1200, originalName: 'lease.pdf' };
+    renderWithProviders(body(room({ dates: [date()], documents: [lease] })));
+    expect(screen.getByRole('heading', { level: 2, name: /^Dates/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: /^Documents/ })).toBeInTheDocument();
+  });
+
+  it('on a phone, a container leads with what is inside it, then its claim readiness', () => {
+    const restore = mockViewport(390);
+    try {
+      renderWithProviders(body(makeThing()));
+      const inside = screen.getByRole('region', { name: /^Inside / });
+      expect(Boolean(inside.compareDocumentPosition(screen.getByTestId('readiness')) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  it('an item keeps the insurance payoff first, even when something is inside it', () => {
+    const restore = mockViewport(390);
+    try {
+      const rifle = makeRifle();
+      renderWithProviders(body({ ...rifle, contentsCount: 1, contents: [makeThing({ id: 't-sling', name: 'Sling', type: typeRef('ty-tool'), kind: 'item' })] }));
+      const inside = screen.getByRole('region', { name: /^Inside / });
+      expect(Boolean(screen.getByTestId('readiness').compareDocumentPosition(inside) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+});
+
 describe('dates timeline', () => {
   it('shows status and the next occurrence of a recurring date', () => {
     const thing = makeThing({

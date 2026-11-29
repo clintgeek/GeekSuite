@@ -36,7 +36,8 @@ export const scenes = [
     },
   },
   {
-    // The search grammar helper under the focused field.
+    // The search helper under the focused field: plain words first ("what it is or
+    // where it is"), then the narrowing tokens as taps (2026-11-29).
     name: '01c-search-hint',
     goto: '/',
     wait: 1400,
@@ -47,8 +48,15 @@ export const scenes = [
         await page.getByRole('searchbox', { name: 'Search your things' }).first().focus();
         await h.settle(400);
       }
+      if (!(await page.getByTestId('search-hint-plain').count())) throw new Error('the search helper does not lead with plain words');
     },
     teardown: (page, h) => h.esc(),
+  },
+  {
+    // A plain word finds what is IN a place: "garage" lists the Garage's things (no in: needed).
+    name: '01d-search-place-word',
+    goto: '/?q=garage',
+    wait: 1600,
   },
   {
     // The phone's navigation: the tab bar, with Attention's count. No hamburger anywhere.
@@ -189,11 +197,12 @@ export const scenes = [
     teardown: (page, h) => h.esc(),
   },
   {
-    // A location's own page: the Garage and everything directly in it.
+    // A location's own page: Inside first; no claim readiness, value or empty sections (2026-11-29).
     name: '05e-detail-location',
     goto: '/thing/p-garage',
     wait: 1800,
     async setup(page, h) {
+      if (await page.getByTestId('readiness').count()) throw new Error('a location shows claim readiness again');
       const d = page.locator('#contains-heading');
       if (!(await d.count())) return false;
       await d.evaluate((el) => el.scrollIntoView({ block: 'start' }));
@@ -282,7 +291,7 @@ export const scenes = [
       await h.esc();
     },
   },
-  // Add, on one screen: photo slot, name, type chips, where, Save / Save & add another.
+  // Add, on one screen: photo slot, name, type chips, where, "Adding lots? Walk …", Save / Save & add another.
   { name: '07-add', goto: '/add', wait: 1400 },
   {
     // The type chips opened out: most-used first, then everything under "More types".
@@ -306,12 +315,26 @@ export const scenes = [
     },
   },
   {
-    // The place picker: locations and containers only, with a new location inline.
+    // The place picker: locations and containers only; "New location…" folded under the list.
     name: '07d-add-where-picker',
     goto: '/add',
     wait: 1400,
     async setup(page, h) {
       if (!(await click(page, h, page.getByRole('button', { name: /^Where it is: / }), 800))) return false;
+    },
+    teardown: (page, h) => h.esc(),
+  },
+  {
+    // "New location…" opened: the name (from the filter), Inside, Add.
+    name: '07g-add-where-new-location',
+    goto: '/add',
+    wait: 1400,
+    async setup(page, h) {
+      if (!(await click(page, h, page.getByRole('button', { name: /^Where it is: / }), 800))) return false;
+      await page.getByRole('textbox', { name: 'Find a place' }).fill('Attic');
+      await h.settle(300);
+      if (!(await click(page, h, page.getByTestId('new-location-open'), 500))) return false;
+      if (!(await page.getByRole('textbox', { name: 'New location' }).count())) throw new Error('New location… did not open its form');
     },
     teardown: (page, h) => h.esc(),
   },
@@ -385,7 +408,7 @@ export const scenes = [
     },
   },
   {
-    // Two levels in: the Garage — its shelf, vehicles and boat — with Add here / Move in place.
+    // Two levels in: the Garage — its shelf, vehicles and boat — with Add here / Walk this room and one ⋯.
     name: '10a2-where-level-garage',
     goto: '/where',
     viewports: ['phone'],
@@ -396,6 +419,18 @@ export const scenes = [
       if (!(await click(page, h, page.getByRole('link', { name: /^Garage: .*Look inside$/ }), 800))) return false;
       if ((await page.getByTestId('where-level').getAttribute('data-at')) !== 'p-garage') throw new Error('did not drill into the Garage');
     },
+  },
+  {
+    // A level's own ⋯ (2026-11-29): its page, labels, rename, move — the rarer jobs, off the screen.
+    name: '10f-where-level-menu',
+    goto: '/where?at=p-garage',
+    viewports: ['phone'],
+    wait: 1400,
+    async setup(page, h) {
+      if (!(await click(page, h, page.getByRole('button', { name: 'More for Garage' }), 500))) return false;
+      if (!(await page.getByRole('menuitem', { name: 'Notes, photos & details' }).count())) throw new Error('the level menu has no page link');
+    },
+    teardown: (page, h) => h.esc(),
   },
   {
     // The desk's tree, expanded to the items kept directly in the Van and the safe; the two groups below opened.
