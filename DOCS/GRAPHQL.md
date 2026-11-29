@@ -478,20 +478,10 @@ the typeDefs. Only the module notes under the block are hand-maintained — put 
 | `monthlyTasks(startDate: String, endDate: String, tzOffsetMinutes: Int)` | `[Task!]!` |
 | `allTasks` | `[Task!]!` |
 | `dailyTaskOrder(dateKey: String!)` | `[ID!]!` |
-| `blockedTasks` | `[Task!]!` |
 | `taskTags` | `[TagCount!]!` |
 | `tasksByTag(tag: String!)` | `[Task!]!` |
-| `collections` | `[Collection!]!` |
-| `collection(id: ID!)` | `Collection` |
-| `habits(includeArchived: Boolean)` | `[Habit!]!` |
-| `habitLogs(startDate: String!, endDate: String!)` | `[HabitLog!]!` |
-| `journalEntries(type: String, tags: [String])` | `[JournalEntry!]!` |
-| `journalEntry(id: ID!)` | `JournalEntry` |
-| `templates(type: String, isDefault: Boolean)` | `[Template!]!` |
-| `template(id: ID!)` | `Template` |
 | `pushVapidKey` | `String` |
 | `pushSubscriptions` | `[PushSubscription!]!` |
-| `reviewDraft(weekStart: String!)` | `ReviewDraftResult!` |
 
 **Mutations**
 
@@ -501,27 +491,8 @@ the typeDefs. Only the module notes under the block are hand-maintained — put 
 | `updateTask(id: ID!, input: UpdateTaskInput!, editScope: EditScope)` | `Task!` |
 | `deleteTask(id: ID!, editScope: EditScope)` | `DeleteResponse!` |
 | `updateTaskStatus(id: ID!, status: String!, editScope: EditScope)` | `Task!` |
-| `blockTask(id: ID!, reason: String)` | `Task!` |
-| `unblockTask(id: ID!)` | `Task!` |
-| `addSubtask(parentId: ID!, content: String!, signifier: String, status: String, priority: Int, tags: [String], dueDate: Date)` | `Task!` |
-| `reorderSubtasks(parentId: ID!, orderedSubtaskIds: [ID!]!)` | `Task!` |
-| `migrateTaskToFuture(id: ID!, futureDate: Date!)` | `Task!` |
 | `saveDailyTaskOrder(dateKey: String!, orderedTaskIds: [ID!]!)` | `SaveOrderResponse!` |
-| `createCollection(name: String!, description: String)` | `Collection!` |
-| `updateCollection(id: ID!, name: String, description: String, archived: Boolean)` | `Collection!` |
-| `deleteCollection(id: ID!, deleteTasks: Boolean)` | `DeleteResponse!` |
-| `createHabit(name: String!, daysOfWeek: [Int!], color: String)` | `Habit!` |
-| `updateHabit(id: ID!, name: String, daysOfWeek: [Int!], color: String, archived: Boolean)` | `Habit!` |
-| `deleteHabit(id: ID!)` | `DeleteResponse!` |
-| `toggleHabitLog(habitId: ID!, date: String!)` | `ToggleHabitLogResult!` |
-| `createJournalEntry(title: String!, content: String!, type: String, date: Date, tags: [String], status: String, aiDrafted: Boolean)` | `JournalEntry!` |
-| `updateJournalEntry(id: ID!, title: String, content: String, type: String, date: Date, tags: [String], status: String, aiDrafted: Boolean)` | `JournalEntry!` |
-| `deleteJournalEntry(id: ID!)` | `DeleteResponse!` |
-| `createJournalFromTemplate(templateId: ID!, date: Date)` | `JournalEntry!` |
 | `updateTodoPreferences(theme: String!)` | `JSON!` |
-| `createTemplate(name: String!, description: String, type: String, content: String!, isDefault: Boolean, isPublic: Boolean, tags: [String])` | `Template!` |
-| `updateTemplate(id: ID!, name: String, description: String, type: String, content: String, isDefault: Boolean, isPublic: Boolean, tags: [String])` | `Template!` |
-| `deleteTemplate(id: ID!)` | `DeleteResponse!` |
 | `savePushSubscription(input: PushSubscriptionInput!)` | `PushSubscription!` |
 | `removePushSubscription(endpoint: String!)` | `DeleteResponse!` |
 <!-- END GENERATED SURFACE -->
