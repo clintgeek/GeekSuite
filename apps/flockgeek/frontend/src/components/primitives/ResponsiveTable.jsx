@@ -38,6 +38,13 @@
  * page draw its header on the same grid as its rows (UX review 2026-11-18,
  * FlockGeek 11).
  *
+ * `cardSummary(row)` (overnight pass 2026-11-29) replaces the card's
+ * label/value list with the page's own one- or two-line summary of the row.
+ * Every column as an uppercase label and a value made a harvest ~290px tall,
+ * two to a phone screen, with "NOTES -" on most of them; a summary line puts
+ * six or seven on screen. The full record is one tap away (⋯ → Edit), and
+ * the desktop table is unchanged.
+ *
  * `filters` (the fields, not their framing) is owned here too, because the
  * grammar puts filters and sort on the same surface: at `md`+ they are the
  * familiar Paper of fields above the table; below `md` four stacked full-width
@@ -89,6 +96,7 @@ const ResponsiveTable = ({
   rowsPerPageOptions = [5, 10, 25],
   filters,
   filterCount = 0,
+  cardSummary,
   tableProps
 }) => {
   const theme = useTheme();
@@ -184,7 +192,7 @@ const ResponsiveTable = ({
                   variant="outlined"
                   sx={{ p: 2, borderColor: "divider", bgcolor: "background.paper" }}
                 >
-                  <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, mb: 0.5 }}>
+                  <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, mb: cardSummary ? 0 : 0.5 }}>
                     <Typography
                       component="div"
                       sx={{ flex: 1, minWidth: 0, fontSize: "1rem", fontWeight: 600, lineHeight: 1.35 }}
@@ -202,6 +210,11 @@ const ResponsiveTable = ({
                     )}
                   </Box>
 
+                  {typeof cardSummary === "function" ? (
+                    <Box data-testid="card-summary" sx={{ color: "text.secondary", fontSize: "0.9375rem", lineHeight: 1.45, mt: -0.5 }}>
+                      {cardSummary(row)}
+                    </Box>
+                  ) : (
                   <Box
                     component="dl"
                     sx={{
@@ -239,6 +252,7 @@ const ResponsiveTable = ({
                         </Box>
                       ))}
                   </Box>
+                  )}
                 </Paper>
               );
             })}

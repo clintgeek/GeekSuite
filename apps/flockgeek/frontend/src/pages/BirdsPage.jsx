@@ -318,6 +318,25 @@ const BirdsPage = () => {
     { key: "status", label: "Status", render: (b) => <Chip label={b.status} color={getStatusColor(b.status)} size="small" /> }
   ];
 
+  /** The phone card's line: name · sex · breed, hatch date, and a status
+   *  chip only when the bird is not active (most are). */
+  const cardSummary = (b) => {
+    const parts = [
+      b.name,
+      b.sex ? titleCase(b.sex) : null,
+      b.breed,
+      b.hatchDate ? `hatched ${asDate(b.hatchDate)}` : null,
+    ].filter(Boolean);
+    return (
+      <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 1, rowGap: 0.5 }}>
+        <Box component="span" sx={{ color: "text.primary" }}>{parts.join(" · ") || "No details yet"}</Box>
+        {b.status && b.status !== "active" && (
+          <Chip label={b.status} color={getStatusColor(b.status)} size="small" />
+        )}
+      </Box>
+    );
+  };
+
   const rowActions = (bird) => [
     { id: "edit", label: "Edit bird", icon: <EditIcon />, onClick: () => openMobileEdit(bird) },
     { id: "delete", label: "Delete bird", icon: <DeleteIcon />, color: "error", onClick: () => handleDelete(bird.id) }
@@ -730,6 +749,7 @@ const BirdsPage = () => {
         filters={filterFields}
         filterCount={activeFilterCount}
         columns={columns}
+        cardSummary={cardSummary}
         rows={paginated}
         rowActions={rowActions}
         rowLabel={(b) => b.name || b.tagId}

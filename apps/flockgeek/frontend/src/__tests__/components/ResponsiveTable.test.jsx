@@ -128,4 +128,25 @@ describe('ResponsiveTable', () => {
     await user.click(next);
     expect(onPageChange).toHaveBeenCalledWith(null, 1);
   });
+
+  // Overnight pass 2026-11-29: a phone card was every column as a labelled
+  // row, ~290px a record. With `cardSummary` the card is its title and the
+  // page's own summary line; the desktop table keeps every column.
+  it('draws the page summary instead of the label list on a phone', () => {
+    restoreMatchMedia = mockMatchMediaMatches(true); // phone
+    const cardSummary = (row) => `${row.name} · ${row.breed}`;
+    renderWithProviders(<ResponsiveTable {...baseProps({ cardSummary })} />);
+    const first = BIRDS[0];
+    expect(screen.getByText(`${first.name} · ${first.breed}`)).toBeInTheDocument();
+    expect(screen.getAllByTestId('card-summary')).toHaveLength(5);
+    // No label/value list (the closed Sort sheet still names the columns).
+    expect(document.querySelector('dl, dt')).toBeNull();
+  });
+
+  it('keeps every column on the desktop table when a summary is given', () => {
+    restoreMatchMedia = mockMatchMediaMatches(false); // desktop
+    renderWithProviders(<ResponsiveTable {...baseProps({ cardSummary: () => 'summary' })} />);
+    expect(screen.getByRole('columnheader', { name: 'Breed' })).toBeInTheDocument();
+    expect(screen.queryByText('summary')).not.toBeInTheDocument();
+  });
 });

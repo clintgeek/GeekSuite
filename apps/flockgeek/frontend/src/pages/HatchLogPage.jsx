@@ -201,6 +201,34 @@ const HatchLogPage = () => {
     }
   ];
 
+  /** The phone card's line: eggs set, fertile and hatched with the success
+   *  rate, the sexes when known, and whether it is still incubating. */
+  const cardSummary = (e) => {
+    const hatched = isHatched(e);
+    const counts = [
+      `${e.eggsSet || 0} set`,
+      e.eggsFertile ? `${e.eggsFertile} fertile` : null,
+      hatched || e.chicksHatched ? `${e.chicksHatched || 0} hatched (${hatchSuccessRate(e)}%)` : null,
+    ].filter(Boolean);
+    const sexes = [
+      e.pullets ? `${e.pullets} pullet${e.pullets !== 1 ? "s" : ""}` : null,
+      e.cockerels ? `${e.cockerels} cockerel${e.cockerels !== 1 ? "s" : ""}` : null,
+    ].filter(Boolean);
+    return (
+      <>
+        <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 1, rowGap: 0.5 }}>
+          <Box component="span" sx={{ color: "text.primary" }}>{counts.join(" · ")}</Box>
+          <Chip label={hatched ? "Hatched" : "Incubating"} color={hatched ? "success" : "warning"} size="small" />
+        </Box>
+        {(sexes.length > 0 || e.hatchDate) && (
+          <Box sx={{ mt: 0.25 }}>
+            {[e.hatchDate ? `Hatch ${asDate(e.hatchDate)}` : null, ...sexes].filter(Boolean).join(" · ")}
+          </Box>
+        )}
+      </>
+    );
+  };
+
   const rowActions = (event) => [
     { id: "edit", label: "Edit hatch", icon: <EditIcon />, onClick: () => handleEditEvent(event) },
     { id: "delete", label: "Delete hatch", icon: <DeleteIcon />, color: "error", onClick: () => handleDeleteEvent(event.id) }
@@ -233,6 +261,7 @@ const HatchLogPage = () => {
         filters={filterFields}
         filterCount={Object.values(filters).filter(Boolean).length}
         columns={columns}
+        cardSummary={cardSummary}
         rows={paginated}
         rowActions={rowActions}
         rowLabel={(e) => `hatch set ${asDate(e.setDate)}`}

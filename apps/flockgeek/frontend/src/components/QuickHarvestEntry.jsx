@@ -147,20 +147,20 @@ const QuickHarvestEntry = ({ onSuccess, locations = [], variant = "panel" }) => 
       {!inSheet && (
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 2 }}>
           <EggIcon sx={{ color: "primary.main", fontSize: 28 }} />
-          <Typography variant="h6" sx={{ fontWeight: 600 }}>Quick Harvest Entry</Typography>
+          <Typography variant="h6" sx={{ fontWeight: 600 }}>Log today's eggs</Typography>
         </Box>
       )}
 
       {locations.length > 1 && (
         <FormControl fullWidth sx={{ mb: 2, maxWidth: { sm: 320 } }}>
-          <InputLabel id="quick-harvest-location-label">Location / Pen</InputLabel>
+          <InputLabel id="quick-harvest-location-label">Pen</InputLabel>
           <Select
             labelId="quick-harvest-location-label"
             value={locationId}
-            label="Location / Pen"
+            label="Pen"
             onChange={(e) => { setLocationId(e.target.value); setDaysOverride(null); }}
           >
-            <MenuItem value=""><em>No specific location</em></MenuItem>
+            <MenuItem value=""><em>No specific pen</em></MenuItem>
             {locations.map((loc) => (
               <MenuItem key={loc.id} value={loc.id}>{loc.name}</MenuItem>
             ))}
@@ -170,7 +170,7 @@ const QuickHarvestEntry = ({ onSuccess, locations = [], variant = "panel" }) => 
 
       {locations.length === 1 && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          📍 {locations[0].name}
+          Pen: {locations[0].name}
         </Typography>
       )}
 
@@ -185,7 +185,7 @@ const QuickHarvestEntry = ({ onSuccess, locations = [], variant = "panel" }) => 
           ) : (
             <Chip
               size="small"
-              label="No previous harvest recorded for this location"
+              label="No earlier harvest at this pen"
               sx={{ bgcolor: (theme) => alpha(theme.palette.warning.main, 0.1), color: "text.primary" }}
             />
           )}
@@ -287,7 +287,7 @@ const QuickHarvestEntry = ({ onSuccess, locations = [], variant = "panel" }) => 
       </Collapse>
 
       <Button onClick={() => setShowDetails(!showDetails)} endIcon={showDetails ? <ExpandLessIcon /> : <ExpandMoreIcon />} sx={{ mb: 1, color: "text.secondary" }}>
-        {showDetails ? "Hide" : "Add"} Notes
+        {showDetails ? "Hide note" : "Add a note"}
       </Button>
 
       <Collapse in={showDetails}>
@@ -303,7 +303,9 @@ const QuickHarvestEntry = ({ onSuccess, locations = [], variant = "panel" }) => 
         disabled={submitting || eggCount === 0}
         sx={{ py: 1.5, fontSize: "1.1rem", fontWeight: 600 }}
       >
-        {submitting ? "Saving..." : `Log ${ eggCount } Egg${ eggCount !== 1 ? "s" : "" }`}
+        {/* "Log 0 Eggs" read like an instruction to log nothing; the
+            disabled button now says what to do next. */}
+        {submitting ? "Saving…" : eggCount === 0 ? "Pick a count" : `Log ${ eggCount } egg${ eggCount !== 1 ? "s" : "" }`}
       </Button>
 
       {eggCount > 0 && days > 1 && (

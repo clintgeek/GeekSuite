@@ -157,6 +157,24 @@ const PairingsPage = () => {
     </>
   );
 
+  /** The phone card's line: the birds in it, the season, and a chip only
+   *  when the pairing is no longer active. */
+  const cardSummary = (p) => {
+    const roosters = p.roosterIds?.length || 0;
+    const hens = p.henIds?.length || 0;
+    const parts = [
+      `${roosters} rooster${roosters !== 1 ? "s" : ""}`,
+      `${hens} hen${hens !== 1 ? "s" : ""}`,
+      p.season && p.seasonYear ? `${p.season} ${p.seasonYear}` : null,
+    ].filter(Boolean);
+    return (
+      <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 1, rowGap: 0.5 }}>
+        <Box component="span" sx={{ color: "text.primary" }}>{parts.join(" · ")}</Box>
+        {!p.active && <Chip label="Inactive" size="small" />}
+      </Box>
+    );
+  };
+
   const rowActions = (pairing) => [
     { id: "edit", label: "Edit pairing", icon: <EditIcon />, onClick: () => handleEdit(pairing) },
     { id: "delete", label: "Delete pairing", icon: <DeleteIcon />, color: "error", onClick: () => handleDelete(pairing.id) }
@@ -174,6 +192,7 @@ const PairingsPage = () => {
         filters={filterFields}
         filterCount={Object.values(filters).filter(Boolean).length}
         columns={columns}
+        cardSummary={cardSummary}
         rows={paginated}
         rowActions={rowActions}
         rowLabel={(p) => p.name}

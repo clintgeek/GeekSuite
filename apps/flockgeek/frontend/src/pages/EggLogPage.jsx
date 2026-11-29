@@ -159,6 +159,24 @@ const EggLogPage = () => {
     }
   ];
 
+  /** The phone card's one line: "9 eggs · North Coop", plus the days and
+   *  rate only when the harvest covers more than one day, and the note only
+   *  when there is one. */
+  const cardSummary = (r) => {
+    const days = r.daysObserved || 1;
+    const parts = [
+      `${r.eggsCount} egg${r.eggsCount !== 1 ? "s" : ""}`,
+      r.locationId ? getLocationName(r.locationId) : null,
+      days > 1 ? `${days} days, ${(r.eggsCount / days).toFixed(1)}/day` : null,
+    ].filter(Boolean);
+    return (
+      <>
+        <Box component="span" sx={{ color: "text.primary" }}>{parts.join(" · ")}</Box>
+        {r.notes && <Box sx={{ mt: 0.25, overflowWrap: "anywhere" }}>{r.notes}</Box>}
+      </>
+    );
+  };
+
   /** Framed by `ResponsiveTable`: a Paper at `md`+, a sheet below it. */
   const filterFields = (
     <>
@@ -202,10 +220,12 @@ const EggLogPage = () => {
       <QuickHarvestSheet locations={locations} />
 
       <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 2, flexWrap: "wrap", mb: 3 }}>
-        <Typography variant="h6" sx={{ color: "text.secondary" }}>Harvest History</Typography>
-        <Button variant="outlined" startIcon={<AddIcon />} sx={{ minHeight: 44 }}
+        <Typography variant="h6" sx={{ color: "text.secondary" }}>Harvest history</Typography>
+        {/* The one way to log a day other than today. It was "Add Detailed
+            Entry", which read as a second, fussier way to do the same job. */}
+        <Button variant="text" startIcon={<AddIcon />} sx={{ minHeight: 44 }}
           onClick={() => { setAddFormData({ date: localDateString(new Date()), eggsCount: "", daysObserved: 1, locationId: locations.length === 1 ? locations[0].id : "", notes: "" }); setAddDialogOpen(true); }}>
-          Add Detailed Entry
+          Log an earlier day
         </Button>
       </Box>
 
@@ -213,6 +233,7 @@ const EggLogPage = () => {
         filters={filterFields}
         filterCount={Object.values(filters).filter(Boolean).length}
         columns={columns}
+        cardSummary={cardSummary}
         rows={paginated}
         rowActions={rowActions}
         rowLabel={(r) => `harvest on ${asDate(r.date)}`}
@@ -264,7 +285,7 @@ const EggLogPage = () => {
       <LedgerDialog
         open={addDialogOpen}
         onClose={() => setAddDialogOpen(false)}
-        title="Add harvest"
+        title="Log an earlier day"
         secondaryAction={<Button onClick={() => setAddDialogOpen(false)}>Cancel</Button>}
         primaryAction={<Button type="submit" form="egg-add-form" variant="contained">Add</Button>}
       >

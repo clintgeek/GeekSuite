@@ -55,6 +55,16 @@ describe('QuickHarvestEntry', () => {
     // concurrent load this box sometimes carries; give this one room.
   }, 10000);
 
+  // Overnight pass 2026-11-29: the disabled button read "Log 0 Eggs".
+  it('says "Pick a count" until there is a count, then "Log n eggs"', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<QuickHarvestEntry locations={[]} />);
+    expect(screen.getByRole('button', { name: 'Pick a count' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /log 0/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add one egg' }));
+    expect(await screen.findByRole('button', { name: 'Log 1 egg' })).toBeEnabled();
+  }, 10000);
+
   // Review 2026-11-20: the days panel unmounts when closed, so its toggle
   // must not point aria-controls at an id that is not in the document.
   it('points aria-controls at the days panel only while the panel exists', async () => {
@@ -95,13 +105,13 @@ describe('QuickHarvestEntry', () => {
   // a11y: the Location/Pen `Select` had a visible `InputLabel` but no
   // `labelId`/`id` pairing, so the rendered `role="combobox"` div had no
   // accessible name at all (axe: `aria-input-field-name`).
-  it('names the Location / Pen select for assistive tech', () => {
+  it('names the Pen select for assistive tech', () => {
     const locations = [
       { id: 'loc-1', name: 'North Coop' },
       { id: 'loc-2', name: 'South Run' },
     ];
     renderWithProviders(<QuickHarvestEntry locations={locations} />);
-    expect(screen.getByRole('combobox', { name: 'Location / Pen' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Pen' })).toBeInTheDocument();
   });
 
   it('sets the count from a quick-add chip', async () => {
