@@ -113,6 +113,14 @@ are wrapped in `@media (hover: hover)`. Spacing is the suite's 4px unit.
 **Not changed:** the shared app switcher still labels baseGeek "Mission
 Control" (`packages/ui`, shared); the Home nav title is now "Signal Box".
 
+**Nav words (2026-11-29):** the admin rows read **AI**, **Databases**,
+**Users** (in that order, each with a one-line description), and the top bar
+uses the same words. Routes are unchanged (`/aigeek`, `/datageek`,
+`/usergeek`) and the code/docs still call the pages AIGeekPage, DataGeekPage,
+UserGeekPage. On the AI page each app card shows its routing as one summary
+line with the controls behind "Change routing"; your own row on Users has no
+delete button. Details: `DOCS/OVERNIGHT_2026-11-29.md`.
+
 ---
 
 ## basegeek validates its own sessions in-process (2026-09-05)
