@@ -5,8 +5,12 @@
  * so every surface that turns a line into a task sends the same thing. The
  * rules, as TodoGeek's add box has them:
  *
- * - **No date → today, date-only.** A date without a time is date-only
- *   (`yyyy-MM-dd`); a typed time is sent as the instant.
+ * - **No date → today, date-only**, unless the caller passes
+ *   `{ undated: true }` (TodoGeek's add box, 2026-11-29): then a task typed
+ *   without a date has NO date, so it never goes late. A note (`-`) or an
+ *   event (`@`) still belongs to the day it was written, and a repeat still
+ *   starts today. A date without a time is date-only (`yyyy-MM-dd`); a typed
+ *   time is sent as the instant.
  * - **Repeating entries** anchor their RRULE on the typed instant when a
  *   time was typed; without one they are date-only too, anchored on the
  *   day's UTC midnight (2026-11-28; they used to carry a phantom 09:00).
@@ -50,11 +54,11 @@ export function localTimeZone() {
 
 /**
  * @param {object} parsed  a `parseTaskInput` result
- * @param {{ today?: Date }} [options]
+ * @param {{ today?: Date, explicit?: boolean, timeZone?: string|null, undated?: boolean }} [options]
  * @returns {{ input: object|null, noteGeekNote: string|null }}
  *   `input` is null when there is nothing to add (no words left).
  */
-export function toCreateInput(parsed, { today = new Date(), explicit = false, timeZone = localTimeZone() } = {}) {
+export function toCreateInput(parsed, { today = new Date(), explicit = false, timeZone = localTimeZone(), undated = false } = {}) {
   if (!parsed?.content) return { input: null, noteGeekNote: null };
 
   const tags = [...(parsed.tags || [])];
@@ -92,6 +96,10 @@ export function toCreateInput(parsed, { today = new Date(), explicit = false, ti
   } else if (parsed.dueDate) {
     hasDueTime = Boolean(parsed.hasTime);
     dueDate = hasDueTime ? avoidUtcMidnight(parsed.dueDate) : localDateString(parsed.dueDate);
+  } else if (undated && parsed.signifier !== '-' && parsed.signifier !== '@') {
+    // No date typed, and the caller wants that to mean no date (see the top).
+    dueDate = null;
+    hasDueTime = false;
   } else {
     dueDate = localDateString(today);
     hasDueTime = false;
@@ -107,7 +115,7 @@ export function toCreateInput(parsed, { today = new Date(), explicit = false, ti
   // does not declare `$hasDueTime` keeps exactly the input it had (the
   // nudge off UTC midnight above already makes the legacy rule right).
   // TodoGeek's TaskContext adds the flag itself from the value's shape.
-  if (explicit) input.hasDueTime = hasDueTime;
+  if (explicit && dueDate !== null) input.hasDueTime = hasDueTime;
   if (parsed.priority) input.priority = parsed.priority;
   if (tags.length) input.tags = tags;
   if (noteParts.length) input.note = noteParts.join('\n');

@@ -114,3 +114,27 @@ test('avoidUtcMidnight leaves every other instant alone', () => {
   const t = new Date('2026-11-17T15:30:00Z');
   assert.equal(avoidUtcMidnight(t).toISOString(), t.toISOString());
 });
+
+test('no date typed: today by default; no date at all for a caller that asks (undated, 2026-11-29)', () => {
+  const day = '2026-11-16';
+  assert.equal(day, `${NOW.getFullYear()}-${String(NOW.getMonth() + 1).padStart(2, '0')}-${String(NOW.getDate()).padStart(2, '0')}`, 'fixture: NOW is the 16th');
+  const make = (line, options) => toCreateInput(parseTaskInput(line, { now: NOW }), { today: NOW, ...options }).input;
+
+  // The default every other caller relies on (StartGeek, GeekDay, NoteGeek).
+  assert.equal(make('buy stamps').dueDate, day);
+  assert.equal(make('buy stamps', { explicit: true }).hasDueTime, false);
+
+  // TodoGeek's add box: no date means no date, and no flag about a time.
+  const undated = make('buy stamps #home', { undated: true, explicit: true });
+  assert.equal(undated.dueDate, null);
+  assert.equal('hasDueTime' in undated, false);
+  assert.deepEqual(undated.tags, ['home']);
+
+  // A typed date is kept; a note, an event and a repeat still belong to today.
+  assert.equal(make('buy stamps /tomorrow', { undated: true }).dueDate, '2026-11-17');
+  assert.equal(make('- gate code is 4471', { undated: true }).dueDate, day);
+  assert.equal(make('@ dinner with the Hollands', { undated: true }).dueDate, day);
+  const repeat = make('water plants (daily)', { undated: true });
+  assert.equal(repeat.dueDate, day);
+  assert.match(repeat.recurrenceRule, /DTSTART:20261116T000000Z/);
+});
