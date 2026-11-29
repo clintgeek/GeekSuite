@@ -70,9 +70,19 @@ export function tagList(game) {
 /**
  * A genre or tag as a link: tapping it opens the library with that value
  * ADDED to the filter the sheet was opened from (the detail URL carries it).
- * The painted pill is 28px; the link around it is the 44px target on a
- * phone (36px at md+, where a pointer is precise and the rows sit tighter).
+ * The painted pill is 28px; the link around it is the 44px target at every
+ * width. It used to drop to 36px at md+, which a landscape tablet (a touch
+ * screen at md) failed: 94 harness tap-target findings, 2026-11-28.
  */
+export const FILTER_CHIP_TARGET_SX = {
+  minHeight: 44,
+  // A short tag ("Idle", "2D") must still be a full target, not just a tall one.
+  minWidth: 44,
+  borderRadius: '999px',
+  '&.Mui-focusVisible > span': { outline: 2, outlineStyle: 'solid', outlineColor: 'primary.main', outlineOffset: 1 },
+  '&:hover > span': { borderColor: 'primary.main', color: 'text.primary' },
+};
+
 function FilterChip({ filterKey, value, auto = false }) {
   const location = useLocation();
   const to = libraryPath(librarySearchWith(location.search, filterKey, value));
@@ -83,14 +93,7 @@ function FilterChip({ filterKey, value, auto = false }) {
       to={to}
       aria-label={`Show games with the ${noun} ${value}${auto ? ' (added automatically)' : ''}`}
       data-auto-tag={auto ? 'true' : undefined}
-      sx={{
-        minHeight: { xs: 44, md: 36 },
-        // A short tag ("Idle", "2D") must still be a full target, not just a tall one.
-        minWidth: { xs: 44, md: 36 },
-        borderRadius: '999px',
-        '&.Mui-focusVisible > span': { outline: 2, outlineStyle: 'solid', outlineColor: 'primary.main', outlineOffset: 1 },
-        '&:hover > span': { borderColor: 'primary.main', color: 'text.primary' },
-      }}
+      sx={FILTER_CHIP_TARGET_SX}
     >
       <Box
         component="span"
@@ -125,7 +128,7 @@ function FilterChip({ filterKey, value, auto = false }) {
 
 function ChipList({ filterKey, items }) {
   return (
-    <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexWrap: 'wrap', columnGap: 0.75, my: { xs: -1, md: -0.5 } }}>
+    <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexWrap: 'wrap', columnGap: 0.75, my: -1 }}>
       {items.map((it) => (
         <Box component="li" key={it.value}>
           <FilterChip filterKey={filterKey} value={it.value} auto={it.auto} />

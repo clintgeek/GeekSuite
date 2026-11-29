@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen } from '@testing-library/react';
-import DetailsSection from '../../views/detail/DetailsSection';
+import DetailsSection, { FILTER_CHIP_TARGET_SX } from '../../views/detail/DetailsSection';
 import { makeDetailGame } from '../fixtures';
 import { renderWithProviders } from '../testUtils';
 
@@ -87,5 +87,15 @@ describe('DetailsSection — genre and tag links', () => {
     expect(screen.getAllByRole('link', { name: /tag Cozy/ })).toHaveLength(1);
     const auto = screen.getByRole('link', { name: 'Show games with the tag Roguelike (added automatically)' });
     expect(auto).toHaveAttribute('data-auto-tag', 'true');
+  });
+});
+
+describe('DetailsSection — genre and tag chips are full touch targets', () => {
+  // A landscape tablet is a touch screen at md: the target may not shrink
+  // there (harness tap-target findings, 2026-11-28). jsdom ignores media
+  // queries, so the sx itself is what is asserted: one value, no breakpoints.
+  it('is 44px in both axes at every width', () => {
+    expect(FILTER_CHIP_TARGET_SX.minHeight).toBe(44);
+    expect(FILTER_CHIP_TARGET_SX.minWidth).toBe(44);
   });
 });
