@@ -5,6 +5,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { lightTheme } from '../testUtils';
 import api from '../../api';
 import StoryPlay from '../../pages/StoryPlay';
+import usePlayTitleStore from '../../store/playTitleStore';
 import { GeekToastProvider, SlashFocusProvider } from '@geeksuite/ui';
 
 // The named exports matter: StoryPlay imports `LONG_REQUEST_TIMEOUT_MS` and
@@ -464,5 +465,29 @@ describe('StoryPlay export feedback', () => {
     expect(await screen.findByText(/binding the epub — this can take a minute/i)).toBeInTheDocument();
     finish({ data: new Blob(['epub']) });
     expect(await screen.findByText(/the epub is ready — downloading/i)).toBeInTheDocument();
+  });
+});
+
+// Overnight 2026-11-29: on a phone the tale's name moves up into the top bar
+// and the page spends one row on chrome — back, the scene strip, the tools.
+describe('StoryPlay phone header', () => {
+  it('hands the title to the top bar, keeps it as the page heading, and folds the header into one row', async () => {
+    const { unmount } = renderStoryPlay();
+    await screen.findByPlaceholderText('What do you do?');
+    expect(usePlayTitleStore.getState().title).toBe('The Fog-Bound Crossroads');
+    // Still the h1 for a screen reader.
+    expect(screen.getByRole('heading', { level: 1, name: 'The Fog-Bound Crossroads' })).toBeInTheDocument();
+    // The way back, the scene and the tools share one row.
+    const back = screen.getByRole('link', { name: 'All tales' });
+    const scene = screen.getByRole('button', { name: /scene and character/i });
+    const journal = screen.getByRole('button', { name: /^journal$/i });
+    const row = scene.parentElement;
+    expect(row.contains(back)).toBe(true);
+    expect(row.contains(journal)).toBe(true);
+    // No genre / turn line competing on a phone.
+    expect(screen.queryByText(/turn 1/i)).not.toBeInTheDocument();
+    // Leaving the tale clears it, so the bar never shows a stale name.
+    unmount();
+    expect(usePlayTitleStore.getState().title).toBeNull();
   });
 });

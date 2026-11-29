@@ -9,13 +9,14 @@
  * Theme mode is read straight from `@geeksuite/user` here; it used to be
  * threaded down from App.jsx as `isDarkMode` / `onThemeToggle` props.
  */
-import { alpha, useTheme } from '@mui/material';
+import { alpha, useMediaQuery, useTheme } from '@mui/material';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { GeekTopBar } from '@geeksuite/ui';
 import { useAuth } from '@geeksuite/auth';
 import { useThemeMode } from '@geeksuite/user';
 import { displayNameFrom, initialsFrom, secondaryFrom } from '../utils/userDisplay';
 import { pageTitle } from './navConfig';
+import usePlayTitleStore from '../store/playTitleStore';
 import { fonts } from '../theme/theme';
 
 function TopBar() {
@@ -25,6 +26,13 @@ function TopBar() {
   const { user, isAuthenticated, logout } = useAuth();
   const { theme: mode, toggleTheme } = useThemeMode();
   const c = theme.palette.candle;
+  // On a phone the open tale's own name is the title (the play page drops
+  // its duplicate header row there); at `md`+ the page prints it large, so
+  // the bar keeps the route title.
+  const phone = useMediaQuery(theme.breakpoints.down('md'));
+  const taleTitle = usePlayTitleStore((s) => s.title);
+  const onPlay = location.pathname.startsWith('/play/');
+  const title = phone && onPlay && taleTitle ? taleTitle : pageTitle(location.pathname);
 
   const handleSignOut = () => {
     logout();
@@ -34,7 +42,7 @@ function TopBar() {
   return (
     <GeekTopBar
       elevation={0}
-      title={pageTitle(location.pathname)}
+      title={title}
       themeMode={mode}
       onThemeToggle={toggleTheme}
       currentApp="storygeek"

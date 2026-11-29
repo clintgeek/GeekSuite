@@ -16,6 +16,7 @@ import { GeekErrorState, GeekSheet, useRefetchOnResume, useToast } from '@geeksu
 import CodexDialog from '../components/primitives/CodexDialog';
 import Narration from '../components/Narration';
 import useAISettingsStore from '../store/aiSettingsStore';
+import usePlayTitleStore from '../store/playTitleStore';
 import api, { LONG_REQUEST_TIMEOUT_MS, messageFromBlobError } from '../api';
 import ScenePanel from '../components/panels/ScenePanel';
 import CharacterPanel from '../components/panels/CharacterPanel';
@@ -162,6 +163,12 @@ function StoryPlay() {
   const refocusRef = useRef(false);
   const lastEntryRef = useRef(null);
   const prevCountRef = useRef(0);
+
+  // The open tale's name for the top bar (a phone shows it there instead of
+  // a second header row). Cleared when the page goes, so it cannot go stale.
+  const setPlayTitle = usePlayTitleStore((s) => s.setTitle);
+  useEffect(() => { setPlayTitle(story?.title || null); }, [story?.title, setPlayTitle]);
+  useEffect(() => () => setPlayTitle(null), [setPlayTitle]);
 
   // A fresh reply lands at the top of the view, so a long narration is read
   // from its first line instead of from wherever the bottom of it fell. The
@@ -802,56 +809,74 @@ function StoryPlay() {
     </Box>
   );
 
+  const backButton = (
+    <Tooltip title="All tales">
+      <IconButton component={RouterLink} to="/" aria-label="All tales" sx={{ ...toolSx, flexShrink: 0, ml: { xs: -0.75, md: -0.5 } }}>
+        <BackIcon />
+      </IconButton>
+    </Tooltip>
+  );
+  const visuallyHidden = {
+    position: 'absolute', width: '1px', height: '1px', p: 0, m: '-1px', overflow: 'hidden',
+    clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0,
+  };
+
   const centerColumn = (
     <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1, minHeight: 0 }}>
-      {/* Header: the way back, the tale's name, where it stands. */}
+      {/* Header: the way back, the tale's name, where it stands. At `md`+
+          the title is printed large beside the tools. On a phone the top bar
+          already carries the title (playTitleStore), so the page spends ONE
+          row on chrome — back, the scene strip, the tools — and the rest of
+          the screen is the tale (overnight 2026-11-29). */}
       <Box component="header" sx={{ flexShrink: 0, pb: { xs: 0.75, md: 1.25 }, mb: { xs: 0, md: 0.5 } }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.5, md: 1.5 } }}>
-          <Tooltip title="All tales">
-            <IconButton component={RouterLink} to="/" aria-label="All tales" sx={{ ...toolSx, ml: { xs: -0.75, md: -0.5 } }}>
-              <BackIcon />
-            </IconButton>
-          </Tooltip>
-          <Box sx={{ minWidth: 0, flex: '1 1 auto' }}>
-            <Typography variant="h3" component="h1" sx={{
-              fontSize: { xs: '1.2rem', md: '1.6rem' }, lineHeight: 1.15,
-              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-            }}>
-              {story.title}
-            </Typography>
-            <Typography sx={{
-              fontFamily: fonts.ui, fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.12em',
-              textTransform: 'uppercase', color: c.accentLabel, mt: 0.25, whiteSpace: 'pre',
-              overflow: 'hidden', textOverflow: 'ellipsis', fontVariantNumeric: 'lining-nums',
-            }}>
-              {subline}
-            </Typography>
-          </Box>
-          {showLeftRail && tools}
-        </Box>
-
-        {/* Phone: the scene strip. Where you are is the first thing a phone
-            player loses when the rails fold away, so it stays on screen as the
-            button that opens them. */}
-        {!showLeftRail && (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.75 }}>
-            <Button
-              aria-label="Scene and character"
-              onClick={() => setMobilePanel('left')}
-              startIcon={<PlaceIcon sx={{ color: c.accentLabel }} />}
-              sx={{
-                flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'flex-start', px: 1.25,
-                borderRadius: '10px', border: `1px solid ${c.rule}`, bgcolor: alpha(c.paper, 0.7),
-                color: 'text.primary', fontFamily: fonts.ui, fontWeight: 500, textAlign: 'left',
-              }}
-            >
-              <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {scene.locationName || 'An unfolding tale'}
-                {scene.timeOfDay ? <Box component="span" sx={{ color: 'text.secondary' }}>{` · ${scene.timeOfDay}`}</Box> : null}
-              </Box>
-            </Button>
+        {showLeftRail ? (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+            {backButton}
+            <Box sx={{ minWidth: 0, flex: '1 1 auto' }}>
+              <Typography variant="h3" component="h1" sx={{
+                fontSize: '1.6rem', lineHeight: 1.15,
+                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+              }}>
+                {story.title}
+              </Typography>
+              <Typography sx={{
+                fontFamily: fonts.ui, fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.12em',
+                textTransform: 'uppercase', color: c.accentLabel, mt: 0.25, whiteSpace: 'pre',
+                overflow: 'hidden', textOverflow: 'ellipsis', fontVariantNumeric: 'lining-nums',
+              }}>
+                {subline}
+              </Typography>
+            </Box>
             {tools}
           </Box>
+        ) : (
+          <>
+            {/* Still the page's heading for a screen reader. */}
+            <Typography variant="h3" component="h1" sx={visuallyHidden}>{story.title}</Typography>
+            {/* The scene strip. Where you are is the first thing a phone
+                player loses when the rails fold away, so it stays on screen
+                as the button that opens them. */}
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.25 }}>
+              {backButton}
+              <Button
+                aria-label="Scene and character"
+                onClick={() => setMobilePanel('left')}
+                startIcon={<PlaceIcon sx={{ color: c.accentLabel }} />}
+                sx={{
+                  flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'flex-start', px: 1.25,
+                  borderRadius: '10px', border: `1px solid ${c.rule}`, bgcolor: alpha(c.paper, 0.7),
+                  color: 'text.primary', fontFamily: fonts.ui, fontWeight: 500, textAlign: 'left',
+                  '& .MuiButton-startIcon': { mr: 0.75 },
+                }}
+              >
+                <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {scene.locationName || 'An unfolding tale'}
+                  {scene.timeOfDay ? <Box component="span" sx={{ color: 'text.secondary' }}>{` · ${scene.timeOfDay}`}</Box> : null}
+                </Box>
+              </Button>
+              {tools}
+            </Box>
+          </>
         )}
       </Box>
 
