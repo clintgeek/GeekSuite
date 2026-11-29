@@ -252,7 +252,9 @@ export const NOTE_WIDE_TABLE = note('nw', 'Quarterly numbers', 'markdown', ['fin
   WIDE_ROW('Costs'),
   WIDE_ROW('Margin'),
   '',
-  'Source: https://example.com/reports/2026/q3/an-extremely-long-unbroken-path-segment-that-should-wrap-not-overflow',
+  // "The source report" and not "Source": the link must read as a link
+  // inside a sentence (the tap-target rule skips those), whatever width wraps it.
+  'The source report: https://example.com/reports/2026/q3/an-extremely-long-unbroken-path-segment-that-should-wrap-not-overflow',
 ].join('\n'), daysAgo(20));
 
 // Print / Save as PDF (scenes 14a/14v, DOCS/CONTEXT.md §8): a table, a code

@@ -86,3 +86,20 @@ describe('Settings: only what someone would change', () => {
         expect(screen.getByTestId('one-on-one-tag')).toHaveValue('work/1on1');
     });
 });
+
+// The harness (axe `label`, `list`) failed this page on 2026-11-29: the Dark
+// mode switch and the font slider had no name a screen reader could say.
+describe('Settings: every control has a name', () => {
+    beforeEach(() => { prefs = {}; });
+
+    it('names the Dark mode switch and the font size slider', () => {
+        render(<Settings />);
+        expect(screen.getByRole('checkbox', { name: 'Dark mode' })).toBeInTheDocument();
+        expect(screen.getByRole('slider', { name: 'Editor font size' })).toBeInTheDocument();
+    });
+
+    it('does not wrap the lone "More settings" button in a list', () => {
+        render(<Settings />);
+        expect(screen.getByRole('button', { name: 'More settings' }).closest('ul')).toBeNull();
+    });
+});

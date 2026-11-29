@@ -178,6 +178,7 @@ function Settings() {
                             edge="end"
                             checked={isDark}
                             onChange={toggleMode}
+                            inputProps={{ 'aria-label': 'Dark mode' }}
                             sx={{
                                 '& .MuiSwitch-switchBase.Mui-checked': {
                                     color: 'primary.main',
@@ -201,6 +202,7 @@ function Settings() {
                             max={EDITOR_FONT_MAX}
                             step={1}
                             valueLabelDisplay="auto"
+                            aria-label="Editor font size"
                             sx={{ width: 120 }}
                         />
                     }
@@ -243,7 +245,9 @@ function Settings() {
                 (overnight 2026-11-29). */}
             <Box sx={{ mb: 3 }}>
                 <Paper elevation={0} sx={{ borderRadius: 3, overflow: 'hidden' }}>
-                    <List disablePadding>
+                    {/* No <List> round it: a list whose only child is a button
+                        is not a list (axe `list`). */}
+                    <Box>
                         <ListItemButton
                             onClick={() => setShowMore((v) => !v)}
                             aria-expanded={showMore}
@@ -268,7 +272,7 @@ function Settings() {
                                 }}
                             />
                         </ListItemButton>
-                    </List>
+                    </Box>
                 </Paper>
             </Box>
 
