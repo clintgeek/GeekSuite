@@ -72,6 +72,14 @@ describe('Today — body data', () => {
     expect(screen.queryByTestId('today-details')).toBeNull();
   });
 
+  it('on a phone the note sits under "What did you eat?", not inside the card above it (overnight 2026-11-29)', async () => {
+    setup();
+    const banner = await screen.findByTestId('plan-accuracy-banner');
+    const button = screen.getByTestId('what-did-you-eat');
+    expect(screen.getByTestId('home-hero').contains(banner)).toBe(false);
+    expect(Boolean(button.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  });
+
   it('shows no banner without a plan', async () => {
     setup({ ng: null });
     await screen.findByText('Today’s meals');

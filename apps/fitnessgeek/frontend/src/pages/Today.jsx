@@ -340,6 +340,22 @@ const Today = () => {
     </Box>
   );
 
+  const planNote = (
+    <PlanAccuracyBanner
+      nutritionGoal={plan.nutritionGoal}
+      scanBmr={plan.scanBmr}
+      // Never on a day that failed to load: one problem at a time.
+      suppress={Boolean(loadProblem)}
+      sx={{
+        mt: isDesktop ? 4 : 0,
+        borderRadius: '12px',
+        // A calm note, not a warning.
+        bgcolor: 'action.hover',
+        color: 'text.primary',
+      }}
+    />
+  );
+
   const leftCard = (
     <WhatIsLeft
       day={selectedDate}
@@ -362,22 +378,9 @@ const Today = () => {
         </Button>
       )}
       // The calorie-target warning and the scan-BMR offer: a quiet note at
-      // the foot of the card, not a banner above it.
-      note={(
-        <PlanAccuracyBanner
-          nutritionGoal={plan.nutritionGoal}
-          scanBmr={plan.scanBmr}
-          // Never on a day that failed to load: one problem at a time.
-          suppress={Boolean(loadProblem)}
-          sx={{
-            mt: 4,
-            borderRadius: '12px',
-            // A calm note, not a warning.
-            bgcolor: 'action.hover',
-            color: 'text.primary',
-          }}
-        />
-      )}
+      // the foot of the card on a desktop. On a phone it sits under "What did
+      // you eat?" instead, so the page's one job stays on the first screen.
+      note={isDesktop ? planNote : null}
     >
       <DayDetails
         isToday={isToday}
@@ -532,6 +535,7 @@ const Today = () => {
         <Box sx={column}>
           {leftCard}
           {logButton}
+          {planNote}
           {checkInLinks}
           {mealsSection}
           {medsSection}
