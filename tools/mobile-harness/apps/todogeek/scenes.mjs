@@ -307,7 +307,7 @@ export const scenes = [
     wait: 1400,
     async setup(page, h) {
       await startReorder(page, h);
-      const today = page.getByRole('region', { name: 'Today' });
+      const today = page.getByRole('region', { name: 'Today', exact: true });
       const grips = await today.locator('[data-drag-handle]').count();
       const rows = await today.locator('[data-row-id]').count();
       if (!rows || grips !== rows) throw new Error(`Today: ${grips} grips for ${rows} rows`);
@@ -342,10 +342,12 @@ export const scenes = [
     wait: 1400,
     viewports: ['desktop'],
     async setup(page) {
-      const today = page.getByRole('region', { name: 'Today' });
+      const today = page.getByRole('region', { name: 'Today', exact: true });
       const before = await today.locator('[data-row-id]').evaluateAll((els) => els.map((el) => el.dataset.rowId));
       const saved = page.waitForRequest((r) => /SaveDailyTaskOrder/.test(r.postData() || ''), { timeout: 3000 });
-      await page.keyboard.press('j');
+      // The late rows come first in the key order and do not move: step past them.
+      const late = await page.locator('[data-late] [data-row-id]').count();
+      for (let i = 0; i <= late; i += 1) await page.keyboard.press('j');
       await page.keyboard.press('Alt+ArrowDown');
       await saved;
       await page.waitForTimeout(250);
@@ -364,7 +366,7 @@ export const scenes = [
     viewports: ['phone'],
     async setup(page, h) {
       await startReorder(page, h);
-      const grip = page.getByRole('region', { name: 'Today' }).locator('[data-drag-handle]').first();
+      const grip = page.getByRole('region', { name: 'Today', exact: true }).locator('[data-drag-handle]').first();
       if (!(await grip.count())) throw new Error('no grip to hold');
       await grip.scrollIntoViewIfNeeded();
       const box = await grip.boundingBox();
