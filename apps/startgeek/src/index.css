@@ -344,6 +344,15 @@
   .mod-tasks { max-height: 380px; }
 }
 
+/* Phone: the hero gives up a little air so the Tasks panel starts higher on
+   the first screen (2026-11-29). At 390x660 the clock and weather took half
+   the screen and the first task sat under the dock. Overrides the hero's
+   pt-10 utility (this file's plain rules come after Tailwind's utilities). */
+@media (max-width: 639px) {
+  .hero { padding-top: 20px; gap: 16px; }
+  .row { margin-top: 16px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
