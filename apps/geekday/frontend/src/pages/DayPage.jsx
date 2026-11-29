@@ -225,9 +225,11 @@ export default function DayPage({ onSignOut }) {
           gap: { xs: 1, sm: 1.5 },
           px: { xs: 1, sm: 2 },
           pb: 'max(12px, env(safe-area-inset-bottom))',
-          // Side by side from a portrait tablet up (the designed size); stacked below that so a phone is not broken.
+          // Side by side from a portrait tablet up (the designed size); stacked below that. On a phone the day's
+          // tasks are what is looked at (the pen page is the tablet's), so the list gets the larger share
+          // (2026-11-29; it was 42%, which showed two tasks).
           gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'minmax(248px, 34%) minmax(0, 1fr)', lg: '360px minmax(0, 1fr)' },
-          gridTemplateRows: { xs: 'minmax(0, 42%) minmax(0, 1fr)', sm: 'minmax(0, 1fr)' },
+          gridTemplateRows: { xs: 'minmax(0, 60%) minmax(0, 1fr)', sm: 'minmax(0, 1fr)' },
         }}
       >
         <Agenda dayKey={dayKey} today={today} tasks={tasks} onToggle={handleToggle} onMove={handleMove} onAdd={handleAdd} now={now} />
