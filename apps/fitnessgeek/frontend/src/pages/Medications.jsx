@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Box, Typography, TextField, Button, ButtonBase, Chip, Stack, IconButton, ToggleButton, ToggleButtonGroup, FormControl, InputLabel, Select, MenuItem, Alert, Collapse } from '@mui/material';
+import { Box, Typography, TextField, Button, ButtonBase, Chip, Stack, ToggleButton, ToggleButtonGroup, FormControl, InputLabel, Select, MenuItem, Alert, Collapse } from '@mui/material';
 import { useToast, useGeekDialogFullScreen } from '@geeksuite/ui';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import EditIcon from '@mui/icons-material/EditOutlined';
+import ChevronIcon from '@mui/icons-material/ChevronRight';
 import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import MedicationIcon from '@mui/icons-material/Medication';
 import AddIcon from '@mui/icons-material/Add';
@@ -196,26 +196,17 @@ export default function Medications() {
     return lines.join('\n');
   };
 
+  // "Copy text" says whether it worked: it used to do nothing visible either
+  // way, so a failed copy (no clipboard permission) looked like success.
   const handleCopyExport = async () => {
     const text = buildExportText();
     try {
+      if (!navigator.clipboard?.writeText) throw new Error('No clipboard');
       await navigator.clipboard.writeText(text);
+      notify('Copied. Paste it into a message or a note.', { tone: 'success' });
     } catch (_) {
-      // no-op
+      notify('Couldn’t copy. Try Download PDF instead.', { tone: 'error' });
     }
-  };
-
-  const handleDownloadExport = () => {
-    const text = buildExportText();
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `medications_${localDateString()}.txt`;
-    document.body.appendChild(a);
-    a.click();
-    URL.revokeObjectURL(url);
-    a.remove();
   };
 
   const handleDownloadPdf = async () => {
@@ -573,10 +564,8 @@ export default function Medications() {
 
   return (
     <Page>
-      <Typography sx={{ color: 'text.secondary', fontSize: '1.0625rem' }}>
-        Tick off today&rsquo;s doses, keep your list of medications, and export it for your doctor.
-      </Typography>
-
+      {/* No intro sentence: the title, the ticks and "Add a medication" say
+          what the page is for, and the first ticks are higher on a phone. */}
       {doses.total > 0 && (
         // The page's main panel: today's doses as big tick rows, in the
         // same card and title size as every other card.
@@ -664,9 +653,30 @@ export default function Medications() {
                   .map((m, index) => {
                     const typeInfo = getMedTypeColor(m.med_type);
 
+                    // The whole row is one button that opens the dialog, like a
+                    // food row and a weight row; Remove is inside the dialog,
+                    // not a bin icon a thumb's width from Edit (overnight
+                    // 2026-11-29).
                     return (
-                      <ListRow component="li" key={m.id ?? m._id} first={index === 0} sx={{ alignItems: 'flex-start', py: 1 }}>
-                        <Box sx={{ flex: 1, minWidth: 0, pt: 0.5 }}>
+                      <ListRow component="li" key={m.id ?? m._id} first={index === 0} sx={{ py: 0 }}>
+                        <ButtonBase
+                          onClick={() => startEdit(m)}
+                          aria-label={`Edit ${m.display_name}`}
+                          data-testid="med-row"
+                          sx={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 2,
+                            width: '100%',
+                            minHeight: 56,
+                            py: 2,
+                            textAlign: 'left',
+                            borderRadius: '8px',
+                            '&:focus-visible': { outline: (t) => `3px solid ${t.palette.primary.main}`, outlineOffset: 2 },
+                            '@media (hover: hover)': { '&:hover': { bgcolor: (t) => t.palette.action.hover } },
+                          }}
+                        >
+                        <Box sx={{ flex: 1, minWidth: 0 }}>
                           <Typography sx={{ fontWeight: 700, fontSize: '1rem' }}>
                             {m.display_name}
                           </Typography>
@@ -689,16 +699,8 @@ export default function Medications() {
                           </Typography>
                         </Box>
 
-                        <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0 }}>
-                          {/* One quiet icon set (visual review B7): text.secondary at rest;
-                              remove turns red only under a finger or the pointer. */}
-                          <IconButton aria-label={`Edit ${m.display_name}`} onClick={() => startEdit(m)} sx={{ width: 44, height: 44, color: 'text.secondary' }}>
-                            <EditIcon fontSize="small" />
-                          </IconButton>
-                          <IconButton aria-label={`Remove ${m.display_name}`} onClick={() => removeMed(m)} disabled={Boolean(busy)} sx={{ width: 44, height: 44, color: 'text.secondary', '&:hover, &:active': { color: 'error.main' } }}>
-                            <DeleteIcon fontSize="small" />
-                          </IconButton>
-                        </Stack>
+                        <ChevronIcon aria-hidden sx={{ color: 'text.secondary', flexShrink: 0 }} />
+                        </ButtonBase>
                       </ListRow>
                     );
                   })}
@@ -715,9 +717,10 @@ export default function Medications() {
       {myMeds.length > 0 && (
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', '& .MuiButton-root': { minHeight: 44, minWidth: 44 } }}>
         <Typography sx={{ width: '100%', fontSize: '0.9375rem', color: 'text.secondary' }}>For your doctor</Typography>
-        <Button size="small" variant="outlined" onClick={handleCopyExport}>Copy text</Button>
-        <Button size="small" variant="outlined" onClick={handleDownloadExport}>Download .txt</Button>
+        {/* Two ways, not three: a PDF to print or send, and the same list as
+            text to paste into a message. (A .txt download was the text again.) */}
         <Button size="small" variant="outlined" onClick={handleDownloadPdf}>Download PDF</Button>
+        <Button size="small" variant="outlined" onClick={handleCopyExport}>Copy text</Button>
       </Box>
       )}
 
@@ -916,6 +919,23 @@ export default function Medications() {
           </Box>
 
           {formError && <Alert severity="error">{formError}</Alert>}
+
+          {/* Remove lives here, last, as a quiet text button: the list rows
+              are one button each. The toast that follows has Undo. */}
+          {editingMed && (
+            <Box sx={{ borderTop: (t) => `1px solid ${t.palette.divider}`, pt: 2 }}>
+              <Button
+                startIcon={<DeleteIcon aria-hidden />}
+                aria-label={`Remove ${editingMed.display_name}`}
+                data-testid="med-remove"
+                disabled={Boolean(busy)}
+                onClick={() => { const med = editingMed; cancelEdit(); removeMed(med); }}
+                sx={{ minHeight: 44, px: 1, ml: -1, fontWeight: 600, textTransform: 'none', color: 'error.main' }}
+              >
+                Remove this medication
+              </Button>
+            </Box>
+          )}
         </Stack>
       </PremiumDialog>
     </Page>

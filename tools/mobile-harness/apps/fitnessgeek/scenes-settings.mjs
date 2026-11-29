@@ -309,9 +309,25 @@ const medications = [
       const add = page.getByRole('button', { name: /^add a medication$/i });
       if ((await add.count()) !== 1) throw new Error(`${await add.count()} "Add a medication" buttons; there is one`);
       await must(page.getByRole('heading', { name: 'Your medications, by time of day' }), 'the list');
-      for (const name of ['Copy text', 'Download .txt', 'Download PDF']) await must(page.getByRole('button', { name, exact: true }), `export: ${name}`);
-      await must(page.getByRole('button', { name: 'Edit Lisinopril' }), 'Edit on a row');
+      for (const name of ['Download PDF', 'Copy text']) await must(page.getByRole('button', { name, exact: true }), `export: ${name}`);
+      await absent(page.getByRole('button', { name: 'Download .txt' }), 'a third export (.txt)');
+      // A row is one button (overnight 2026-11-29); no bin on the list.
+      await must(page.getByRole('button', { name: 'Edit Lisinopril' }), 'the Lisinopril row');
+      await absent(page.getByRole('button', { name: 'Remove Lisinopril' }), 'a bin on the list row');
       await noInlineForms(page);
+    },
+  }),
+  // Tapping a row opens the dialog; Remove is its last line, a quiet red text
+  // button (overnight 2026-11-29). Scrolled to the foot so it is in the shot.
+  stubbed('64d-meds-edit-remove', {
+    ops: medsOps([M1, M2]), rest: MEDS_REST(), path: '/medications', dialog: true,
+    async fn(page, h) {
+      await (await must(page.getByRole('button', { name: 'Edit Lisinopril' }), 'the Lisinopril row')).click();
+      await h.settle(800);
+      const dialog = await must(page.getByRole('dialog'), 'the edit dialog');
+      const remove = await must(dialog.getByRole('button', { name: 'Remove Lisinopril' }), 'Remove in the dialog');
+      await remove.first().scrollIntoViewIfNeeded();
+      await h.settle(300);
     },
   }),
   // The add dialog, typing "lisin": the RxNorm suggestions appear under the name after the 300ms pause.

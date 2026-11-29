@@ -248,7 +248,7 @@ describe('L16 — export under the list', () => {
     medsService.list.mockResolvedValue([MED]);
     render();
     const edit = await screen.findByRole('button', { name: 'Edit Lisinopril' });
-    for (const name of ['Copy text', 'Download .txt', 'Download PDF']) {
+    for (const name of ['Download PDF', 'Copy text']) {
       const btn = screen.getByRole('button', { name });
       expect(edit.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }

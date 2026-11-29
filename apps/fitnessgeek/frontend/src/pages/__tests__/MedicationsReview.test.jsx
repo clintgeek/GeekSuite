@@ -78,8 +78,9 @@ describe('B14 — a med with no time of day', () => {
   it('shows in a "Once a day" group, where it can be edited and removed', async () => {
     medsService.list.mockResolvedValue([{ ...MED, id: 'd1', display_name: 'Vitamin D', med_type: 'supplement', times_of_day: [] }]);
     render();
-    expect(await screen.findByRole('button', { name: 'Edit Vitamin D' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Remove Vitamin D' })).toBeInTheDocument();
+    // The row is one button; Remove is inside the dialog it opens.
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Vitamin D' }));
+    expect(await screen.findByRole('button', { name: 'Remove Vitamin D' })).toBeInTheDocument();
     expect(screen.getByText('Once a day')).toBeInTheDocument();
   });
 });
@@ -168,7 +169,8 @@ describe('B15 — saves are guarded and say when they fail', () => {
     render();
     await screen.findByRole('checkbox', { name: 'Lisinopril, morning' });
     medsService.list.mockResolvedValue([]);
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Lisinopril' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Lisinopril' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Lisinopril' }));
     await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Lisinopril, morning' })).toBeNull());
   });
 });
@@ -179,8 +181,11 @@ describe('B18 — remove has Undo', () => {
     medsService.remove.mockResolvedValue(true);
     medsService.save.mockResolvedValue({ ...MED, id: 'm2' });
     render();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Lisinopril' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Remove Lisinopril' }));
+    // The dialog closes; the toast carries Undo.
     expect(await screen.findByText('Removed Lisinopril')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(medsService.save).toHaveBeenCalled());
     const input = medsService.save.mock.calls[0][0];
@@ -193,10 +198,11 @@ describe('B18 — remove has Undo', () => {
     medsService.list.mockResolvedValue([MED]);
     medsService.remove.mockRejectedValue(new Error('Medication was not removed'));
     render();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Lisinopril' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Remove Lisinopril' }));
     expect(await screen.findByText('Couldn’t remove that. Try again.')).toBeInTheDocument();
     expect(screen.queryByText('Removed Lisinopril')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Remove Lisinopril' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Edit Lisinopril' })).toBeInTheDocument();
   });
 });
 
@@ -215,5 +221,39 @@ describe('B3 — a resumed PWA ticks today', () => {
     const box = await screen.findByRole('checkbox', { name: 'Lisinopril, morning' });
     await act(async () => { fireEvent.click(box); });
     expect(medsService.log).toHaveBeenCalledWith('m1', { date: '2026-10-16', time_of_day: 'morning', taken: true });
+  });
+});
+
+describe('overnight 2026-11-29 — one button per row, and an honest copy', () => {
+  it('a row is one button; there is no bin on the list, only inside the dialog', async () => {
+    medsService.list.mockResolvedValue([MED]);
+    render();
+    const row = await screen.findByRole('button', { name: 'Edit Lisinopril' });
+    expect(screen.queryByRole('button', { name: 'Remove Lisinopril' })).toBeNull();
+    fireEvent.click(row);
+    expect((await screen.findAllByRole('heading', { name: 'Edit medication' })).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Remove Lisinopril' })).toHaveTextContent('Remove this medication');
+  });
+
+  it('adding a medication offers no Remove', async () => {
+    medsService.list.mockResolvedValue([MED]);
+    render();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a medication' }));
+    await screen.findByRole('textbox', { name: /What.s it called\?/ });
+    expect(screen.queryByTestId('med-remove')).toBeNull();
+  });
+
+  it('"Copy text" says it copied, or that it could not', async () => {
+    medsService.list.mockResolvedValue([MED]);
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('denied'));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render();
+    const copy = await screen.findByRole('button', { name: 'Copy text' });
+    fireEvent.click(copy);
+    expect(await screen.findByText('Copied. Paste it into a message or a note.')).toBeInTheDocument();
+    expect(writeText.mock.calls[0][0]).toMatch(/Lisinopril/);
+    fireEvent.click(copy);
+    expect(await screen.findByText('Couldn’t copy. Try Download PDF instead.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Download .txt' })).toBeNull();
   });
 });

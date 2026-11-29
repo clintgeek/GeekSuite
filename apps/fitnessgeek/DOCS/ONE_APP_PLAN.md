@@ -36,6 +36,9 @@ Everything else is one tap away and never in front.
      as a meal.
   6. **"Did you take your meds?"** (today only, for anyone with medications).
   7. **Your numbers** (weight, blood pressure, steps, streak tiles) and **Notes from the AI**, last.
+     *(2026-11-29: the streak tile says "of opening the app" and hides when unknown; steps hide when
+     there is no count for today; the plan note sits under "What did you eat?" on a phone. See
+     `OVERNIGHT_2026-11-29.md`.)*
 - From `md` up: two columns. Left: what is left, then the meals. Right: the composer inline ("Tell me
   what you ate", Same-as rows, Again chips, barcode), then check-ins, meds, numbers, notes. The header
   button is not needed where the composer is inline.
