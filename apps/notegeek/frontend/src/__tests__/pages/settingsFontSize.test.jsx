@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { EDITOR_FONT_MIN, EDITOR_FONT_MAX, EDITOR_FONT_DEFAULT, editorFontSize } from '../../utils/editorFontSize';
 
 // The font slider used to run 10–24 (default 14) while the editor never drew
@@ -60,5 +60,29 @@ describe('Settings: editor font size', () => {
         prefs = { editorFontSize: 20 };
         render(<Settings />);
         expect(screen.getByText('Editor font size: 20px')).toBeInTheDocument();
+    });
+});
+
+// Overnight 2026-11-29: two rows that did nothing are gone, and the 1:1 tag
+// (a raw tag path set once) is one tap away instead of shown to everyone.
+describe('Settings: only what someone would change', () => {
+    beforeEach(() => { prefs = {}; });
+
+    it('has no "Security" or version rows', () => {
+        render(<Settings />);
+        expect(screen.queryByText('Security')).toBeNull();
+        expect(screen.queryByText(/Managed by GeekSuite/)).toBeNull();
+        expect(screen.queryByText(/NoteGeek v1/)).toBeNull();
+    });
+
+    it('keeps the 1:1 tag behind "More settings", and it still works', () => {
+        prefs = { oneOnOneTag: 'work/1on1' };
+        render(<Settings />);
+        expect(screen.queryByTestId('one-on-one-tag')).toBeNull();
+        const more = screen.getByRole('button', { name: 'More settings' });
+        expect(more).toHaveAttribute('aria-expanded', 'false');
+        fireEvent.click(more);
+        expect(more).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByTestId('one-on-one-tag')).toHaveValue('work/1on1');
     });
 });

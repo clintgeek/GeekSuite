@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
     Box,
     Typography,
     Paper,
     List,
     ListItem,
+    ListItemButton,
     ListItemIcon,
     ListItemText,
     Slider,
@@ -18,9 +19,10 @@ import {
 // '@mui/icons-material' barrel.
 import ThemeIcon from '@mui/icons-material/Brightness4Outlined';
 import LightIcon from '@mui/icons-material/Brightness7Outlined';
-import SecurityIcon from '@mui/icons-material/SecurityOutlined';
 import LogoutIcon from '@mui/icons-material/LogoutOutlined';
-import InfoIcon from '@mui/icons-material/InfoOutlined';
+import ExpandMore from '@mui/icons-material/ExpandMore';
+import TuneIcon from '@mui/icons-material/TuneOutlined';
+import OneOnOneIcon from '@mui/icons-material/ForumOutlined';
 import AccountIcon from '@mui/icons-material/PersonOutlined';
 import FontSizeIcon from '@mui/icons-material/TextFields';
 import SketchIcon from '@mui/icons-material/GestureOutlined';
@@ -106,6 +108,8 @@ function Settings() {
     const editorFontSize = readEditorFontSize(appPrefs?.editorFontSize);
     const theme = useTheme();
     const isDark = mode === 'dark';
+    // Rarely-changed settings, one tap away (overnight 2026-11-29).
+    const [showMore, setShowMore] = useState(false);
 
     const handleFontSizeChange = async (_event, newValue) => {
         await updateAppPreferences({ editorFontSize: newValue });
@@ -232,45 +236,65 @@ function Settings() {
                 />
             </SettingsSection>
 
-            <SettingsSection title="1:1s">
-                <SettingsRow
-                    icon={<SketchIcon sx={{ fontSize: 20, color: 'text.secondary' }} />}
-                    primary="1:1 tag"
-                    secondary="Each person is a tag under this one, and their 1:1s carry it"
-                    action={
-                        <TextField
-                            size="small"
-                            defaultValue={oneOnOneTag}
-                            key={oneOnOneTag}
-                            onBlur={handleOneOnOneTag}
-                            onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
-                            inputProps={{ 'aria-label': '1:1 tag', 'data-testid': 'one-on-one-tag', maxLength: 80, autoCapitalize: 'none', spellCheck: false }}
-                            sx={{ width: 160 }}
+            {/* More: settings set up once and then left alone. The 1:1 tag is
+                a raw tag path that only matters to whoever files 1:1s; it was
+                shown to everyone. "Security · Managed by GeekSuite" and
+                "NoteGeek v1.0" were rows that did nothing and are gone
+                (overnight 2026-11-29). */}
+            <Box sx={{ mb: 3 }}>
+                <Paper elevation={0} sx={{ borderRadius: 3, overflow: 'hidden' }}>
+                    <List disablePadding>
+                        <ListItemButton
+                            onClick={() => setShowMore((v) => !v)}
+                            aria-expanded={showMore}
+                            aria-controls="settings-more"
+                            data-settings-more=""
+                            sx={{ px: 2.5, py: 1.75, minHeight: 44 }}
+                        >
+                            <ListItemIcon sx={{ minWidth: 40 }}>
+                                <TuneIcon sx={{ fontSize: 20, color: 'text.secondary' }} />
+                            </ListItemIcon>
+                            <ListItemText
+                                primary="More settings"
+                                primaryTypographyProps={{ fontWeight: 600, fontSize: '0.875rem' }}
+                            />
+                            <ExpandMore
+                                aria-hidden
+                                sx={{
+                                    color: 'text.secondary',
+                                    transform: showMore ? 'rotate(180deg)' : 'none',
+                                    transition: 'transform 150ms ease',
+                                    '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
+                                }}
+                            />
+                        </ListItemButton>
+                    </List>
+                </Paper>
+            </Box>
+
+            {showMore ? (
+                <Box id="settings-more">
+                    <SettingsSection title="1:1s">
+                        <SettingsRow
+                            icon={<OneOnOneIcon sx={{ fontSize: 20, color: 'text.secondary' }} />}
+                            primary="1:1 tag"
+                            secondary="Each person is a tag under this one, and their 1:1s carry it"
+                            action={
+                                <TextField
+                                    size="small"
+                                    defaultValue={oneOnOneTag}
+                                    key={oneOnOneTag}
+                                    onBlur={handleOneOnOneTag}
+                                    onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
+                                    inputProps={{ 'aria-label': '1:1 tag', 'data-testid': 'one-on-one-tag', maxLength: 80, autoCapitalize: 'none', spellCheck: false }}
+                                    sx={{ width: 160 }}
+                                />
+                            }
+                            divider={false}
                         />
-                    }
-                    divider={false}
-                />
-            </SettingsSection>
-
-            {/* Security */}
-            <SettingsSection title="Security">
-                <SettingsRow
-                    icon={<SecurityIcon sx={{ fontSize: 20, color: 'text.secondary' }} />}
-                    primary="Security"
-                    secondary="Managed by GeekSuite"
-                    divider={false}
-                />
-            </SettingsSection>
-
-            {/* About */}
-            <SettingsSection title="About">
-                <SettingsRow
-                    icon={<InfoIcon sx={{ fontSize: 20, color: 'text.secondary' }} />}
-                    primary="NoteGeek v1.0"
-                    secondary="Part of GeekSuite"
-                    divider={false}
-                />
-            </SettingsSection>
+                    </SettingsSection>
+                </Box>
+            ) : null}
 
             {/* Sign out */}
             <Button
