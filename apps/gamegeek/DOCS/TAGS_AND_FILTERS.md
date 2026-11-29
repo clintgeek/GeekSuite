@@ -140,9 +140,10 @@ extend type Query {
 - **Played buckets** use the caller's `GamePlayer`: never = no hours and no lastPlayed;
   played = hours > 0 or lastPlayed; recent = lastPlayed within 30 days.
   *(2026-11-28: hours are not a signal — `TASTE_MODEL.md` — and the import no longer
-  writes them, so for rows created since, only `lastPlayedAt` moves a game out of
-  "never"; older rows still count their stored hours. The section is left as is for the
-  UI/UX pass to decide.)*
+  writes them. 2026-11-29: the app no longer offers the Played section, its chip or the
+  "Last played" sort: both read hours or Playnite's activity date, and tracking is off.
+  The gateway keeps `played` and the `lastPlayed` sort for old tabs; an old
+  `?played=` link or `sort=lastPlayed` opens the whole library by Title.)*
 - **Sorts** add `timeToBeat` (main, nulls last) and `random` (seeded per session and
   stable while paginating: the client sends `seed`; add `seed: Int` to `games`). Every
   sort gets an order-asserting test, as today.
@@ -157,7 +158,7 @@ spreadsheet.
 - **Desktop (md+):** a **filter panel** column (~280 px, collapsible, remembered)
   between the app sidebar and the grid. Sections, each collapsible, in order:
   - Shelf
-  - Played (Never / Played / Recently)
+  - ~~Played (Never / Played / Recently)~~ removed 2026-11-29 (no activity tracking)
   - Store
   - Platform
   - Genre
@@ -169,7 +170,8 @@ spreadsheet.
   - Favorites
   - Metadata: No match / Needs a choice, for cleanup
 
-  Every option shows its live count. Options that would give zero are dimmed, and
+  Since 2026-11-29 only Shelf, Genre, Tags and Length start open; the rest are one
+  tap each (a remembered open/closed choice still wins). Every option shows its live count. Options that would give zero are dimmed, and
   selected ones never hide.
 - **Above the grid:**
   - result count ("124 games")

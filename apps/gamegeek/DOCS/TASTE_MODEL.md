@@ -56,6 +56,9 @@ labels did not change.
    `@deprecated`) for tabs running an older bundle; stored hours and sessions are untouched.
    Since 2026-11-28 the Playnite import writes no hours either and no longer picks a new
    game's shelf by playtime (`PLAYNITE_IMPORT.md` §Per-user state).
+   Since 2026-11-29 the app does not show Playnite's last-played date either (detail
+   page, list rows), and offers no Played filter or Last played sort: with tracking off
+   that date is stale (`OVERNIGHT_2026-11-29.md`). The CSV export still has the column.
 4. **"What should I play?" follows this model** (built 2026-11-28, gateway
    `graphql/gamegeek/library.js`; it was specified on 2026-10-02, before the no-hours
    decision, and used hours until then):

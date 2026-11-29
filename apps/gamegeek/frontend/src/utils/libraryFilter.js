@@ -16,8 +16,7 @@
  *   &format=subscription&mode=single
  *   &length=short&meta=no-match
  *   &match=all                     tagMatch (any is the default)
- *   &played=recent&fav=1&cover=0
- *   &decide=1                      needsDecision: "not installed anymore" (only true is written)
+ *   &fav=1&cover=0
  *   &year=2010-2020                releaseYearMin–Max; "2010-" / "-2020" for one side
  *   &q=zelda
  *   &sort=random&seed=81234        seed only for random, so page 2 continues page 1
@@ -25,7 +24,8 @@
  *   &owned=true                    legacy (pre-filter), still honoured
  *
  * Old links keep working: `?shelf=backlog` and `?platform=switch` are simply
- * a one-value list, `?shelf=all` reads as "no shelf filter".
+ * a one-value list, `?shelf=all` reads as "no shelf filter". A retired
+ * `?decide=1` (the "not installed anymore" prompt) is ignored.
  */
 import { createFilterCodec, integerBetween } from '@geeksuite/collection';
 
@@ -35,17 +35,17 @@ export const PAGE_SIZE = 48;
 
 /**
  * Every sort has a resolver case in the gateway (§B1 "Sorts"). The gateway
- * still sorts by hoursPlayed (old tabs), but the app offers no hours sort
- * (S-D2, 2026-11-16): a link or saved view with sort=hoursPlayed reads as Title.
+ * still sorts by hoursPlayed and lastPlayed (old tabs), but the app offers
+ * neither (S-D2, 2026-11-16; Last played 2026-11-29: it is Playnite's activity
+ * date, and tracking is off): such a link or saved view reads as Title.
  */
-export const SORT_ORDER = ['title', 'dateAdded', 'releaseDate', 'rating', 'lastPlayed', 'timeToBeat', 'random'];
+export const SORT_ORDER = ['title', 'dateAdded', 'releaseDate', 'rating', 'timeToBeat', 'random'];
 
 export const SORT_LABELS = {
   title: 'Title',
   dateAdded: 'Recently added',
   releaseDate: 'Release date',
   rating: 'My rating',
-  lastPlayed: 'Last played',
   timeToBeat: 'Length',
   random: 'Shuffle',
 };
@@ -56,7 +56,6 @@ export const SORT_SHORT = {
   dateAdded: 'Added',
   releaseDate: 'Released',
   rating: 'Rating',
-  lastPlayed: 'Played',
   timeToBeat: 'Length',
   random: 'Shuffle',
 };
@@ -67,7 +66,6 @@ export const DEFAULT_DIR = {
   dateAdded: 'desc',
   releaseDate: 'desc',
   rating: 'desc',
-  lastPlayed: 'desc',
   timeToBeat: 'asc',
   random: 'asc',
 };
@@ -78,7 +76,6 @@ export const DIR_LABELS = {
   dateAdded: { asc: 'Oldest first', desc: 'Newest first' },
   releaseDate: { asc: 'Oldest first', desc: 'Newest first' },
   rating: { asc: 'Lowest first', desc: 'Highest first' },
-  lastPlayed: { asc: 'Longest ago', desc: 'Most recent' },
   timeToBeat: { asc: 'Shortest first', desc: 'Longest first' },
 };
 
@@ -93,7 +90,6 @@ export const SORTS = {
   dirLabels: DIR_LABELS,
 };
 
-export const PLAYED_VALUES = ['never', 'played', 'recent'];
 export const LENGTH_VALUES = ['short', 'medium', 'long', 'epic', 'unknown'];
 export const METADATA_VALUES = ['matched', 'no-match', 'ambiguous', 'pending', 'error', 'unlinked'];
 
@@ -115,10 +111,8 @@ export const LIBRARY_CODEC = createFilterCodec({
     { key: 'metadata', type: 'list', param: 'meta', values: METADATA_VALUES },
     // Any/All over genres AND tags: a modifier, not a narrowing of its own.
     { key: 'tagMatch', type: 'enum', param: 'match', values: ['any', 'all'], default: 'any', counts: false, requires: ['genres', 'tags'] },
-    { key: 'played', type: 'enum', param: 'played', values: PLAYED_VALUES, default: '' },
     { key: 'favorite', type: 'boolean', param: 'fav' },
     { key: 'hasCover', type: 'boolean', param: 'cover' },
-    { key: 'needsDecision', type: 'flag', param: 'decide' },
     { key: 'releaseYear', type: 'range', param: 'year', minKey: 'releaseYearMin', maxKey: 'releaseYearMax', parse: integerBetween(1901, 2199) },
   ],
   // `owned` predates GameFilterInput: a separate `games` arg, still honoured.

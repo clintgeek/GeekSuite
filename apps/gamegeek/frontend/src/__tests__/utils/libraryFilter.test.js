@@ -29,7 +29,6 @@ const FULL = {
     platforms: ['pc'],
     formats: ['subscription'],
     modes: ['coop-online'],
-    played: 'recent',
     favorite: true,
     releaseYearMin: 2010,
     releaseYearMax: 2020,
@@ -91,17 +90,25 @@ describe('library URL codec', () => {
     expect(vars('?sort=hoursPlayed&dir=desc').sort).toBe('title');
   });
 
+  it('offers no Last played sort and no Played filter; old links open as Title over everything (2026-11-29)', () => {
+    // Both read Playnite's activity tracking, which is off (TASTE_MODEL.md).
+    expect(SORT_ORDER).not.toContain('lastPlayed');
+    expect(read('?sort=lastPlayed&dir=desc').sort).toBe('title');
+    expect(vars('?sort=lastPlayed&dir=desc&played=recent')).toEqual({ page: 1, limit: 48, sort: 'title', sortDir: 'desc' });
+    expect(read('?played=never').filter.played).toBeUndefined();
+    expect(stateToParams(read('?played=never&genre=RPG')).toString()).toBe('genre=RPG');
+  });
+
   it('drops unknown enum values and unknown sorts', () => {
-    const s = read('?played=sometimes&length=forever&length=short&meta=nope&sort=bogus');
-    expect(s.filter.played).toBe('');
+    const s = read('?length=forever&length=short&meta=nope&sort=bogus');
     expect(s.filter.lengths).toEqual(['short']);
     expect(s.filter.metadata).toEqual([]);
     expect(s.sort).toBe('title');
   });
 
   it('a new sort resets the direction; defaults leave the URL; foreign params survive', () => {
-    const p = writeLibraryState(new URLSearchParams('?sort=title&dir=desc&genre=RPG&tab=paste'), { sort: 'lastPlayed' });
-    expect(p.get('sort')).toBe('lastPlayed');
+    const p = writeLibraryState(new URLSearchParams('?sort=title&dir=desc&genre=RPG&tab=paste'), { sort: 'rating' });
+    expect(p.get('sort')).toBe('rating');
     expect(p.get('dir')).toBeNull();
     expect(p.get('genre')).toBe('RPG');
     expect(p.get('tab')).toBe('paste');
@@ -137,7 +144,7 @@ describe('library URL codec', () => {
 
   it('counts each selected value, not the search', () => {
     expect(activeFilterCount(DEFAULT_STATE)).toBe(0);
-    expect(activeFilterCount(read('?genre=RPG&genre=Puzzle&played=never&q=x&year=2000-'))).toBe(4);
+    expect(activeFilterCount(read('?genre=RPG&genre=Puzzle&length=short&q=x&year=2000-'))).toBe(4);
   });
 
   it('applies saved views, new (whole filter JSON) and old (legacy fields)', () => {

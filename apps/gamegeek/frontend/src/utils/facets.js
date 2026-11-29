@@ -5,8 +5,7 @@
  * base/current rule).
  *
  * What is GameGeek's here: which sections, in the spec's order (§B2), their
- * wording and vocabularies, the tag groups, the cleanup section's
- * "Not installed anymore", and the chip order.
+ * wording and vocabularies, the tag groups, and the chip order.
  */
 import { buildActiveChips } from '@geeksuite/collection';
 import { LIBRARY_CODEC } from './libraryFilter';
@@ -29,9 +28,6 @@ export const LENGTH_HINTS = {
   unknown: 'no time-to-beat',
 };
 
-export const PLAYED_LABELS = { never: 'Never played', played: 'Played', recent: 'Recently' };
-export const PLAYED_HINTS = { recent: 'last 30 days' };
-
 export const METADATA_LABELS = {
   'no-match': 'No match',
   ambiguous: 'Needs a choice',
@@ -40,8 +36,6 @@ export const METADATA_LABELS = {
   error: 'Lookup failed',
   unlinked: 'Unlinked',
 };
-
-export const NEEDS_DECISION_LABEL = 'Not installed anymore';
 
 /** Human label for a value in a filter key. */
 export function valueLabel(key, value, { customShelves = [] } = {}) {
@@ -58,8 +52,6 @@ export function valueLabel(key, value, { customShelves = [] } = {}) {
       return modeLabel(value);
     case 'lengths':
       return LENGTH_LABELS[value] || value;
-    case 'played':
-      return PLAYED_LABELS[value] || value;
     case 'metadata':
       return METADATA_LABELS[value] || value;
     default:
@@ -69,7 +61,6 @@ export function valueLabel(key, value, { customShelves = [] } = {}) {
 
 export function valueHint(key, value) {
   if (key === 'lengths') return LENGTH_HINTS[value];
-  if (key === 'played') return PLAYED_HINTS[value];
   return undefined;
 }
 
@@ -77,20 +68,17 @@ function shelfOrder(customShelves = []) {
   return [...BUILT_IN_SHELVES, ...customShelves.map((s) => s.id), 'unshelved'];
 }
 
-/** A closed Cleanup section still says when games are waiting on a decision. */
-function cleanupCaption(n) {
-  return n > 0 ? `${n} not installed anymore` : undefined;
-}
-
 /**
- * The sections, in the spec's order (§B2). `facet` is the GameFacets field,
+ * The sections, in the spec's order (§B2), less "Played": it was built on
+ * hours and Playnite's last-played date, and Chef has Playnite's activity
+ * tracking off (TASTE_MODEL.md), so it sorted games by stale data
+ * (OVERNIGHT_2026-11-29). `facet` is the GameFacets field,
  * `key` the GameFilterInput field. `fixed` lists values in a set order (the
  * rest sort by library count). `limit` is how many show before "Show all".
  * The `context` every label/fixed function gets is `{ customShelves }`.
  */
 const SECTION_DEFS = [
   { id: 'shelf', title: 'Shelf', kind: 'list', key: 'shelves', facet: 'shelves', fixed: ({ customShelves } = {}) => shelfOrder(customShelves) },
-  { id: 'played', title: 'Played', kind: 'single', key: 'played', facet: 'played', fixed: ['never', 'played', 'recent'] },
   { id: 'store', title: 'Store', kind: 'list', key: 'storefronts', facet: 'storefronts', limit: 8 },
   { id: 'platform', title: 'Platform', kind: 'list', key: 'platforms', facet: 'platforms', limit: 8 },
   { id: 'genre', title: 'Genre', kind: 'list', key: 'genres', facet: 'genres', limit: 10 },
@@ -131,9 +119,10 @@ const SECTION_DEFS = [
   },
   { id: 'format', title: 'Format', kind: 'list', key: 'formats', facet: 'formats', fixed: DEFAULT_VOCAB.copyFormats },
   { id: 'favorites', title: 'Favorites', kind: 'switch', switches: [{ key: 'favorite', label: 'Only favorites', countFacet: 'favorites' }] },
-  // The quiet cleanup section: "Not installed anymore" (PLAYNITE_IMPORT.md
-  // §Installed → Playing) above the metadata problems. The id stays
-  // 'metadata' so a remembered open/closed state survives the rename.
+  // The quiet cleanup section: metadata problems to fix by hand. The id
+  // stays 'metadata' so a remembered open/closed state survives the rename.
+  // (Its "Not installed anymore" switch went with the retired install
+  // prompt, 2026-11-29: the import moves those games to Backlog itself.)
   {
     id: 'metadata',
     title: 'Cleanup',
@@ -145,8 +134,6 @@ const SECTION_DEFS = [
     quiet: true,
     optionsLabel: 'Metadata',
     emptyText: 'Every game is matched.',
-    switches: [{ key: 'needsDecision', label: NEEDS_DECISION_LABEL, countFacet: 'needsDecision' }],
-    caption: ({ facets }) => cleanupCaption(facets.current?.needsDecision ?? facets.base?.needsDecision),
   },
 ];
 
@@ -154,8 +141,13 @@ export const SECTIONS = SECTION_DEFS.map((s) =>
   s.key ? { ...s, label: (value, context) => valueLabel(s.key, value, context), hint: (value) => valueHint(s.key, value) } : s
 );
 
-/** Sections open until the person closes them. The rest start closed. */
-export const DEFAULT_OPEN = { shelf: true, played: true, store: true, platform: true, genre: true, tags: true, length: true, year: true, favorites: true };
+/**
+ * Sections open until the person closes them. The rest start closed, so the
+ * phone sheet opens on the everyday questions (which shelf, what kind of
+ * game, how long) and Store / Platform / Modes / Year / Format / Favourites
+ * are one tap each (OVERNIGHT_2026-11-29).
+ */
+export const DEFAULT_OPEN = { shelf: true, genre: true, tags: true, length: true };
 
 /** localStorage key for the remembered open/closed sections. */
 export const SECTIONS_OPEN_KEY = 'gamegeek.filterSections';
@@ -166,7 +158,6 @@ const listChip = (key, group) => ({ kind: 'list', key, group, label: (value, con
 export const CHIP_SPECS = [
   { kind: 'search', key: 'q', group: 'Search' },
   listChip('shelves', 'Shelf'),
-  { kind: 'single', key: 'played', group: 'Played', label: (v) => PLAYED_LABELS[v] },
   listChip('storefronts', 'Store'),
   listChip('platforms', 'Platform'),
   listChip('genres', 'Genre'),
@@ -183,7 +174,6 @@ export const CHIP_SPECS = [
   { kind: 'range', id: 'year', group: 'Released', minKey: 'releaseYearMin', maxKey: 'releaseYearMax' },
   listChip('formats', 'Format'),
   { kind: 'boolean', key: 'favorite', group: 'Favorites', labels: { true: 'Only', false: 'Excluded' } },
-  { kind: 'flag', key: 'needsDecision', group: 'Cleanup', label: NEEDS_DECISION_LABEL },
   listChip('metadata', 'Metadata'),
   { kind: 'boolean', key: 'hasCover', group: 'Cover', labels: { true: 'Has one', false: 'Missing' } },
   { kind: 'single', key: 'owned', scope: 'state', group: 'Owned', label: (v) => (v === 'true' ? 'Yes' : 'No') },

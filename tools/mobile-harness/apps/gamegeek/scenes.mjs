@@ -90,9 +90,10 @@ export const scenes = [
     },
   },
   {
-    // Settings: the Playnite card now also carries the Nextcloud auto-import
-    // line (apps/gamegeek/DOCS/PLAYNITE_IMPORT.md, folder import) above the
-    // manual upload, which is still the fallback either way.
+    // Settings: the Playnite card leads with the Nextcloud auto-import status
+    // (apps/gamegeek/DOCS/PLAYNITE_IMPORT.md, folder import); the manual
+    // upload is the quiet "Upload an export by hand" under it
+    // (OVERNIGHT_2026-11-29). No "GOG, Epic, Amazon & Luna" card any more.
     name: '06-settings',
     goto: '/settings',
     wait: 1400,
@@ -320,25 +321,12 @@ export const scenes = [
     goto: '/game/g1',
     wait: 1500,
     async setup(page, h) {
-      const status = page.getByTestId('detail-actions').getByRole('button', { name: /^Status:/ });
+      // The bar's button is "Shelf: <shelf>. Change" (review 2026-11-18 #6);
+      // this looked for "Status:" and silently skipped until 2026-11-29.
+      const status = page.getByTestId('detail-actions').getByRole('button', { name: /^Shelf:/ });
       if (!(await status.count())) return false;
       await status.click();
       await h.settle(500);
-    },
-    teardown: (page, h) => h.esc(),
-  },
-  {
-    // Playing follows Playnite's isInstalled (apps/gamegeek/DOCS/PLAYNITE_IMPORT.md
-    // §Installed → Playing): Vampire Survivors is on Playing, both copies are
-    // Playnite's and neither is installed any more — the calm banner asks how
-    // it ended, four answers with their taste-model meanings.
-    name: '21-install-decision',
-    goto: '/game/g16',
-    wait: 1600,
-    async setup(page, h) {
-      const banner = page.getByTestId('install-decision');
-      if (!(await banner.count())) throw new Error('the "not installed anymore" banner did not render for a flagged game');
-      await h.settle(300);
     },
     teardown: (page, h) => h.esc(),
   },

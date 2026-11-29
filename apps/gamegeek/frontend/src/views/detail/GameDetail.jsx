@@ -14,8 +14,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { GeekEmptyState, GeekSheet, useToast } from '@geeksuite/ui';
 import { GET_GAME } from '../../graphql/queries';
 import { useGameProfile, useShelfList, useVocabulary } from '../../hooks/useGameMeta';
-import { useRateGame, useResolveInstallFlag, useSetShelf } from '../../hooks/useGameActions';
-import { isFlagged } from '../../utils/installDecision';
+import { useRateGame, useSetGameState, useSetShelf } from '../../hooks/useGameActions';
 import SavePointMark from '../../components/SavePointMark';
 import { libraryPath } from '../../components/navConfig';
 import { shelfLabel, sortPlatforms } from '../../utils/vocab';
@@ -30,13 +29,11 @@ import DetailsSection from './DetailsSection';
 import EditGameDialog from './EditGameDialog';
 import FindMetadataDialog from './FindMetadataDialog';
 import HouseholdSection from './HouseholdSection';
-import InstallDecisionBanner from './InstallDecisionBanner';
 import MoreSheet from './MoreSheet';
 import NotesSection from './NotesSection';
 import PlaythroughsSection from './PlaythroughsSection';
 import RatingSection from './RatingSection';
 import ShelfSheet from './ShelfSheet';
-import StatusSection from './StatusSection';
 import UnlinkMetadataDialog from './UnlinkMetadataDialog';
 import { useDetailActions } from './useDetailActions';
 import MediaSection from './MediaSection';
@@ -69,7 +66,7 @@ export default function GameDetail() {
   const customShelves = profile?.customShelves ?? [];
   const rate = useRateGame();
   const setShelf = useSetShelf(customShelves);
-  const resolveInstallFlag = useResolveInstallFlag();
+  const setGameState = useSetGameState();
   const actions = useDetailActions(id);
   const media = useGameMedia(id);
 
@@ -107,8 +104,7 @@ export default function GameDetail() {
   } else {
     const me = game.me || {};
     const shelfName = me.shelf ? shelfLabel(me.shelf, customShelves) : 'Shelve';
-    const statusSection = <StatusSection game={game} customShelves={customShelves} onChangeShelf={() => setPanel('shelf')} />;
-    const ratingSection = <RatingSection ref={ratingRef} game={game} onRate={rate} />;
+    const ratingSection = <RatingSection ref={ratingRef} game={game} onRate={rate} onSetState={setGameState} />;
     const playthroughsSection = (
       <PlaythroughsSection
         playthroughs={me.playthroughs ?? []}
@@ -156,19 +152,14 @@ export default function GameDetail() {
             pb: 'calc(24px + env(safe-area-inset-bottom))',
           }}
         >
-          {isFlagged(game) ? (
-            <Box sx={{ gridColumn: '1 / -1', minWidth: 0 }}>
-              <InstallDecisionBanner game={game} onResolve={(action) => resolveInstallFlag(game, action)} />
-            </Box>
-          ) : null}
           {/* One tree at every width (no re-mount when a tablet rotates
               across md, so a half-typed note survives). Below md the two
               columns are `display: contents`, so the sections stack in DOM
-              order — your shelf, rating and notes first, the media strip
+              order — your take (stars, favourite, progress) and notes
+              first, the media strip
               after them (review 2026-11-18 #5). From md they are two
               columns: yours on the left, the game's on the right. */}
           <Box sx={COLUMN_SX}>
-            {statusSection}
             {ratingSection}
             {notesSection}
             {playthroughsSection}

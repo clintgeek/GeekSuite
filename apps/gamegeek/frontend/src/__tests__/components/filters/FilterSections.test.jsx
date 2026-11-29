@@ -17,7 +17,6 @@ const BASE = {
   platforms: fv([['pc', 32], ['switch', 8]]),
   formats: fv([['digital', 35], ['subscription', 5]]),
   modes: fv([['single', 38], ['coop-online', 7]]),
-  played: fv([['never', 18], ['played', 22], ['recent', 4]]),
   lengths: fv([['short', 6], ['medium', 9], ['unknown', 25]]),
   metadata: fv([['matched', 36], ['no-match', 3], ['ambiguous', 1]]),
   releaseYears: [{ year: 2015, count: 10 }, { year: 2020, count: 30 }],
@@ -32,9 +31,11 @@ function lib(filter = {}) {
   };
 }
 
+const ALL_OPEN = Object.fromEntries(SECTIONS.map((s) => [s.id, true]));
+
 function renderSections(l, current = BASE) {
   return renderWithProviders(
-    <FilterSections sections={SECTIONS} lib={l} facets={{ base: BASE, current }} open={{ ...DEFAULT_OPEN, modes: true, format: true, metadata: true }} onToggleSection={() => {}} />
+    <FilterSections sections={SECTIONS} lib={l} facets={{ base: BASE, current }} open={ALL_OPEN} onToggleSection={() => {}} />
   );
 }
 
@@ -62,13 +63,21 @@ describe('FilterSections', () => {
     expect(platformer.closest('label')).toHaveAttribute('data-empty', 'true');
   });
 
-  it('Played is a single choice with Any', () => {
-    const l = lib({ played: 'never' });
-    renderSections(l);
-    const played = screen.getByRole('group', { name: 'Played' });
-    expect(within(played).getByRole('radio', { name: /Never played/ })).toBeChecked();
-    fireEvent.click(within(played).getByRole('radio', { name: /Any/ }));
-    expect(l.update).toHaveBeenCalledWith({ played: '' });
+  it('has no Played section: it was built on hours and Playnite activity, which is off (2026-11-29)', () => {
+    renderSections(lib());
+    expect(screen.queryByRole('group', { name: 'Played' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Played/ })).toBeNull();
+    expect(screen.queryByRole('radio', { name: /Never played/ })).toBeNull();
+  });
+
+  it('opens on shelf, genre, tags and length; the rest are one tap away', () => {
+    expect(DEFAULT_OPEN).toEqual({ shelf: true, genre: true, tags: true, length: true });
+    renderWithProviders(
+      <FilterSections sections={SECTIONS} lib={lib()} facets={{ base: BASE, current: BASE }} open={DEFAULT_OPEN} onToggleSection={() => {}} />
+    );
+    expect(screen.getByRole('button', { name: /^Shelf/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: /^Store/ })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: /^Platform/ })).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('groups tags by vocabulary, with the household’s own under “Your tags”', () => {

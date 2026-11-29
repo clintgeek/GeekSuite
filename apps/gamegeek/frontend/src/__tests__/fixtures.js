@@ -43,7 +43,7 @@ export const makeDetailGame = (over = {}) => {
     createdAt: '2026-09-01T00:00:00.000Z',
     household: [],
     copies: base.copies.map((c) => ({ ...c, acquiredAt: null, notes: null, fromPlaynite: false, installed: null })),
-    me: { ...base.me, review: '', notes: '', installFlag: null, installFlagAt: null, playthroughs: [] },
+    me: { ...base.me, review: '', notes: '', playthroughs: [] },
     ...over,
   };
 };

@@ -99,10 +99,14 @@ describe('GameDetail', { timeout: 60000 }, () => {
     expect(shelf.querySelector('[data-shelf-icon]')).toHaveAttribute('data-shelf-icon', 'playing');
     // Pinned, the bar runs under the sheet's 44px close at the top right.
     expect(bar).toHaveStyle({ paddingRight: '56px' });
-    expect(screen.getByRole('heading', { name: 'My shelf' })).toBeInTheDocument();
+    // One shelf control on the sheet: the bar's. The old "My shelf" panel's
+    // Change button was a second one a screen below (2026-11-29).
+    expect(screen.queryByRole('heading', { name: 'My shelf' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /change shelf/i })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /shelf/i })).toHaveLength(1);
   });
 
-  it('on a phone your shelf, rating and notes come before the media strip (review 2026-11-18 #5)', async () => {
+  it('on a phone your take (rating, favourite, progress) and notes come before the media strip (review 2026-11-18 #5)', async () => {
     const original = window.matchMedia;
     window.matchMedia = (query) => ({
       matches: true, media: query, onchange: null,
@@ -113,9 +117,8 @@ describe('GameDetail', { timeout: 60000 }, () => {
       const sections = await screen.findByTestId('detail-sections', {}, SLOW);
       const headings = within(sections).getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
       const at = (name) => headings.findIndex((h) => h === name);
-      expect(at('My shelf')).toBe(0);
-      expect(at('My rating')).toBe(1);
-      expect(at('Notes & review')).toBe(2);
+      expect(at('My take')).toBe(0);
+      expect(at('Notes & review')).toBe(1);
       const media = headings.findIndex((h) => h === 'Media' || h === 'Links');
       expect(media).toBeGreaterThan(at('Notes & review'));
     } finally {

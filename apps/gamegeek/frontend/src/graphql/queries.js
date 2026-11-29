@@ -95,8 +95,6 @@ export const GAME_DETAIL_FIELDS = gql`
       progress
       favorite
       lastPlayedAt
-      installFlag
-      installFlagAt
       playthroughs {
         id
         startedAt
@@ -232,10 +230,6 @@ export const GET_GAME_FACETS = gql`
         value
         count
       }
-      played {
-        value
-        count
-      }
       lengths {
         value
         count
@@ -249,7 +243,6 @@ export const GET_GAME_FACETS = gql`
         count
       }
       favorites
-      needsDecision
     }
   }
 `;

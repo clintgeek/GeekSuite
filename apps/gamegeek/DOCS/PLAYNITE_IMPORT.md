@@ -149,8 +149,10 @@ game the importing user has a `GamePlayer` row for (`importPlanner.js` `installD
    The import does not move it to Backlog again until some copy's `installedChangedAt` is
    newer — i.e. it was installed, then uninstalled again.
 5. A leftover `installFlag` from the old rule is cleared (by the move, or on its own when
-   the game is installed again). The import never sets the flag any more; the banner,
-   Cleanup filter and `resolveInstallFlag` stay for rows flagged before 2026-10-09.
+   the game is installed again). The import never sets the flag any more.
+   `resolveInstallFlag` and `needsDecision` stay in the gateway for old tabs; since
+   2026-11-29 the app shows no banner and no Cleanup switch for them (any shelf change
+   clears a leftover flag; `OVERNIGHT_2026-11-29.md`).
 6. Idempotent: the same export twice changes nothing the second time. Every write repeats
    its condition in the Mongo filter (the from-shelf list, `shelf: 'playing'`, the manual
    stamp) and carries `userId` + `householdId`.
@@ -160,8 +162,9 @@ Gateway: `GameCopy.installed` (null for a non-Playnite copy or an unknown one),
 `finished | on-hold | abandoned | still-playing`, plus `undo` (the toast's way back: Playing +
 flagged again, refused unless the game is Playnite-only and uninstalled everywhere).
 `GameFilterInput.needsDecision` and `GameFacets.needsDecision` (the caller's flags; the
-facet excludes its own filter). UI: the detail sheet's "Not installed anymore — how did it
-end?" banner, the library's Cleanup filter section, and "Installed" on the copy.
+facet excludes its own filter). UI: "Installed" on the copy. (The detail sheet's "Not installed
+anymore — how did it end?" banner and the Cleanup filter's switch were removed from the
+app on 2026-11-29; the gateway side stays.)
 
 **A manual move sticks** (Chef, 2026-09-25: "I agree it stays"). Promotion to Playing
 happens only at the **moment** a copy becomes installed: an existing copy flipping from

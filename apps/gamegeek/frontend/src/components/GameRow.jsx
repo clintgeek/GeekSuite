@@ -2,11 +2,11 @@
  * One game in the list view — built for scanning and rating in a pass: a
  * small cover, title, one meta line, and the stars in their own column down
  * the right edge. The opening button and the stars are siblings, never nested.
- * No play hours anywhere (Chef doesn't track playtime).
+ * No play hours and no last-played date anywhere (Chef has Playnite's
+ * activity tracking off, so both would be stale).
  */
 import React from 'react';
 import { Box, ButtonBase, Typography } from '@mui/material';
-import { relativeInstantInSentence } from '../utils/dates';
 import { platformShort, shelfLabel } from '../utils/vocab';
 import GameCover from './GameCover';
 import { copyPlatforms } from './PlatformChips';
@@ -20,8 +20,7 @@ export default function GameRow({ game, onOpen, onRate, showShelf = true, custom
   const platforms = copyPlatforms(game).map(platformShort).join(' · ');
   const rateable = Boolean(onRate) && canRate(game);
   const shelf = showShelf && me.shelf ? shelfLabel(me.shelf, customShelves) : null;
-  const last = me.lastPlayedAt ? relativeInstantInSentence(me.lastPlayedAt) : null;
-  const detail = [platforms, last && `Played ${last}`].filter(Boolean).join(' · ');
+  const detail = platforms;
 
   return (
     <Box

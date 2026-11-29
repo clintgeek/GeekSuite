@@ -2,6 +2,7 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen } from '@testing-library/react';
 import GameCard from '../../components/GameCard';
+import GameRow from '../../components/GameRow';
 import { makeGame } from '../fixtures';
 import { renderWithProviders } from '../testUtils';
 
@@ -43,5 +44,18 @@ describe('GameCard', () => {
       <GameCard game={makeGame({ me: { shelf: 'backlog', rating: null } })} onOpen={() => {}} onRate={() => {}} />
     );
     expect(screen.queryByRole('slider')).not.toBeInTheDocument();
+  });
+});
+
+describe('GameRow', () => {
+  it('shows platforms but no last-played date (Playnite activity tracking is off, so it is stale)', () => {
+    renderWithProviders(
+      <ul>
+        <GameRow game={makeGame({ copies: [{ __typename: 'GameCopy', id: 'c1', platform: 'pc', format: 'digital', storefront: 'steam' }] })} onOpen={() => {}} />
+      </ul>
+    );
+    const row = screen.getByTestId('game-row');
+    expect(row).toHaveTextContent('PC');
+    expect(row.textContent).not.toMatch(/played/i);
   });
 });
