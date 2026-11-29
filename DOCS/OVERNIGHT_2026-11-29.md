@@ -98,7 +98,7 @@ exceptions noted in place. `git log 39a5b5a0..HEAD` lists all of them; `39a5b5a0
   GameGeek 201, StoryGeek 136, FlockGeek 103, StartGeek 102. Gateway: 3,872 passed, with the BookGeek schema
   parity suite (10 tests) failing inside the full run. That suite and the one FitnessGeek test pass when run
   alone (24 of 24; 14 of 14): the machine was loaded all night (4 cores, and a large unpack running on the
-  same disk). **Run the full gateway suite once more on a quiet machine before pushing.**
+  same disk). A fresh full gateway run at 07:37 passed outright: 197 suites, 3,882 tests, 1 skipped.
 - **GraphQL checks:** `gql-audit` and `gql-surface` exit 0.
 - **Mobile harness** (`--enforce-a11y --desktop --tablet`, screenshots looked at): PASS for TodoGeek, NewsGeek,
   GeekDay, StoryGeek, BaseGeek, GameGeek, BookGeek, FitnessGeek. NoteGeek and ThingGeek failed, were fixed
