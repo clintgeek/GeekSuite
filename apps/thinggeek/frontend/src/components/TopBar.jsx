@@ -3,9 +3,10 @@
  *
  * Search lives here on the library at every size (the desktop `search` slot;
  * a toggle on a phone that swaps the title for a full-width field). Typing
- * is debounced into the URL's `q`, and the SERVER parses q's tokens
- * (`type:boat in:garage missing:receipt`), so the box teaches the grammar: on
- * focus a small helper under the field shows a worked example.
+ * is debounced into the URL's `q`, and the SERVER parses it: plain words
+ * match names, details, types and places ("garage drill"), and a few tokens
+ * (`missing:receipt`, `due:30d`) narrow further. On focus a small helper
+ * under the field says so in one sentence, then offers the tokens as taps.
  *
  * `/` (suite slash focus) lands in the library search — priority 20.
  *
@@ -36,8 +37,16 @@ import { displayNameFrom, initialsFrom, secondaryFrom } from '../utils/userDispl
 import { APP_ID, isBackPath, isLibraryPath, titleFor } from './navConfig';
 import { usePageTitle } from './pageTitle';
 
-export const SEARCH_EXAMPLE = ['type:boat', 'tag:fishing', 'in:garage', 'missing:receipt'];
-export const SEARCH_MORE = ['before:2020', 'due:30d', 'has:document'];
+/**
+ * Plain words do the everyday job (2026-11-29): the gateway matches a word
+ * against a thing's name, notes, tags and details, its TYPE and the PLACES it
+ * is inside — so "garage" or "drill" or "boat" just works. `type:` and `in:`
+ * still work when typed, but the helper no longer teaches them; it offers
+ * only the narrowing words plain text can't say.
+ */
+export const SEARCH_PLAIN = 'Type what it is or where it is: drill, garage, boat.';
+export const SEARCH_EXAMPLE = ['missing:receipt', 'due:30d', 'tag:fishing'];
+export const SEARCH_MORE = ['has:document', 'before:2020'];
 
 /** `type:boat` → `type:` — what a tap on the example puts in the field. */
 export const tokenPrefix = (token) => token.slice(0, token.indexOf(':') + 1);
@@ -88,24 +97,18 @@ function SearchHint({ onPick }) {
   );
   return (
     <Box aria-hidden="true" data-testid="search-hint" sx={{ fontSize: '0.75rem', color: 'text.secondary', lineHeight: 1.9 }}>
-      <Box component="span" sx={{ mr: 0.75, fontWeight: 600, color: 'text.primary' }}>
-        Try
+      <Box component="span" data-testid="search-hint-plain" sx={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'text.primary', lineHeight: 1.45, mb: 0.75 }}>
+        {SEARCH_PLAIN}
+      </Box>
+      <Box component="span" sx={{ mr: 0.75 }}>
+        To narrow it
       </Box>
       {/* A space after each token: a line-break opportunity, so a 320px phone wraps them. */}
-      {SEARCH_EXAMPLE.map((t) => (
+      {[...SEARCH_EXAMPLE, ...SEARCH_MORE].map((t) => (
         <React.Fragment key={t}>
           {token(t)}{' '}
         </React.Fragment>
       ))}
-      <Box component="span" sx={{ display: 'block' }}>
-        Also{' '}
-        {SEARCH_MORE.map((t) => (
-          <React.Fragment key={t}>
-            {token(t)}{' '}
-          </React.Fragment>
-        ))}
-        or just type a name.
-      </Box>
     </Box>
   );
 }
@@ -304,7 +307,7 @@ export default function TopBar({ user, onSignOut }) {
       />
       {onLibrary ? (
         <Box component="span" id={hintId} sx={visuallyHidden}>
-          Search names, notes, tags and details. You can narrow with words like {SEARCH_EXAMPLE.join(' ')}, {SEARCH_MORE.join(' ')}.
+          {SEARCH_PLAIN} To narrow it: {SEARCH_EXAMPLE.join(' ')} {SEARCH_MORE.join(' ')}.
         </Box>
       ) : null}
       <Popper

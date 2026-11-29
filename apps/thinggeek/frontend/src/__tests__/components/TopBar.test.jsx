@@ -29,10 +29,14 @@ describe('library search', () => {
     const box = screen.getByRole('searchbox', { name: 'Search your things' });
     expect(box).toHaveFocus();
     const hint = await screen.findByTestId('search-hint');
-    expect(hint).toHaveTextContent('type:boat');
+    // Plain words first: what it is or where it is, no grammar to learn.
+    expect(within(hint).getByTestId('search-hint-plain')).toHaveTextContent('Type what it is or where it is: drill, garage, boat.');
     expect(hint).toHaveTextContent('missing:receipt');
-    // The same grammar is the field's accessible description.
-    expect(box).toHaveAccessibleDescription(/type:boat tag:fishing in:garage missing:receipt/);
+    // type: and in: are what plain words now do — the helper no longer teaches them.
+    expect(hint).not.toHaveTextContent('type:');
+    expect(hint).not.toHaveTextContent('in:');
+    // The same words are the field's accessible description.
+    expect(box).toHaveAccessibleDescription(/what it is or where it is.*missing:receipt due:30d tag:fishing/);
   });
 
   it('the examples are tap targets: each puts its prefix in the field and keeps the focus there', async () => {
@@ -40,15 +44,15 @@ describe('library search', () => {
     const box = screen.getByRole('searchbox', { name: 'Search your things' });
     act(() => box.focus());
     const hint = await screen.findByTestId('search-hint');
-    const typeToken = within(hint).getAllByTestId('search-token').find((b) => b.dataset.token === 'type:boat');
+    const missingToken = within(hint).getAllByTestId('search-token').find((b) => b.dataset.token === 'missing:receipt');
     // Holding mousedown is what keeps the phone keyboard up.
-    expect(fireEvent.mouseDown(typeToken)).toBe(false);
-    fireEvent.click(typeToken);
-    expect(box).toHaveValue('type:');
-    fireEvent.change(box, { target: { value: 'type:boat' } });
-    const inToken = within(screen.getByTestId('search-hint')).getAllByTestId('search-token').find((b) => b.dataset.token === 'in:garage');
-    fireEvent.click(inToken);
-    expect(box).toHaveValue('type:boat in:');
+    expect(fireEvent.mouseDown(missingToken)).toBe(false);
+    fireEvent.click(missingToken);
+    expect(box).toHaveValue('missing:');
+    fireEvent.change(box, { target: { value: 'garage' } });
+    const dueToken = within(screen.getByTestId('search-hint')).getAllByTestId('search-token').find((b) => b.dataset.token === 'due:30d');
+    fireEvent.click(dueToken);
+    expect(box).toHaveValue('garage due:');
   });
 
   it('is not on other pages', () => {
