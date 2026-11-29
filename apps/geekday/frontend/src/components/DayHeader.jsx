@@ -37,61 +37,78 @@ export default function DayHeader({ dayKey, today, onPrev, onNext, onToday, onWe
     <Box
       component="header"
       sx={{
-        display: 'flex',
-        alignItems: 'flex-end',
-        gap: 1.5,
+        // Tablet and up: the date on the left, the buttons beside it at the bottom.
+        // Phone: the buttons share the top line with the Today marker and the date has the full width
+        // under them, so "Thursday" is never cut to "Thursda…" (2026-11-29).
+        display: 'grid',
+        gridTemplateColumns: 'minmax(0, 1fr) auto',
+        gridTemplateAreas: { xs: '"rel nav" "title title"', sm: '"rel nav" "title nav"' },
+        alignItems: { xs: 'center', sm: 'end' },
+        columnGap: 1.5,
         px: { xs: 1.5, sm: 2.5 },
-        pt: 'max(16px, env(safe-area-inset-top))',
-        pb: 1.5,
+        pt: { xs: 'max(8px, env(safe-area-inset-top))', sm: 'max(16px, env(safe-area-inset-top))' },
+        pb: { xs: 1, sm: 1.5 },
       }}
     >
-      <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 22 }}>
-          {relative ? (
-            <Typography
-              data-testid="day-relative"
-              sx={{
-                fontSize: '0.75rem',
-                fontWeight: 700,
-                letterSpacing: '0.12em',
-                textTransform: 'uppercase',
-                color: isToday ? 'secondary.main' : 'text.secondary',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 0.75,
-              }}
-            >
-              {isToday ? <Box aria-hidden sx={{ width: 18, height: 3, borderRadius: 2, bgcolor: 'secondary.main' }} /> : null}
-              {relative}
-            </Typography>
-          ) : null}
-        </Box>
-        <Typography
-          component="h1"
-          data-testid="day-title"
-          data-day={dayKey}
-          sx={{
-            fontFamily: DISPLAY_FONT,
-            fontWeight: 600,
-            // 40px at the 800px tablet, 44px from 880px up: with the Week button beside Today, the longest
-            // date this year ("Wednesday September 30", 528px at 44px) would otherwise be cut off.
-            fontSize: { xs: '2rem', sm: 'clamp(2.25rem, 5vw, 2.75rem)' },
-            lineHeight: 1.05,
-            letterSpacing: '-0.02em',
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-          }}
-        >
-          {weekdayName(dayKey)}
-          <Box component="span" sx={{ color: 'text.secondary', fontWeight: 400, ml: '0.35em' }}>
-            {monthDay(dayKey)}
-            {showYear ? `, ${year}` : ''}
-          </Box>
-        </Typography>
+      {/* On a phone the Today button takes this line's room on any other day, and itself says "not today". */}
+      <Box
+        sx={{
+          gridArea: 'rel',
+          display: { xs: isToday ? 'flex' : 'none', sm: 'flex' },
+          alignItems: 'center',
+          gap: 1,
+          minHeight: 22,
+          minWidth: 0,
+        }}
+      >
+        {relative ? (
+          <Typography
+            data-testid="day-relative"
+            sx={{
+              fontSize: '0.75rem',
+              fontWeight: 700,
+              letterSpacing: '0.12em',
+              textTransform: 'uppercase',
+              color: isToday ? 'secondary.main' : 'text.secondary',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 0.75,
+            }}
+          >
+            {isToday ? <Box aria-hidden sx={{ width: 18, height: 3, borderRadius: 2, bgcolor: 'secondary.main' }} /> : null}
+            {relative}
+          </Typography>
+        ) : null}
       </Box>
+      <Typography
+        component="h1"
+        data-testid="day-title"
+        data-day={dayKey}
+        sx={{
+          gridArea: 'title',
+          minWidth: 0,
+          mt: { xs: 0.5, sm: 0 },
+          fontFamily: DISPLAY_FONT,
+          fontWeight: 600,
+          // Phone: 28px holds "Wednesday September 30" in a 366px line. 40px at the 800px tablet, 44px
+          // from 880px up: with the Week button beside Today, the longest date this year (528px at 44px)
+          // would otherwise be cut off.
+          fontSize: { xs: '1.75rem', sm: 'clamp(2.25rem, 5vw, 2.75rem)' },
+          lineHeight: 1.05,
+          letterSpacing: '-0.02em',
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+        }}
+      >
+        {weekdayName(dayKey)}
+        <Box component="span" sx={{ color: 'text.secondary', fontWeight: 400, ml: '0.35em' }}>
+          {monthDay(dayKey)}
+          {showYear ? `, ${year}` : ''}
+        </Box>
+      </Typography>
 
-      <Box component="nav" aria-label="Days" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flex: 'none' }}>
+      <Box component="nav" aria-label="Days" sx={{ gridArea: 'nav', display: 'flex', alignItems: 'center', gap: 0.75, flex: 'none' }}>
         {!isToday ? (
           <Button
             onClick={onToday}
