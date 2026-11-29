@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { SET_NEWS_SOURCE_ON, SET_NEWS_SOURCE_SUBSCRIBED } from '../../graphql/mutations';
 import { GET_NEWS_ARTICLES, GET_NEWS_PREFS, GET_NEWS_SOURCE } from '../../graphql/queries';
 import SourceDetailView from '../../views/SourceDetailView';
-import { article, newsPrefs, source, viewerMock } from '../fixtures';
+import { article, feed, newsPrefs, source, viewerMock } from '../fixtures';
 import { renderWithProviders } from '../testUtils';
 
 const detailMock = (overrides = {}) => ({
@@ -93,5 +93,34 @@ describe('the Source page’s reader block', () => {
     await userEvent.click(within(err).getByRole('button', { name: 'Try again' }));
     expect(await within(screen.getByTestId('detail-recent')).findAllByRole('listitem')).toHaveLength(1);
     expect(screen.queryByTestId('detail-recent-error')).toBeNull();
+  });
+});
+
+// Overnight 2026-11-29: the desk's diagnostics sit behind "Feed details".
+describe('the Source page’s feed details', () => {
+  it('a healthy source: Feed details starts shut (the fetch record is hidden), one tap opens it; no "Active" word', async () => {
+    renderDetail(false, [detailMock(), prefsMock, recentMock(1)]);
+    await screen.findByRole('heading', { level: 1, name: 'The Arkadelphian' });
+    const toggle = screen.getByRole('button', { name: 'Feed details' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('feed-record')).not.toBeVisible();
+    expect(screen.queryByTestId('detail-status')).toBeNull();
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('feed-record')).toBeVisible();
+    expect(screen.getByText('Failures in a row')).toBeVisible();
+  });
+
+  it('a feed that needs a look: Feed details starts open, so trouble is never hidden', async () => {
+    renderDetail(false, [detailMock({ feeds: [feed('s1-f1', 'failing')] }), prefsMock, recentMock(1)]);
+    await screen.findByRole('heading', { level: 1, name: 'The Arkadelphian' });
+    expect(screen.getByRole('button', { name: 'Feed details' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('feed-record')).toBeVisible();
+  });
+
+  it('a status that is not Active is still said in the header', async () => {
+    renderDetail(false, [detailMock({ status: 'broken', feeds: [feed('s1-f1', 'broken')] }), prefsMock, recentMock(1)]);
+    await screen.findByRole('heading', { level: 1, name: 'The Arkadelphian' });
+    expect(screen.getByTestId('detail-status')).toHaveTextContent('Broken');
   });
 });

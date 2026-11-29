@@ -124,6 +124,8 @@ describe('Skip URLs matching — a reader', () => {
 
   it('the source page lists the patterns read-only for anyone when there are some, and leaves the line out when there are none', async () => {
     renderWithProviders(<SourceDetailView />, { mocks: [viewerMock(false), detailMock(src({ canEdit: false }))], initialEntries: ['/sources/s1'], path: '/sources/:id' });
+    // Under "Feed details" (overnight 2026-11-29), shut on a healthy source.
+    await userEvent.click(await screen.findByRole('button', { name: 'Feed details' }));
     const list = await screen.findByTestId('detail-path-rules');
     expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(SAVED);
     expect(screen.getByText('Skips URLs matching')).toBeInTheDocument();

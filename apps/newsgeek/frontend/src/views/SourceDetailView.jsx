@@ -22,16 +22,25 @@
  * Less, newsSetSourcePriority): Favorites lead their section, Less sinks. A subscribed source stays in their paper when
  * Free to read is on, paywall or not.
  *
+ * Feed details (overnight 2026-11-29): Feeds (every fetch record: HTTP
+ * status, failures in a row, the last error), Covers, Access and Notes are
+ * the desk's diagnostics, so they sit behind one "Feed details" disclosure
+ * under the reader's block. It starts open when a feed needs a look (stale,
+ * failing, broken, never fetched), so trouble is never hidden; on a healthy
+ * source it starts closed. The header says the status only when it is not
+ * the normal "Active".
+ *
  * "Skips URLs matching" (pathExclude, feed hygiene) is in Access: shown to
  * anyone when the source has patterns (like Blocked domains, it explains
  * what the paper leaves out), and always to an admin, who changes it through
  * Edit (the gateway takes the field from admins only).
  */
-import React, { useEffect, useRef, useState } from 'react';
-import { Box, Button, CircularProgress, Link, MenuItem, TextField, Typography } from '@mui/material';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { Box, Button, ButtonBase, CircularProgress, Link, MenuItem, TextField, Typography } from '@mui/material';
 import {
   ArchiveOutlined as RetireIcon,
   EditOutlined as EditIcon,
+  ExpandMore as ExpandIcon,
   OpenInNew as OpenIcon,
   Refresh as CheckIcon,
   UnarchiveOutlined as RestoreIcon,
@@ -55,6 +64,7 @@ import { linkTargetProps, openingPrefs, resolveStoryOpen } from '../utils/openUr
 import { useViewer } from '../hooks/useViewer';
 import { GOTHIC, SERIF, flagSx } from '../theme/theme';
 import { hostOf } from '../utils/sources';
+import { worstHealth } from '../utils/health';
 import { relativeTime } from '../utils/dates';
 import { CONTENT_LABEL, PAYWALL_LABEL, SECTION_LABEL, SOURCE_STATUSES, STATUS_LABEL, labelFor } from '../utils/vocab';
 import SourceFormDialog from './SourceFormDialog';
@@ -372,6 +382,45 @@ function DetailPriority({ source }) {
   return <PriorityControl source={source} disabled={source.status === 'retired'} onChanged={() => resetArticleLists(client.cache)} sx={{ maxWidth: 480, pb: 0 }} />;
 }
 
+export const FEED_DETAILS = 'Feed details';
+
+/**
+ * Feeds, Covers, Access, Notes behind one disclosure. Kept mounted (hidden
+ * when shut) so the page's own find-in-page and tests still reach them.
+ */
+function FeedDetails({ source, children }) {
+  const needsLook = worstHealth(source.feeds) !== 'ok';
+  const [open, setOpen] = useState(needsLook);
+  const panelId = `feed-details-${useId().replace(/:/g, '')}`;
+  return (
+    <Box component="section" data-testid="feed-details" aria-label={FEED_DETAILS} sx={{ mt: 8 }}>
+      <ButtonBase
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((o) => !o)}
+        data-testid="feed-details-toggle"
+        sx={{
+          width: '100%',
+          minHeight: 44,
+          justifyContent: 'space-between',
+          borderTop: 2,
+          borderColor: 'text.primary',
+          pt: 1,
+          ...flagSx,
+          color: 'text.primary',
+          '&:focus-visible': { outline: '2px solid', outlineOffset: 2 },
+        }}
+      >
+        {FEED_DETAILS}
+        <ExpandIcon aria-hidden="true" sx={{ fontSize: 20, transition: 'transform 120ms', transform: open ? 'rotate(180deg)' : 'none' }} />
+      </ButtonBase>
+      <Box id={panelId} hidden={!open} sx={{ display: open ? 'block' : 'none' }}>
+        {children}
+      </Box>
+    </Box>
+  );
+}
+
 export default function SourceDetailView() {
   const { id } = useParams();
   const { isAdmin } = useViewer();
@@ -418,9 +467,11 @@ export default function SourceDetailView() {
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'center', mb: 2 }}>
           <KindBadge kind={source.kind} />
           <PaywallBadge source={source} />
-          <Typography component="span" sx={{ ...flagSx, color: 'text.secondary' }}>
-            {labelFor(STATUS_LABEL, source.status)}
-          </Typography>
+          {source.status !== 'active' ? (
+            <Typography component="span" data-testid="detail-status" sx={{ ...flagSx, color: 'text.secondary' }}>
+              {labelFor(STATUS_LABEL, source.status)}
+            </Typography>
+          ) : null}
         </Box>
         <Typography variant="h2" component="h1" sx={{ fontSize: { xs: '2rem', sm: '2.5rem' } }}>
           {source.name}
@@ -452,40 +503,42 @@ export default function SourceDetailView() {
         </>
       ) : null}
 
-      <SectionFlag>Feeds</SectionFlag>
-      {source.feeds.length ? source.feeds.map((f) => <FeedRecord key={f.id} feed={f} />) : <Typography sx={{ color: 'text.secondary' }}>No feeds.</Typography>}
+      <FeedDetails source={source}>
+        <SectionFlag>Feeds</SectionFlag>
+        {source.feeds.length ? source.feeds.map((f) => <FeedRecord key={f.id} feed={f} />) : <Typography sx={{ color: 'text.secondary' }}>No feeds.</Typography>}
 
-      <SectionFlag>Covers</SectionFlag>
-      {source.places.length ? <PlaceChips places={source.places} /> : <Typography sx={{ color: 'text.secondary' }}>No places set.</Typography>}
+        <SectionFlag>Covers</SectionFlag>
+        {source.places.length ? <PlaceChips places={source.places} /> : <Typography sx={{ color: 'text.secondary' }}>No places set.</Typography>}
 
-      <SectionFlag>Access</SectionFlag>
-      <Box component="dl" sx={{ m: 0 }}>
-        <Fact label="Paywall">{labelFor(PAYWALL_LABEL, source.access.paywall)}</Fact>
-        <Fact label="Feed carries">{labelFor(CONTENT_LABEL, source.access.content)}</Fact>
-        <Fact label="Blocked domains">{source.blockedDomains.length ? source.blockedDomains.join(', ') : '—'}</Fact>
-        {isAdmin || source.pathExclude?.length ? (
-          <Fact label="Skips URLs matching">
-            {source.pathExclude?.length ? (
-              <Box component="ul" data-testid="detail-path-rules" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-                {source.pathExclude.map((p) => (
-                  <Box component="li" key={p} sx={{ fontFamily: 'ui-monospace, Menlo, monospace', fontSize: '0.875rem', overflowWrap: 'anywhere', py: 0.25 }}>
-                    {p}
-                  </Box>
-                ))}
-              </Box>
-            ) : (
-              '—'
-            )}
-          </Fact>
+        <SectionFlag>Access</SectionFlag>
+        <Box component="dl" sx={{ m: 0 }}>
+          <Fact label="Paywall">{labelFor(PAYWALL_LABEL, source.access.paywall)}</Fact>
+          <Fact label="Feed carries">{labelFor(CONTENT_LABEL, source.access.content)}</Fact>
+          <Fact label="Blocked domains">{source.blockedDomains.length ? source.blockedDomains.join(', ') : '—'}</Fact>
+          {isAdmin || source.pathExclude?.length ? (
+            <Fact label="Skips URLs matching">
+              {source.pathExclude?.length ? (
+                <Box component="ul" data-testid="detail-path-rules" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+                  {source.pathExclude.map((p) => (
+                    <Box component="li" key={p} sx={{ fontFamily: 'ui-monospace, Menlo, monospace', fontSize: '0.875rem', overflowWrap: 'anywhere', py: 0.25 }}>
+                      {p}
+                    </Box>
+                  ))}
+                </Box>
+              ) : (
+                '—'
+              )}
+            </Fact>
+          ) : null}
+        </Box>
+
+        {source.notes ? (
+          <>
+            <SectionFlag>Notes</SectionFlag>
+            <Typography sx={{ whiteSpace: 'pre-wrap' }}>{source.notes}</Typography>
+          </>
         ) : null}
-      </Box>
-
-      {source.notes ? (
-        <>
-          <SectionFlag>Notes</SectionFlag>
-          <Typography sx={{ whiteSpace: 'pre-wrap' }}>{source.notes}</Typography>
-        </>
-      ) : null}
+      </FeedDetails>
     </Column>
   );
 }
