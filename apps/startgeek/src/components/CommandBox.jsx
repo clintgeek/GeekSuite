@@ -10,7 +10,6 @@ import { gql, UnauthorizedError } from '../lib/graphql'
 import { failureMessage, isAuthFailure } from '../lib/commandFailure'
 import { ENGINES } from '../lib/engines'
 import { detectMode } from '../lib/commandMode'
-import { parseTaskInput } from '@geeksuite/task-grammar'
 import { shouldDraft, draftToSyntax } from '../lib/captureDraft'
 import {
   CREATE_TASK,
@@ -31,6 +30,7 @@ import {
   describeCapture,
   draftFields,
   partialCaptureMessage,
+  readTaskLine,
   runTaskCapture,
 } from '../lib/capture'
 
@@ -317,8 +317,8 @@ const CommandBox = ({ onOpenSettings }) => {
   /**
    * The one place a task is written, whether the fields came from the parser
    * or from a draft the person confirmed. The variables are the shared
-   * grammar's (lib/capture.js): no date means today, date-only, as TodoGeek's
-   * add box sends it.
+   * grammar's (lib/capture.js): no date means no date, as TodoGeek's add box
+   * sends it (2026-11-29), and one flag, important or nothing.
    */
   const createTaskFromFields = useCallback(
     async (fields, key) => {
@@ -448,7 +448,7 @@ const CommandBox = ({ onOpenSettings }) => {
           await handleCreateNote(q)
           captureDone('Note saved')
         } else {
-          const fields = parseTaskInput(q)
+          const fields = readTaskLine(q)
           await createTaskFromFields(fields, `task:${q}`)
           captureDone(describeCapture(fields, { hour12 }))
         }

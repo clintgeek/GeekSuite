@@ -6,7 +6,7 @@
 // the shared `@geeksuite/task-grammar` package, so the "did that work?"
 // reading lives here instead of inside it.
 
-import { parseTaskInput } from '@geeksuite/task-grammar'
+import { parseTaskInput, parseTaskInputDetailed } from '@geeksuite/task-grammar'
 
 /** Below this, a line is too slight to be worth a model call. */
 export const MIN_DRAFT_WORDS = 3
@@ -25,7 +25,9 @@ const URGENCY =
 // because the user reached for the syntax and missed.
 const DATE_TOKEN = /(^|\s)\/\S/
 
-const PRIORITY_WORD = { 1: 'high', 2: 'medium', 3: 'low' }
+// One flag since 2026-11-29 (TodoGeek): important, or nothing. A draft's 2
+// or 3 (the model still knows three levels) is shown and sent as nothing.
+const isImportant = (draft) => Number(draft?.priority) === 1 || draft?.signifier === '!'
 
 export const wordCount = (text) =>
   String(text ?? '')
@@ -109,7 +111,7 @@ export function formatDraftDate(value) {
 
 /**
  * The chips above the summary: what will be created, in the fewest words that
- * still say it. `Task · Fri 2:00 PM · !high · #flock`.
+ * still say it. `Task · Fri 2:00 PM · important · #flock`.
  */
 export function draftChips({ kind, draft }) {
   if (!draft) return []
@@ -120,7 +122,7 @@ export function draftChips({ kind, draft }) {
     if (draft.signifier === '@') chips.push({ key: 'sig', text: 'event' })
     const when = formatDraftDate(draft.dueDate)
     if (when) chips.push({ key: 'due', text: when })
-    if (draft.priority) chips.push({ key: 'pri', text: `!${PRIORITY_WORD[draft.priority]}` })
+    if (isImportant(draft)) chips.push({ key: 'pri', text: 'important' })
   } else if (draft.title) {
     chips.push({ key: 'title', text: draft.title })
   }
@@ -152,14 +154,20 @@ function dateToSyntax(value) {
  * repeat, `~blocked` and its reason, `^note` / `$^note` — as the shorthand
  * that reads back to the same fields. The trailing ones go last, `~blocked`
  * before a note, which is the order the parser reads them in.
+ *
+ * The repeat goes back exactly as it was typed ("every 2 weeks", "every
+ * weekday", "(daily)"), from the parser's own span for it. Until 2026-11-29
+ * it was rebuilt as `(weekly)` from the rule's bare frequency, which dropped
+ * the interval and the weekdays. A time typed after it ("every day 9pm") is
+ * the date's, and the draft carries its own.
  */
 export function typedTokens(line) {
   if (!line) return ''
-  const p = parseTaskInput(line)
+  const { spans = [], ...p } = parseTaskInputDetailed(line)
   const parts = []
   if (p.private) parts.push('(private)')
-  const freq = p.recurrenceRule?.match(/FREQ=(DAILY|WEEKLY|MONTHLY)/)?.[1]
-  if (freq) parts.push(`(${freq.toLowerCase()})`)
+  const repeat = spans.find((s) => s.kind === 'recurrence')
+  if (p.recurrenceRule && repeat) parts.push(line.slice(repeat.start, repeat.end).trim())
   if (p.blocked) parts.push(p.blockedReason ? `~blocked ${p.blockedReason}` : '~blocked')
   if (p.noteGeekNote) parts.push(`$^${p.noteGeekNote}`)
   else if (p.note) parts.push(`^${p.note}`)
@@ -181,10 +189,11 @@ export function draftToSyntax({ kind, draft }, line = '') {
   }
 
   const parts = []
-  if (draft.signifier && draft.signifier !== '*') parts.push(draft.signifier)
+  // A leading `!` is the flag, written as `!high` below.
+  if (draft.signifier && draft.signifier !== '*' && draft.signifier !== '!') parts.push(draft.signifier)
   parts.push(draft.content)
   for (const tag of draft.tags || []) parts.push(`#${tag}`)
-  if (draft.priority) parts.push(`!${PRIORITY_WORD[draft.priority]}`)
+  if (isImportant(draft)) parts.push('!high')
 
   const when = draft.dueDate ? dateToSyntax(draft.dueDate) : null
   if (when) parts.push(when)

@@ -19,9 +19,9 @@
 // a note capture is protected by the busy guard only.
 
 import {
-  buildRecurrenceRule,
-  frequencyFromRecurrenceRule,
   parseTaskInput,
+  reanchorRecurrenceRule,
+  recurrenceParts,
   toCreateInput,
 } from '@geeksuite/task-grammar'
 import { formatTime } from './time.js'
@@ -44,16 +44,46 @@ export function captureAttemptFor(previous, key, makeId = newClientId) {
 }
 
 /**
+ * TodoGeek's one flag (2026-11-29): a task is important (priority 1) or it
+ * is not. The shared grammar still reads three levels and a leading `!`
+ * kind, so the line is settled here the way TodoGeek's own wrapper
+ * (apps/todogeek/frontend/src/utils/parseTaskInput.js) settles it:
+ *
+ * - `!high` is the flag; a leading `!` is the same flag, not a kind;
+ * - `!medium` / `!low` (and a draft's 2 or 3) are read and set nothing.
+ *
+ * The `?` kind is left as the grammar reads it.
+ */
+export function settleFields(fields) {
+  if (!fields) return fields
+  let { signifier } = fields
+  let important = Number(fields.priority) === 1
+  if (signifier === '!') {
+    signifier = '*'
+    important = true
+  }
+  return { ...fields, signifier, priority: important ? 1 : undefined }
+}
+
+/** A typed `>` line, read by the shared grammar and settled to one flag. */
+export function readTaskLine(line, options) {
+  return settleFields(parseTaskInput(line, options))
+}
+
+/**
  * The `createTask` variables for parsed fields, through the shared grammar's
  * own mapping (`toCreateInput` in `@geeksuite/task-grammar`), so a line typed
  * here becomes exactly the task the same line typed into TodoGeek becomes:
  *
- * - no date → today, date-only; a date without a time → date-only; a typed
- *   time → the instant, with `hasDueTime` said out loud (contract C2);
- * - `(private)` → `private: true` (until 2026-11-18 StartGeek's own copy of
- *   the grammar did not read it, and a private task arrived unmasked);
+ * - no date → NO date (2026-11-29, `undated: true`, as TodoGeek's add box):
+ *   the task sits on Today until it is done and never goes late. A note
+ *   (`-`), an event (`@`) and a repeat still get today. A date without a
+ *   time → date-only; a typed time → the instant, with `hasDueTime` said
+ *   out loud (contract C2);
+ * - one flag: priority 1 or nothing (`settleFields`);
+ * - `(private)` → `private: true`;
  * - `~blocked` → a `#blocked` tag with the reason in the note, as TodoGeek
- *   files it (the parked state has no screen there any more);
+ *   files it (still parsed; no longer in the help);
  * - `$^note` is not part of the task: `runTaskCapture` sends it to NoteGeek.
  *
  * Null when no words are left once the tokens are read (`> #work /tomorrow`):
@@ -61,8 +91,8 @@ export function captureAttemptFor(previous, key, makeId = newClientId) {
  */
 export function taskVariables(fields, clientId, now = new Date()) {
   const { input } = toCreateInput(
-    { ...fields, content: fields.content || '' },
-    { today: now, explicit: true },
+    settleFields({ ...fields, content: fields.content || '' }),
+    { today: now, explicit: true, undated: true },
   )
   return input ? { ...input, clientId } : null
 }
@@ -77,34 +107,69 @@ export const NOTHING_TO_ADD = 'Nothing to add: type some words for the task.'
  *
  * The model only returns content, date, priority, tags and signifier. The
  * tokens the grammar reads with certainty — `(private)`, `~blocked` and its
- * reason, `^note`, `$^note`, `(daily)` — come from the line the person typed
- * (`line`), so a drafted task keeps them exactly as the direct path would
- * (until 2026-11-20 a drafted `(private)` task arrived unmasked).
+ * reason, `^note`, `$^note`, a repeat (`every 2 weeks`, `(daily)`) — come
+ * from the line the person typed (`line`), so a drafted task keeps them
+ * exactly as the direct path would (until 2026-11-20 a drafted `(private)`
+ * task arrived unmasked). A draft with no date is a task with no date, and a
+ * draft priority other than 1 is no flag (`settleFields`).
  */
 export function draftFields(draft, line = '') {
   if (!draft) return {}
   const typed = line ? parseTaskInput(line) : {}
-  const dueDate = draft.dueDate ? new Date(draft.dueDate) : undefined
-  // A repeat's RRULE anchors on its due date: re-anchor the typed frequency
-  // on the model's date, as the parser would have on a typed one.
+  let dueDate = draft.dueDate ? new Date(draft.dueDate) : undefined
+  let hasTime = Boolean(draft.dueDate)
   let recurrenceRule = typed.recurrenceRule
-  if (recurrenceRule && dueDate && !Number.isNaN(dueDate.getTime())) {
-    recurrenceRule = buildRecurrenceRule(frequencyFromRecurrenceRule(recurrenceRule), dueDate) || recurrenceRule
+  if (recurrenceRule) {
+    if (dueDate && !Number.isNaN(dueDate.getTime())) {
+      // A repeat's RRULE anchors on its due date: move the typed rule onto
+      // the model's date WITHOUT losing its INTERVAL or BYDAY ("every 2
+      // weeks", "every weekday"). Until 2026-11-29 this rebuilt the rule
+      // from its bare frequency, so "every 2 weeks" saved as weekly.
+      recurrenceRule = reanchorRecurrenceRule(recurrenceRule, dueDate) || recurrenceRule
+    } else if (typed.dueDate) {
+      // No date from the model: the repeat starts where the typed line put
+      // it ("every monday" is the next Monday).
+      dueDate = new Date(typed.dueDate)
+      hasTime = Boolean(typed.hasTime)
+    }
   }
-  return {
+  return settleFields({
     content: draft.content || '',
     signifier: draft.signifier || '*',
     priority: draft.priority || undefined,
     tags: draft.tags?.length ? draft.tags : undefined,
     dueDate,
-    hasTime: Boolean(draft.dueDate),
+    hasTime,
     note: typed.note,
     noteGeekNote: typed.noteGeekNote,
     recurrenceRule,
     blocked: typed.blocked,
     blockedReason: typed.blockedReason,
     private: typed.private,
+  })
+}
+
+const BYDAY_NAME = { MO: 'Monday', TU: 'Tuesday', WE: 'Wednesday', TH: 'Thursday', FR: 'Friday', SA: 'Saturday', SU: 'Sunday' }
+const UNIT = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' }
+
+/**
+ * How a rule repeats, in the words it was typed in: "every day", "every 2
+ * weeks", "every weekday", "every Monday". Null with no readable rule.
+ */
+export function repeatWords(rule) {
+  const parts = recurrenceParts(rule)
+  if (!parts) return null
+  const { freq, interval, byDay } = parts
+  const unit = UNIT[freq]
+  if (!unit) return null
+  const every = interval > 1 ? `every ${interval} ${unit}s` : `every ${unit}`
+  if (freq === 'weekly' && byDay.length) {
+    const weekdays = ['MO', 'TU', 'WE', 'TH', 'FR']
+    if (interval === 1 && byDay.length === 5 && weekdays.every((d) => byDay.includes(d))) return 'every weekday'
+    const names = byDay.map((d) => BYDAY_NAME[d]).join(', ')
+    return interval > 1 ? `${every} on ${names}` : `every ${names}`
   }
+  return every
 }
 
 /**
@@ -125,29 +190,34 @@ function dayWords(d, diff, now) {
 
 /**
  * The words the capture toast uses for what was understood:
- * "Added for Thu 19 · 2pm · #work · private". `hour12` follows the clock
- * setting.
+ * "Added for Thu 19 · 2pm · important · #work · private". A task typed
+ * without a date has none (2026-11-29): "Added, no date · #work". `hour12`
+ * follows the clock setting.
  */
-export function describeCapture(fields, { now = new Date(), hour12 = true } = {}) {
+export function describeCapture(rawFields, { now = new Date(), hour12 = true } = {}) {
+  const fields = settleFields(rawFields || {})
   const parts = []
-  if (fields?.dueDate) {
-    const d = new Date(fields.dueDate)
-    if (!Number.isNaN(d.getTime())) {
-      const a = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-      const b = new Date(d.getFullYear(), d.getMonth(), d.getDate())
-      const diff = Math.round((b - a) / 86400000)
-      parts.push(dayWords(d, diff, now))
-      if (fields.hasTime) parts.push(formatTime(d, hour12))
-    }
-  } else {
-    parts.push('today')
+  let head = 'Added, no date'
+  const dated = fields.dueDate ? new Date(fields.dueDate) : null
+  if (dated && !Number.isNaN(dated.getTime())) {
+    const a = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    const b = new Date(dated.getFullYear(), dated.getMonth(), dated.getDate())
+    const diff = Math.round((b - a) / 86400000)
+    head = `Added for ${dayWords(dated, diff, now)}`
+    if (fields.hasTime) parts.push(formatTime(dated, hour12))
+  } else if (fields.signifier === '-' || fields.signifier === '@' || fields.recurrenceRule) {
+    // A note, an event and a repeat still belong to today.
+    head = 'Added for today'
   }
-  const tags = [...(fields?.tags || [])]
+  const repeat = fields.recurrenceRule ? repeatWords(fields.recurrenceRule) : null
+  if (repeat) parts.push(repeat)
+  if (fields.priority === 1) parts.push('important')
+  const tags = [...(fields.tags || [])]
   // `~blocked` files a #blocked tag; said once even when #blocked was typed too.
-  if (fields?.blocked && !tags.some((t) => String(t).toLowerCase() === 'blocked')) tags.push('blocked')
+  if (fields.blocked && !tags.some((t) => String(t).toLowerCase() === 'blocked')) tags.push('blocked')
   for (const tag of tags) parts.push(`#${tag}`)
-  if (fields?.private) parts.push('private')
-  return `Added for ${parts.join(' · ')}`
+  if (fields.private) parts.push('private')
+  return [head, ...parts].join(' · ')
 }
 
 /**
