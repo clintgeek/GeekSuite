@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import parseTaskInput, {
   buildRecurrenceRule,
   frequencyFromRecurrenceRule,
+  parseTaskInputDetailed,
 } from '../../utils/parseTaskInput';
 
 describe('parseTaskInput', () => {
@@ -20,22 +21,73 @@ describe('parseTaskInput', () => {
   it.each([
     ['@Meeting with team', '@', 'Meeting with team'],
     ['-Grocery list', '-', 'Grocery list'],
-    ['?Should I call him', '?', 'Should I call him'],
-    ['!Important reminder', '!', 'Important reminder'],
+    // A leading ? is not a kind any more: it stays in the words (2026-11-29).
+    ['?Should I call him', '*', '?Should I call him'],
+    // A leading ! is the Important flag on a plain task, not a kind (2026-11-29).
+    ['!Important reminder', '*', 'Important reminder'],
   ])('parses signifier %s', (input, signifier, content) => {
     const result = parseTaskInput(input);
     expect(result.signifier).toBe(signifier);
     expect(result.content).toBe(content);
   });
 
+  // One flag (2026-11-29): !high is it; !medium and !low are read out of the
+  // words and set nothing.
   it.each([
     ['Do laundry !high', 1, 'Do laundry'],
-    ['Do laundry !medium', 2, 'Do laundry'],
-    ['Do laundry !low', 3, 'Do laundry'],
+    ['Do laundry !medium', undefined, 'Do laundry'],
+    ['Do laundry !low', undefined, 'Do laundry'],
   ])('parses priority from %s', (input, priority, content) => {
     const result = parseTaskInput(input);
     expect(result.priority).toBe(priority);
     expect(result.content).toBe(content);
+  });
+
+  describe('one flag: the TodoGeek wrapper over the shared grammar (2026-11-29)', () => {
+    const kinds = (r) => r.spans.map((s) => s.kind);
+
+    it('!high is priority 1, underlined as a priority', () => {
+      const line = 'Do laundry !high';
+      const r = parseTaskInputDetailed(line);
+      expect(r.priority).toBe(1);
+      expect(r.signifier).toBe('*');
+      const span = r.spans.find((s) => s.kind === 'priority');
+      expect(line.slice(span.start, span.end)).toBe('!high');
+    });
+
+    it('a leading ! is priority 1 on a plain task; its span is a priority, not a signifier', () => {
+      for (const parse of [parseTaskInput, parseTaskInputDetailed]) {
+        const r = parse('!Call the bank');
+        expect(r.priority).toBe(1);
+        expect(r.signifier).toBe('*');
+        expect(r.content).toBe('Call the bank');
+      }
+      const r = parseTaskInputDetailed('!Call the bank');
+      expect(kinds(r)).toContain('priority');
+      expect(kinds(r)).not.toContain('signifier');
+      expect(r.spans.find((s) => s.kind === 'priority')).toMatchObject({ start: 0, end: 1 });
+    });
+
+    it.each(['!medium', '!low'])('%s sets no priority, leaves the words clean and is not underlined', (token) => {
+      for (const parse of [parseTaskInput, parseTaskInputDetailed]) {
+        const r = parse(`Do laundry ${token} #home`);
+        expect(r.priority).toBeUndefined();
+        expect(r.content).toBe('Do laundry');
+        expect(r.tags).toEqual(['home']);
+      }
+      const r = parseTaskInputDetailed(`Do laundry ${token} #home`);
+      expect(kinds(r)).not.toContain('priority');
+      expect(kinds(r)).toContain('tag');
+    });
+
+    it('the other kinds are untouched: a note and an event keep their signifier span', () => {
+      expect(parseTaskInputDetailed('-Grocery list')).toMatchObject({ signifier: '-' });
+      expect(kinds(parseTaskInputDetailed('@Meeting'))).toContain('signifier');
+    });
+
+    it('the plain parser returns no spans', () => {
+      expect(parseTaskInput('!Call the bank')).not.toHaveProperty('spans');
+    });
   });
 
   it('does not mistake !high for the ! signifier', () => {
@@ -289,5 +341,16 @@ describe('frequencyFromRecurrenceRule', () => {
     expect(frequencyFromRecurrenceRule(undefined)).toBe('none');
     expect(frequencyFromRecurrenceRule('')).toBe('none');
     expect(frequencyFromRecurrenceRule('garbage')).toBe('none');
+  });
+});
+
+describe('TodoGeek wrapper: a leading ? is not a kind (2026-11-29)', () => {
+  it('keeps the mark in the words and makes a plain task', async () => {
+    const { parseTaskInputDetailed } = await import('../../utils/parseTaskInput');
+    const spaced = parseTaskInputDetailed('? is the permit transferable #camping');
+    expect(spaced.signifier).toBe('*');
+    expect(spaced.content).toBe('? is the permit transferable');
+    expect(spaced.spans.some((s) => s.kind === 'signifier')).toBe(false);
+    expect(parseTaskInputDetailed('?call the bank').content).toBe('?call the bank');
   });
 });

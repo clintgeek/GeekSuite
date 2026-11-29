@@ -48,11 +48,16 @@ export function doneDayKey(task) {
   return dueDayKey(task) || '';
 }
 
-/** 1 High, 2 Medium, 3 Low; none sorts last. */
-const priorityRank = (task) => {
-  const p = Number(task?.priority);
-  return Number.isFinite(p) && p >= 1 && p <= 3 ? p : 9;
-};
+/**
+ * One flag (2026-11-29): a task is important or it is not. Priority 1 is the
+ * flag, and so is the old "important" kind (`!`), which NoteGeek's
+ * handwriting import still sends. The old Medium (2) and Low (3) are stored
+ * on some rows and mean nothing now.
+ */
+export const isImportant = (task) => Number(task?.priority) === 1 || task?.signifier === '!';
+
+/** Important first. */
+const priorityRank = (task) => (isImportant(task) ? 1 : 9);
 
 const created = (task) => {
   const t = new Date(task?.createdAt ?? 0).getTime();
@@ -60,9 +65,9 @@ const created = (task) => {
 };
 
 /**
- * Within one day: priority first, then time. A task with a clock time comes
- * before an untimed one of the same priority (it is pinned to a moment; the
- * untimed one can be done whenever), then oldest first.
+ * Within one list: important first, then time. A task with a clock time
+ * comes before an untimed one (it is pinned to a moment; the untimed one can
+ * be done whenever), then oldest first.
  */
 export function compareWithinDay(a, b) {
   const pa = priorityRank(a);
@@ -121,8 +126,15 @@ export function hasTag(task, tag) {
 export const filterByTag = (tasks, tag) => (tag ? tasks.filter((t) => hasTag(t, tag)) : tasks);
 
 /**
- * Today: overdue (collapsed to a line by the page), today, anytime — and the
- * two counts for the header ("4 to do · 2 done").
+ * Today: what is late, then ONE list — and the two counts for the header
+ * ("4 to do · 2 done").
+ *
+ * One list since 2026-11-29: a task with no date sits with today's until it
+ * is done, and never goes late. Only a task that was given a date can be
+ * late. (There used to be a third section, Anytime, for tasks whose date had
+ * been removed, while a task typed without a date was stamped "today" and was
+ * "1 day late" the next morning.) `anytime` is still returned, always empty,
+ * for the manual-order code that takes two sections.
  */
 export function todaySections(tasks, now = new Date()) {
   const today = dayKey(now);
@@ -138,7 +150,7 @@ export function todaySections(tasks, now = new Date()) {
       continue;
     }
     const key = dueDayKey(task);
-    if (!key) anytime.push(task);
+    if (!key) due.push(task);
     else if (key < today) overdue.push(task);
     else if (key === today) due.push(task);
   }

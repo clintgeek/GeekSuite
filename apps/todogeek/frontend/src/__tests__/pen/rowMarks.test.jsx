@@ -6,7 +6,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
 import { createTodoTheme } from '../../theme/theme';
 import { penOf } from '../../theme/pen';
@@ -50,11 +50,15 @@ describe('notes and events are written down, not ticked (D4)', () => {
     expect(document.querySelector('[data-record-glyph="@"]')).not.toBeNull();
   });
 
-  it('a question, an important task, a migrated and a scheduled one are still to-dos with a glyph', () => {
+  // 2026-11-29: the ? ! > < glyphs are no longer drawn. The old kinds are
+  // still to-dos; `!` is the Important flag (the red bar), the rest are plain.
+  it('a question, an important task, a migrated and a scheduled one are still to-dos, with no kind glyph', () => {
     for (const signifier of ['?', '!', '>', '<']) {
       const { unmount } = row(t({ signifier }));
-      expect(screen.getByRole('checkbox')).toBeInTheDocument();
-      expect(document.querySelector('[data-kind-glyph]').textContent).toBe(signifier);
+      expect(screen.getByRole('checkbox'), signifier).toBeInTheDocument();
+      expect(document.querySelector('[data-kind-glyph]'), signifier).toBeNull();
+      expect(document.querySelector('[data-record-glyph]'), signifier).toBeNull();
+      expect(Boolean(document.querySelector('[data-priority-mark="1"]')), signifier).toBe(signifier === '!');
       unmount();
     }
   });
@@ -67,11 +71,13 @@ describe('notes and events are written down, not ticked (D4)', () => {
       t({ id: 'old-todo', dueDate: '2026-09-25T00:00:00.000Z' }),
       t({ id: 'old-event', signifier: '@', dueDate: '2026-09-25T00:00:00.000Z' }),
       t({ id: 'old-note', signifier: '-', dueDate: '2026-09-25T00:00:00.000Z' }),
-      t({ id: 'anytime-note', signifier: '-', dueDate: null }),
+      t({ id: 'undated-note', signifier: '-', dueDate: null }),
     ];
     const s = applyKinds(todaySections(tasks, now));
     expect(s.overdue.map((x) => x.id)).toEqual(['old-todo']);
-    expect(s.today.map((x) => x.id).sort()).toEqual(['event', 'note', 'todo']); // still shown today
+    // Still shown today; a note with no date is on the one list too (there is no Anytime).
+    expect(s.today.map((x) => x.id).sort()).toEqual(['event', 'note', 'todo', 'undated-note']);
+    expect(s.anytime).toEqual([]);
     expect(s.counts.toDo).toBe(2); // todo + old-todo
     expect(isCheckable(t())).toBe(true);
   });
@@ -79,6 +85,27 @@ describe('notes and events are written down, not ticked (D4)', () => {
   it('a swipe right on a note does not promise done', () => {
     expect(swipeOutcome(120, 360, { right: false })).toBeNull();
     expect(swipeOutcome(120, 360)).toBe('done');
+  });
+});
+
+describe('priority is one flag: one red bar, or nothing (2026-11-29)', () => {
+  const mark = () => document.querySelector('[data-priority-mark]');
+  it('priority 1 draws the red bar and is read out as "important"', () => {
+    row(t({ priority: 1 }));
+    expect(mark()).toHaveAttribute('data-priority-mark', '1');
+    expect(mark()).toHaveAttribute('aria-hidden');
+    expect(screen.getByRole('button', { name: /^Water the plants, important$/ })).toBeInTheDocument();
+  });
+  it('the old ! kind is the same flag', () => {
+    row(t({ signifier: '!' }));
+    expect(mark()).toHaveAttribute('data-priority-mark', '1');
+    expect(screen.getByRole('button', { name: /^Water the plants, important$/ })).toBeInTheDocument();
+  });
+  it.each([2, 3, null])('priority %s draws nothing and says nothing', (priority) => {
+    row(t({ priority }));
+    expect(mark()).toBeNull();
+    expect(screen.getByRole('button', { name: /^Water the plants$/ })).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/priority|important/i);
   });
 });
 
@@ -161,5 +188,41 @@ describe('the date sheet does not repeat a private task’s words', () => {
       </ThemeProvider>,
     );
     expect(screen.getByText('Water the plants')).toBeInTheDocument();
+  });
+});
+
+describe('the date sheet: "No date", and not the day it is already on (2026-11-29)', () => {
+  const sheet = (task, onPick = vi.fn(), onClose = vi.fn()) => {
+    render(<ThemeProvider theme={theme}><DatePickSheet task={task} now={now} onPick={onPick} onClose={onClose} /></ThemeProvider>);
+    return { onPick, onClose };
+  };
+  it('"No date" takes the date off and says "Date removed."', () => {
+    const task = t({ dueDate: '2026-09-27T00:00:00.000Z' });
+    const { onPick, onClose } = sheet(task);
+    expect(screen.queryByRole('button', { name: /anytime/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'No date' }));
+    expect(onPick).toHaveBeenCalledWith(task, null, 'Date removed.');
+    expect(onClose).toHaveBeenCalled();
+  });
+  it('a task with no date is not offered "No date"', () => {
+    sheet(t({ dueDate: null }));
+    expect(screen.queryByRole('button', { name: 'No date' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Today' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tomorrow' })).toBeInTheDocument();
+  });
+  it('a task due today is not offered "Today"; one due tomorrow is not offered "Tomorrow"', () => {
+    const { unmount } = render(<ThemeProvider theme={theme}><DatePickSheet task={t()} now={now} onPick={vi.fn()} onClose={vi.fn()} /></ThemeProvider>);
+    expect(screen.queryByRole('button', { name: 'Today' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Tomorrow' })).toBeInTheDocument();
+    unmount();
+    sheet(t({ dueDate: '2026-09-30T00:00:00.000Z' }));
+    expect(screen.getByRole('button', { name: 'Today' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tomorrow' })).toBeNull();
+  });
+  it('a late task is offered every quick date', () => {
+    const task = t({ dueDate: '2026-09-27T00:00:00.000Z' });
+    const { onPick } = sheet(task);
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+    expect(onPick).toHaveBeenCalledWith(task, '2026-09-29', 'Moved to today.');
   });
 });

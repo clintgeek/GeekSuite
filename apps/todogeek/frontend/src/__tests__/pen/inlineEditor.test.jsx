@@ -21,7 +21,8 @@ const wrap = (ui) => render(<ThemeProvider theme={createTodoTheme('light')}>{ui}
 
 describe('the form model', () => {
   it('reads a date-only task as a date with no time', () => {
-    expect(initialForm(task())).toMatchObject({ date: '2026-09-29', time: '', tags: '#work', priority: '' });
+    expect(initialForm(task())).toMatchObject({ date: '2026-09-29', time: '', tags: '#work', important: false });
+    expect(initialForm(task())).not.toHaveProperty('priority');
   });
   it('turns date + time back into a due date the gateway understands', () => {
     expect(formDueDate({ date: '', time: '' })).toBeNull();
@@ -31,10 +32,29 @@ describe('the form model', () => {
   });
   it('sends only what changed', () => {
     const t = task();
-    expect(changedFields(t, { ...initialForm(t), priority: '1' })).toEqual({ priority: 1 });
+    expect(changedFields(t, { ...initialForm(t), important: true })).toEqual({ priority: 1 });
     expect(changedFields(t, { ...initialForm(t), tags: '#work #fd' })).toEqual({ tags: ['work', 'fd'] });
     expect(changedFields(t, { ...initialForm(t), date: '' })).toEqual({ dueDate: null });
     expect(changedFields(t, initialForm(t))).toEqual({});
+  });
+  it('one flag (2026-11-29): Important is priority 1 or the old ! kind; Medium and Low read as not important', () => {
+    expect(initialForm(task({ priority: 1 })).important).toBe(true);
+    expect(initialForm(task({ signifier: '!' })).important).toBe(true);
+    expect(initialForm(task({ priority: 2 })).important).toBe(false);
+    expect(initialForm(task({ priority: 3 })).important).toBe(false);
+  });
+  it('unticking Important clears the priority, and the old ! kind with it', () => {
+    const high = task({ priority: 1 });
+    expect(changedFields(high, { ...initialForm(high), important: false })).toEqual({ priority: null });
+    const bang = task({ signifier: '!' });
+    expect(changedFields(bang, { ...initialForm(bang), important: false })).toEqual({ priority: null, signifier: '*' });
+    const both = task({ priority: 1, signifier: '!' });
+    expect(changedFields(both, { ...initialForm(both), important: false })).toEqual({ priority: null, signifier: '*' });
+  });
+  it('ticking Important on an old Medium task makes it priority 1; leaving it alone sends nothing', () => {
+    const medium = task({ priority: 2 });
+    expect(changedFields(medium, { ...initialForm(medium), important: true })).toEqual({ priority: 1 });
+    expect(changedFields(medium, initialForm(medium))).toEqual({});
   });
   it('re-anchors a date-only repeat on its day, not at a phantom 9am', () => {
     const t = task({ id: 'virtual_m1_1790000000000', recurrenceRule: 'DTSTART:20260929T000000Z\nRRULE:FREQ=DAILY', hasDueTime: false });
@@ -49,14 +69,46 @@ describe('the form model', () => {
 });
 
 describe('InlineEditor', () => {
-  it('saves the changed priority and closes', async () => {
+  it('ticking Important saves priority 1 and closes', async () => {
     const onSave = vi.fn(() => Promise.resolve(true));
     const onCancel = vi.fn();
     wrap(<InlineEditor task={task()} onSave={onSave} onCancel={onCancel} onDelete={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'High' }));
+    const box = screen.getByRole('checkbox', { name: 'Important' });
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
     expect(onSave).toHaveBeenCalledWith({ priority: 1 }, 'THIS_INSTANCE');
     expect(onCancel).toHaveBeenCalled();
+  });
+
+  it('unticking Important on a task of the old ! kind saves no priority and a plain kind', async () => {
+    const onSave = vi.fn(() => Promise.resolve(true));
+    wrap(<InlineEditor task={task({ signifier: '!' })} onSave={onSave} onCancel={vi.fn()} onDelete={vi.fn()} />);
+    const box = screen.getByRole('checkbox', { name: 'Important' });
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    expect(onSave).toHaveBeenCalledWith({ priority: null, signifier: '*' }, 'THIS_INSTANCE');
+  });
+
+  it('priority is one tick box: no None / Low / Medium / High buttons', () => {
+    wrap(<InlineEditor task={task({ priority: 1 })} onSave={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.getByRole('checkbox', { name: 'Important' })).toBeChecked();
+    for (const name of ['None', 'Low', 'Medium', 'High']) {
+      expect(screen.queryByRole('button', { name }), name).toBeNull();
+    }
+  });
+
+  it('"Remove date" clears the date (it was "Make it Anytime"); a task with no date does not offer it', async () => {
+    const onSave = vi.fn(() => Promise.resolve(true));
+    const { unmount } = wrap(<InlineEditor task={task()} onSave={onSave} onCancel={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: /anytime/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove date' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    expect(onSave).toHaveBeenCalledWith({ dueDate: null }, 'THIS_INSTANCE');
+    unmount();
+    wrap(<InlineEditor task={task({ dueDate: null })} onSave={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Remove date' })).toBeNull();
   });
 
   it('is ruled paper: every label sits above its line, none floats on an outlined box (review 2026-11-18 #3)', () => {

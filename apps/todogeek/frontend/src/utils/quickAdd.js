@@ -5,11 +5,11 @@
  * The parser (`parseTaskInput.js`) reads the grammar; this file decides what
  * the add box sends:
  *
- * - **No date typed → today, date-only.** The add box sits on Today; an entry
- *   typed there belongs to today. It used to be sent as today at 09:00 local,
- *   which the gateway reads as a due TIME (anything but UTC midnight is one),
- *   so every quick-added task carried a phantom "9:00" and was eligible for a
- *   9am push reminder nobody asked for.
+ * - **No date typed → no date** (2026-11-29; `toCreateInput`'s `undated`
+ *   option). The task sits on Today until it is done and never goes late.
+ *   Until then it was sent as today, date-only, so every task left over was
+ *   "1 day late" the next morning. A note (`-`), an event (`@`) and a repeat
+ *   still belong to today.
  * - **A date without a time → date-only** (`yyyy-MM-dd`, stored as UTC
  *   midnight), for the same reason. A typed time (`/friday 2pm`,
  *   `tomorrow 2pm`) is sent as the instant.
@@ -27,8 +27,7 @@
  */
 import { format } from 'date-fns';
 
-const PRIORITY_WORD = { 1: 'high', 2: 'medium', 3: 'low' };
-const KIND_WORD = { '@': 'event', '-': 'note', '?': 'question', '!': 'important' };
+const KIND_WORD = { '@': 'event', '-': 'note' };
 
 // The line → createTask mapping lives in the shared grammar package, so
 // NoteGeek's handwritten journal lines become the same task (2026-11-14).
@@ -58,13 +57,17 @@ export function describeParse(parsed, now = new Date()) {
   }
   const parts = [`Task: ${parsed.content}.`];
   const kind = KIND_WORD[parsed.signifier];
-  if (kind) parts.push(`Marked as ${kind === 'important' ? 'important' : `a${kind === 'event' ? 'n' : ''} ${kind}`}.`);
-  parts.push(parsed.dueDate ? `Due ${spokenDate(parsed, now)}.` : 'Due today.');
-  if (parsed.priority) parts.push(`${PRIORITY_WORD[parsed.priority][0].toUpperCase()}${PRIORITY_WORD[parsed.priority].slice(1)} priority.`);
+  if (kind) parts.push(`Marked as a${kind === 'event' ? 'n' : ''} ${kind}.`);
+  // A task typed without a date has none (2026-11-29); a note, an event or a
+  // repeat still belongs to today.
+  if (parsed.dueDate) parts.push(`Due ${spokenDate(parsed, now)}.`);
+  else if (kind || parsed.recurrenceRule) parts.push('Due today.');
+  else parts.push('No date.');
+  if (parsed.priority === 1) parts.push('Important.');
   const tags = [...(parsed.tags || []), ...(parsed.blocked ? ['blocked'] : [])];
   if (tags.length) parts.push(`Tagged ${tags.join(', ')}.`);
   if (parsed.recurrenceRule) parts.push('Repeats.');
-  if (parsed.private) parts.push('Private: hidden on a desktop until you show it.');
+  if (parsed.private) parts.push('Private: hidden until you tap it.');
   if (parsed.note) parts.push('With a note.');
   if (parsed.noteGeekNote) parts.push('Note saved to NoteGeek.');
   return parts.join(' ');

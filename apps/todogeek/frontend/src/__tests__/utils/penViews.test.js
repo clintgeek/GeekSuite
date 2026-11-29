@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
-  todaySections, upcomingGroups, doneGroups, searchTasks, filterByTag, whenLabel, tagCounts,
+  todaySections, upcomingGroups, doneGroups, searchTasks, filterByTag, whenLabel, tagCounts, isImportant, compareWithinDay,
 } from '../../utils/penViews';
 
 process.env.TZ = 'America/Chicago';
@@ -27,7 +27,7 @@ describe('todaySections', () => {
     t({ content: 'nine', dueDate: at(9, 29, 9) }),
     t({ content: 'eight', dueDate: at(9, 29, 8) }),
     t({ content: 'evening', dueDate: at(9, 29, 21) }),
-    t({ content: 'anytime', dueDate: null }),
+    t({ content: 'undated', dueDate: null }),
     t({ content: 'tomorrow', dueDate: on(2026, 9, 30) }),
     t({ content: 'done today', dueDate: on(2026, 9, 29), status: 'completed', completedAt: at(9, 29, 9) }),
     t({ content: 'done before', dueDate: on(2026, 9, 20), status: 'completed', completedAt: at(9, 20, 9) }),
@@ -38,16 +38,37 @@ describe('todaySections', () => {
     expect(ids(s.overdue)).toEqual(['late 4', 'parked', 'late 1']);
   });
 
-  it('sorts today by priority, then time, untimed after timed', () => {
-    expect(ids(s.today)).toEqual(['high', 'eight', 'nine', 'evening', 'plain']);
+  it('sorts the list important first, then time, untimed after timed, then oldest first', () => {
+    // 'plain' (dated today) and 'undated' are both untimed: created the same, so by id.
+    expect(ids(s.today)).toEqual(['high', 'eight', 'nine', 'evening', 'plain', 'undated']);
   });
 
   it('keeps an evening task on its local day (not the UTC one)', () => {
     expect(ids(s.today)).toContain('evening');
   });
 
-  it('puts undated open tasks in Anytime', () => {
-    expect(ids(s.anytime)).toEqual(['anytime']);
+  it('puts an undated open task on Today’s one list: never late, and there is no Anytime (2026-11-29)', () => {
+    expect(ids(s.today)).toContain('undated');
+    expect(ids(s.overdue)).not.toContain('undated');
+    expect(s.anytime).toEqual([]);
+  });
+
+  it('counts an undated task as to do, and one dated yesterday as late', () => {
+    const r = todaySections([
+      t({ content: 'no date', dueDate: null }),
+      t({ content: 'no date field' }),
+      t({ content: 'yesterday', dueDate: on(2026, 9, 28) }),
+    ], now);
+    expect(ids(r.today)).toEqual(['no date', 'no date field']);
+    expect(ids(r.overdue)).toEqual(['yesterday']);
+    expect(r.anytime).toEqual([]);
+    expect(r.counts.toDo).toBe(3);
+  });
+
+  it('an undated task is still not late on a later day', () => {
+    const later = todaySections([t({ content: 'no date', dueDate: null })], new Date(2026, 10, 30, 10, 0));
+    expect(ids(later.today)).toEqual(['no date']);
+    expect(later.overdue).toEqual([]);
   });
 
   it('counts "to do" and "done today"', () => {
@@ -62,6 +83,41 @@ describe('todaySections', () => {
     ], now);
     expect(r.overdue.map((x) => x.id)).toEqual(['virtual_m_2']);
     expect(r.today.map((x) => x.id)).toEqual(['virtual_m_3']);
+  });
+});
+
+describe('one flag: important or not (2026-11-29)', () => {
+  it('isImportant: priority 1 or the old ! kind; Medium, Low and none are not', () => {
+    expect(isImportant({ priority: 1 })).toBe(true);
+    expect(isImportant({ priority: '1' })).toBe(true);
+    expect(isImportant({ signifier: '!' })).toBe(true);
+    expect(isImportant({ priority: 3, signifier: '!' })).toBe(true);
+    expect(isImportant({ priority: 2 })).toBe(false);
+    expect(isImportant({ priority: 3 })).toBe(false);
+    expect(isImportant({ priority: null, signifier: '*' })).toBe(false);
+    expect(isImportant({ signifier: '?' })).toBe(false);
+    expect(isImportant(null)).toBe(false);
+  });
+
+  it('sorts important first and treats priority 2 and 3 as none', () => {
+    const list = [
+      t({ content: 'low, oldest', priority: 3, createdAt: at(9, 1, 8) }),
+      t({ content: 'plain', createdAt: at(9, 2, 8) }),
+      t({ content: 'medium, newest', priority: 2, createdAt: at(9, 3, 8) }),
+      t({ content: 'bang kind', signifier: '!', createdAt: at(9, 5, 8) }),
+      t({ content: 'high', priority: 1, createdAt: at(9, 4, 8) }),
+    ];
+    expect(ids([...list].sort(compareWithinDay))).toEqual(['high', 'bang kind', 'low, oldest', 'plain', 'medium, newest']);
+    expect(ids(todaySections(list, now).today)).toEqual(['high', 'bang kind', 'low, oldest', 'plain', 'medium, newest']);
+  });
+
+  it('a timed plain task comes after an untimed important one and before an untimed Medium', () => {
+    const list = [
+      t({ content: 'medium', priority: 2, dueDate: on(2026, 9, 29) }),
+      t({ content: 'nine', dueDate: at(9, 29, 9) }),
+      t({ content: 'important', priority: 1 }),
+    ];
+    expect(ids(list.sort(compareWithinDay))).toEqual(['important', 'nine', 'medium']);
   });
 });
 

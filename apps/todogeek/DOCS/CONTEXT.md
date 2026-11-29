@@ -37,6 +37,21 @@ beside the rail (`left = useGeekShell().leftInset`), as wide as the column; edit
 load wider than a phone is `GeekLoadError`. Tests: `__tests__/tablet/` (`device.js` fakes size + pointer;
 `__tests__/setup.js` makes jsdom a 1280x900 desktop). Harness scenes `70`–`73`.
 
+Amended 2026-11-29: **One list, one flag** (`DOCS/UX_REVIEW_2026-11-29.md`, Chef's answers). (1) A task
+typed without a date has NO date (`toCreateInput(..., { undated: true })` in `@geeksuite/task-grammar`;
+opt-in, so StartGeek, GeekDay and NoteGeek still send today) and sits in Today's one list until done; only a
+dated task can be late, and late rows are shown in place under "N late" with **Remove dates** for several
+(`PenContext.removeDates`; it was "Move all to today"). No Anytime section, no carried-over fold. A note,
+an event and a repeat still get today. (2) Priority is one flag: `isImportant(task)` in `utils/penViews.js`
+is priority 1 or the old `!` kind; `utils/parseTaskInput.js` settles the shared grammar's three levels into
+it (`!high` or a leading `!`; `!medium`/`!low` set nothing); the editor has one "Important" tick box. The
+`?` `>` `<` glyphs and the Medium/Low bars are not drawn (data untouched). (3) The saved manual order
+stays from day to day (gateway `taskService.findOrderDoc`). (4) StartGeek's glance lists undated pending
+tasks in `tasks.due` (`graphql/glance/resolvers.js`). (5) Phone: a one-line date header
+(`DeskDate compact`), a one-line empty add box, no hamburger drawer (`phoneDrawer: false`); Done has no
+search box (Search covers it). Where an older section below says Anytime, "carried over", "Move all to
+today" or three priorities, read this paragraph.
+
 Amended 2026-10-01: **Tags follow the suite standard** (`@geeksuite/tags`, `DOCS/TAG_STANDARD.md`) —
 lowercase kebab-case, `/` nests. The add box reads `#tags` with the suite's one reader
 (`findTagTokens`, hex-colour skip off): `#GeekSuite` saves `geek-suite`, `#home/garage` is one nested tag

@@ -91,18 +91,60 @@ describe('Undo', () => {
     expect(fake.updateTask).toHaveBeenLastCalledWith('t1', { dueDate: '2026-09-29T00:00:00.000Z', hasDueTime: false }, 'THIS_INSTANCE', { optimistic: true });
   });
 
-  it('"Move all to today" moves each, and one Undo restores each', async () => {
+  it('removing one task’s date says "Date removed." and Undo puts the date back', async () => {
+    const { ref } = mount();
+    await act(async () => { await ref.current.moveTo(task(), null); });
+    expect(fake.updateTask).toHaveBeenCalledWith('t1', { dueDate: null }, 'THIS_INSTANCE', { optimistic: true });
+    expect(toasts.at(-1).message).toBe('Date removed.');
+    act(() => lastUndo()());
+    expect(fake.updateTask).toHaveBeenLastCalledWith('t1', { dueDate: '2026-09-29T00:00:00.000Z', hasDueTime: false }, 'THIS_INSTANCE', { optimistic: true });
+  });
+
+  // 2026-11-29: "Remove dates" replaced "Move all to today" (which only made
+  // the same tasks late again the next morning).
+  it('"Remove dates" takes the date off each, with one toast, and one Undo restores each date', async () => {
     const a = task({ id: 'a', dueDate: '2026-09-20T00:00:00.000Z' });
-    const b = task({ id: 'b', dueDate: '2026-09-25T00:00:00.000Z' });
+    const b = task({ id: 'b', dueDate: new Date(2026, 8, 25, 14, 30).toISOString() });
     const { ref } = mount([a, b]);
+    expect(ref.current.moveAllToToday).toBeUndefined();
     let n;
-    await act(async () => { n = await ref.current.moveAllToToday([a, b]); });
+    await act(async () => { n = await ref.current.removeDates([a, b]); });
     expect(n).toBe(2);
     expect(fake.updateTask).toHaveBeenCalledTimes(2);
-    expect(toasts.at(-1).message).toBe('Moved 2 to today.');
+    expect(fake.updateTask).toHaveBeenCalledWith('a', { dueDate: null }, 'THIS_INSTANCE', { optimistic: true });
+    expect(fake.updateTask).toHaveBeenCalledWith('b', { dueDate: null }, 'THIS_INSTANCE', { optimistic: true });
+    expect(toasts).toHaveLength(1);
+    expect(toasts.at(-1).message).toBe('Removed the date from 2 tasks.');
+    expect(toasts.at(-1).duration).toBe(UNDO_MS);
     act(() => lastUndo()());
+    expect(fake.updateTask).toHaveBeenCalledTimes(4);
     expect(fake.updateTask).toHaveBeenCalledWith('a', { dueDate: '2026-09-20T00:00:00.000Z', hasDueTime: false }, 'THIS_INSTANCE', { optimistic: true });
-    expect(fake.updateTask).toHaveBeenCalledWith('b', { dueDate: '2026-09-25T00:00:00.000Z', hasDueTime: false }, 'THIS_INSTANCE', { optimistic: true });
+    // A timed task gets its time back too.
+    expect(fake.updateTask).toHaveBeenCalledWith('b', { dueDate: b.dueDate, hasDueTime: true }, 'THIS_INSTANCE', { optimistic: true });
+  });
+
+  it('"Remove dates" on one task says "1 task"; a task the server refuses is left out of the count and the Undo', async () => {
+    const a = task({ id: 'a', dueDate: '2026-09-20T00:00:00.000Z' });
+    const b = task({ id: 'b', dueDate: '2026-09-25T00:00:00.000Z' });
+    const { ref } = mount([a, b], {
+      updateTask: vi.fn((id, fields) => (id === 'b' && fields.dueDate === null ? Promise.reject(new Error('no')) : Promise.resolve({ id, ...fields }))),
+    });
+    let n;
+    await act(async () => { n = await ref.current.removeDates([a, b]); });
+    expect(n).toBe(1);
+    expect(toasts.at(-1).message).toBe('Removed the date from 1 task.');
+    act(() => lastUndo()());
+    expect(fake.updateTask).toHaveBeenCalledTimes(3);
+    expect(fake.updateTask).toHaveBeenLastCalledWith('a', { dueDate: '2026-09-20T00:00:00.000Z', hasDueTime: false }, 'THIS_INSTANCE', { optimistic: true });
+  });
+
+  it('"Remove dates" with nothing changed offers nothing', async () => {
+    const a = task({ id: 'a', dueDate: '2026-09-20T00:00:00.000Z' });
+    const { ref } = mount([a], { updateTask: vi.fn(() => Promise.reject(new Error('no'))) });
+    let n;
+    await act(async () => { n = await ref.current.removeDates([a]); });
+    expect(n).toBe(0);
+    expect(toasts).toHaveLength(0);
   });
 });
 

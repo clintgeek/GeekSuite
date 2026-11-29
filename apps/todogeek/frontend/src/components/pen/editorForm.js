@@ -5,14 +5,9 @@
 import { format } from 'date-fns';
 import { normalizeTags } from '@geeksuite/tags';
 import { hasDueTime, dueDayKey } from '../../utils/dueDate';
+import { isImportant } from '../../utils/penViews';
 import { buildRecurrenceRule, frequencyFromRecurrenceRule } from '../../utils/parseTaskInput';
 
-export const PRIORITIES = [
-  { value: '', label: 'None' },
-  { value: '3', label: 'Low' },
-  { value: '2', label: 'Medium' },
-  { value: '1', label: 'High' },
-];
 
 /**
  * The editor's Tags field → tags. Spaces and commas separate tags; each one
@@ -31,7 +26,8 @@ export function initialForm(task) {
     date: dueDayKey(task?.dueDate),
     time: timed ? format(new Date(task.dueDate), 'HH:mm') : '',
     tags: (task?.tags || []).map((t) => `#${t}`).join(' '),
-    priority: task?.priority ? String(task.priority) : '',
+    // One flag (2026-11-29): priority 1, or the old `!` kind.
+    important: isImportant(task),
     note: task?.note || '',
     repeat: frequencyFromRecurrenceRule(task?.recurrenceRule),
     private: task?.private === true,
@@ -55,7 +51,11 @@ export function changedFields(task, form) {
   if (form.date !== start.date || form.time !== start.time) out.dueDate = formDueDate(form);
   const tags = parseTagText(form.tags);
   if (tags.join(' ') !== parseTagText(start.tags).join(' ')) out.tags = tags;
-  if (form.priority !== start.priority) out.priority = form.priority ? Number(form.priority) : null;
+  if (Boolean(form.important) !== start.important) {
+    out.priority = form.important ? 1 : null;
+    // The old "important" kind is the same flag: taking the flag off takes it off too.
+    if (!form.important && task?.signifier === '!') out.signifier = '*';
+  }
   if (form.note.trim() !== start.note.trim()) out.note = form.note.trim() || null;
   if (Boolean(form.private) !== start.private) out.private = Boolean(form.private);
   if ('recurrenceRule' in (task || {}) && isRepeating(task) && form.repeat !== start.repeat) {

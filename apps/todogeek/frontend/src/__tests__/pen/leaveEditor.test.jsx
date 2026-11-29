@@ -48,7 +48,7 @@ describe('leaving an open editor saves what changed (1.13)', () => {
   it('opening another row saves the first one', async () => {
     render(<List />);
     fireEvent.click(words('a'));
-    fireEvent.click(screen.getByRole('button', { name: 'High' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Important' }));
     await act(async () => { fireEvent.click(words('b')); });
     expect(pen.save).toHaveBeenCalledTimes(1);
     expect(pen.save).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }), { priority: 1 }, 'THIS_INSTANCE');
@@ -59,9 +59,9 @@ describe('leaving an open editor saves what changed (1.13)', () => {
   it('tapping the open row’s words again saves and closes', async () => {
     render(<List />);
     fireEvent.click(words('a'));
-    fireEvent.click(screen.getByRole('button', { name: 'Low' }));
+    fireEvent.change(screen.getByLabelText('Tags'), { target: { value: '#home' } });
     await act(async () => { fireEvent.click(words('a')); });
-    expect(pen.save).toHaveBeenCalledWith(expect.anything(), { priority: 3 }, 'THIS_INSTANCE');
+    expect(pen.save).toHaveBeenCalledWith(expect.anything(), { tags: ['home'] }, 'THIS_INSTANCE');
     expect(screen.queryByRole('form')).toBeNull();
   });
 
@@ -75,7 +75,7 @@ describe('leaving an open editor saves what changed (1.13)', () => {
   it('Escape and Cancel still discard', () => {
     render(<List />);
     fireEvent.click(words('a'));
-    fireEvent.click(screen.getByRole('button', { name: 'High' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Important' }));
     fireEvent.keyDown(screen.getByRole('form'), { key: 'Escape' });
     expect(screen.queryByRole('form')).toBeNull();
     expect(pen.save).not.toHaveBeenCalled();
@@ -94,7 +94,7 @@ describe('leaving an open editor saves what changed (1.13)', () => {
     const repeat = [t('a', { recurrenceRule: 'DTSTART:20260929T140000Z\nRRULE:FREQ=DAILY' }), t('b')];
     render(<List tasks={repeat} />);
     fireEvent.click(words('a'));
-    fireEvent.click(screen.getByRole('button', { name: 'High' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Important' }));
     await act(async () => { fireEvent.click(words('b')); });
     expect(pen.save).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -107,7 +107,7 @@ describe('leaving an open editor saves what changed (1.13)', () => {
   it('ticking the open row saves its edit and closes it (3.19)', async () => {
     render(<List />);
     fireEvent.click(words('a'));
-    fireEvent.click(screen.getByRole('button', { name: 'High' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Important' }));
     await act(async () => { fireEvent.click(screen.getByRole('checkbox', { name: /^done: task a/i })); });
     expect(pen.save).toHaveBeenCalledWith(expect.anything(), { priority: 1 }, 'THIS_INSTANCE');
     expect(pen.toggleDone).toHaveBeenCalledTimes(1);
@@ -128,7 +128,7 @@ describe('a repeating task: which ones to save is the Save button (review 2026-1
     const onSave = vi.fn(() => Promise.resolve(true));
     render(<ThemeProvider theme={theme}><InlineEditor task={repeat()} onSave={onSave} onCancel={vi.fn()} /></ThemeProvider>);
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'High' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Important' }));
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save this one' })); });
     expect(onSave).toHaveBeenCalledWith({ priority: 1 }, 'THIS_INSTANCE');
@@ -139,13 +139,14 @@ describe('a repeating task: which ones to save is the Save button (review 2026-1
   // what is saved, so the next change showed it with nothing having asked.
   it('changes undone by hand take the question away; a new change does not bring it back unasked', () => {
     render(<ThemeProvider theme={theme}><InlineEditor task={repeat()} onSave={vi.fn()} onCancel={vi.fn()} /></ThemeProvider>);
-    fireEvent.click(screen.getByRole('button', { name: 'High' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Important' }));
     fireEvent.keyDown(screen.getByLabelText('Task', { selector: 'input' }), { key: 'Enter' });
     expect(screen.getByRole('alert')).toHaveTextContent(/this one, or to every one/);
-    fireEvent.click(screen.getByRole('button', { name: 'None' }));
+    // Unticked again: the form is back to what is saved.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Important' }));
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Low' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Important' }));
     expect(screen.getByRole('button', { name: 'Save this one' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -153,7 +154,7 @@ describe('a repeating task: which ones to save is the Save button (review 2026-1
     const onCancel = vi.fn();
     const onSave = vi.fn();
     render(<ThemeProvider theme={theme}><InlineEditor task={repeat()} onSave={onSave} onCancel={onCancel} /></ThemeProvider>);
-    fireEvent.click(screen.getByRole('button', { name: 'High' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Important' }));
     fireEvent.keyDown(screen.getByLabelText('Task', { selector: 'input' }), { key: 'Enter' });
     expect(onSave).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent(/this one, or to every one/);

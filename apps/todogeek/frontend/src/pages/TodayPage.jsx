@@ -1,23 +1,29 @@
 /**
  * Today — the page TodoGeek opens on (DOCS/SIMPLE_PLAN.md § "Three views").
  *
- *   desk-calendar date · "4 to do · 2 done"
+ *   the date · "4 to do · 2 done" (one line on a phone)
  *   pinned tag chips
  *   the add box (in the page on desktop; docked above the nav on a phone)
- *   "3 carried over" — one line, a count and "Move all to today"; tap to open
- *   today's tasks, priority then time
- *   Anytime (no date)
+ *   what is late — in place, in red, under "3 late" (with "Remove dates"
+ *     when there are several)
+ *   the list: today's tasks and the ones with no date, important then time
+ *
+ * ONE list since 2026-11-29 (DOCS/UX_REVIEW_2026-11-29.md §1): a task typed
+ * without a date has none and stays here until it is done; only a task that
+ * was given a date can be late, and those are shown, not folded away, so the
+ * header's count is what is on the screen. There is no Anytime section.
  *
  * A task ticked here is drawn crossed off in place for a moment, then leaves
  * for Done (PenContext SETTLE_MS; at once under reduced motion).
  *
- * Today and Anytime can be put in your own order (2026-10-29,
+ * The list can be put in your own order (2026-10-29,
  * DOCS/SORTING_RULES.md § "Manual order (Today)"): each row has a grip at its
  * end (framer-motion `Reorder`, only the grip starts a drag); on a desktop
- * Alt+↑ / Alt+↓ move the selected task. Within a section, never across. The
- * order is saved for TODAY's local date (`useDailyOrder`), so tomorrow starts
- * from the normal rule; how it is applied is `utils/manualOrder.js`. A move
- * is said out loud in a polite live region. Carried over is not sortable.
+ * Alt+↑ / Alt+↓ move the selected task. The order is saved under TODAY's
+ * local date (`useDailyOrder`) and the gateway hands a day with no order of
+ * its own the most recent earlier one, so the order stays until you change
+ * it; how it is applied is `utils/manualOrder.js`. A move is said out loud in
+ * a polite live region. What is late is not sortable.
  *
  * On a phone the grips are not on every row (a permanent 44px grip left 140px
  * for the words, 3.16): "Reorder" in the header turns them on, "Done" turns
@@ -37,7 +43,6 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Reorder } from 'framer-motion';
 import { Box, Button, ButtonBase, Typography, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { ChevronRight } from 'lucide-react';
 import { Link as RouterLink } from 'react-router-dom';
 import { format } from 'date-fns';
 import { GeekContentColumn, GeekTwoPane, useGeekShell, useGeekToastClearance } from '@geeksuite/ui';
@@ -47,7 +52,7 @@ import AddBox from '../components/pen/AddBox';
 import TagChips from '../components/pen/TagChips';
 import PenPage, { PenLoadError, PenLoading, usePenColumnWidth } from '../components/pen/PenPage';
 import usePenRows from '../components/pen/usePenRows';
-import { DeskDate, SectionCaption } from '../components/pen/PenHeadings';
+import { DeskDate } from '../components/pen/PenHeadings';
 import { srOnly } from '../components/pen/penMarks';
 import useKeyboardInset from '../hooks/useKeyboardInset';
 import useDailyOrder from '../hooks/useDailyOrder';
@@ -55,43 +60,33 @@ import useTodoLayout from '../hooks/useTodoLayout';
 import { PRIVATE_LABEL } from '../context/PrivacyContext';
 import { dayKey, taskId, todaySections, upcomingGroups, withSettling } from '../utils/penViews';
 import { applyKinds } from '../components/pen/penKinds';
+import { isRepeating } from '../components/pen/editorForm';
 import { manualSections, moveIdBy, reorderSubset } from '../utils/manualOrder';
 import { dueDayStart } from '../utils/dueDate';
 
-function OverdueLine({ count, open, onToggle, onMoveAll, p }) {
+/** "3 late", and for several a way to stop them being late: take the dates off. */
+function LateLine({ count, removable = count, onRemoveDates, p }) {
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, borderBottom: `1px solid ${p.rule}`, minHeight: 52, pl: 1 }}>
-      <ButtonBase
-        onClick={onToggle}
-        aria-expanded={open}
-        aria-controls="overdue-list"
-        sx={{
-          minHeight: 44, px: 2, gap: 2, borderRadius: '4px', fontSize: '1rem', fontWeight: 600, color: p.ink,
-          // The focus highlight stays inside the button (an outer ring was clipped on the open header).
-          '&.Mui-focusVisible': { outline: `2px solid ${p.ink}`, outlineOffset: -2 },
-          '&:active': { backgroundColor: p.fill },
-        }}
-      >
-        <Box component="span" aria-hidden sx={{ display: 'inline-flex', transition: 'none', transform: open ? 'rotate(90deg)' : 'none' }}>
-          <ChevronRight size={18} />
-        </Box>
-        <span>
-          <Box component="span" sx={{ color: p.red }}>{count}</Box> carried over
-        </span>
-      </ButtonBase>
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, borderBottom: `1px solid ${p.rule}`, minHeight: 44, pl: { xs: 4, sm: 5 } }}>
+      <Typography id="late-caption" component="h2" sx={{ fontSize: '0.9375rem', fontWeight: 700, color: p.red }}>
+        {count} late
+      </Typography>
       <Box sx={{ flex: 1 }} />
-      <ButtonBase
-        onClick={onMoveAll}
-        sx={{ minHeight: 44, px: 2, borderRadius: '4px', fontSize: '0.9375rem', fontWeight: 600, color: p.ink, textDecoration: 'underline', textUnderlineOffset: '3px', '&:active': { backgroundColor: p.fill } }}
-      >
-        Move all to today
-      </ButtonBase>
+      {removable > 1 && (
+        <ButtonBase
+          onClick={onRemoveDates}
+          data-remove-dates
+          sx={{ minHeight: 44, px: 2, borderRadius: '4px', fontSize: '0.9375rem', fontWeight: 600, color: p.ink, textDecoration: 'underline', textUnderlineOffset: '3px', '&:active': { backgroundColor: p.fill } }}
+        >
+          Remove dates
+        </ButtonBase>
+      )}
     </Box>
   );
 }
 
 /**
- * Nothing due today (UX review 2026-11-18 #11): not a dead end. One line in
+ * Nothing to do (UX review 2026-11-18 #11): not a dead end. One line in
  * ink, then one in grey that says what is next — the next dated task, which
  * opens Upcoming — or, with nothing ahead either, where to write one. Two
  * lines, no illustration. A private task's words stay out of it.
@@ -110,7 +105,7 @@ function TodayEmpty({ tagFilter, next, addBelow, p }) {
   return (
     <Box data-today-empty sx={{ py: 4, pl: 5, pr: 2 }}>
       <Typography sx={{ fontSize: '1rem', fontWeight: 600, color: p.ink }}>
-        {tagFilter ? `Nothing tagged #${tagFilter} today.` : 'Nothing due today.'}
+        {tagFilter ? `Nothing tagged #${tagFilter} to do.` : 'Nothing to do.'}
       </Typography>
       {next ? (
         <ButtonBase
@@ -206,7 +201,7 @@ function Dock({ children }) {
 function DetailPlaceholder({ p }) {
   return (
     <Box data-task-detail-empty sx={{ px: 8, pt: 12, color: p.grey, fontSize: '1rem' }}>
-      Tap a task to open it here.
+      Choose a task to open it here.
     </Box>
   );
 }
@@ -227,7 +222,7 @@ function DetailPane({ children, p }) {
 export const TODAY_LIST_WIDTH = 'clamp(360px, 46vw, 560px)';
 
 const real = (t) => t.__real || t;
-const SORTABLE = ['today', 'anytime'];
+const SORTABLE = ['today'];
 // A move is said with the task's words — never a private task's.
 const spoken = (task) => (task?.private === true ? PRIVATE_LABEL : task?.content || 'Task');
 
@@ -246,7 +241,6 @@ const TodayPage = () => {
   const layout = useTodoLayout();
   const isPhone = layout.phone;
   const docked = layout.docked;
-  const [overdueOpen, setOverdueOpen] = useState(false);
   const [reorder, setReorder] = useState(false);
   const canHover = useMediaQuery('(any-hover: hover) and (any-pointer: fine)');
   const daily = useDailyOrder(dayKey(pen.now));
@@ -264,7 +258,6 @@ const TodayPage = () => {
   const sections = useMemo(() => ({
     overdue: auto.overdue,
     today: draft?.section === 'today' ? inDraftOrder(manual.today, draft.ids) : manual.today,
-    anytime: draft?.section === 'anytime' ? inDraftOrder(manual.anytime, draft.ids) : manual.anytime,
   }), [auto, manual, draft]);
   const sectionsRef = useRef(sections);
   sectionsRef.current = sections;
@@ -296,7 +289,7 @@ const TodayPage = () => {
     const id = taskId(task);
     if (pen.settling?.has(id)) return; // crossed off and leaving: not movable
     const section = sectionOf(id);
-    if (!section) return; // carried over
+    if (!section) return; // late: not sortable
     const ids = sectionsRef.current[section].map(taskId);
     const next = moveIdBy(ids, id, delta);
     if (next === ids) return;
@@ -321,8 +314,8 @@ const TodayPage = () => {
   }, [manual, commit, announce]);
 
   const order = useMemo(
-    () => [...(overdueOpen ? sections.overdue : []), ...sections.today, ...sections.anytime].map(real),
-    [sections, overdueOpen],
+    () => [...sections.overdue, ...sections.today].map(real),
+    [sections],
   );
   const { renderRow, sheet, detail } = usePenRows(order, { onMove, onDragEnd, pane: layout.twoPane });
   const row = (t) => renderRow(real(t), { crossed: Boolean(t.__real) });
@@ -359,11 +352,14 @@ const TodayPage = () => {
       onDismissTag={pen.dismissPendingTag}
     />
   );
-  const sortableCount = sections.today.length + sections.anytime.length;
+  const sortableCount = sections.today.length;
+  // "Remove dates" is for one-off tasks. A late occurrence of a repeat keeps
+  // its date: taking it off would leave one stray undated copy beside the series.
+  const undatable = sections.overdue.map(real).filter((t) => !isRepeating(t));
 
   const list = (
     <PenPage dock={docked}>
-      <DeskDate date={pen.now} toDo={counts.toDo} done={counts.done} loading={!pen.loaded || Boolean(pen.loadError && !pen.corpus?.length)} />
+      <DeskDate compact={isPhone} date={pen.now} toDo={counts.toDo} done={counts.done} loading={!pen.loaded || Boolean(pen.loadError && !pen.corpus?.length)} />
       {/* Phone: "Reorder" sits at the end of the chip row, not on a 48px line
           of its own (UX review 2026-11-18 #1: Today showed 2.5 rows). */}
       <Box sx={{ pb: isPhone ? 3 : 4 }}>
@@ -391,34 +387,24 @@ const TodayPage = () => {
       {pen.loadError && !(pen.corpus?.length) ? <PenLoadError onRetry={pen.refresh} /> : !pen.loaded ? <PenLoading /> : (
         <>
           {sections.overdue.length > 0 && (
-            <Box component="section" aria-label="Carried over">
-              <OverdueLine
+            <Box component="section" aria-labelledby="late-caption" data-late>
+              <LateLine
                 count={sections.overdue.length}
-                open={overdueOpen}
-                onToggle={() => setOverdueOpen((o) => !o)}
-                onMoveAll={() => pen.moveAllToToday(sections.overdue.map(real))}
+                removable={undatable.length}
+                onRemoveDates={() => pen.removeDates(undatable)}
                 p={p}
               />
-              {overdueOpen && (
-                <Box component="ul" id="overdue-list" sx={{ m: 0, p: 0 }}>
-                  {sections.overdue.map(row)}
-                </Box>
-              )}
+              <Box component="ul" sx={{ m: 0, p: 0 }}>
+                {sections.overdue.map(row)}
+              </Box>
             </Box>
           )}
 
           <Box component="section" aria-label="Today">
-            {sections.today.length > 0 ? sortableList('today') : (
+            {sections.today.length > 0 ? sortableList('today') : sections.overdue.length > 0 ? null : (
               <TodayEmpty tagFilter={pen.tagFilter} next={nextAhead(pen.visible, pen.now)} addBelow={docked} p={p} />
             )}
           </Box>
-
-          {sections.anytime.length > 0 && (
-            <Box component="section" aria-labelledby="anytime-caption">
-              <SectionCaption id="anytime-caption" aside={`${sections.anytime.length}`}>Anytime</SectionCaption>
-              {sortableList('anytime')}
-            </Box>
-          )}
         </>
       )}
 

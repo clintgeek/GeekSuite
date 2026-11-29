@@ -4,7 +4,8 @@
  *
  * Navigation comes from ONE items array (`navConfig.jsx`) through
  * `useGeekNavSlots` (tablet wave 3, 2026-11-16): the device picks the surface —
- * phone: the tab bar plus the hamburger drawer (as before); tablet (600–1199
+ * phone: the tab bar alone (the hamburger drawer repeated it and went
+ * 2026-11-29); tablet (600–1199
  * px, or any touch tablet, portrait 800 and landscape 1280): the rail, with
  * no hamburger and no tab bar; desktop: the Red Pen sidebar. Reminders, the
  * one thing the sidebar had that the rail does not, are in the account menu
@@ -115,7 +116,9 @@ const AppShell = ({ children }) => {
     // Tapping the view you are on goes to its top (3.20), on the bar and the rail alike.
     onNavigate: (item) => { if (item.id === currentId) scrollMainToTop(); },
     sidebar: <Sidebar />,
-    phoneDrawer: true,
+    // No hamburger on a phone (UX review 2026-11-29 §7): the drawer held the
+    // same four links as the tab bar, and Reminders is in the account menu.
+    phoneDrawer: false,
     hidden: !showNavigation,
     railProps: railPropsFor(theme),
     bottomNavProps: { sx: { backgroundColor: p.paper, borderTop: `1px solid ${p.rule}` } },

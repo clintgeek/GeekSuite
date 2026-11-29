@@ -315,7 +315,7 @@ export function PenProvider({ children }) {
       return null; // TaskContext has already said so
     }
     const newId = taskId(updated) || id;
-    offerUndo(label || (targetKey ? 'Moved.' : 'Moved to Anytime.'), () => {
+    offerUndo(label || (targetKey ? 'Moved.' : 'Date removed.'), () => {
       // The stored value goes back with the flag it had (a legacy date-only
       // value is an ISO midnight, which by its shape would read as timed).
       updateTask(newId, { dueDate: before, hasDueTime: isTimed(task) }, 'THIS_INSTANCE', { optimistic: true }).catch(() => {});
@@ -329,19 +329,21 @@ export function PenProvider({ children }) {
   );
 
   /**
-   * "Move all to today": every row moves at once (optimistic) and the writes
-   * go out together, not one round trip after another (3.18). A row the
-   * server refuses goes back by itself; the rest stay moved.
+   * "Remove dates" on what is late (2026-11-29; it was "Move all to today",
+   * which only made the same tasks late again the next morning). The tasks
+   * lose their date, so they sit on Today until done and are never late.
+   * Every row changes at once (optimistic) and the writes go out together,
+   * not one round trip after another (3.18). A row the server refuses goes
+   * back by itself; the rest stay.
    */
-  const moveAllToToday = useCallback(async (list) => {
-    const todayKey = localDateString(new Date());
+  const removeDates = useCallback(async (list) => {
     const results = await Promise.allSettled(list.map((task) => (
-      updateTask(taskId(task), { dueDate: dueDateOn(task, todayKey) }, 'THIS_INSTANCE', { optimistic: true })
+      updateTask(taskId(task), { dueDate: null }, 'THIS_INSTANCE', { optimistic: true })
         .then((updated) => ({ id: taskId(updated) || taskId(task), before: task.dueDate ?? null, hasDueTime: isTimed(task) }))
     )));
     const moved = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
     if (!moved.length) return 0;
-    offerUndo(moved.length === 1 ? 'Moved 1 to today.' : `Moved ${moved.length} to today.`, () => {
+    offerUndo(moved.length === 1 ? 'Removed the date from 1 task.' : `Removed the date from ${moved.length} tasks.`, () => {
       moved.forEach(({ id, before, hasDueTime }) => (
         updateTask(id, { dueDate: before, hasDueTime }, 'THIS_INSTANCE', { optimistic: true }).catch(() => {})
       ));
@@ -470,13 +472,13 @@ export function PenProvider({ children }) {
     toggleDone,
     moveTo,
     moveToTomorrow,
-    moveAllToToday,
+    removeDates,
     remove,
     save,
     add,
     offerUndo,
   }), [loaded, loadError, pendingTag, dismissPendingTag, restorePendingTag, now, corpus, visible, settling, tagFilter, helpOpen, refresh, toggleDone, moveTo, moveToTomorrow,
-    moveAllToToday, remove, save, add, offerUndo]);
+    removeDates, remove, save, add, offerUndo]);
 
   return (
     <PenContext.Provider value={value}>

@@ -5,7 +5,7 @@
  * Text, date and time, tags, priority, Private, note. Private hides the
  * words until tapped (context/PrivacyContext.jsx). Date and time are the browser's
  * own inputs: on a phone they open the system pickers, and they cost no
- * bundle. Clearing the date makes the task "Anytime"; a date with no time is
+ * bundle. A task with no date sits on Today until it is done; a date with no time is
  * date-only (UTC midnight), a date with a time is an instant — the same rule
  * the gateway and reminders use (utils/dueDate.js).
  *
@@ -19,9 +19,9 @@
  * segmented priority control marked by a faint fill, and a centred dialog
  * asking about "this instance" with radios and Cancel/OK. Now every field is a
  * small grey label ABOVE a line of ink on a single hairline (2px ink while it
- * has focus), priority is chosen by the margin marks the list already draws
- * (none / short grey / short red / full red, the chosen one in ink and
- * underlined), and a repeating task with changes has two buttons where Save
+ * has focus), priority is ONE tick box, "Important", beside the red margin
+ * bar the list draws for it (it was four levels until 2026-11-29),
+ * and a repeating task with changes has two buttons where Save
  * was — "Save this one" and "Save every one" — one tap, no dialog. Leaving
  * such a task with changes (another row, the sheet dismissed) keeps it open
  * and says why above those two buttons.
@@ -45,14 +45,14 @@
  */
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  Box, Button, Checkbox, FormControlLabel, InputBase, MenuItem, Select, ToggleButton, ToggleButtonGroup,
+  Box, Button, Checkbox, FormControlLabel, InputBase, MenuItem, Select,
   useMediaQuery,
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { EyeOff } from 'lucide-react';
 import { useGeekToastClearance } from '@geeksuite/ui';
 import { penOf } from '../../theme/pen';
-import { PRIORITIES, changedFields, initialForm, isRepeating } from './editorForm';
+import { changedFields, initialForm, isRepeating } from './editorForm';
 
 /** The hairline under every field; 2px of ink while it has focus. */
 const lineSx = (p) => ({
@@ -92,19 +92,14 @@ function PenField({ id, label, children, sx }) {
   );
 }
 
-/** The margin mark a priority draws on its row, small, beside its word. */
-function MarginMark({ value, p }) {
-  const n = Number(value) || 0;
+/** The red margin bar an important task draws on its row, small, beside the word. */
+function MarginMark({ p }) {
   return (
     <Box
       component="span"
       aria-hidden
-      data-editor-mark={n || 'none'}
-      sx={{
-        display: 'inline-block', width: 4, borderRadius: '2px', flexShrink: 0,
-        height: n === 1 ? 20 : n === 2 ? 14 : n === 3 ? 8 : 0,
-        backgroundColor: n === 3 ? p.box : p.red,
-      }}
+      data-editor-mark="1"
+      sx={{ display: 'inline-block', width: 4, height: 18, borderRadius: '2px', flexShrink: 0, backgroundColor: p.red }}
     />
   );
 }
@@ -181,7 +176,7 @@ export default function InlineEditor({ task, onSave, onCancel, onDelete, apiRef,
   const idBase = `edit-${String(task.id ?? task._id)}-${uid.replace(/:/g, '')}`;
   const ids = {
     task: `${idBase}-task`, date: `${idBase}-date`, time: `${idBase}-time`, tags: `${idBase}-tags`,
-    note: `${idBase}-note`, repeat: `${idBase}-repeat`, priority: `${idBase}-priority`,
+    note: `${idBase}-note`, repeat: `${idBase}-repeat`,
   };
 
   return (
@@ -228,39 +223,18 @@ export default function InlineEditor({ task, onSave, onCancel, onDelete, apiRef,
         </PenField>
       </Box>
 
-      <Box>
-        <Box id={ids.priority} sx={{ fontSize: '0.8125rem', fontWeight: 600, color: p.grey, lineHeight: '18px' }}>Priority</Box>
-        <ToggleButtonGroup
-          exclusive
-          value={form.priority}
-          onChange={(_, v) => v !== null && setForm((f) => ({ ...f, priority: v }))}
-          aria-labelledby={ids.priority}
-          sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, ml: -2 }}
-        >
-          {PRIORITIES.map((opt) => (
-            <ToggleButton
-              key={opt.value || 'none'}
-              value={opt.value}
-              sx={{
-                minHeight: 44, minWidth: 44, px: 2, gap: 1.5,
-                border: 'none !important', borderRadius: '4px !important', m: '0 !important',
-                textTransform: 'none', fontSize: '0.9375rem', fontWeight: 600, color: p.grey,
-                '&:hover': { backgroundColor: p.fill },
-                '&.Mui-selected, &.Mui-selected:hover': {
-                  backgroundColor: 'transparent', color: p.ink,
-                  textDecoration: 'underline', textDecorationThickness: '2px', textUnderlineOffset: '5px',
-                },
-                '&.Mui-focusVisible': { outline: `2px solid ${p.ink}`, outlineOffset: -2 },
-              }}
-            >
-              <MarginMark value={opt.value} p={p} />
-              {opt.label}
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
-      </Box>
-
       <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 4, rowGap: 1, alignItems: 'center', ml: -2 }}>
+        <FormControlLabel
+          sx={{ m: 0, minHeight: 44, pr: 2, color: p.ink, '& .MuiFormControlLabel-label': { display: 'inline-flex', alignItems: 'center', gap: 1.5, fontWeight: 600 } }}
+          control={(
+            <Checkbox
+              checked={form.important}
+              onChange={(e) => setForm((f) => ({ ...f, important: e.target.checked }))}
+              sx={{ width: 44, height: 44, color: p.box, '&.Mui-checked': { color: p.ink } }}
+            />
+          )}
+          label={<><MarginMark p={p} />Important</>}
+        />
         <FormControlLabel
           sx={{ m: 0, minHeight: 44, pr: 2, color: p.ink, '& .MuiFormControlLabel-label': { display: 'inline-flex', alignItems: 'center', gap: 1.5, fontWeight: 600 } }}
           control={(
@@ -279,7 +253,7 @@ export default function InlineEditor({ task, onSave, onCancel, onDelete, apiRef,
             onClick={() => setForm((f) => ({ ...f, date: '', time: '' }))}
             sx={{ minHeight: 44, px: 2, color: p.grey, fontWeight: 600, textDecoration: 'underline', textUnderlineOffset: '3px' }}
           >
-            Make it Anytime
+            Remove date
           </Button>
         )}
       </Box>

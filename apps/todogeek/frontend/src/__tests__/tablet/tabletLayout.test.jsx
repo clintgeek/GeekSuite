@@ -20,7 +20,12 @@ vi.mock('../../context/PenContext', () => ({ usePen: () => pen }));
 vi.mock('../../hooks/usePinnedTags', () => ({ default: () => ({ pinned: [], toggle: vi.fn(), setPinned: vi.fn(), loaded: true }) }));
 vi.mock('../../hooks/useDailyOrder', () => ({ default: () => ({ ids: [], loaded: true, save: vi.fn() }) }));
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
-vi.mock('../../components/layout/TopBar', () => ({ default: () => <header data-testid="topbar" /> }));
+// The app's TopBar needs the account and theme providers; the suite's bar
+// alone still draws the hamburger whenever the shell has a drawer to open.
+vi.mock('../../components/layout/TopBar', async () => {
+  const { GeekTopBar } = await vi.importActual('@geeksuite/ui');
+  return { default: () => <GeekTopBar title="TodoGeek" data-testid="topbar" /> };
+});
 vi.mock('../../hooks/usePushReminders', () => ({ default: () => ({ status: 'unsupported' }) }));
 
 const { default: AppShell } = await import('../../components/layout/AppShell');
@@ -37,7 +42,7 @@ function setPen(corpus, extra = {}) {
     loaded: true, loadError: null, now, corpus, visible: filterByTag(corpus, null), settling: new Set(), tagFilter: null,
     pendingTag: null, dismissPendingTag: vi.fn(),
     setTagFilter: vi.fn(), setHelpOpen: vi.fn(), toggleDone: vi.fn(), moveTo: vi.fn(), moveToTomorrow: vi.fn(),
-    moveAllToToday: vi.fn(), remove: vi.fn(), save: vi.fn(), add: vi.fn(), refresh: vi.fn(), ...extra,
+    removeDates: vi.fn(), remove: vi.fn(), save: vi.fn(), add: vi.fn(), refresh: vi.fn(), ...extra,
   });
 }
 
@@ -70,11 +75,19 @@ describe('navigation: one items array, the device picks the surface', () => {
     expect(document.querySelector('[data-geek-nav-rail]')).not.toBeNull();
     expect(document.querySelector('[data-geek-nav="permanent"]')).toBeNull();
   });
-  it('phone: tab bar and the drawer, no rail (unchanged)', () => {
+  // 2026-11-29: the hamburger drawer repeated the tab bar and went.
+  it('phone: the tab bar alone — no drawer, no hamburger, no rail', () => {
     setDevice('phone');
     render(inShell(<p>page</p>));
-    expect(document.querySelector('[data-geek-bottom-nav]')).not.toBeNull();
-    expect(document.querySelector('[data-geek-nav="temporary"]')).not.toBeNull();
+    const bar = document.querySelector('[data-geek-bottom-nav]');
+    expect(bar).not.toBeNull();
+    for (const name of ['Today', 'Upcoming', 'Done', 'Search']) {
+      expect(within(bar).getByRole('link', { name })).toBeInTheDocument();
+    }
+    expect(document.querySelector('[data-geek-nav="temporary"]')).toBeNull();
+    expect(document.querySelector('[data-geek-nav]')).toBeNull();
+    expect(document.querySelector('[data-geek-topbar="menu"]')).toBeNull();
+    expect(screen.queryByRole('button', { name: /open navigation|menu/i })).toBeNull();
     expect(document.querySelector('[data-geek-nav-rail]')).toBeNull();
   });
   it('desktop: the Red Pen sidebar, no rail, no tab bar (unchanged)', () => {
@@ -208,7 +221,7 @@ describe('two-pane Today from 1024 px', () => {
     expect(document.querySelector('[data-geek-two-pane="split"]')).not.toBeNull();
     const list = screen.getByRole('region', { name: 'Today’s list' });
     const detail = screen.getByRole('region', { name: 'Task' });
-    expect(within(detail).getByText('Tap a task to open it here.')).toBeInTheDocument();
+    expect(within(detail).getByText('Choose a task to open it here.')).toBeInTheDocument();
     fireEvent.click(within(list).getByRole('button', { name: /^Write the retro notes/ }));
     const form = within(detail).getByRole('form', { name: 'Edit Write the retro notes' });
     expect(within(form).getByLabelText('Task')).toHaveValue('Write the retro notes');
@@ -246,7 +259,7 @@ describe('two-pane Today from 1024 px', () => {
     fireEvent.click(within(list).getByRole('button', { name: /^Pick up the dry cleaning/ }));
     const detail = screen.getByRole('region', { name: 'Task' });
     fireEvent.click(within(detail).getByRole('button', { name: 'Cancel' }));
-    expect(within(detail).getByText('Tap a task to open it here.')).toBeInTheDocument();
+    expect(within(detail).getByText('Choose a task to open it here.')).toBeInTheDocument();
   });
 });
 

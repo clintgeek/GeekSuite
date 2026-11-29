@@ -10,14 +10,17 @@
 > **No longer true:**
 > - A completed task shows only in Done, grouped by the day it was completed — never on its
 >   scheduled or creation date as well.
-> - An overdue open task shows once, in Today's Overdue section, one row per series. It does
+> - A late open task shows once, at the top of Today under "N late", one row per series. It does
 >   not also appear on its past date, and nothing is migrated or re-dated.
-> - An open task with no date sits in Today's "Anytime" section; its creation date is irrelevant.
+> - **2026-11-29:** an open task with no date is in Today's ONE list, with the tasks dated today,
+>   until it is done; it is never late. There is no "Anytime" section. The add box sends no date
+>   for a task typed without one (a note, an event and a repeat still get today).
 > - The Daily / Weekly / Monthly / Year views are retired (their paths redirect to `/today`).
 >   The old comparator survives only in `utils/taskSort.js` and the gateway's `sortTasks`, and
->   drives no visible view. Within a section the order is priority, then timed before untimed,
->   then created, then id (`compareWithinDay`).
-> - Priority is drawn as the proofreader's bar, not coloured flags.
+>   drives no visible view. Within the list the order is important first, then timed before
+>   untimed, then created, then id (`compareWithinDay`).
+> - **2026-11-29:** priority is ONE flag, important or not (priority 1, or the old `!` kind),
+>   drawn as a red bar. Medium and Low are stored on old rows and neither drawn nor sorted.
 >
 > The text below is kept as written because code comments cite it.
 
@@ -62,12 +65,14 @@ Tasks are sorted by priority within their respective groups. Priority levels are
 Priority is visually indicated using colored flags in the UI. Task priority can be modified after creation.
 
 ### Manual order (Today)
-*Added 2026-10-29.* On the Today page, Chef can put the **Today** section and the **Anytime**
-section in his own order. It is a deliberate override of the rules above, for one day only.
+*Added 2026-10-29; one list and a lasting order since 2026-11-29.* On the Today page, Chef can
+put the list in his own order. It is a deliberate override of the rules above, and it stays
+until he changes it.
 
-1. **Where.** Within Today and within Anytime; never across them. "Carried over" is not
-   sortable. The order is saved **per local day** (`yyyy-MM-dd`), so tomorrow starts from the
-   normal rule. (One saved list per day: the Today ids, then the Anytime ids.)
+1. **Where.** Today's one list. What is late is not sortable. The order is saved under the
+   **local day** it was made on (`yyyy-MM-dd`), and the gateway gives a day with no order of
+   its own the most recent earlier day's (`taskService.findOrderDoc`), so it no longer resets
+   at midnight. (`utils/manualOrder.js` still takes two sections; the second is always empty.)
 2. **New tasks.** The dragged arrangement is kept exactly. A task that is not in the saved
    order (added since, or put on today since) goes immediately **before the first saved task
    the normal rule places after it**, or at the end. Several such tasks before the same saved

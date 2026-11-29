@@ -6,6 +6,7 @@ import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
+import { format } from 'date-fns';
 import { createTodoTheme } from '../../theme/theme';
 import AddBox from '../../components/pen/AddBox';
 import { segmentLine } from '../../utils/quickAdd';
@@ -67,12 +68,30 @@ describe('AddBox', () => {
     expect(container.querySelector('[data-add-priority]')).toBeNull();
   });
 
+  it('one flag (2026-11-29): a leading ! raises the same mark and is underlined as a priority; !medium and !low raise nothing', () => {
+    const { container } = mount();
+    const kinds = () => [...container.querySelectorAll('[data-add-overlay] [data-kind]')].map((el) => [el.dataset.kind, el.textContent]);
+    type('!ship it');
+    expect(container.querySelector('[data-add-priority="1"]')).not.toBeNull();
+    expect(kinds()).toEqual([['priority', '!']]);
+    for (const token of ['!medium', '!low']) {
+      type(`ship it ${token}`);
+      expect(container.querySelector('[data-add-priority]'), token).toBeNull();
+      expect(kinds(), token).toEqual([]);
+    }
+  });
+
+  it('the placeholder is short, so the empty box is one line on a phone', () => {
+    mount();
+    expect(screen.getByRole('textbox', { name: 'New task' })).toHaveAttribute('placeholder', 'Add a task');
+  });
+
   it('tells a screen reader what it understood, via aria-describedby', () => {
     mount();
     const box = type('call Dana tomorrow 2pm #work !high');
     const id = box.getAttribute('aria-describedby');
     expect(document.getElementById(id).textContent)
-      .toBe('Task: call Dana. Due tomorrow at 2 pm. High priority. Tagged work.');
+      .toBe('Task: call Dana. Due tomorrow at 2 pm. Important. Tagged work.');
   });
 
   it('Enter adds, clears the box, keeps focus in it, and says what was added', async () => {
@@ -87,6 +106,47 @@ describe('AddBox', () => {
     expect(box).toHaveValue('');
     expect(document.activeElement).toBe(box);
     expect(screen.getByRole('status')).toHaveTextContent('Added: buy milk.');
+  });
+
+  describe('no date typed means no date (2026-11-29)', () => {
+    const add = async (line) => {
+      const onAdd = vi.fn(() => Promise.resolve({ id: 'n1' }));
+      mount({ onAdd });
+      const box = type(line);
+      await act(async () => { fireEvent.submit(box.closest('form')); });
+      expect(onAdd).toHaveBeenCalledTimes(1);
+      return onAdd.mock.calls[0];
+    };
+    // The box stamps with the wall clock, not the `now` prop.
+    const todayKey = () => format(new Date(), 'yyyy-MM-dd');
+
+    it('a task with no date is created with dueDate null, and is still said to be on today', async () => {
+      const [input, extra] = await add('buy milk #house !high');
+      expect(input).toHaveProperty('dueDate', null);
+      expect(input).toMatchObject({ content: 'buy milk', priority: 1 });
+      expect(extra.where).toBe('today');
+    });
+
+    it('a note typed without a date still gets today', async () => {
+      const [note] = await add('- the plumber was here');
+      expect(note).toMatchObject({ signifier: '-', dueDate: todayKey() });
+    });
+
+    it('an event typed without a date still gets today', async () => {
+      const [event] = await add('@standup');
+      expect(event).toMatchObject({ signifier: '@', dueDate: todayKey() });
+    });
+
+    it('a repeat typed without a date still starts today', async () => {
+      const [repeat] = await add('water the plants (daily)');
+      expect(repeat.dueDate).toBe(todayKey());
+      expect(repeat.recurrenceRule).toMatch(/RRULE:FREQ=DAILY/);
+    });
+
+    it('a typed date is still sent', async () => {
+      const [input] = await add('call Dana tomorrow');
+      expect(input.dueDate).toBe(format(new Date(Date.now() + 86400000), 'yyyy-MM-dd'));
+    });
   });
 
   it('keeps the text when the add fails', async () => {

@@ -115,15 +115,18 @@ export const scenes = [
   ...tabletScenes,
   { name: '01-today', goto: '/today', wait: 1500 },
   {
-    // "3 carried over" opened: the late rows in red words.
-    name: '02-today-carried-over',
+    // What is late is shown in place under "3 late" (2026-11-29; it used to
+    // be folded behind "3 carried over"), with "Remove dates" for several.
+    name: '02-today-late',
     goto: '/today',
     wait: 1400,
     async setup(page) {
-      const line = page.getByRole('button', { name: /carried over/i }).first();
-      if (!(await line.count())) return false;
-      await line.click();
-      await page.waitForTimeout(300);
+      const late = page.locator('[data-late]');
+      if (!(await late.count())) throw new Error('no late section on Today');
+      if (!(await late.locator('[data-row-id]').count())) throw new Error('the late rows are not on the page');
+      if (!(await late.getByText(/days? late/i).count())) throw new Error('a late row does not say how late');
+      if (!(await page.getByRole('button', { name: 'Remove dates', exact: true }).count())) throw new Error('no "Remove dates" for several late tasks');
+      if (await page.getByRole('button', { name: /carried over/i }).count()) throw new Error('the carried-over fold is back');
     },
   },
   {
@@ -315,20 +318,19 @@ export const scenes = [
     },
   },
   {
-    // Anytime has its own grips; the carried-over rows have none.
-    name: '51-anytime-grips',
+    // One list (2026-11-29): the tasks with no date are in it, with grips;
+    // there is no Anytime section, and the late rows have no grip.
+    name: '51-undated-in-the-list',
     goto: '/today',
     wait: 1400,
     async setup(page, h) {
       await startReorder(page, h);
-      const anytime = page.getByRole('region', { name: 'Anytime' });
-      const grips = await anytime.locator('[data-drag-handle]').count();
-      if (grips !== 3) throw new Error(`Anytime: expected 3 grips, found ${grips}`);
-      const late = page.getByRole('region', { name: 'Carried over' });
-      await late.getByRole('button', { name: /carried over/i }).click();
-      await page.waitForTimeout(200);
-      if (await late.locator('[data-drag-handle]').count()) throw new Error('a carried-over row has a grip');
-      await anytime.scrollIntoViewIfNeeded();
+      if (await page.getByRole('region', { name: 'Anytime' }).count()) throw new Error('the Anytime section is back');
+      const today = page.getByRole('region', { name: 'Today', exact: true });
+      const undated = today.getByRole('button', { name: 'Move Sharpen the mower blades' });
+      if (!(await undated.count())) throw new Error('a task with no date is not in Today’s list with a grip');
+      if (await page.locator('[data-late] [data-drag-handle]').count()) throw new Error('a late row has a grip');
+      await undated.scrollIntoViewIfNeeded();
       await page.mouse.move(5, 5);
     },
   },
@@ -420,7 +422,7 @@ export const scenes = [
     async setup(page) {
       await page.getByRole('button', { name: /^take the vitamins/i }).first().click();
       await page.waitForTimeout(500);
-      await page.getByRole('button', { name: 'High', exact: true }).first().click();
+      await page.getByRole('checkbox', { name: 'Important', exact: true }).first().click();
       const thisOne = await page.getByRole('button', { name: 'Save this one', exact: true }).count();
       const everyOne = await page.getByRole('button', { name: 'Save every one', exact: true }).count();
       if (!thisOne || !everyOne) throw new Error('no "Save this one" / "Save every one" on a changed repeating task');
@@ -456,10 +458,10 @@ export const scenes = [
       });
       await page.goto(h.base + '/today', { waitUntil: 'networkidle' });
       await page.waitForTimeout(1200);
-      const ok = (await page.getByText(/nothing due today/i).count()) && (await page.getByText('0 to do · 0 done').count());
+      const ok = (await page.getByText(/nothing to do/i).count()) && (await page.getByText('0 to do · 0 done').count());
       if (!ok) {
         await page.unroute('**/graphql');
-        throw new Error('empty Today should say "Nothing due today" and 0 to do · 0 done once loaded');
+        throw new Error('empty Today should say "Nothing to do" and 0 to do · 0 done once loaded');
       }
     },
     async teardown(page) { await page.unroute('**/graphql'); },

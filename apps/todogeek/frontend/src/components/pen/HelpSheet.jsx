@@ -8,14 +8,14 @@ import { GeekSheet } from '@geeksuite/ui';
 import { penOf } from '../../theme/pen';
 
 const GRAMMAR = [
+  ['buy stamps', 'no date: it stays on Today until it is done'],
   ['tomorrow  friday  next week', 'a date, at the start or the end'],
   ['/tomorrow  /fri  /mar 15', 'a date, anywhere'],
   ['2pm  14:30', 'a time, after the date'],
   ['#work  #home/garage', 'a tag; / nests. #GeekSuite saves as geek-suite'],
-  ['!high  !medium  !low', 'priority'],
+  ['!high   or start with !', 'important'],
   ['^remember the badge', 'a note (last)'],
-  ['$^draft text', 'a note saved to NoteGeek (last)'],
-  ['@  -  ?  !', 'first character: event, note, question, important'],
+  ['@  -', 'first character: event, note'],
   ['(daily)  (weekly)  (monthly)', 'repeats'],
   ['(private)', 'private: hidden until you tap it'],
 ];
@@ -32,14 +32,12 @@ const KEYS = [
   ['g t  g u  g d  g s', 'Today, Upcoming, Done, Search'],
 ];
 
-// What the marks on a row mean (priority was a bare bar with no legend).
+// What the marks on a row mean. One flag since 2026-11-29: the three priority
+// bars and the ? ! > < glyphs are gone from the rows and from this legend.
 const MARKS = [
-  ['red bar, full height', 'high priority'],
-  ['red bar, half height', 'medium priority'],
-  ['short grey bar', 'low priority'],
+  ['red bar', 'important'],
   ['–  note    @  event', 'written down, not ticked; not counted as to do'],
-  ['?  !  >  <', 'question, important, migrated, scheduled'],
-  ['red words, “2 days late”', 'carried over from an earlier day'],
+  ['red words, “2 days late”', 'it had a date, and the date has passed'],
   ['“9am · passed”', 'timed earlier today and still open'],
 ];
 

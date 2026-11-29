@@ -15,6 +15,7 @@ export default function DatePickSheet({ task, onPick, onClose, now = new Date() 
   const [value, setValue] = useState('');
   useEffect(() => { setValue(task ? dueDayKey(task.dueDate) : ''); }, [task]);
   const open = Boolean(task);
+  const current = task ? dueDayKey(task.dueDate) : '';
 
   const pick = (key, label) => {
     onPick?.(task, key, label);
@@ -32,7 +33,8 @@ export default function DatePickSheet({ task, onPick, onClose, now = new Date() 
       maxWidth="xs"
     >
       <Box sx={{ display: 'grid', gap: 2, pb: 2 }}>
-        {quickDates(now).map((q) => (
+        {/* Not the day it is already on: "Today" for a task due today moved nothing. */}
+        {quickDates(now).filter((q) => q.key !== current).map((q) => (
           <Button
             key={q.label}
             variant="outlined"
@@ -58,9 +60,11 @@ export default function DatePickSheet({ task, onPick, onClose, now = new Date() 
           />
           <Button type="submit" variant="contained" disabled={!value} sx={{ minHeight: 44, px: 4 }}>Move</Button>
         </Box>
-        <Button onClick={() => pick(null, 'Moved to Anytime.')} sx={{ minHeight: 44, color: 'text.secondary', justifySelf: 'start' }}>
-          No date (Anytime)
-        </Button>
+        {current && (
+          <Button onClick={() => pick(null, 'Date removed.')} sx={{ minHeight: 44, color: 'text.secondary', justifySelf: 'start' }}>
+            No date
+          </Button>
+        )}
       </Box>
     </GeekSheet>
   );

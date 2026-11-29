@@ -228,7 +228,7 @@ describe('ticking a late repeat skips the misses behind it (D3)', () => {
   });
 });
 
-describe('moves are optimistic, and "Move all" goes out at once (3.18)', () => {
+describe('moves are optimistic, and "Remove dates" goes out at once (3.18)', () => {
   it('every write is sent before any answer comes back', async () => {
     const pending = [];
     const updateTask = vi.fn((id) => new Promise((resolve) => { pending.push(() => resolve({ id })); }));
@@ -241,13 +241,14 @@ describe('moves are optimistic, and "Move all" goes out at once (3.18)', () => {
     ];
     let done;
     await act(async () => {
-      done = ref.current.moveAllToToday(list);
+      done = ref.current.removeDates(list);
       await Promise.resolve();
     });
     expect(updateTask).toHaveBeenCalledTimes(3);
     expect(updateTask.mock.calls.every((c) => c[3]?.optimistic === true)).toBe(true);
+    expect(updateTask.mock.calls.map((c) => [c[0], c[1]])).toEqual([['a', { dueDate: null }], ['b', { dueDate: null }], ['c', { dueDate: null }]]);
     await act(async () => { pending.forEach((r) => r()); await done; });
-    expect(toasts.at(-1).message).toBe('Moved 3 to today.');
+    expect(toasts.at(-1).message).toBe('Removed the date from 3 tasks.');
   });
 
   it('a single move is optimistic', async () => {

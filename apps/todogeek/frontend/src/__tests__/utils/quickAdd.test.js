@@ -6,10 +6,30 @@ process.env.TZ = 'America/Chicago';
 const now = new Date(2026, 8, 29, 10, 15);
 const parse = (text) => parseTaskInputDetailed(text, { now });
 const build = (text) => toCreateInput(parse(text), { today: now });
+// What the add box sends (2026-11-29): no date typed means no date.
+const buildUndated = (text) => toCreateInput(parse(text), { today: now, undated: true });
 
 describe('toCreateInput', () => {
-  it('files an undated entry for today, date-only (no phantom 9:00)', () => {
+  it('by default files an undated entry for today, date-only (no phantom 9:00)', () => {
     expect(build('buy milk').input.dueDate).toBe('2026-09-29');
+  });
+
+  it('with `undated` (the add box), a task typed without a date has none', () => {
+    const { input } = buildUndated('buy milk #home !high');
+    expect(input.dueDate).toBeNull();
+    expect(input).toMatchObject({ content: 'buy milk', tags: ['home'], priority: 1 });
+  });
+
+  it('with `undated`, a note, an event and a repeat typed without a date are still today’s', () => {
+    expect(buildUndated('- the plumber was here').input.dueDate).toBe('2026-09-29');
+    expect(buildUndated('@standup').input.dueDate).toBe('2026-09-29');
+    const repeat = buildUndated('(daily) take vitamins').input;
+    expect(repeat.dueDate).toBe('2026-09-29');
+    expect(repeat.recurrenceRule).toMatch(/RRULE:FREQ=DAILY/);
+  });
+
+  it('with `undated`, a typed date is sent as before', () => {
+    expect(buildUndated('call Dana tomorrow').input.dueDate).toBe('2026-09-30');
   });
 
   it('sends a date without a time as date-only, and a typed time as the instant', () => {
@@ -45,10 +65,19 @@ describe('toCreateInput', () => {
 describe('describeParse — what a screen reader hears', () => {
   it('says every part it understood', () => {
     expect(describeParse(parse('call Dana tomorrow 2pm #work !high'), now))
-      .toBe('Task: call Dana. Due tomorrow at 2 pm. High priority. Tagged work.');
+      .toBe('Task: call Dana. Due tomorrow at 2 pm. Important. Tagged work.');
   });
-  it('says "due today" when no date was typed', () => {
-    expect(describeParse(parse('buy milk'), now)).toBe('Task: buy milk. Due today.');
+  it('says "no date" when a task was typed without one', () => {
+    expect(describeParse(parse('buy milk'), now)).toBe('Task: buy milk. No date.');
+  });
+  it('says "due today" for a note or a repeat typed without a date', () => {
+    expect(describeParse(parse('- the plumber was here'), now)).toBe('Task: the plumber was here. Marked as a note. Due today.');
+    expect(describeParse(parse('(daily) take vitamins'), now)).toBe('Task: take vitamins. Due today. Repeats.');
+  });
+  it('a leading ! is the Important flag, not a kind; !medium and !low say nothing', () => {
+    expect(describeParse(parse('!call the bank'), now)).toBe('Task: call the bank. No date. Important.');
+    expect(describeParse(parse('?call the bank'), now)).toBe('Task: ?call the bank. No date.');
+    expect(describeParse(parse('call the bank !low'), now)).toBe('Task: call the bank. No date.');
   });
   it('names the kind and the parked tag', () => {
     expect(describeParse(parse('@standup ~blocked'), now)).toBe('Task: standup. Marked as an event. Due today. Tagged blocked.');

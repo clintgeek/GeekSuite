@@ -21,7 +21,7 @@ export const isRecordOnly = (task) => NOT_TODOS.has(task?.signifier);
 export const isCheckable = (task) => !isRecordOnly(task);
 
 /**
- * Today's sections with D4 applied: notes and events leave "carried over"
+ * Today's sections with D4 applied: notes and events are never "late"
  * (their day has passed) and the "to do" count counts only to-dos.
  *
  * @param {{ overdue: object[], today: object[], anytime: object[], counts: { toDo: number, done: number } }} sections

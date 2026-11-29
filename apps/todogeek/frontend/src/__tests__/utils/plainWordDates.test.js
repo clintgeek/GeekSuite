@@ -115,7 +115,7 @@ describe('the signifier is the first character only', () => {
     expect(p('Is the permit transferable?').content).toBe('Is the permit transferable?');
   });
   it('still reads it first', () => {
-    expect(p('?Is the permit transferable').signifier).toBe('?');
+    expect(p('@Dinner with the Hollands').signifier).toBe('@');
     expect(p('- groceries').signifier).toBe('-');
   });
 });

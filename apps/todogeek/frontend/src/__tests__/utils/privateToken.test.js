@@ -83,7 +83,7 @@ describe('toCreateInput / describeParse', () => {
   });
 
   it('says so to a screen reader', () => {
-    expect(describeParse(parseTaskInputDetailed('Fire Jane (private)', { now }), now)).toMatch(/Private: hidden on a desktop/);
+    expect(describeParse(parseTaskInputDetailed('Fire Jane (private)', { now }), now)).toMatch(/Private: hidden until you tap it\.$/);
   });
 });
 

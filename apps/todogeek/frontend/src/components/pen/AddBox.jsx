@@ -5,7 +5,7 @@
  * The parse preview is the sentence itself: as you type, the parts the parser
  * understood are underlined in place — dates and times in red, #tags and the
  * other modifiers in grey — and a !priority raises the red mark in the box's
- * margin, where it will sit on the row. Anything that does not parse stays
+ * margin, where it will sit on the row (one flag: `!high` or a leading `!`). Anything that does not parse stays
  * plain, so a typo reads as a typo. The grammar is the existing one
  * (utils/parseTaskInput.js) plus plain-word dates.
  *
@@ -101,15 +101,18 @@ export default function AddBox({ onAdd, onHelp, autoFocus = false, now, pendingT
     e.preventDefault();
     if (busy || !value.trim()) return;
     const detail = parseTaskInputDetailed(value.trim(), { now: new Date() });
-    const { input, noteGeekNote } = toCreateInput(detail, { today: new Date() });
+    // No date typed means no date: the task sits on Today and never goes late.
+    const { input, noteGeekNote } = toCreateInput(detail, { today: new Date(), undated: true });
     if (!input) {
       setAnnounce('Nothing to add: type some words for the task.');
       return;
     }
-    const due = typeof input.dueDate === 'string' ? input.dueDate : localDateString(new Date(input.dueDate));
+    const due = input.dueDate == null ? null
+      : typeof input.dueDate === 'string' ? input.dueDate : localDateString(new Date(input.dueDate));
     // Said even for today (3.22): with the keyboard up the new row is off
-    // screen, and "nothing happened" is the worst thing a box can say.
-    const where = due !== localDateString(new Date()) ? spokenDate(detail, new Date()) : 'today';
+    // screen, and "nothing happened" is the worst thing a box can say. A task
+    // with no date is on Today's list too.
+    const where = due && due !== localDateString(new Date()) ? spokenDate(detail, new Date()) : 'today';
     setBusy(true);
     const sent = value;
     const created = await onAdd?.(input, { noteGeekNote, where });
@@ -137,7 +140,7 @@ export default function AddBox({ onAdd, onHelp, autoFocus = false, now, pendingT
     };
   };
 
-  const kindGlyph = parsed && parsed.signifier && parsed.signifier !== '*' ? parsed.signifier : null;
+  const kindGlyph = parsed && (parsed.signifier === '@' || parsed.signifier === '-') ? parsed.signifier : null;
 
   const preview = previewLine(parsed, clock);
   const showPendingTag = Boolean(pendingTag) && !(parsed?.tags || []).includes(pendingTag);
@@ -163,16 +166,11 @@ export default function AddBox({ onAdd, onHelp, autoFocus = false, now, pendingT
       }}
     >
       {/* The margin: the priority mark and the kind glyph, as they will sit on the row. */}
-      {parsed?.priority && (
+      {parsed?.priority === 1 && (
         <Box
           aria-hidden
-          data-add-priority={parsed.priority}
-          sx={{
-            position: 'absolute', left: 6, width: 4, borderRadius: '2px',
-            top: parsed.priority === 1 ? 12 : 21, bottom: parsed.priority === 1 ? 12 : 'auto',
-            height: parsed.priority === 1 ? 'auto' : parsed.priority === 2 ? 18 : 10,
-            backgroundColor: parsed.priority === 3 ? p.box : p.red,
-          }}
+          data-add-priority="1"
+          sx={{ position: 'absolute', left: 6, width: 4, borderRadius: '2px', top: 12, bottom: 12, backgroundColor: p.red }}
         />
       )}
       {kindGlyph && (
@@ -213,7 +211,9 @@ export default function AddBox({ onAdd, onHelp, autoFocus = false, now, pendingT
             if (e.key === 'Escape' && !value) inputRef.current?.blur();
           }}
           onSelect={syncScroll}
-          placeholder="Add a task — call Dana tomorrow 2pm #work !high"
+          // Short on purpose: the long example wrapped and made the empty box two
+          // lines tall on a phone (UX review 2026-11-29 §2). The examples are in Help.
+          placeholder="Add a task"
           fullWidth
           sx={{
             ...FONT,

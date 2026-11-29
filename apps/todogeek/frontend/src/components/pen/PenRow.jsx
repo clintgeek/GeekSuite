@@ -4,10 +4,10 @@
  *
  *   [margin]  [□]  words #tag #tag                       9am
  *
- * - The margin carries the proofreader's marks: a bar for priority (full
- *   height High, half Medium, a short grey bar Low — the legend is in the Help
- *   sheet) and, for the kinds that are still to-dos (`?` `!` `>` `<`), the
- *   signifier glyph in grey. A plain task shows nothing there.
+ * - The margin carries one proofreader's mark: a red bar on a task that is
+ *   important (one flag since 2026-11-29: priority 1, or the old `!` kind).
+ *   The old Medium / Low bars and the `?` `>` `<` glyphs are no longer drawn.
+ *   A plain task shows nothing there.
  * - Notes (`-`) and events (`@`) are written down, not ticked (D4): the
  *   checkbox's place holds their glyph instead, and nothing can mark them done.
  * - The square is the checkbox. Ticking it fills it in neutral ink (D7: done is
@@ -41,18 +41,13 @@ import { penOf } from '../../theme/pen';
 import { STRIKE_MS, TICK_PATH, redactionWidth, srOnly, strikeImage } from './penMarks';
 import useSwipe from '../../hooks/useSwipe';
 import { isCheckable } from './penKinds';
-import { isDone, whenLabel } from '../../utils/penViews';
+import { isDone, isImportant, whenLabel } from '../../utils/penViews';
 import { HIDDEN_LABEL, PRIVATE_LABEL, usePrivacy } from '../../context/PrivacyContext';
 
 const KIND = {
   '@': 'Event',
   '-': 'Note',
-  '?': 'Question',
-  '!': 'Important',
-  '>': 'Migrated',
-  '<': 'Scheduled',
 };
-const PRIORITY = { 1: 'High priority', 2: 'Medium priority', 3: 'Low priority' };
 
 /** "9am" / "2:30pm" at the end of a row's date text: it names a time of day. */
 const ENDS_IN_CLOCK = /\d(am|pm)$/;
@@ -127,18 +122,14 @@ export function PenCheckbox({ checked, label, onClick, motion = true }) {
   );
 }
 
-function PriorityMark({ priority, p }) {
-  if (!priority) return null;
-  const high = priority === 1;
+/** The one margin mark: a red bar on a task that is important. */
+function PriorityMark({ important, p }) {
+  if (!important) return null;
   return (
     <Box
       aria-hidden
-      data-priority-mark={priority}
-      sx={{
-        position: 'absolute', left: 2, width: 4, borderRadius: '2px',
-        top: high ? 10 : 16, bottom: high ? 10 : 'auto', height: high ? 'auto' : priority === 2 ? 18 : 10,
-        backgroundColor: priority === 3 ? p.box : p.red,
-      }}
+      data-priority-mark="1"
+      sx={{ position: 'absolute', left: 2, width: 4, borderRadius: '2px', top: 10, bottom: 10, backgroundColor: p.red }}
     />
   );
 }
@@ -397,19 +388,7 @@ function PenRow({
           },
         }}
       >
-        <PriorityMark priority={task.priority} p={p} />
-        {kind && checkable && (
-          <Box
-            aria-hidden
-            data-kind-glyph
-            sx={{
-              position: 'absolute', left: { xs: 6, sm: 8 }, top: 13, width: 11, textAlign: 'center',
-              fontSize: '0.875rem', fontWeight: 600, lineHeight: '24px', color: p.grey,
-            }}
-          >
-            {task.signifier}
-          </Box>
-        )}
+        <PriorityMark important={isImportant(task)} p={p} />
 
         {checkable ? (
           <PenCheckbox
@@ -503,7 +482,7 @@ function PenRow({
           </Box>
           {isPrivate && <Box component="span" sx={srOnly}>, private</Box>}
           {kind && <Box component="span" sx={srOnly}>{`, ${kind.toLowerCase()}`}</Box>}
-          {task.priority ? <Box component="span" sx={srOnly}>{`, ${PRIORITY[task.priority]}`}</Box> : null}
+          {isImportant(task) ? <Box component="span" sx={srOnly}>, important</Box> : null}
           {showTags && task.tags?.length > 0 && (
             <Box component="span" sx={{ ml: 2, fontSize: '0.875rem', color: p.muted, whiteSpace: 'normal' }}>
               {task.tags.map((t) => `#${t}`).join(' ')}

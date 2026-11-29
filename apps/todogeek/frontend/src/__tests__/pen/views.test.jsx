@@ -1,7 +1,8 @@
 /**
- * The pages, wired: Today's carried-over line collapses to a count with
- * "Move all to today"; Upcoming shows only days that have something; Done
- * un-completes in one tap; a pinned tag filters.
+ * The pages, wired: Today shows what is late in place under a count, with
+ * "Remove dates", and tasks with no date in the same list as today's (one
+ * list since 2026-11-29); Upcoming shows only days that have something; Done
+ * un-completes in one tap and has no search box; a pinned tag filters.
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -51,7 +52,7 @@ function setPen(tagFilter = null) {
     toggleDone: vi.fn(),
     moveTo: vi.fn(),
     moveToTomorrow: vi.fn(),
-    moveAllToToday: vi.fn(),
+    removeDates: vi.fn(),
     remove: vi.fn(),
     save: vi.fn(),
     add: vi.fn(),
@@ -67,28 +68,39 @@ const mount = (page) => render(
 beforeEach(() => setPen());
 
 describe('Today', () => {
-  it('collapses carried-over tasks to one line with a count', () => {
+  it('shows late tasks in place under a count: nothing to open, no "carried over" line', () => {
     mount(TodayPage);
-    const line = screen.getByRole('button', { name: /2 carried over/i });
-    expect(line).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText('Late one')).toBeNull();
-    fireEvent.click(line);
-    expect(screen.getByText('Late one')).toBeInTheDocument();
-    expect(screen.getByText('4 days late')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /carried over/i })).toBeNull();
+    const late = screen.getByRole('region', { name: '2 late' });
+    expect(within(late).getByText('Late one')).toBeInTheDocument();
+    expect(within(late).getByText('Late two')).toBeInTheDocument();
+    expect(within(late).getByText('4 days late')).toBeInTheDocument();
+    expect(within(late).queryByText('Due today')).toBeNull();
   });
 
-  it('"Move all to today" hands every carried-over task over at once', () => {
+  it('"Remove dates" hands every late task over at once', () => {
     mount(TodayPage);
-    fireEvent.click(screen.getByRole('button', { name: /move all to today/i }));
-    expect(pen.moveAllToToday).toHaveBeenCalledTimes(1);
-    expect(pen.moveAllToToday.mock.calls[0][0].map((x) => x.content)).toEqual(['Late one', 'Late two']);
+    expect(screen.queryByRole('button', { name: /move all to today/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove dates' }));
+    expect(pen.removeDates).toHaveBeenCalledTimes(1);
+    expect(pen.removeDates.mock.calls[0][0].map((x) => x.content)).toEqual(['Late one', 'Late two']);
   });
 
-  it('shows today, then Anytime, and the desk-calendar counts', () => {
+  it('"Remove dates" is only offered for two or more: one late task has its own row actions', () => {
+    pen.visible = CORPUS.filter((x) => x.content !== 'Late one');
     mount(TodayPage);
-    expect(screen.getByText('Due today')).toBeInTheDocument();
-    const anytime = screen.getByRole('region', { name: 'Anytime' });
-    expect(within(anytime).getByText('Whenever')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: '1 late' })).getByText('Late two')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove dates' })).toBeNull();
+  });
+
+  it('shows today’s tasks and the ones with no date as one list, and the desk-calendar counts', () => {
+    mount(TodayPage);
+    const today = screen.getByRole('region', { name: 'Today' });
+    expect(within(today).getByText('Due today')).toBeInTheDocument();
+    expect(within(today).getByText('Whenever')).toBeInTheDocument();
+    expect(within(today).queryByText('Late one')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Anytime' })).toBeNull();
+    expect(screen.queryByText('Anytime')).toBeNull();
     expect(screen.getByText('4 to do · 1 done')).toBeInTheDocument();
     expect(screen.queryByText('Tomorrow thing')).toBeNull();
   });
@@ -133,10 +145,14 @@ describe('Done', () => {
     expect(pen.toggleDone).toHaveBeenCalledWith(expect.objectContaining({ content: 'Finished' }));
   });
 
-  it('searches what is done', () => {
+  // 2026-11-29: the search box went from Done (Search lists finished tasks too).
+  it('has no search box: the list and the tag chips only', () => {
     mount(DonePage);
-    fireEvent.change(screen.getByRole('searchbox', { name: /search done tasks/i }), { target: { value: 'zzz' } });
-    expect(screen.queryByText('Finished')).toBeNull();
-    expect(screen.getByText(/nothing done matches/i)).toBeInTheDocument();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByPlaceholderText(/search/i)).toBeNull();
+    expect(screen.getByText('Finished')).toBeInTheDocument();
+    expect(screen.getByText('1 crossed off')).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Filter by tag' })).toBeInTheDocument();
   });
 });

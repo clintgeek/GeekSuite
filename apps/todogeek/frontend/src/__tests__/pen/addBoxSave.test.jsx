@@ -60,7 +60,19 @@ describe('3.17 two lines and a preview', () => {
     const line = document.querySelector('[data-add-preview]').textContent;
     expect(line).toMatch(/tomorrow at 2 ?pm/i);
     expect(line).toContain('#work');
-    expect(line).toContain('high');
+    expect(line).toContain('important');
+    expect(line).not.toContain('high');
+  });
+  it('says nothing about the date when none was typed; a note, an event and a repeat are today’s', () => {
+    const now = new Date(2026, 8, 29, 10, 0);
+    const line = (text) => previewLine(parseTaskInputDetailed(text, { now }), now);
+    expect(line('buy milk #house')).toBe('#house');
+    expect(line('buy milk')).toBe('');
+    expect(line('- the plumber was here')).toBe('note · today');
+    expect(line('@standup')).toBe('event · today');
+    expect(line('water the plants (daily)')).toBe('today · repeats');
+    expect(line('!call the bank')).toBe('important');
+    expect(line('call the bank !low')).toBe('');
   });
   it('is empty for a line with no words of its own', () => {
     expect(previewLine(parseTaskInputDetailed('', { now: new Date() }), new Date())).toBe('');

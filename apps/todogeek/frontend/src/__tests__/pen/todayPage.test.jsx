@@ -1,4 +1,7 @@
-/** Today's page, wave 2: loading counts, add-box focus, phone Reorder mode, a failed load. */
+/**
+ * Today's page, wave 2: loading counts, add-box focus, phone Reorder mode, a failed load;
+ * and one list (2026-11-29): what is late in place, no Anytime, the phone's one-line header.
+ */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
@@ -23,7 +26,7 @@ function setPen(corpus, extra = {}) {
   Object.assign(pen, {
     loaded: true, now, corpus, visible: filterByTag(corpus, null), settling: new Set(), tagFilter: null,
     setTagFilter: vi.fn(), setHelpOpen: vi.fn(), toggleDone: vi.fn(), moveTo: vi.fn(), moveToTomorrow: vi.fn(),
-    moveAllToToday: vi.fn(), remove: vi.fn(), save: vi.fn(), add: vi.fn(), refresh: vi.fn(), ...extra,
+    removeDates: vi.fn(), remove: vi.fn(), save: vi.fn(), add: vi.fn(), refresh: vi.fn(), ...extra,
   });
 }
 const ui = () => (
@@ -60,11 +63,12 @@ describe('the counts', () => {
 });
 
 describe('a failed load', () => {
-  it('is said with a Retry, not drawn as "Nothing due today"', () => {
+  it('is said with a Retry, not drawn as "Nothing to do"', () => {
     const refresh = vi.fn();
     setPen([], { loadError: new Error('503'), refresh });
     render(ui());
-    expect(screen.queryByText(/nothing due today/i)).toBeNull();
+    expect(screen.queryByText(/nothing to do/i)).toBeNull();
+    expect(document.querySelector('[data-today-empty]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(refresh).toHaveBeenCalled();
   });
@@ -126,7 +130,7 @@ describe('an empty Today is not a dead end (review 2026-11-18 #11)', () => {
   it('names the next dated task and opens Upcoming', () => {
     setPen([t('Draft the offsite agenda', { dueDate: '2026-10-31T00:00:00.000Z' })]);
     render(ui());
-    expect(screen.getByText('Nothing due today.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing to do.')).toBeInTheDocument();
     const next = screen.getByRole('link', { name: /^Next: Sat 31 · Draft the offsite agenda$/ });
     expect(next.getAttribute('href')).toBe('/upcoming');
   });
@@ -145,5 +149,99 @@ describe('an empty Today is not a dead end (review 2026-11-18 #11)', () => {
     setPen([]);
     render(ui());
     expect(screen.getByText('Type below to add one.')).toBeInTheDocument();
+  });
+});
+
+describe('one list: what is late is shown in place, and a task with no date is on Today (2026-11-29)', () => {
+  const late1 = () => t('Renew the passport', { dueDate: '2026-10-26T00:00:00.000Z' });
+  const late2 = () => t('Call the plumber', { dueDate: '2026-10-28T00:00:00.000Z' });
+
+  it('late rows are on the page under "2 late" without clicking anything; there is no "carried over" fold', () => {
+    setPen([late2(), late1(), t('Buy milk'), t('Someday', { dueDate: null })]);
+    render(ui());
+    expect(screen.queryByRole('button', { name: /carried over/i })).toBeNull();
+    expect(screen.queryByText(/carried over/i)).toBeNull();
+    expect(screen.getByRole('heading', { level: 2, name: '2 late' })).toBeInTheDocument();
+    const late = screen.getByRole('region', { name: '2 late' });
+    expect(late).toHaveAttribute('data-late');
+    expect(within(late).getAllByRole('listitem').map((li) => li.getAttribute('data-row-id')))
+      .toEqual(['Renew the passport', 'Call the plumber']);
+    expect(within(late).getByText('3 days late')).toBeInTheDocument();
+    expect(within(late).getByText('1 day late')).toBeInTheDocument();
+    // Late comes before the list on the page.
+    const today = screen.getByRole('region', { name: 'Today' });
+    expect(late.compareDocumentPosition(today) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // What the header counts is what is on the screen.
+    expect(screen.getByText('4 to do · 0 done')).toBeInTheDocument();
+    expect(screen.getAllByRole('checkbox', { name: /^Done: / })).toHaveLength(4);
+  });
+
+  it('"Remove dates" hands every late task over at once, and only those', () => {
+    setPen([late2(), late1(), t('Buy milk'), t('Someday', { dueDate: null })]);
+    render(ui());
+    const button = screen.getByRole('button', { name: 'Remove dates' });
+    expect(button).toHaveAttribute('data-remove-dates');
+    expect(screen.queryByRole('button', { name: /move all to today/i })).toBeNull();
+    fireEvent.click(button);
+    expect(pen.removeDates).toHaveBeenCalledTimes(1);
+    expect(pen.removeDates.mock.calls[0][0].map((x) => x.id)).toEqual(['Renew the passport', 'Call the plumber']);
+  });
+
+  it('one late task is "1 late" with no "Remove dates"; none late, no late section at all', () => {
+    setPen([late1(), t('Buy milk')]);
+    const { unmount } = render(ui());
+    expect(screen.getByRole('region', { name: '1 late' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove dates' })).toBeNull();
+    expect(document.querySelector('[data-remove-dates]')).toBeNull();
+    unmount();
+    setPen([t('Buy milk')]);
+    render(ui());
+    expect(document.querySelector('[data-late]')).toBeNull();
+    expect(screen.queryByText(/\blate\b/)).toBeNull();
+  });
+
+  it('a task with no date is in the Today region, with today’s; there is no Anytime region', () => {
+    setPen([t('Buy milk'), t('Someday', { dueDate: null }), t('No date field', { dueDate: undefined })]);
+    render(ui());
+    const today = screen.getByRole('region', { name: 'Today' });
+    expect(within(today).getAllByRole('listitem').map((li) => li.getAttribute('data-row-id')).sort())
+      .toEqual(['Buy milk', 'No date field', 'Someday']);
+    expect(screen.queryByRole('region', { name: 'Anytime' })).toBeNull();
+    expect(screen.queryByText('Anytime')).toBeNull();
+    expect(document.querySelector('[data-late]')).toBeNull();
+    expect(screen.getByText('3 to do · 0 done')).toBeInTheDocument();
+  });
+
+  it('with only late tasks, the page does not also say "Nothing to do."', () => {
+    setPen([late1()]);
+    render(ui());
+    expect(screen.getByRole('region', { name: '1 late' })).toBeInTheDocument();
+    expect(screen.queryByText('Nothing to do.')).toBeNull();
+    expect(document.querySelector('[data-today-empty]')).toBeNull();
+  });
+
+  it('an empty list under a tag filter names the tag', () => {
+    setPen([t('Buy milk')], { tagFilter: 'work', visible: [] });
+    render(ui());
+    expect(screen.getByText('Nothing tagged #work to do.')).toBeInTheDocument();
+  });
+});
+
+describe('the header: one line on a phone, the desk calendar where there is room (2026-11-29)', () => {
+  it('phone: "Thu 29 Oct" and the counts on one line', () => {
+    device('phone');
+    setPen([t('a'), t('b', { dueDate: null })]);
+    render(ui());
+    const header = document.querySelector('[data-desk-date="compact"]');
+    expect(header).not.toBeNull();
+    expect(within(header).getByRole('heading', { level: 1, name: 'Today, Thursday 29 October' })).toBeInTheDocument();
+    expect(within(header).getByText('Thu 29 Oct')).toBeInTheDocument();
+    expect(header.querySelector('[data-desk-counts]').textContent).toBe('2 to do · 0 done');
+  });
+  it('desktop: not compact', () => {
+    setPen([t('a')]);
+    render(ui());
+    expect(document.querySelector('[data-desk-date="compact"]')).toBeNull();
+    expect(document.querySelector('[data-desk-counts]').textContent).toBe('1 to do · 0 done');
   });
 });

@@ -300,3 +300,28 @@ From `DOCS/FRICTION_REVIEW_2026-11.md`. No change a person can see, apart from t
   repeats, the Repeats choice on every task, "Next: …", "Remind me" per task.
 - **Docs:** `CONTEXT.md` keeps what is true today; the history moved to
   `ARCHIVE/CONTEXT_HISTORY_2026-09_to_11.md`.
+
+
+## One list, one flag (2026-11-29, local, not deployed)
+
+From `DOCS/UX_REVIEW_2026-11-29.md` and Chef's answers the same day (undated tasks never go late: yes;
+priority: one; reorders by hand: sometimes; uses `?`, `$^note`, `~blocked`: no; looks at today's list in
+TodoGeek, GeekDay and StartGeek: all three).
+
+- **"No date → today" is reversed.** A task typed without a date has none. It sits in Today's one list
+  until it is done and is never late. Only a task that was given a date can be late; those show at the
+  top, in place, under "N late", and the header's count is what is on screen. "Move all to today" became
+  **Remove dates**. The Anytime section, "Make it Anytime" and the carried-over fold are gone. Existing
+  tasks all carry a date (typed or stamped), so they are not changed: what is late today shows as late,
+  and Remove dates clears it once.
+- **Priority is one flag**, important or not: `!high` or a leading `!`; one tick box in the editor; one
+  red bar on the row. Medium and Low stay in the data and are not shown. The `?` `>` `<` glyphs are not
+  drawn. The shared grammar is unchanged (StartGeek's drafts round-trip the three levels and the
+  `~blocked` / `$^note` tokens), so those tokens still parse; they are only out of TodoGeek's help.
+- **The manual order stays** until it is changed, instead of resetting each day.
+- **Phone:** one-line date header, one-line empty add box, no hamburger; no search box on Done.
+- **Other surfaces:** StartGeek's list now includes undated tasks. GeekDay already did. Tasks added
+  FROM StartGeek, GeekDay or NoteGeek still get today's date; whether they should follow is open.
+- Not done from the review: repeats (§3), reminders (§4), "passed" in grey (§6), the tag filter (§8),
+  Upcoming on a phone (§10), adding from Upcoming (§11), tag suggestions (§12), the Private button (§2).
+

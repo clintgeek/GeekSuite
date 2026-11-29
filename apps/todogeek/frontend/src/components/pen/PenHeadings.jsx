@@ -12,12 +12,26 @@ import { srOnly } from './penMarks';
  * Today's header is a desk calendar (Identity item 8): a huge day number,
  * "Sunday · September" beside it, and one plain line of counts.
  */
-export function DeskDate({ date, toDo, done, loading = false }) {
+export function DeskDate({ date, toDo, done, loading = false, compact = false }) {
   const theme = useTheme();
   const p = penOf(theme);
   // Before the list has loaded there is nothing to count: "0 to do · 0 done"
   // read as "you are finished".
   const counts = loading ? '\u00a0' : [`${toDo} to do`, `${done} done`].join(' · ');
+  if (compact) {
+    // A phone: one line, "Sat 28 Nov · 9 to do · 2 done". The desk calendar
+    // took 63px of a 663px screen that showed three and a half tasks (UX
+    // review 2026-11-29 §2); the big numeral stays where there is room.
+    return (
+      <Box component="header" data-desk-date="compact" sx={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 3, pt: 3, pb: 2 }}>
+        <Typography component="h1" sx={{ fontSize: '1.375rem', lineHeight: 1.2, fontWeight: 700, letterSpacing: '-0.03em', color: p.ink }}>
+          <Box component="span" sx={srOnly}>Today, {format(date, 'EEEE d MMMM')}</Box>
+          <span aria-hidden>{format(date, 'EEE d MMM')}</span>
+        </Typography>
+        <Typography data-desk-counts sx={{ fontSize: '0.9375rem', color: p.grey }}>{counts}</Typography>
+      </Box>
+    );
+  }
   return (
     <Box component="header" sx={{ display: 'flex', alignItems: 'center', gap: 4, pt: { xs: 2, md: 8 }, pb: { xs: 3, md: 5 } }}>
       <Typography
@@ -53,7 +67,7 @@ export function PageTitle({ children, aside }) {
   );
 }
 
-/** A quiet section caption over a hairline: "Anytime", "Later". */
+/** A quiet section caption over a hairline: "Later", a day on Done. */
 export function SectionCaption({ children, aside, id, sx }) {
   const theme = useTheme();
   const p = penOf(theme);
