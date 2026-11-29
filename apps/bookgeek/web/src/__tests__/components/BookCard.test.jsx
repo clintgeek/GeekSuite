@@ -84,13 +84,9 @@ describe('BookCard', () => {
     expect(within(cover).getByText('John Scalzi')).toBeInTheDocument();
   });
 
-  it('shows an "Owned" tick only for owned books', () => {
+  it('wears no "Owned" tick, even on an owned book (it read as "done")', () => {
+    expect(reading42.owned).toBe(true);
     renderWithProviders(<BookCard book={reading42} shelves={SHELVES} />);
-    expect(screen.getByTitle('Owned')).toBeInTheDocument();
-  });
-
-  it('shows no owned tick for an unowned book', () => {
-    renderWithProviders(<BookCard book={wantToRead0} shelves={SHELVES} />);
     expect(screen.queryByTitle('Owned')).not.toBeInTheDocument();
   });
 

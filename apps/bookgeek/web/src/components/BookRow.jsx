@@ -11,7 +11,6 @@
  */
 import React from "react";
 import { Box, ButtonBase, Checkbox, Typography, useTheme } from "@mui/material";
-import { Check as CheckIcon } from "@mui/icons-material";
 import { API_BASE, getCoverUrl } from "../utils/bookDisplay";
 import { canRate } from "../utils/rating";
 import { formatReadingDate } from "../views/detail/bookFacts";
@@ -125,7 +124,7 @@ export default function BookRow({
           <Typography variant="body2" noWrap sx={{ color: "text.secondary" }}>
             {authors}
           </Typography>
-          {(shelfLabel || finished || book.owned) && (
+          {(shelfLabel || finished) && (
             <Typography
               variant="caption"
               component="p"
@@ -138,7 +137,6 @@ export default function BookRow({
               )}
               {shelfLabel && finished && <Box component="span">·</Box>}
               {finished && <Box component="span" sx={{ whiteSpace: "nowrap" }}>{finished}</Box>}
-              {book.owned && <CheckIcon titleAccess="Owned" sx={{ fontSize: 14 }} />}
             </Typography>
           )}
         </Box>

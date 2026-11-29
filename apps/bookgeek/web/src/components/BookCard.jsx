@@ -5,7 +5,9 @@
  * tap target, a book in progress carries a bookmark ribbon on its cover
  * (BookCover; it replaced the amber bar on the bottom edge in 2026-09) instead
  * of a separate row, and the shelf state is one 12px caption line
- * ("Reading · 42% ✓") instead of a 9px pill. The per-card basket "+" is gone —
+ * ("Reading · 42%") instead of a 9px pill. (The ✓ that meant Owned went in
+ * the overnight pass of 2026-11-29: it read as "done", and nearly every book
+ * is owned. "Books I own" in Filters still finds them.) The per-card basket "+" is gone —
  * bulk basket work happens in Select mode, from the filter sheet's overflow.
  *
  * Rateable books (utils/rating.js) show their stars in the shelf line, right
@@ -28,7 +30,6 @@
  */
 import React from "react";
 import { Box, ButtonBase, Checkbox, Typography, alpha, useTheme } from "@mui/material";
-import { Check as CheckIcon } from "@mui/icons-material";
 import { API_BASE, getCoverUrl } from "../utils/bookDisplay";
 import { canRate } from "../utils/rating";
 import { comicLine } from "../utils/comic";
@@ -177,7 +178,7 @@ export default function BookCard({
       {/* The shelf line, as its own row outside the button so the stars can
           live in it. Its text is not a tap target for opening the book — the
           cover, title and author above it are. */}
-      {(shelfLabel || inProgress || book.owned || rateable) && (
+      {(shelfLabel || inProgress || rateable) && (
         <Box
           sx={{
             display: "flex",
@@ -221,9 +222,6 @@ export default function BookCard({
                 onChange={(n) => onRate(book, n)}
               />
             </Box>
-          )}
-          {book.owned && (
-            <CheckIcon titleAccess="Owned" sx={{ fontSize: 14, color: "text.muted" }} />
           )}
         </Box>
       )}
