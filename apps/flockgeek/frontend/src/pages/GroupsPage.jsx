@@ -11,8 +11,8 @@ import { GeekEmptyState, GeekErrorState, GeekSlashHint, slashFocusProps, useToas
 import LedgerDialog from "../components/primitives/LedgerDialog";
 import { useConfirmDelete } from "../components/primitives/ConfirmDelete";
 import AddIcon from "@mui/icons-material/Add";
-import DeleteIcon from "@mui/icons-material/Delete";
-import EditIcon from "@mui/icons-material/Edit";
+import DeleteIcon from "@mui/icons-material/DeleteOutline";
+import EditIcon from "@mui/icons-material/EditOutlined";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import { GET_FLOCK_GROUPS, GET_GROUP_MEMBERSHIPS } from "../graphql/queries";
 import { CREATE_FLOCK_GROUP, UPDATE_FLOCK_GROUP, DELETE_ENTITY } from "../graphql/mutations";
@@ -30,14 +30,22 @@ const getPurposeColor = (purpose) => ({ layer_flock: "primary", breeder_flock: "
 // Compare the stored days against the reader's own day, inclusive at both
 // ends — a group is active on its start day and on its end day.
 // Going-over 2026-09-05.
-const isActive = (group) => {
+//
+// Overnight pass 2026-11-29: every running group wore an "Active" chip, so the
+// one that mattered (a group that has ended) was a grey chip among green
+// ones. Now only the exceptions are marked: "Ended", or "Not started".
+const groupState = (group) => {
   const today = localDateString(new Date());
   const start = group.startDate ? utcDateString(group.startDate) : "";
   const end = group.endDate ? utcDateString(group.endDate) : "";
-  if (!start || start > today) return false;
-  if (end && end < today) return false;
-  return true;
+  if (!start || start > today) return "upcoming";
+  if (end && end < today) return "ended";
+  return "active";
 };
+const stateLabel = { upcoming: "Not started", ended: "Ended" };
+
+/** Search and the purpose filter earn their space only on a long list. */
+const FILTER_THRESHOLD = 6;
 
 const GroupsPage = () => {
   const [filters, setFilters] = useState({ purpose: "", q: "" });
@@ -169,6 +177,7 @@ const GroupsPage = () => {
         </Button>
       </Box>
 
+      {(allGroups.length > FILTER_THRESHOLD || filters.q || filters.purpose) && (
       <Paper sx={{ p: 2, mb: 3 }}>
         <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 2 }}>
           <TextField label="Search" size="small" {...slashFocusProps(20)} InputProps={{ endAdornment: <GeekSlashHint /> }} placeholder="Group name" value={filters.q}
@@ -180,6 +189,7 @@ const GroupsPage = () => {
           </TextField>
         </Box>
       </Paper>
+      )}
 
       {error ? (
         <GeekErrorState
@@ -195,7 +205,7 @@ const GroupsPage = () => {
         <Paper sx={{ overflow: 'hidden' }}>
           {groups.map((group) => {
             const members = membershipsByGroup[group.id] || [];
-            const active = isActive(group);
+            const state = groupState(group);
             return (
               // Edit/Delete used to live inside `AccordionSummary`, which MUI
               // renders as its own `role="button"` — a screen reader can't
@@ -220,7 +230,9 @@ const GroupsPage = () => {
                       <Typography variant="subtitle1" sx={{ fontWeight: 600, gridColumn: { xs: '1 / -1', md: 'auto' } }}>{group.name}</Typography>
                       <Chip label={getPurposeLabel(group.purpose)} color={getPurposeColor(group.purpose)} size="small" sx={{ justifySelf: 'start' }} />
                       <Typography variant="body2" sx={{ color: 'text.secondary', textAlign: { xs: 'left', md: 'right' }, justifySelf: { xs: 'end', md: 'stretch' }, gridColumn: { xs: '2', md: 'auto' } }}>{members.length} bird{members.length !== 1 ? 's' : ''}</Typography>
-                      <Chip label={active ? "Active" : "Inactive"} color={active ? "success" : "default"} size="small" variant="outlined" sx={{ justifySelf: 'start' }} />
+                      {state !== "active" ? (
+                        <Chip label={stateLabel[state]} size="small" variant="outlined" sx={{ justifySelf: 'start' }} />
+                      ) : <Box aria-hidden="true" sx={{ display: { xs: 'none', md: 'block' } }} />}
                     </Box>
                   </AccordionSummary>
                   <AccordionDetails>
@@ -251,8 +263,8 @@ const GroupsPage = () => {
                   </AccordionDetails>
                 </Accordion>
                 <Stack direction="row" spacing={0.5} sx={{ alignItems: 'flex-start', flexShrink: 0, py: 1, pr: 1.5 }}>
-                  <IconButton aria-label={`Edit ${group.name}`} onClick={(e) => handleEdit(group, e)} color="primary" sx={{ width: 44, height: 44 }}><EditIcon fontSize="small" /></IconButton>
-                  <IconButton aria-label={`Delete ${group.name}`} onClick={(e) => handleDelete(group.id, e)} color="error" sx={{ width: 44, height: 44 }}><DeleteIcon fontSize="small" /></IconButton>
+                  <IconButton aria-label={`Edit ${group.name}`} onClick={(e) => handleEdit(group, e)} sx={{ width: 44, height: 44, color: 'text.secondary' }}><EditIcon fontSize="small" /></IconButton>
+                  <IconButton aria-label={`Delete ${group.name}`} onClick={(e) => handleDelete(group.id, e)} sx={{ width: 44, height: 44, color: 'text.secondary', '&:hover': { color: 'error.main' } }}><DeleteIcon fontSize="small" /></IconButton>
                 </Stack>
               </Box>
             );

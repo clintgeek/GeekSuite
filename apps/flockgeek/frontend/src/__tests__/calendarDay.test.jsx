@@ -267,7 +267,8 @@ describe('GroupsPage — the Active chip reads calendar days', () => {
     withProviders(<GroupsPage />, groupMocks([group({ startDate: utcDay('2026-09-06') })]));
 
     expect(await screen.findByText('Layers')).toBeInTheDocument();
-    expect(screen.queryByText('Active')).not.toBeInTheDocument();
+    // 2026-11-29: only the exceptions wear a chip now.
+    expect(screen.getByText('Not started')).toBeInTheDocument();
   }, TEST_TIMEOUT);
 
   it('a group ending today is still Active today in US Central', async () => {
@@ -279,6 +280,33 @@ describe('GroupsPage — the Active chip reads calendar days', () => {
       groupMocks([group({ startDate: utcDay('2026-09-01'), endDate: utcDay('2026-09-05') })])
     );
 
-    expect(await screen.findByText('Active')).toBeInTheDocument();
+    expect(await screen.findByText('Layers')).toBeInTheDocument();
+    expect(screen.queryByText('Ended')).not.toBeInTheDocument();
+    expect(screen.queryByText('Not started')).not.toBeInTheDocument();
+  }, TEST_TIMEOUT);
+
+  it('a group that ended yesterday says Ended', async () => {
+    process.env.TZ = 'America/Chicago';
+    freezeClockAt('2026-09-06T00:00:00.000Z'); // 2026-09-05 19:00 local
+
+    withProviders(
+      <GroupsPage />,
+      groupMocks([group({ startDate: utcDay('2026-09-01'), endDate: utcDay('2026-09-04') })])
+    );
+
+    expect(await screen.findByText('Ended')).toBeInTheDocument();
+  }, TEST_TIMEOUT);
+
+  // 2026-11-29: search and the purpose filter only on a list long enough to
+  // need them.
+  it('hides search on a short list and shows it on a long one', async () => {
+    const many = Array.from({ length: 7 }, (_, i) => group({ id: `g${i}`, name: `Group ${i}` }));
+    const { unmount } = withProviders(<GroupsPage />, groupMocks([group()]));
+    expect(await screen.findByText('Layers')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Search')).not.toBeInTheDocument();
+    unmount();
+    withProviders(<GroupsPage />, groupMocks(many));
+    expect(await screen.findByText('Group 6')).toBeInTheDocument();
+    expect(screen.getByLabelText('Search')).toBeInTheDocument();
   }, TEST_TIMEOUT);
 });
