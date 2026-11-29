@@ -1,7 +1,7 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { Route, Routes, useParams } from 'react-router-dom';
+import { Route, Routes, useLocation, useParams } from 'react-router-dom';
 import AddThing, { LAST_PLACE_KEY, orderTypes } from '../../views/add/AddThing';
 import { UploadsProvider } from '../../hooks/useUploads';
 import { CREATE_THING } from '../../graphql/mutations';
@@ -192,6 +192,45 @@ describe('add a thing, on one screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Landed on t-new0')).toBeInTheDocument();
     expect(JSON.parse(window.localStorage.getItem(LAST_PLACE_KEY))).toBe('n-shelf');
+  });
+});
+
+describe('"Adding lots?" — the way into Walk the room', () => {
+  function walkSetup(entry) {
+    function WalkAt() {
+      const { search } = useLocation();
+      return <p>Walking {search || '(choose a room)'}</p>;
+    }
+    renderWithProviders(
+      <Routes>
+        <Route path="/add" element={<AddThing />} />
+        <Route path="/walk" element={<WalkAt />} />
+      </Routes>,
+      {
+        initialEntries: [entry],
+        mocks: [many({ request: { query: GET_THING_TYPES }, result: { data: { thingTypes: TYPES } } }), many({ request: { query: GET_THING_TREE }, result: { data: { thingTree: NODES } } })],
+        wrapper: ({ children }) => <UploadsProvider upload={vi.fn()}>{children}</UploadsProvider>,
+      }
+    );
+  }
+
+  it('goes straight into the chosen place\'s walk — no "which room?" step', async () => {
+    walkSetup({ pathname: '/add', state: { parentId: 'n-garage' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Adding lots? Walk Garage instead' }));
+    expect(await screen.findByText('Walking ?at=n-garage')).toBeInTheDocument();
+  });
+
+  it('with no place chosen, it asks for a room on the walk', async () => {
+    walkSetup('/add');
+    fireEvent.click(await screen.findByRole('button', { name: 'Adding lots? Walk a room instead' }));
+    expect(await screen.findByText('Walking (choose a room)')).toBeInTheDocument();
+  });
+
+  it('steps aside once a name is typed, so it can never drop what was started', async () => {
+    walkSetup('/add');
+    expect(await screen.findByTestId('add-walk')).toBeInTheDocument();
+    fireEvent.change(nameBox(), { target: { value: 'Rake' } });
+    expect(screen.queryByTestId('add-walk')).toBeNull();
   });
 });
 

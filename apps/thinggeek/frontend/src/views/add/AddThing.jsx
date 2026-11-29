@@ -14,6 +14,8 @@
  *   Save & add    stays here with the same place and type, the photo and
  *   another       name cleared, the name field focused — for walking a
  *                 shelf.
+ *   Adding lots?  (until a name or photo is in) straight into Walk the room
+ *                 for the chosen place — no "which room?" step.
  *
  * Phone first: the Save bar is fixed to the bottom and rides ABOVE the
  * on-screen keyboard (hooks/useKeyboardInset.js), so typing a name never
@@ -31,7 +33,7 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Button, CircularProgress, Portal, TextField, ToggleButton, ToggleButtonGroup, Typography, useMediaQuery, useTheme } from '@mui/material';
-import { CloseRounded as RemoveIcon, ExpandMore as MoreIcon, PhotoCameraOutlined as CameraIcon } from '@mui/icons-material';
+import { CloseRounded as RemoveIcon, ExpandMore as MoreIcon, MoveToInboxOutlined as WalkIcon, PhotoCameraOutlined as CameraIcon } from '@mui/icons-material';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useGeekToastClearance, useToast } from '@geeksuite/ui';
 import WherePicker from '../../components/WherePicker';
@@ -253,6 +255,7 @@ export default function AddThing() {
   }, [parentId, fromHere, nodesById]);
 
   const type = typeId ? typesById.get(typeId) : null;
+  const place = parentId ? nodesById.get(parentId) ?? null : null;
   const generalId = useMemo(() => types.find((t) => t.key === 'general')?.id ?? null, [types]);
   const required = (type?.fields ?? []).filter((f) => f.required);
 
@@ -379,9 +382,18 @@ export default function AddThing() {
         ) : null}
 
         <WherePicker value={parentId} onChange={setParentId} />
-        <Button onClick={() => navigate('/walk')} startIcon={<CameraIcon />} sx={{ color: 'text.secondary', justifyContent: 'flex-start', minHeight: 44, justifySelf: 'start', px: 0.5 }}>
-          Walk a whole room…
-        </Button>
+        {/* The batch path, offered only before this one is started (nothing typed or
+            taken is ever dropped by it), and straight into the chosen place's walk. */}
+        {!name.trim() && !photo ? (
+          <Button
+            onClick={() => navigate(place ? `/walk?at=${encodeURIComponent(place.id)}` : '/walk')}
+            startIcon={<WalkIcon />}
+            data-testid="add-walk"
+            sx={{ color: 'text.primary', justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, justifySelf: 'start', px: 0.5, mt: -1 }}
+          >
+            {place ? `Adding lots? Walk ${place.name} instead` : 'Adding lots? Walk a room instead'}
+          </Button>
+        ) : null}
         <TagInput value={tags} onChange={setTags} />
         {/* Enter in the name field saves (the bar's Save is outside the form on a phone). */}
         <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
