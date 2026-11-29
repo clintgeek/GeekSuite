@@ -21,7 +21,7 @@ import { MEETING_PATH } from '../../utils/oneOnOne';
  * not a lesser kind. `long` is what the New surfaces call starting one.
  */
 export const NOTE_TYPE_META = {
-  markdown:    { label: 'Typed',       long: 'Type a note',   aria: 'Typed note',       Icon: SubjectIcon, description: 'With the keyboard, in Markdown' },
+  markdown:    { label: 'Typed',       long: 'Type a note',   aria: 'Typed note',       Icon: SubjectIcon, description: 'With the keyboard' },
   handwritten: { label: 'Handwritten', long: 'Write by hand', aria: 'Handwritten note', Icon: GestureIcon, description: 'With the pen: writing, and drawing too' },
 };
 
