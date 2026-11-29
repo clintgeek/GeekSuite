@@ -1,15 +1,15 @@
-/** `/settings` — one page, a column of cards (the GameGeek/BookGeek shape). */
+/**
+ * `/settings` — one page, a column of cards (the GameGeek/BookGeek shape).
+ *
+ * 2026-11-29: the one real setting (Appearance) and the account come first;
+ * the identifier rules follow as reassurance. The "household's setup" card —
+ * four links to Types, Where, Insurance and Trash, each already one tap away
+ * in More (phone) or the sidebar (desktop) — is gone.
+ */
 import React, { useEffect } from 'react';
-import { Box, Button, Typography } from '@mui/material';
-import {
-  CategoryOutlined as TypesIcon,
-  DeleteOutline as TrashIcon,
-  LockOutlined as LockIcon,
-  PlaceOutlined as PlacesIcon,
-  ReceiptLongOutlined as InsuranceIcon,
-} from '@mui/icons-material';
-import { Link as RouterLink, useLocation } from 'react-router-dom';
-import { useVocabulary } from '../../hooks/useThingMeta';
+import { Box, Typography } from '@mui/material';
+import { LockOutlined as LockIcon } from '@mui/icons-material';
+import { useLocation } from 'react-router-dom';
 import { visuallyHidden } from '../../utils/a11y';
 import { AccountCard, AppearanceCard } from './AppearanceAccountCards';
 import SettingsCard from './SettingsCard';
@@ -23,7 +23,6 @@ const PRIVACY_POINTS = [
 
 export default function SettingsView({ user, onSignOut }) {
   const location = useLocation();
-  const { trashDays } = useVocabulary();
 
   useEffect(() => {
     if (!location.hash) return;
@@ -36,8 +35,11 @@ export default function SettingsView({ user, onSignOut }) {
         <Typography component="h1" sx={visuallyHidden}>
           Settings
         </Typography>
-        <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem' }}>How ThingGeek looks, how it keeps the sensitive parts, and where the household's setup lives.</Typography>
+        <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem' }}>How ThingGeek looks, who is signed in, and how it keeps serial numbers safe.</Typography>
       </Box>
+
+      <AppearanceCard />
+      <AccountCard user={user} onSignOut={onSignOut} />
 
       <SettingsCard id="privacy" title="How identifiers are kept" description="ThingGeek holds serial numbers for firearms, vehicles and tools. These are the rules, and they don't have switches.">
         <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.5 }}>
@@ -52,26 +54,6 @@ export default function SettingsView({ user, onSignOut }) {
           ))}
         </Box>
       </SettingsCard>
-
-      <SettingsCard id="setup" title="The household's setup" description={`Types and the Where tree are shared by everyone here. Trashed things are kept ${trashDays} days.`}>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1 }}>
-          <Button component={RouterLink} to="/types" variant="outlined" startIcon={<TypesIcon />} sx={{ justifyContent: 'flex-start', color: 'text.primary' }}>
-            Types & their fields
-          </Button>
-          <Button component={RouterLink} to="/where" variant="outlined" startIcon={<PlacesIcon />} sx={{ justifyContent: 'flex-start', color: 'text.primary' }}>
-            Where things are
-          </Button>
-          <Button component={RouterLink} to="/insurance" variant="outlined" startIcon={<InsuranceIcon />} sx={{ justifyContent: 'flex-start', color: 'text.primary' }}>
-            Insurance report
-          </Button>
-          <Button component={RouterLink} to="/trash" variant="outlined" startIcon={<TrashIcon />} sx={{ justifyContent: 'flex-start', color: 'text.primary' }}>
-            Trash
-          </Button>
-        </Box>
-      </SettingsCard>
-
-      <AppearanceCard />
-      <AccountCard user={user} onSignOut={onSignOut} />
     </Box>
   );
 }
