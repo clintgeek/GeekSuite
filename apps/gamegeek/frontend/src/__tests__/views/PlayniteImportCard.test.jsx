@@ -204,6 +204,23 @@ describe('PlayniteImportCard', () => {
       );
     });
 
+    it('when auto-import is on, its status leads the card and the upload is the quiet fallback (2026-11-29)', async () => {
+      getPlayniteDropStatus.mockResolvedValue({ enabled: true, watching: false, folder: 'gamegeek-import/chef/', lastFile: null });
+      renderCard();
+      const line = await screen.findByTestId('playnite-auto-import');
+      const upload = screen.getByText('Upload an export by hand');
+      // DOCUMENT_POSITION_FOLLOWING: the upload comes after the status line.
+      expect(line.compareDocumentPosition(upload) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.queryByText('Choose your export')).toBeNull();
+    });
+
+    it('without auto-import, the upload is the main control', async () => {
+      renderCard();
+      await waitFor(() => expect(getPlayniteDropStatus).toHaveBeenCalled());
+      expect(screen.getByText('Choose your export')).toBeInTheDocument();
+      expect(screen.queryByText('Upload an export by hand')).toBeNull();
+    });
+
     it('never blocks the manual upload path when the status fetch fails', async () => {
       getPlayniteDropStatus.mockRejectedValue(new Error('network blip'));
       importPlaynite.mockResolvedValueOnce(dryRunFixture());

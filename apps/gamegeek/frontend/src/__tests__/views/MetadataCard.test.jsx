@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { MockedProvider } from '@apollo/client/testing';
 import { ApolloClient } from '@apollo/client';
-import MetadataCard from '../../views/settings/MetadataCard';
+import MetadataCard, { countsLine, providersOffLine } from '../../views/settings/MetadataCard';
 import { getEnrichStatus, runEnrich } from '../../api/rest';
 import { renderWithProviders } from '../testUtils';
 
@@ -37,30 +37,23 @@ describe('MetadataCard', () => {
     vi.useRealTimers();
   });
 
-  it('renders counts and provider on/off states, with the no-blame key line', async () => {
+  it('renders the counts as one line (zeros left out) and names the providers that are off', async () => {
     getEnrichStatus.mockResolvedValueOnce(statusFixture());
     renderCard();
 
-    await waitFor(() => expect(screen.getByTestId('metadata-counts')).toHaveTextContent('12Matched'));
-    const counts = screen.getByTestId('metadata-counts');
-    expect(counts).toHaveTextContent('3Waiting');
-    expect(counts).toHaveTextContent('2No match');
-    expect(counts).toHaveTextContent('1Needs a choice');
-    expect(counts).toHaveTextContent('0Errors');
-
-    expect(screen.getByTestId('provider-steam')).toHaveAttribute('data-provider-on', 'true');
-    expect(screen.getByTestId('provider-igdb')).toHaveAttribute('data-provider-on', 'false');
-    expect(screen.getByTestId('provider-rawg')).toHaveAttribute('data-provider-on', 'false');
-
-    expect(screen.getByText(/IGDB and RAWG switch on once their keys are added to GameGeek/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('metadata-counts')).toHaveTextContent('12 matched · 3 waiting · 2 no match · 1 need a choice'));
+    expect(screen.getByTestId('metadata-counts')).not.toHaveTextContent('failed');
+    expect(screen.getByTestId('metadata-providers-off')).toHaveTextContent('IGDB and RAWG are off until their keys are added to GameGeek.');
+    // No scoreboard tiles or provider chips any more (2026-11-29).
+    expect(screen.queryByTestId('provider-steam')).toBeNull();
   });
 
-  it('hides the key-needed line once IGDB and RAWG are both configured', async () => {
+  it('says nothing about providers once every one is configured', async () => {
     getEnrichStatus.mockResolvedValueOnce(statusFixture({ providers: { steam: true, igdb: true, rawg: true } }));
     renderCard();
 
-    await waitFor(() => expect(screen.getByTestId('provider-igdb')).toHaveAttribute('data-provider-on', 'true'));
-    expect(screen.queryByText(/need API keys/)).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('metadata-counts')).toHaveTextContent('12 matched'));
+    expect(screen.queryByTestId('metadata-providers-off')).toBeNull();
   });
 
   it('Run now calls the run endpoint and starts polling while running', async () => {
@@ -107,5 +100,18 @@ describe('MetadataCard', () => {
     expect(getEnrichStatus.mock.calls.length).toBe(callsSoFar);
 
     refetchSpy.mockRestore();
+  });
+});
+
+describe('MetadataCard lines', () => {
+  it('countsLine always shows matched, then only what is non-zero', () => {
+    expect(countsLine({})).toBe('0 matched');
+    expect(countsLine({ matched: 5, error: 2 })).toBe('5 matched · 2 failed');
+  });
+
+  it('providersOffLine reads naturally for one and for several', () => {
+    expect(providersOffLine({ steam: true, igdb: true, rawg: false })).toBe('RAWG is off until its key is added to GameGeek.');
+    expect(providersOffLine({ steam: false, igdb: false, rawg: false })).toBe('Steam, IGDB and RAWG are off until their keys are added to GameGeek.');
+    expect(providersOffLine({ steam: true, igdb: true, rawg: true })).toBeNull();
   });
 });

@@ -1,7 +1,13 @@
 /**
- * Playnite: the only way the library is fed. Pick an export, a dry run runs
- * automatically, then commit. Games hidden in Playnite are never imported
- * (the preview says how many were left out).
+ * Playnite: the only way the library is fed. The Nextcloud folder import is
+ * the real feed, so when it is on its status leads the card and the manual
+ * upload is the quiet fallback underneath ("Upload an export by hand");
+ * without it, the upload is the main control (OVERNIGHT_2026-11-29: the card
+ * used to open on the upload and leave the real feed as one grey line).
+ * Pick an export, a dry run runs automatically, then commit. Games hidden in
+ * Playnite are never imported (the preview says how many were left out).
+ * It also says, in one sentence, that Playnite is how GOG/Epic/Amazon get in:
+ * that used to be a card of its own.
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Typography } from '@mui/material';
@@ -30,8 +36,8 @@ function errorMessage(err) {
 }
 
 /**
- * The Nextcloud auto-import line under the manual upload
- * (apps/gamegeek/DOCS/PLAYNITE_IMPORT.md, folder import). The upload above is
+ * The Nextcloud auto-import line at the top of the card
+ * (apps/gamegeek/DOCS/PLAYNITE_IMPORT.md, folder import). The upload below is
  * the fallback either way, so this is informational only — never a control.
  */
 export function dropStatusMessage(status) {
@@ -131,14 +137,31 @@ export default function PlayniteImportCard({ profile }) {
   };
 
   const s = previewSummary(preview);
+  const autoLine = dropStatusMessage(dropStatus);
   const canCommit = preview && !error && (s.actionable > 0 || s.shelfChanges > 0);
 
   return (
     <SettingsCard
       id="playnite"
-      title="Import from Playnite"
-      description="Export your library from Playnite with Playnite Library Exporter, then pick the .json here. Re-import any time — it updates; only games you hid in Playnite are removed, and the preview says so first."
+      title="Playnite import"
+      description="Playnite reads every store you use (Steam, GOG, Epic, Amazon…) and GameGeek takes its library export. Re-importing updates; games you hide in Playnite are removed."
     >
+      {autoLine ? (
+        <Typography data-testid="playnite-auto-import" sx={{ fontSize: '0.875rem', color: 'text.primary', lineHeight: 1.6 }}>
+          {autoLine}
+        </Typography>
+      ) : null}
+
+      {profile?.playniteLastImportAt ? (
+        <Typography sx={{ fontSize: '0.75rem', color: 'text.secondary', mt: autoLine ? 0.5 : 0, mb: 1.5 }}>
+          Last imported {relativeInstantInSentence(profile.playniteLastImportAt)}
+          {profile.playniteLastGeneratedAtUtc ? ` · export made ${formatCalendarDate(profile.playniteLastGeneratedAtUtc)}` : ''}
+          {profile.playniteLastTotal ? ` · ${profile.playniteLastTotal} games` : ''}
+        </Typography>
+      ) : autoLine ? (
+        <Box sx={{ mb: 1 }} />
+      ) : null}
+
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
         {/*
           The input is a SIBLING of the label, connected by htmlFor/id — not a
@@ -148,8 +171,14 @@ export default function PlayniteImportCard({ profile }) {
           does not stop assistive tech from reaching it via other navigation.
           A sibling label+input is the plain, standards-accessible shape.
         */}
-        <Button component="label" htmlFor="playnite-file-input" variant="outlined" startIcon={<UploadIcon />} sx={{ minHeight: 44, flexShrink: 0, color: 'text.primary' }}>
-          {file ? 'Choose a different file' : 'Choose your export'}
+        <Button
+          component="label"
+          htmlFor="playnite-file-input"
+          variant={autoLine ? 'text' : 'outlined'}
+          startIcon={<UploadIcon />}
+          sx={{ minHeight: 44, flexShrink: 0, color: 'text.primary', ...(autoLine ? { px: 1, ml: -1 } : null) }}
+        >
+          {file ? 'Choose a different file' : autoLine ? 'Upload an export by hand' : 'Choose your export'}
         </Button>
         <Box
           component="input"
@@ -167,20 +196,6 @@ export default function PlayniteImportCard({ profile }) {
           </Typography>
         ) : null}
       </Box>
-
-      {profile?.playniteLastImportAt ? (
-        <Typography sx={{ fontSize: '0.75rem', color: 'text.secondary', mt: 1 }}>
-          Last imported {relativeInstantInSentence(profile.playniteLastImportAt)}
-          {profile.playniteLastGeneratedAtUtc ? ` · export made ${formatCalendarDate(profile.playniteLastGeneratedAtUtc)}` : ''}
-          {profile.playniteLastTotal ? ` · ${profile.playniteLastTotal} games` : ''}
-        </Typography>
-      ) : null}
-
-      {dropStatusMessage(dropStatus) ? (
-        <Typography data-testid="playnite-auto-import" sx={{ fontSize: '0.75rem', color: 'text.secondary', mt: 0.5 }}>
-          {dropStatusMessage(dropStatus)}
-        </Typography>
-      ) : null}
 
       {busy === 'dryRun' ? (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 2 }}>

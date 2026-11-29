@@ -11,7 +11,6 @@ import MetadataCard from './MetadataCard';
 import PlatformsCard from './PlatformsCard';
 import PlayniteImportCard from './PlayniteImportCard';
 import ShelvesCard from './ShelvesCard';
-import StorefrontsCard from './StorefrontsCard';
 import TasteModelCard from './TasteModelCard';
 
 export default function SettingsView({ user, onSignOut }) {
@@ -34,17 +33,20 @@ export default function SettingsView({ user, onSignOut }) {
           Settings
         </Typography>
         <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem' }}>
-          Your platforms, shelves and imports. The library itself is shared with the household.
+          Your import, platforms and shelves. The library itself is shared with the household.
         </Typography>
       </Box>
+      {/* The feed first, then what is yours to set, then the library's upkeep
+          (lookups and restores), then the suite's own cards. The old "GOG,
+          Epic, Amazon & Luna" card is one sentence in the Playnite card now
+          (OVERNIGHT_2026-11-29). */}
       <PlayniteImportCard profile={profile} />
-      <MetadataCard />
       <PlatformsCard profile={profile} vocab={vocab} />
       <ShelvesCard profile={profile} />
-      <DeletedGamesCard />
       <AssistantCard />
       <TasteModelCard />
-      <StorefrontsCard />
+      <MetadataCard />
+      <DeletedGamesCard />
       <AppearanceCard />
       <AccountCard user={user} onSignOut={onSignOut} />
     </Box>

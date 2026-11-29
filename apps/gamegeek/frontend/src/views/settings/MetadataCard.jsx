@@ -1,6 +1,6 @@
 /**
- * Settings, "Metadata" card: counts, which providers are configured, and a
- * button to run the enrichment worker now (DOCS/METADATA_ENRICHMENT.md). The
+ * Settings, "Metadata" card: one line of counts, a line only if a provider
+ * is switched off, and a button to run the enrichment worker now (DOCS/METADATA_ENRICHMENT.md). The
  * status only polls while the worker is running (useMetadataStatus) — when
  * a run finishes, the library queries refetch so new covers and details
  * show up without a reload.
@@ -12,56 +12,39 @@ import { useApolloClient } from '@apollo/client';
 import { useToast } from '@geeksuite/ui';
 import { runEnrich } from '../../api/rest';
 import { useMetadataStatus } from '../../hooks/useMetadataEnrichment';
-import { DISPLAY_FONT, DISPLAY_WEIGHT } from '../../theme/theme';
 import { relativeInstantInSentence } from '../../utils/dates';
 import SettingsCard from './SettingsCard';
 import { resetLibraryLists } from '../../graphql/cachePolicies';
 
 const STATS = [
-  ['matched', 'Matched'],
-  ['pending', 'Waiting'],
-  ['noMatch', 'No match'],
-  ['ambiguous', 'Needs a choice'],
-  ['error', 'Errors'],
+  ['matched', 'matched'],
+  ['pending', 'waiting'],
+  ['noMatch', 'no match'],
+  ['ambiguous', 'need a choice'],
+  ['error', 'failed'],
 ];
 
 const PROVIDER_LABELS = { steam: 'Steam', igdb: 'IGDB', rawg: 'RAWG' };
 
-function Stat({ value, label }) {
-  return (
-    // Arcade Sticker: a scoreboard tile — 2px outline, Bungee digits.
-    <Box sx={{ minWidth: 0, p: 1.25, borderRadius: '8px', bgcolor: 'background.raised', border: '2px solid', borderColor: 'border' }}>
-      <Typography sx={{ fontFamily: DISPLAY_FONT, fontWeight: DISPLAY_WEIGHT, fontSize: '1.375rem', lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>
-        {value ?? 0}
-      </Typography>
-      <Typography sx={{ fontSize: '0.75rem', color: 'text.secondary', mt: 0.25 }}>{label}</Typography>
-    </Box>
-  );
+/**
+ * The counts as one line: "640 matched · 3 waiting · 2 no match". Matched
+ * always shows; the rest only when there are any. (2026-11-29: was five
+ * scoreboard tiles and a row of provider chips, a server panel's worth of
+ * chrome for a card most visits only glance at.)
+ */
+export function countsLine(counts = {}) {
+  return STATS.filter(([key], i) => i === 0 || (counts[key] ?? 0) > 0)
+    .map(([key, label]) => `${counts[key] ?? 0} ${label}`)
+    .join(' · ');
 }
 
-function ProviderChip({ id, on }) {
-  return (
-    <Box
-      data-testid={`provider-${id}`}
-      data-provider-on={on ? 'true' : 'false'}
-      sx={{
-        px: 1.25,
-        height: 28,
-        display: 'inline-flex',
-        alignItems: 'center',
-        borderRadius: '6px',
-        bgcolor: 'background.raised',
-        border: '2px solid',
-        borderColor: on ? 'success.main' : 'border',
-        fontSize: '0.75rem',
-        fontWeight: 600,
-        color: on ? 'text.primary' : 'text.secondary',
-      }}
-    >
-      {PROVIDER_LABELS[id]}
-      {on ? '' : ' — off'}
-    </Box>
-  );
+/** Only a provider that is OFF is worth a line; all on says nothing. */
+export function providersOffLine(providers = {}) {
+  const off = Object.keys(PROVIDER_LABELS).filter((id) => !providers[id]);
+  if (!off.length) return null;
+  const names = off.map((id) => PROVIDER_LABELS[id]);
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `${list} ${names.length === 1 ? 'is' : 'are'} off until ${names.length === 1 ? 'its key is' : 'their keys are'} added to GameGeek.`;
 }
 
 export default function MetadataCard() {
@@ -95,13 +78,13 @@ export default function MetadataCard() {
   const counts = status?.counts || {};
   const providers = status?.providers || { steam: true, igdb: false, rawg: false };
   const running = Boolean(status?.running);
-  const needsKeys = !providers.igdb || !providers.rawg;
+  const offLine = providersOffLine(providers);
 
   return (
     <SettingsCard
       id="metadata"
       title="Metadata & covers"
-      description="Fills in descriptions, developers, genres and cover art from Steam, IGDB and RAWG — it never overwrites anything you've already entered."
+      description="Covers, descriptions, genres and tags, looked up for every new game. It never overwrites what you've entered."
     >
       {error ? (
         <Typography sx={{ fontSize: '0.8125rem', color: 'error.main', mb: 1.5 }} data-testid="metadata-error">
@@ -109,24 +92,13 @@ export default function MetadataCard() {
         </Typography>
       ) : null}
 
-      <Box
-        sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(5, minmax(0, 1fr))' }, gap: 1 }}
-        data-testid="metadata-counts"
-      >
-        {STATS.map(([key, label]) => (
-          <Stat key={key} value={counts[key]} label={label} />
-        ))}
-      </Box>
+      <Typography data-testid="metadata-counts" sx={{ fontSize: '0.875rem', color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
+        {countsLine(counts)}
+      </Typography>
 
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 1.5 }}>
-        <ProviderChip id="steam" on={Boolean(providers.steam)} />
-        <ProviderChip id="igdb" on={Boolean(providers.igdb)} />
-        <ProviderChip id="rawg" on={Boolean(providers.rawg)} />
-      </Box>
-
-      {needsKeys ? (
-        <Typography sx={{ fontSize: '0.75rem', color: 'text.secondary', mt: 1, lineHeight: 1.6 }}>
-          IGDB and RAWG switch on once their keys are added to GameGeek; Steam works without one.
+      {offLine ? (
+        <Typography data-testid="metadata-providers-off" sx={{ fontSize: '0.75rem', color: 'text.secondary', mt: 0.5, lineHeight: 1.6 }}>
+          {offLine}
         </Typography>
       ) : null}
 
@@ -135,7 +107,7 @@ export default function MetadataCard() {
         startIcon={<RunIcon />}
         onClick={handleRun}
         disabled={running || starting}
-        sx={{ mt: 2 }}
+        sx={{ mt: 1.5 }}
       >
         {running ? 'Running…' : starting ? 'Starting…' : 'Run now'}
       </Button>
