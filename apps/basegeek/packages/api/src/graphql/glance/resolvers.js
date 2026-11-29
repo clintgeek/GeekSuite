@@ -245,15 +245,20 @@ export async function fetchGlanceToday(context, date) {
       ]);
 
       result.tasks = {
-        due: allDaily
-          .filter(
+        // Due today, then the tasks with no date (2026-11-29): TodoGeek's add
+        // box no longer stamps "today" on a task typed without a date, and
+        // such a task is on Today's list there until it is done. Without
+        // this it was on no list here at all.
+        due: [
+          ...allDaily.filter(
             (t) =>
               t.status === 'pending' &&
               t.dueDate &&
               new Date(t.dueDate) >= dayStart &&
               new Date(t.dueDate) <= dayEnd
-          )
-          .map(mapTask),
+          ),
+          ...allDaily.filter((t) => t.status === 'pending' && !t.dueDate),
+        ].map(mapTask),
         overdue: allDaily
           .filter(
             (t) =>

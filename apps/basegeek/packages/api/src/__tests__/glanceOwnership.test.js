@@ -233,6 +233,21 @@ describe('glanceToday field correctness', () => {
     expect(today.tasks.due.map((t) => t.content)).toContain('Buy eggs');
   });
 
+  test('a pending task with NO date -> in tasks.due, after the dated ones (2026-11-29)', async () => {
+    // TodoGeek's add box no longer stamps "today" on an undated task; it is
+    // on Today's list there, so it is on the start page's list too.
+    await col('todogeek', 'tasks').insertMany([
+      { content: 'No date', createdBy: ALICE, dueDate: null, status: 'pending', createdAt: new Date('2026-01-01') },
+      { content: 'Dated today', createdBy: ALICE, dueDate: new Date(FIELDS_DATE), status: 'pending' },
+      { content: 'No date, done', createdBy: ALICE, dueDate: null, status: 'completed', createdAt: new Date('2026-01-01') },
+      { content: 'Not mine, no date', createdBy: BOB, dueDate: null, status: 'pending', createdAt: new Date('2026-01-01') },
+    ]);
+
+    const today = await Query.glanceToday(null, { date: FIELDS_DATE }, ctx(ALICE));
+    expect(today.tasks.due.map((t) => t.content)).toEqual(['Dated today', 'No date']);
+    expect(today.tasks.overdue).toHaveLength(0);
+  });
+
   test('pending task due after the date -> in tasks.upcoming, sorted, not in due/overdue', async () => {
     await col('todogeek', 'tasks').insertMany([
       { content: 'Later', createdBy: ALICE, dueDate: new Date('2026-01-20'), status: 'pending' },
