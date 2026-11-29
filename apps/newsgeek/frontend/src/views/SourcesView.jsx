@@ -14,10 +14,19 @@
  * don't read directly; "Check" opens the Add sheet on that domain.
  *
  * The **+** opens the Add sheet for every signed-in reader. The summary line
- * and the status filter stay; the filter narrows every section, and so does
- * "Find a source" (by name or homepage, as you type — UX review 2026-11-18,
- * finding 4). A row says its status once: not "Active" (the normal case), not
- * a status its feed line already shows, and no "On/Off" beside the switch.
+ * stays; "Needs attention" (shown only when something does) narrows every
+ * section, and so does "Find a source" (by name or homepage, as you type — UX
+ * review 2026-11-18, finding 4). A row says its status once: not "Active" (the
+ * normal case), not a status its feed line already shows, and no "On/Off"
+ * beside the switch.
+ *
+ * A reader's list first (overnight 2026-11-29): a row is the name, its
+ * switch, and one quiet line. A feed line shows only when that feed is NOT
+ * healthy (stale, failing, broken, never fetched) — a healthy row no longer
+ * prints "OK · host · last OK 3m ago" for every feed, which made 99 sources a
+ * desk log. The per-status chips (Discovered, Verified, Active, Broken,
+ * Retired) went too: Broken is under Needs attention and Retired has its own
+ * section. Every feed's full record is still on the source's page.
  */
 import React, { useMemo, useRef, useState } from 'react';
 import { Box, Button, Chip, CircularProgress, IconButton, InputAdornment, Link, Typography } from '@mui/material';
@@ -38,11 +47,11 @@ import { useViewer } from '../hooks/useViewer';
 import { GOTHIC, flagSx, visuallyHiddenSx } from '../theme/theme';
 import { GROUPS, groupFor, suggestionLine } from '../utils/addSource';
 import { hostOf, matchesFilter, matchesName, rowStatus, sourceSummary } from '../utils/sources';
-import { SECTION_LABEL, SOURCE_STATUSES, STATUS_LABEL, labelFor } from '../utils/vocab';
+import { SECTION_LABEL, STATUS_LABEL, labelFor } from '../utils/vocab';
 import AddSourceSheet from './AddSourceSheet';
 import SourceFormDialog from './SourceFormDialog';
 
-const FILTERS = [{ id: 'all', label: 'All' }, { id: 'attention', label: 'Needs attention' }, ...SOURCE_STATUSES.map((s) => ({ id: s, label: STATUS_LABEL[s] }))];
+const FILTERS = [{ id: 'all', label: 'All' }, { id: 'attention', label: 'Needs attention' }];
 const SUGGESTIONS_SHOWN = 8;
 
 /** Find a source found nothing: under a status filter, say which, since the name may be under another. */
@@ -83,8 +92,10 @@ function SectionHead({ id, children, count }) {
 function SourceRow({ source, onToggle }) {
   const retired = source.status === 'retired';
   const status = rowStatus(source);
+  // Only the feeds that need a look; a retired source isn't polled, so none.
+  const troubled = retired ? [] : source.feeds.filter((f) => f.health !== 'ok');
   return (
-    <Box component="li" data-testid="source-row" data-source-id={source.id} sx={{ py: 4, borderBottom: 1, borderColor: 'divider' }}>
+    <Box component="li" data-testid="source-row" data-source-id={source.id} sx={{ py: 3, borderBottom: 1, borderColor: 'divider' }}>
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, mb: 1 }}>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 2, rowGap: 1, flex: 1, minWidth: 0 }}>
           <Typography variant="h5" component="h3" sx={{ mr: 'auto', minWidth: 0 }}>
@@ -105,7 +116,7 @@ function SourceRow({ source, onToggle }) {
           />
         )}
       </Box>
-      <Typography sx={{ fontFamily: GOTHIC, fontSize: '0.8125rem', color: 'text.secondary', mb: 1 }}>
+      <Typography sx={{ fontFamily: GOTHIC, fontSize: '0.8125rem', color: 'text.secondary', mb: troubled.length ? 1 : 0 }}>
         {[
           status ? labelFor(STATUS_LABEL, status) : null,
           source.sections.map((s) => labelFor(SECTION_LABEL, s)).join(', '),
@@ -115,11 +126,13 @@ function SourceRow({ source, onToggle }) {
           .filter(Boolean)
           .join(' · ')}
       </Typography>
-      <Box component="ul" aria-label={`${source.name} feeds`} sx={{ listStyle: 'none', m: 0, p: 0 }}>
-        {source.feeds.map((f) => (
-          <FeedLine key={f.id} feed={f} />
-        ))}
-      </Box>
+      {troubled.length ? (
+        <Box component="ul" aria-label={`${source.name} feeds that need a look`} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+          {troubled.map((f) => (
+            <FeedLine key={f.id} feed={f} />
+          ))}
+        </Box>
+      ) : null}
     </Box>
   );
 }
@@ -261,28 +274,31 @@ export default function SourcesView() {
         sx={{ mt: 4, '& input::-webkit-search-cancel-button': { display: 'none', WebkitAppearance: 'none' } }}
       />
 
-      <Box role="group" aria-label="Filter by status" sx={{ display: 'flex', gap: 2, overflowX: 'auto', py: 3, mx: { xs: -4, sm: 0 }, px: { xs: 4, sm: 0 } }}>
-        {FILTERS.filter((f) => f.id === 'all' || counts[f.id]).map((f) => {
-          const selected = filter === f.id;
-          return (
-            <Chip
-              key={f.id}
-              label={`${f.label} ${counts[f.id] ?? 0}`}
-              onClick={() => setFilter(f.id)}
-              aria-pressed={selected}
-              variant="outlined"
-              sx={{
-                fontWeight: selected ? 700 : 500,
-                height: 44,
-                color: 'text.primary',
-                borderColor: selected ? 'text.primary' : 'divider',
-                borderWidth: selected ? 2 : 1,
-                bgcolor: 'transparent',
-              }}
-            />
-          );
-        })}
-      </Box>
+      {/* Two chips, and only when something needs attention: a lone "All" would be a control that does nothing. */}
+      {counts.attention || filter !== 'all' ? (
+        <Box role="group" aria-label="Filter by status" sx={{ display: 'flex', gap: 2, overflowX: 'auto', py: 3, mx: { xs: -4, sm: 0 }, px: { xs: 4, sm: 0 } }}>
+          {FILTERS.map((f) => {
+            const selected = filter === f.id;
+            return (
+              <Chip
+                key={f.id}
+                label={`${f.label} ${counts[f.id] ?? 0}`}
+                onClick={() => setFilter(f.id)}
+                aria-pressed={selected}
+                variant="outlined"
+                sx={{
+                  fontWeight: selected ? 700 : 500,
+                  height: 44,
+                  color: 'text.primary',
+                  borderColor: selected ? 'text.primary' : 'divider',
+                  borderWidth: selected ? 2 : 1,
+                  bgcolor: 'transparent',
+                }}
+              />
+            );
+          })}
+        </Box>
+      ) : null}
 
       {loading && !data ? (
         <Box sx={{ display: 'grid', placeItems: 'center', py: 10 }}>

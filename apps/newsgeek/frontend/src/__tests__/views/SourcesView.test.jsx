@@ -40,14 +40,29 @@ describe('Sources', () => {
     expect(within(delta).getByText('Stale')).toBeInTheDocument();
   });
 
-  it('filters by status, and "Needs attention" gathers stale, failing and broken', async () => {
+  // Overnight 2026-11-29: All and Needs attention only; Retired has its own section.
+  it('"Needs attention" gathers stale, failing and broken; there are no per-status chips', async () => {
     await screen.findByText('Alpha Daily');
-    await userEvent.click(screen.getByRole('button', { name: /^Retired 1$/ }));
-    expect(screen.getAllByTestId('source-row')).toHaveLength(1);
-    expect(screen.getByText('Echo Retired')).toBeInTheDocument();
+    const chips = within(screen.getByRole('group', { name: 'Filter by status' })).getAllByRole('button');
+    expect(chips.map((c) => c.textContent)).toEqual(['All 7', 'Needs attention 3']);
+    expect(screen.queryByRole('button', { name: /^Retired 1$/ })).toBeNull();
 
     await userEvent.click(screen.getByRole('button', { name: /^Needs attention 3$/ }));
     expect(screen.getAllByTestId('source-row').map((r) => within(r).getByRole('heading').textContent)).toEqual(['Bravo Times', 'Charlie Record', 'Delta Notices']);
+  });
+
+  it('a healthy source prints no feed line; one that needs a look prints only its troubled feeds; retired prints none', async () => {
+    await screen.findByText('Alpha Daily');
+    expect(within(rowFor('Alpha Daily')).queryByRole('list')).toBeNull();
+    expect(within(rowFor('Alpha Daily')).queryByText('OK')).toBeNull();
+    expect(within(rowFor('Bravo Times')).getByRole('list', { name: 'Bravo Times feeds that need a look' })).toBeInTheDocument();
+    expect(within(rowFor('Echo Retired')).queryByText('Never fetched')).toBeNull();
+  });
+
+  it('does not say "Journalism" on every row: only an official or aggregator kind is badged', async () => {
+    await screen.findByText('Alpha Daily');
+    expect(screen.queryByText(/^Journalism$/i)).toBeNull();
+    expect(within(rowFor('Delta Notices')).getByTestId('official-badge')).toBeInTheDocument();
   });
 
   it('badges paywalled sources in words — Paywall (hard), Metered — and never free ones', async () => {
@@ -90,10 +105,10 @@ describe('Sources at 88 (UX review 2026-11-18, finding 4)', () => {
 
   it('nothing found under a status filter says which filter, since the name may be under another', async () => {
     await screen.findByText('Alpha Daily');
-    await userEvent.click(screen.getByRole('button', { name: /^Retired/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Needs attention/ }));
     await userEvent.type(screen.getByRole('searchbox', { name: 'Find a source' }), 'alpha');
     expect(screen.queryAllByTestId('source-row')).toHaveLength(0);
-    expect(screen.getByTestId('sources-none')).toHaveTextContent('No source called “alpha” under Retired.');
+    expect(screen.getByTestId('sources-none')).toHaveTextContent('No source called “alpha” under Needs attention.');
   });
 
   it('a row says its status once: not "Active", not "Broken" beside a broken feed, no On/Off text', async () => {
@@ -186,5 +201,14 @@ describe('Sources sections, switches and suggestions', () => {
     expect(await screen.findByRole('dialog', { name: /Add a source/ })).toBeInTheDocument();
     await waitFor(() => expect(discoverSource).toHaveBeenCalledWith('https://magnoliareporter.com/', expect.anything()));
     expect(await screen.findByTestId('add-nofeed')).toBeInTheDocument();
+  });
+});
+
+describe('Sources with nothing wrong (overnight 2026-11-29)', () => {
+  it('shows no filter row at all: a lone "All" chip would do nothing', async () => {
+    const healthy = [source('h1', { name: 'Healthy One' }), source('h2', { name: 'Healthy Two' })];
+    renderWithProviders(<SourcesView />, { mocks: [viewerMock(false), { request: { query: GET_NEWS_SOURCES }, result: { data: { newsSources: healthy } } }, suggestedMock()] });
+    await screen.findByText('Healthy One');
+    expect(screen.queryByRole('group', { name: 'Filter by status' })).toBeNull();
   });
 });
