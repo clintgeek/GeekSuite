@@ -44,26 +44,39 @@ const rowsOf = (res) => {
   return Array.isArray(d) ? d : [];
 };
 // The streak query answers through apiService's envelope: { success, data }.
+// No number in the answer is unknown (null), never "0 days" (overnight
+// 2026-11-29: a failed read used to wipe a 12-day streak to 0 on screen).
 const streakDays = (res) => {
   const body = res?.data ?? res;
-  const n = Number(body?.currentStreak);
-  return Number.isFinite(n) ? n : 0;
+  const raw = body?.currentStreak;
+  if (raw == null || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+};
+// Today's steps from the watch: a count above zero, or none. The tile only
+// shows for a count (a person without a watch never sees an empty one).
+const stepsOf = (garmin) => {
+  const n = Number(garmin?.steps);
+  return Number.isFinite(n) && n > 0 ? n : null;
 };
 const num = (v) => (typeof v === 'number' && !Number.isNaN(v) ? Math.round(v) : null);
 
 const EMPTY_DATA = {
   calories: { consumed: 0, goal: 0 },
   netCarbs: 0,
+  // A goal of 0 is "no target": the rows say what was eaten and nothing it
+  // is measured against. They used to fall back to 150 / 250 / 65 g, targets
+  // nobody set, whenever the plan couldn't be read.
   macros: {
-    protein: { current: 0, goal: 150 },
-    carbs: { current: 0, goal: 250 },
-    fat: { current: 0, goal: 65 },
+    protein: { current: 0, goal: 0 },
+    carbs: { current: 0, goal: 0 },
+    fat: { current: 0, goal: 0 },
   },
   stats: {
     weight: { value: '—', unit: '', caption: '' },
     bloodPressure: { systolic: null, diastolic: null, trend: null, trendValue: '' },
     steps: { value: null, trend: null, trendValue: '' },
-    streak: { value: 0 },
+    streak: { value: null },
   },
 };
 
@@ -177,11 +190,16 @@ export function useDayData({ day, today, onError }) {
         let bpTrendValue = '';
         if (bp && (bp.systolic >= 140 || bp.diastolic >= 90)) { bpTrend = 'up'; bpTrendValue = 'High'; }
         else if (bp && (bp.systolic < 90 || bp.diastolic < 60)) { bpTrend = 'down'; bpTrendValue = 'Low'; }
+        // A target the plan didn't give is no target (0), not a made-up one.
+        // A failed plan read keeps today's last good targets.
+        const targetOr = (fresh, old) => (goalsOk ? (fresh ?? 0) : (sameToday ? old : 0));
         const freshMacros = {
-          protein: { current: summary?.totals?.protein_grams || 0, goal: num(todayTargets?.protein_g ?? payload?.fixed?.protein_g) ?? summary?.proteinGoal ?? 150 },
-          carbs: { current: summary?.totals?.carbs_grams || 0, goal: num(todayTargets?.carbs_g) ?? summary?.carbsGoal ?? 250 },
-          fat: { current: summary?.totals?.fat_grams || 0, goal: num(todayTargets?.fat_g ?? payload?.fixed?.fat_g) ?? summary?.fatGoal ?? 65 },
+          protein: { current: summary?.totals?.protein_grams || 0, goal: targetOr(num(todayTargets?.protein_g ?? payload?.fixed?.protein_g), prev.macros.protein.goal) },
+          carbs: { current: summary?.totals?.carbs_grams || 0, goal: targetOr(num(todayTargets?.carbs_g), prev.macros.carbs.goal) },
+          fat: { current: summary?.totals?.fat_grams || 0, goal: targetOr(num(todayTargets?.fat_g ?? payload?.fixed?.fat_g), prev.macros.fat.goal) },
         };
+        const garminOk = ok(garminResult);
+        const streakOk = ok(streakResult);
         return {
           calories: { consumed: keep(summaryOk, summary?.totals?.calories || 0, prev.calories.consumed, 0), goal: goal || 0 },
           netCarbs: keep(summaryOk, summary?.totals?.net_carbs_grams || 0, prev.netCarbs, 0),
@@ -191,10 +209,14 @@ export function useDayData({ day, today, onError }) {
             bloodPressure: bp
               ? { systolic: bp.systolic, diastolic: bp.diastolic, trend: bpTrend, trendValue: bpTrendValue }
               : prev.stats.bloodPressure,
-            steps: garmin?.steps
-              ? { value: garmin.steps, trend: garmin.steps > 8000 ? 'up' : 'down', trendValue: garmin.steps > 8000 ? `${((garmin.steps - 8000) / 1000).toFixed(1)}k` : '' }
-              : prev.stats.steps,
-            streak: { value: streakDays(streak) },
+            // Steps belong to today. A read that answered with no count is no
+            // count; a failed one keeps today's last count, and never carries
+            // yesterday's into a new morning (a PWA resumed overnight used to
+            // show last night's total as "of 8,000 today").
+            steps: garminOk
+              ? { value: stepsOf(garmin), trend: null, trendValue: '' }
+              : (sameToday ? prev.stats.steps : EMPTY_DATA.stats.steps),
+            streak: { value: streakOk ? streakDays(streak) : (sameToday ? prev.stats.streak.value : null) },
           },
         };
       });

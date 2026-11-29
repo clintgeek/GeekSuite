@@ -39,6 +39,7 @@ export default function YourNumbers({ stats, checkIns, today, titleSx }) {
     : bp.trendValue === 'Low' ? { label: 'Low', tone: 'warning' }
       : BP_TONE[bpCategory?.tone] ? { label: bpCategory.stage, tone: BP_TONE[bpCategory.tone] } : null;
   const steps = stats.steps.value;
+  const streak = Number.isFinite(stats.streak?.value) ? stats.streak.value : null;
 
   return (
     <Box component="section" aria-labelledby="your-numbers" data-testid="your-numbers">
@@ -73,12 +74,18 @@ export default function YourNumbers({ stats, checkIns, today, titleSx }) {
             to="/trends?tab=activity"
           />
         )}
-        <MetricTile
-          label="Days in a row"
-          value={stats.streak.value}
-          unit={stats.streak.value === 1 ? 'day' : 'days'}
-          sx={steps == null ? { gridColumn: '1 / -1', minHeight: 0 } : undefined}
-        />
+        {/* The streak counts days the app was opened, and says so: "12 days
+            in a row" alone read as twelve days of logging. An unknown streak
+            is no tile, never "0 days". */}
+        {streak != null && (
+          <MetricTile
+            label="Days in a row"
+            value={streak}
+            unit={streak === 1 ? 'day' : 'days'}
+            caption="of opening the app"
+            sx={steps == null ? { gridColumn: '1 / -1', minHeight: 0 } : undefined}
+          />
+        )}
       </Box>
     </Box>
   );

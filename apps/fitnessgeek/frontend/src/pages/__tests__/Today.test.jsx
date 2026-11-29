@@ -473,3 +473,49 @@ describe('your numbers', () => {
     expect(hrefs).toEqual(['/weight', '/blood-pressure', '/trends?tab=activity']);
   });
 });
+
+describe('your numbers never show a number nobody measured (overnight 2026-11-29)', () => {
+  it('the streak says what it counts', async () => {
+    streakService.getLoginStreak.mockResolvedValueOnce({ success: true, data: { currentStreak: 12 } });
+    renderHome(experience());
+    const region = await screen.findByRole('region', { name: 'Your numbers' });
+    await within(region).findByText('12');
+    expect(region).toHaveTextContent('of opening the app');
+  });
+
+  it('a failed streak read is no tile, not "0 days"', async () => {
+    streakService.getLoginStreak.mockRejectedValueOnce(new Error('down'));
+    renderHome(experience());
+    const region = await screen.findByRole('region', { name: 'Your numbers' });
+    expect(within(region).queryByText('Days in a row')).toBeNull();
+    expect(region.textContent).not.toMatch(/\b0\s*days/);
+  });
+
+  it('a plan with no macro targets shows what was eaten, against no made-up target', async () => {
+    goalsService.getDerivedMacros.mockResolvedValueOnce({ data: { today: { target_calories: 2340 } } });
+    renderHome(experience());
+    await openDetails();
+    const strip = await screen.findByTestId('macro-strip');
+    expect(strip.textContent).not.toMatch(/of 150|of 250|of 65\b/);
+  });
+
+  it("yesterday's steps are not carried into a new morning when the watch read fails", async () => {
+    fitnessGeekService.getGarminDaily.mockResolvedValueOnce({ steps: 8421 });
+    const view = renderHome(experience());
+    const region = await screen.findByRole('region', { name: 'Your numbers' });
+    expect(await within(region).findByText('Steps')).toBeInTheDocument();
+    fitnessGeekService.getGarminDaily.mockRejectedValueOnce(new Error('down'));
+    todayValue = '2026-09-28';
+    await act(async () => {
+      view.rerender(
+        <ThemeProvider theme={createFitnessTheme('light')}>
+          <ExperienceContext.Provider value={experience()}>
+            <MemoryRouter><Today /></MemoryRouter>
+          </ExperienceContext.Provider>
+        </ThemeProvider>
+      );
+    });
+    await vi.waitFor(() => expect(fitnessGeekService.getGarminDaily).toHaveBeenCalledWith('2026-09-28'));
+    await vi.waitFor(() => expect(screen.queryByText('8,421')).toBeNull());
+  });
+});
