@@ -1,6 +1,12 @@
 /**
  * EditMetadataDialog — the old in-place 11px edit mode as a real form.
  *
+ * Two groups since the overnight pass of 2026-11-29 (FRICTION_REVIEW
+ * BookGeek #5): "Just for you" first (rating, review, last read, my tags,
+ * all per reader) and "About the book" after (the shared catalog fields), so
+ * your review no longer sits one field below the ISBN that changes the book
+ * for everyone. Same fields, same save.
+ *
  * Every field `beginEditForSelectedBook` puts in `editDraft` has a control
  * here, all of them 16px `TextField`s (no iOS zoom). Save and Cancel call the
  * same App handlers; the ✕ cancels too, and is suppressed while saving.
@@ -66,6 +72,70 @@ export default function EditMetadataDialog({
           </Typography>
         ) : null}
 
+        <Box sx={{ mt: 1 }}>
+          <Typography id="edit-yours" variant="overline" component="h3" sx={{ display: "block", color: "text.muted", letterSpacing: "0.08em", fontWeight: 600, lineHeight: 1.6 }}>
+            Just for you
+          </Typography>
+          <Typography variant="caption" component="p" sx={{ color: "text.secondary" }}>
+            Your rating, review, tags and last-read date. Nobody else sees them.
+          </Typography>
+        </Box>
+        <Box>
+          <Typography variant="caption" component="p" sx={{ color: "text.muted", mb: 0.5 }}>
+            Rating
+          </Typography>
+          <Rating
+            name="book-rating"
+            precision={0.5}
+            value={draft.rating === "" || draft.rating == null ? null : Number(draft.rating)}
+            onChange={(event, next) =>
+              setEditDraft((prev) => ({
+                ...(prev || {}),
+                rating: next == null ? "" : String(next),
+              }))
+            }
+            onChangeActive={(event, hovered) => setRatingHover(hovered > 0 ? hovered : null)}
+            getLabelText={(value) => ratingLine(value) || "Not rated"}
+            // 44px stars: each star is a tap target (harness scene 08-edit-metadata-draft)
+            sx={{ fontSize: 44 }}
+          />
+          {/* The shared labels (@geeksuite/collection): the hovered star, else the rating. */}
+          <Typography aria-live="polite" variant="body2" sx={{ color: "text.secondary", minHeight: "1.5em" }}>
+            {ratingLine(ratingHover ?? (draft.rating === "" || draft.rating == null ? null : Number(draft.rating))) || "Not rated"}
+          </Typography>
+        </Box>
+        <TextField
+          label="Review"
+          value={draft.review || ""}
+          onChange={setField("review")}
+          fullWidth
+          multiline
+          minRows={4}
+        />
+        {/* `dateFinished`, relabelled (Chef, 2026-10-08). Blank clears it. */}
+        <TextField
+          label="Last read"
+          type="date"
+          value={draft.dateFinished || ""}
+          onChange={setField("dateFinished")}
+          InputLabelProps={{ shrink: true }}
+          helperText="Leave blank if you haven't read it."
+        />
+        <TextField
+          label="My tags"
+          helperText="Comma-separated. Yours, shown as you type them; an import never changes them."
+          value={draft.myTags || ""}
+          onChange={setField("myTags")}
+          fullWidth
+        />
+        <Box sx={{ mt: 1 }}>
+          <Typography id="edit-book" variant="overline" component="h3" sx={{ display: "block", color: "text.muted", letterSpacing: "0.08em", fontWeight: 600, lineHeight: 1.6 }}>
+            About the book
+          </Typography>
+          <Typography variant="caption" component="p" sx={{ color: "text.secondary" }}>
+            Shared: a change here changes the book for everyone.
+          </Typography>
+        </Box>
         <TextField label="Title" value={draft.title || ""} onChange={setField("title")} fullWidth />
         <TextField
           label="Authors"
@@ -87,17 +157,7 @@ export default function EditMetadataDialog({
           <TextField label="Goodreads ID" value={draft.goodreadsId || ""} onChange={setField("goodreadsId")} />
           <TextField label="ISBN" value={draft.isbn || ""} onChange={setField("isbn")} />
           <TextField label="ISBN13" value={draft.isbn13 || ""} onChange={setField("isbn13")} />
-          {/* `dateFinished`, relabelled (Chef, 2026-10-08). Blank clears it. */}
-          <TextField
-            label="Last read"
-            type="date"
-            value={draft.dateFinished || ""}
-            onChange={setField("dateFinished")}
-            InputLabelProps={{ shrink: true }}
-            helperText="Leave blank if you haven't read it."
-          />
         </Box>
-
         {metadataDraftEnabled ? (
           <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
             <Button
@@ -138,47 +198,6 @@ export default function EditMetadataDialog({
           fullWidth
           multiline
           minRows={3}
-        />
-        <TextField
-          label="My tags"
-          helperText="Comma-separated. Yours, shown as you type them; an import never changes them."
-          value={draft.myTags || ""}
-          onChange={setField("myTags")}
-          fullWidth
-        />
-
-        <Box>
-          <Typography variant="caption" component="p" sx={{ color: "text.muted", mb: 0.5 }}>
-            Rating
-          </Typography>
-          <Rating
-            name="book-rating"
-            precision={0.5}
-            value={draft.rating === "" || draft.rating == null ? null : Number(draft.rating)}
-            onChange={(event, next) =>
-              setEditDraft((prev) => ({
-                ...(prev || {}),
-                rating: next == null ? "" : String(next),
-              }))
-            }
-            onChangeActive={(event, hovered) => setRatingHover(hovered > 0 ? hovered : null)}
-            getLabelText={(value) => ratingLine(value) || "Not rated"}
-            // 44px stars: each star is a tap target (harness scene 08-edit-metadata-draft)
-            sx={{ fontSize: 44 }}
-          />
-          {/* The shared labels (@geeksuite/collection): the hovered star, else the rating. */}
-          <Typography aria-live="polite" variant="body2" sx={{ color: "text.secondary", minHeight: "1.5em" }}>
-            {ratingLine(ratingHover ?? (draft.rating === "" || draft.rating == null ? null : Number(draft.rating))) || "Not rated"}
-          </Typography>
-        </Box>
-
-        <TextField
-          label="Review"
-          value={draft.review || ""}
-          onChange={setField("review")}
-          fullWidth
-          multiline
-          minRows={4}
         />
       </Box>
     </GeekDialog>

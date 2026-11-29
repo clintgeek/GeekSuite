@@ -117,3 +117,20 @@ describe('EditMetadataDialog — what the stars mean', () => {
     expect(screen.getByLabelText('5 of 5 — LOVED IT!')).toBeInTheDocument();
   });
 });
+
+describe('EditMetadataDialog — yours first, the shared book after (overnight 2026-11-29)', () => {
+  it('puts rating, review, last read and my tags under "Just for you", ahead of the shared fields', () => {
+    renderWithProviders(<EditMetadataDialog {...props()} />);
+    const yours = screen.getByRole('heading', { name: 'Just for you' });
+    const book = screen.getByRole('heading', { name: 'About the book' });
+    const review = screen.getByLabelText('Review');
+    const isbn = screen.getByLabelText('ISBN');
+    const before = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(before(yours, review)).toBe(true);
+    expect(before(review, book)).toBe(true);
+    expect(before(screen.getByLabelText('My tags'), book)).toBe(true);
+    expect(before(screen.getByLabelText('Last read'), book)).toBe(true);
+    expect(before(book, isbn)).toBe(true);
+    expect(before(book, screen.getByLabelText('Title'))).toBe(true);
+  });
+});
