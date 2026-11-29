@@ -28,3 +28,27 @@ describe('the masthead date is America/Chicago', () => {
     expect(mastheadDate(new Date('2026-12-01T05:30:00Z'))).toBe('Monday, November 30, 2026');
   });
 });
+
+// Overnight 2026-11-29: on a phone the edition is just "Updated 8:05 AM", so it shares
+// the dateline row with Free to read. The edition's name is its own span (hidden below sm).
+describe('the edition line', () => {
+  const renderAt = (props) =>
+    render(
+      <ThemeProvider theme={createNewsTheme('light')}>
+        <Masthead {...props} />
+      </ThemeProvider>
+    );
+
+  it('with an update time: the edition name and "Updated …" are separate pieces, the name can be put away', () => {
+    renderAt({ updatedAt: '2026-10-11T12:05:00Z' });
+    expect(screen.getByTestId('masthead-edition-name')).toHaveTextContent('Today’s paper ·');
+    expect(screen.getByTestId('masthead-updated').textContent).toBe('Updated 7:05 AM');
+    expect(screen.getByTestId('masthead-edition')).toHaveTextContent('Today’s paper · Updated 7:05 AM');
+  });
+
+  it('without one: just the edition name, always shown', () => {
+    renderAt({});
+    expect(screen.getByTestId('masthead-edition')).toHaveTextContent('Today’s paper');
+    expect(screen.queryByTestId('masthead-updated')).toBeNull();
+  });
+});

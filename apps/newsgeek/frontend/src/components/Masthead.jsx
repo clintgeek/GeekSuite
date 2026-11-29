@@ -12,6 +12,12 @@
  * page, so the page's h1 (`title`) is for screen readers only and never
  * printed twice (finding 7). The date shortens on a phone so the row holds.
  *
+ * On a phone the front page's masthead is set tighter (overnight 2026-11-29):
+ * a smaller nameplate, less air between the rules, and the edition reads just
+ * "Updated 8:05 AM" so it shares one row with Free to read. It used to take
+ * about half of a 390×660 screen before the first headline; the nameplate,
+ * county line and rules are all still there.
+ *
  * `aside` sits at the right end of the dateline (the Free to read switch,
  * folded into the row instead of a row of its own); `note` is a quiet line
  * under it ("14 paywalled stories hidden").
@@ -62,14 +68,14 @@ export default function Masthead({ now, edition = 'Today’s paper', updatedAt =
   }
 
   return (
-    <Box component="header" sx={{ textAlign: 'center', pt: 4, pb: 0 }}>
-      <Box sx={{ borderTop: 4, borderColor: 'text.primary', pt: 3 }} />
+    <Box component="header" sx={{ textAlign: 'center', pt: { xs: 2, sm: 4 }, pb: 0 }}>
+      <Box sx={{ borderTop: 4, borderColor: 'text.primary', pt: { xs: 2, sm: 3 } }} />
       <Typography
         component="h1"
         sx={{
           fontFamily: SERIF,
           fontWeight: 800,
-          fontSize: { xs: '2.75rem', sm: '3.5rem', md: '4rem' },
+          fontSize: { xs: '2.25rem', sm: '3.5rem', md: '4rem' },
           lineHeight: 1,
           letterSpacing: '-0.025em',
           color: 'text.primary',
@@ -77,12 +83,12 @@ export default function Masthead({ now, edition = 'Today’s paper', updatedAt =
       >
         NewsGeek
       </Typography>
-      <Typography component="p" sx={{ ...flagSx, color: 'text.secondary', mt: 2 }}>
+      <Typography component="p" sx={{ ...flagSx, color: 'text.secondary', mt: { xs: 1, sm: 2 } }}>
         Clark &amp; Hot Spring Counties · Arkansas
       </Typography>
       <Box
         sx={{
-          mt: 3,
+          mt: { xs: 2, sm: 3 },
           py: aside ? 0.5 : 2,
           borderTop: 1,
           borderBottom: 1,
@@ -95,11 +101,15 @@ export default function Masthead({ now, edition = 'Today’s paper', updatedAt =
             {date}
           </Typography>
           <Box sx={{ flex: aside ? '1 1 260px' : '0 1 auto', display: 'flex', alignItems: 'center', justifyContent: aside ? 'space-between' : 'flex-end', columnGap: 3 }}>
-            <Typography component="p" sx={{ ...flagSx, color: 'text.secondary' }}>
-              {edition}
+            <Typography component="p" data-testid="masthead-edition" sx={{ ...flagSx, color: 'text.secondary' }}>
+              {/* A phone says only when it was set, so the row holds Free to read too. */}
+              <Box component="span" data-testid="masthead-edition-name" sx={updated ? { display: { xs: 'none', sm: 'inline' } } : undefined}>
+                {edition}
+                {updated ? ' · ' : null}
+              </Box>
               {updated ? (
                 <Box component="span" data-testid="masthead-updated">
-                  {` · Updated ${updated}`}
+                  {`Updated ${updated}`}
                 </Box>
               ) : null}
             </Typography>
