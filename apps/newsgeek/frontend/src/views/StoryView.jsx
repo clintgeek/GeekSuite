@@ -6,15 +6,20 @@
  * in". We still never reproduce an article: each telling opens at its
  * publisher (or the reader's opener for it), as everywhere else.
  *
- * Reached from "All coverage →" at the end of a story's Also-in list. A story
- * that has aged out of the paper, or that none of the reader's sources told,
- * says so and offers the way back.
+ * Reached from a story's "Also in … · All coverage →" line. A story that has
+ * aged out of the paper, or that none of the reader's sources told, says so
+ * and offers the way back.
+ *
+ * Back (overnight 2026-11-29): the page is a route in navConfig, so on a phone
+ * the top bar names it and carries the back arrow; the in-page link is for
+ * wider screens only. Both go back where the reader came from (Everything, a
+ * section page) and fall back to Today only on a deep link.
  */
 import React, { useState } from 'react';
 import { Box, CircularProgress, Link, Typography } from '@mui/material';
 import { useQuery } from '@apollo/client';
 import { GeekLoadError, geekLoadStatus } from '@geeksuite/ui';
-import { Link as RouterLink, useParams } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useNavigate, useParams } from 'react-router-dom';
 import ArticleItem from '../components/ArticleItem';
 import Column from '../components/Column';
 import Masthead from '../components/Masthead';
@@ -28,6 +33,10 @@ import { SECTION_LABEL } from '../utils/vocab';
 export const GONE_LINE = 'This story has left the paper.';
 export const GONE_HELP = 'Stories are kept for 90 days, and only as your sources told them.';
 export const BACK_LINK = '← Today’s paper';
+/** The in-page link when there is somewhere to go back to (a story opened from Everything goes back there). */
+export const BACK_HISTORY = '← Back';
+/** The gone state's own way on, on every screen size. */
+export const TODAY_LINK = 'Today’s paper →';
 
 /** "12 sources" / "1 source". */
 export const sourcesLine = (n) => `${n} ${n === 1 ? 'source' : 'sources'}`;
@@ -47,6 +56,10 @@ const backSx = {
 
 export default function StoryView() {
   const { id } = useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  // The first entry of a session is 'default': a deep link, nothing to go back to.
+  const canGoBack = location.key !== 'default';
   const [sheetArticle, setSheetArticle] = useState(null);
   const [sheetOpen, setSheetOpen] = useState(false);
 
@@ -61,9 +74,20 @@ export default function StoryView() {
   return (
     <Column>
       <Masthead compact title="Story" />
-      <Box sx={{ pt: 1 }}>
-        <Link component={RouterLink} to="/" sx={backSx}>
-          {BACK_LINK}
+      {/* A phone has the top bar's back arrow; this is for wider screens. */}
+      <Box sx={{ pt: 1, display: { xs: 'none', md: 'block' } }}>
+        <Link
+          component={RouterLink}
+          to="/"
+          data-testid="story-back"
+          onClick={(e) => {
+            if (!canGoBack) return;
+            e.preventDefault();
+            navigate(-1);
+          }}
+          sx={backSx}
+        >
+          {canGoBack ? BACK_HISTORY : BACK_LINK}
         </Link>
       </Box>
 
@@ -90,6 +114,9 @@ export default function StoryView() {
         <Box data-testid="story-gone" sx={{ py: 12, textAlign: 'center' }}>
           <Typography sx={{ fontFamily: SERIF, fontStyle: 'italic', fontSize: '1.125rem' }}>{GONE_LINE}</Typography>
           <Typography sx={{ mt: 1, color: 'text.secondary', maxWidth: 420, mx: 'auto' }}>{GONE_HELP}</Typography>
+          <Link component={RouterLink} to="/" data-testid="story-gone-today" sx={{ ...backSx, mt: 3, textDecoration: 'underline' }}>
+            {TODAY_LINK}
+          </Link>
         </Box>
       ) : null}
 

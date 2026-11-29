@@ -7,7 +7,7 @@
 import React from 'react';
 import { screen, within } from '@testing-library/react';
 import BottomTabs from '../../components/BottomTabs';
-import { activeNavId, backFallback, tabFor, titleFor } from '../../components/navConfig';
+import { activeNavId, backFallback, isBackPath, tabFor, titleFor } from '../../components/navConfig';
 import { AppRoutes } from '../../App';
 import { GET_NEWS_ARTICLES, GET_NEWS_PREFS, GET_NEWS_SOURCE } from '../../graphql/queries';
 import { article, source, newsPrefs } from '../fixtures';
@@ -33,6 +33,7 @@ describe('Bottom tabs', () => {
   it.each([
     ['/', 'Today'],
     ['/s/local', 'Today'],
+    ['/story/st1', 'Today'],
     ['/everything', 'Everything'],
     ['/sources/s1', 'Sources'],
   ])('at %s the current tab is %s, and only that one', (path, current) => {
@@ -52,6 +53,15 @@ describe('navConfig', () => {
     expect(titleFor('/everything')).toBe('Everything');
     expect(titleFor('/s/world')).toBe('World');
     expect(titleFor('/sources/abc')).toBe('Source');
+  });
+
+  // Overnight 2026-11-29: the story page had no route entry, so the top bar said "NewsGeek",
+  // no tab was lit and the phone had no back arrow.
+  it('a story page is titled Story, lights Today and has a back arrow that falls back to Today', () => {
+    expect(titleFor('/story/st1')).toBe('Story');
+    expect(activeNavId('/story/st1')).toBe('today');
+    expect(isBackPath('/story/st1')).toBe(true);
+    expect(backFallback('/story/st1')).toBe('/');
   });
 
   it('nav ids and tabs; a deep-linked section page backs out to Today', () => {

@@ -173,13 +173,15 @@ export const scenes = [
   },
   // A source's page: Priority on Today under I subscribe (KATV is Less).
   { name: '34-source-priority-less', goto: '/sources/s-katv?__fixture=nonadmin', wait: 1600 },
-  // Feed hygiene: KATV's AP story, collapsed — "Also in KARK +2", opened.
+  // Feed hygiene: copies of one headline, "Also in KATV +1", opened. Since overnight 2026-11-29 a
+  // story with a page links straight to it ("Also in … · All coverage →", scene 53), so the opened
+  // list is seen where an item has no story page of its own: a telling on the story page.
   {
     name: '35-today-also-in',
-    goto: '/',
+    goto: '/story/st-tariff',
     wait: 1600,
     async setup(page, h) {
-      const btn = page.getByRole('button', { name: 'Also in KARK +2' });
+      const btn = page.getByRole('button', { name: 'Also in KATV +1' });
       if (!(await btn.count())) return false;
       await btn.first().click();
       await page.locator('[data-testid="article"]').filter({ has: btn }).first().scrollIntoViewIfNeeded();
@@ -193,7 +195,18 @@ export const scenes = [
   // …and a pattern that doesn't compile, marked where it is.
   { name: '37-source-path-rule-error', goto: '/sources/s-ark', wait: 1600, setup: editPathRules('^/(press'), teardown: (page, h) => h.esc() },
   // The source page lists them read-only, for a reader too.
-  { name: '38-source-path-rules-reader', goto: '/sources/s-ark?__fixture=nonadmin', wait: 1600, setup: scrollTo('[data-testid="detail-path-rules"]') },
+  // (Under "Feed details" since overnight 2026-11-29, shut on a healthy source: open it first.)
+  {
+    name: '38-source-path-rules-reader',
+    goto: '/sources/s-ark?__fixture=nonadmin',
+    wait: 1600,
+    async setup(page, h) {
+      const toggle = page.getByRole('button', { name: 'Feed details' });
+      if (!(await toggle.count())) return false;
+      await toggle.first().click();
+      return scrollTo('[data-testid="detail-path-rules"]')(page, h);
+    },
+  },
   // Around Arkansas (2026-10-11): the last section of Today…
   { name: '39-today-around', goto: '/', wait: 1600, setup: scrollTo('[data-section="around"]') },
   // …and its section page.
@@ -262,25 +275,15 @@ export const scenes = [
     },
   },
   // Stories (2026-11-27). Today now leads with Top Stories (scene 26 shows it).
-  // A story's "Also in" list, opened: the outlets, then "All coverage →".
-  {
-    name: '53-also-in-all-coverage',
-    goto: '/',
-    wait: 1600,
-    freshPage: true,
-    async setup(page, h) {
-      const btn = page.getByRole('button', { name: /^Also in PBS NewsHour/ });
-      if (!(await btn.count())) return false;
-      await btn.first().click();
-      await page.getByTestId('all-coverage').first().waitFor({ timeout: 5000 });
-      await h.settle(400);
-      return undefined;
-    },
-  },
+  // Overnight 2026-11-29: a story's coverage line is one link, "Also in PBS NewsHour +4 · All
+  // coverage →", straight to the story page (it was a list to open first).
+  { name: '53-also-in-all-coverage', goto: '/', wait: 1600, freshPage: true, setup: scrollTo('[data-testid="all-coverage"]') },
   // The story page: the headline, "12 sources · National", every telling.
   { name: '54-story', goto: '/story/st-tariff', wait: 1600 },
   // A story that has aged out of the paper.
   { name: '55-story-gone', goto: '/story/st-none', wait: 1600 },
+  // Overnight 2026-11-29: a healthy source's page, its diagnostics shut under "Feed details".
+  { name: '56-source-feed-details-shut', goto: '/sources/s-ark?__fixture=nonadmin', wait: 1600, setup: scrollTo('[data-testid="feed-details"]') },
 ];
 
 export const waivers = [];

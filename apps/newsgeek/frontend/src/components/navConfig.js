@@ -19,6 +19,10 @@ export const ROUTES = [
   { path: '/', navId: NAV.today, title: 'Today', tab: 'today' },
   // A section page is reached from Today's "More <section> →": Today stays lit, with a back arrow.
   { path: '/s/:section', navId: NAV.today, title: (p) => SECTION_LABEL[p.section] ?? 'Section', tab: 'today', back: true },
+  // A story's page (2026-11-27) is part of the paper: Today stays lit, the top bar names it and
+  // brings a back arrow (overnight 2026-11-29; it was missing, so the bar said "NewsGeek" and the
+  // phone had no way back but the in-page link).
+  { path: '/story/:id', navId: NAV.today, title: 'Story', tab: 'today', back: true },
   { path: '/everything', navId: NAV.everything, title: 'Everything', tab: 'everything' },
   { path: '/sources', navId: NAV.sources, title: 'Sources', tab: 'sources' },
   { path: '/sources/:id', navId: NAV.sources, title: 'Source', tab: 'sources', back: true },

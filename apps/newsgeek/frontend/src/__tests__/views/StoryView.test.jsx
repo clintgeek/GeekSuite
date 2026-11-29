@@ -1,7 +1,7 @@
 /**
  * The story page (`/story/:id`, 2026-11-27): one story as every outlet told
  * it. The headline Today would show, "N sources · Section", then one item per
- * telling, each a link out; "All coverage →" from a story's Also-in list leads
+ * telling, each a link out; a story's "Also in … · All coverage →" line leads
  * here; a story that is gone says so.
  */
 import React from 'react';
@@ -12,7 +12,7 @@ import ArticleItem from '../../components/ArticleItem';
 import { ALL_COVERAGE } from '../../components/AlsoIn';
 import { GET_NEWS_PREFS, GET_NEWS_STORY } from '../../graphql/queries';
 import { AppRoutes } from '../../App';
-import StoryView, { BACK_LINK, GONE_LINE, sourcesLine } from '../../views/StoryView';
+import StoryView, { BACK_HISTORY, BACK_LINK, GONE_LINE, TODAY_LINK, sourcesLine } from '../../views/StoryView';
 import { article, copy, newsPrefs } from '../fixtures';
 import { renderWithProviders } from '../testUtils';
 
@@ -76,6 +76,31 @@ describe('the story page', () => {
     expect(await screen.findByText(GONE_LINE)).toBeInTheDocument();
     expect(screen.queryByTestId('story')).toBeNull();
     expect(screen.getByRole('link', { name: BACK_LINK })).toHaveAttribute('href', '/');
+    // The gone state's own link, for a phone (where the in-page back link is hidden).
+    expect(screen.getByRole('link', { name: TODAY_LINK })).toHaveAttribute('href', '/');
+  });
+
+  // Overnight 2026-11-29: the back link always went to Today, even from Everything.
+  it('the back link goes back where the reader came from when there is history', async () => {
+    renderWithProviders(
+      <>
+        <AppRoutes />
+        <Where />
+      </>,
+      { initialEntries: ['/everything', '/story/st1'], mocks: [prefsMock, storyMock(STORY)] }
+    );
+    await screen.findByTestId('story');
+    const back = screen.getByTestId('story-back');
+    expect(back).toHaveTextContent(BACK_HISTORY);
+    await userEvent.click(back);
+    expect(screen.getByTestId('where')).toHaveTextContent('/everything');
+  });
+
+  it('a deep link (no history) offers Today instead', async () => {
+    renderStory([storyMock(STORY)]);
+    await screen.findByTestId('story');
+    expect(screen.getByTestId('story-back')).toHaveTextContent(BACK_LINK);
+    expect(screen.getByTestId('story-back')).toHaveAttribute('href', '/');
   });
 
   it('a failed load says so, with a retry', async () => {
@@ -85,27 +110,30 @@ describe('the story page', () => {
   });
 });
 
-describe('"All coverage →"', () => {
+describe('"Also in … · All coverage →"', () => {
   const withCopies = (o = {}) => article('a1', { title: 'AP: Lawmakers pass a budget', alsoIn: [copy('KARK', 'https://www.kark.com/x')], ...o });
 
-  it('ends a story’s Also-in list when the story has a page, and leads to it', async () => {
+  // Overnight 2026-11-29: with a story, the Also-in line IS the link (one tap), not a disclosure.
+  it('with a story, the Also-in line is one link to the story page, not a list to open', async () => {
     renderWithProviders(
       <>
         <ArticleItem article={withCopies({ storyId: 'st1' })} />
         <Where />
       </>
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Also in KARK' }));
-    const link = screen.getByRole('link', { name: ALL_COVERAGE });
+    expect(screen.queryByRole('button', { name: /Also in KARK/ })).toBeNull();
+    const link = screen.getByTestId('all-coverage');
+    expect(link).toHaveAccessibleName(`Also in KARK ${ALL_COVERAGE}`);
     expect(link).toHaveAttribute('href', '/story/st1');
     await userEvent.click(link);
     expect(screen.getByTestId('where')).toHaveTextContent('/story/st1');
   });
 
-  it('is not there for an article with no story yet', async () => {
+  it('is not there for an article with no story yet: the line opens the list of copies', async () => {
     renderWithProviders(<ArticleItem article={withCopies({ storyId: null })} />);
     await userEvent.click(screen.getByRole('button', { name: 'Also in KARK' }));
-    expect(screen.queryByRole('link', { name: ALL_COVERAGE })).toBeNull();
+    expect(screen.getByRole('link', { name: 'KARK' })).toHaveAttribute('href', 'https://www.kark.com/x');
+    expect(screen.queryByTestId('all-coverage')).toBeNull();
   });
 
   it('/story/:id is a route', async () => {

@@ -474,3 +474,19 @@ measurements and every rule are in the plan's "Stories on the front page (2026-1
   showed the case cannot happen (the vote always picks some member's own section), so the guard
   and the test were removed.
 
+
+### 2026-11-29: overnight UI pass (frontend only, no gateway change)
+
+Details, reasons and open questions in `DOCS/OVERNIGHT_2026-11-29.md` (this folder).
+- `/story/:id` is a route in `navConfig` (title "Story", Today lit, phone back arrow); its
+  in-page back link goes back through history and is shown from md up only.
+- A story's "Also in" line is ONE link to the story page ("Also in X +N · All coverage →")
+  whenever the item has a `storyId`; the opened list remains for items without one. This
+  supersedes "All coverage → at the end of the opened list" from 2026-11-27.
+- The front-page masthead is tighter below `sm`; the edition reads "Updated 8:05 AM" there.
+- Sources: a feed line only for a feed that needs a look; filters are All / Needs attention
+  (shown only when something does); "Journalism" is never badged.
+- The source page's Feeds / Covers / Access / Notes are under "Feed details", open when a
+  feed needs a look.
+- The ⋯ menu no longer offers "Add open-with links…" to a reader with none.
+- Deploy order: none (no schema change). Harness scenes 35, 38, 53 changed, 56 added.

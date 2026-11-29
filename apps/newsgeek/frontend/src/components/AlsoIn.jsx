@@ -10,8 +10,13 @@
  * Each link is that outlet's ORIGINAL url (never the reader's opener for the
  * story), opened in a new tab or in this window as `openInNewTab` says.
  *
- * When the story has a page (`storyId`, 2026-11-27), the opened list ends
- * with "All coverage →": every telling of the story, in the app.
+ * When the story has a page (`storyId`, 2026-11-27) the line is not a
+ * disclosure at all (overnight 2026-11-29): it is ONE link, "Also in KARK +2 ·
+ * All coverage →", to the story page, which lists every telling with its own
+ * headline and link out. Before, the page sat at the end of the opened list,
+ * two taps away, and the list was a second, shorter way to the same outlets.
+ * Without a story (copies of one headline only, or on the story page itself)
+ * the line opens the list as before.
  */
 import React, { useId, useState } from 'react';
 import { Box, ButtonBase, Link } from '@mui/material';
@@ -66,6 +71,27 @@ export default function AlsoIn({ alsoIn, openInNewTab = true, storyId = null, sx
   const listId = `also-in-${useId().replace(/:/g, '')}`;
   const label = alsoInLabel(alsoIn);
   if (!label) return null;
+  if (storyId) {
+    return (
+      <Box data-testid="also-in" sx={sx}>
+        <Link
+          component={RouterLink}
+          to={`/story/${encodeURIComponent(storyId)}`}
+          underline="none"
+          data-testid="all-coverage"
+          sx={{ ...lineSx, flexWrap: 'wrap', columnGap: 1, '& .all-coverage': { color: 'text.primary', fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: '0.2em' } }}
+        >
+          {`${label} `}
+          <Box component="span" aria-hidden="true">
+            ·
+          </Box>{' '}
+          <Box component="span" className="all-coverage">
+            {ALL_COVERAGE}
+          </Box>
+        </Link>
+      </Box>
+    );
+  }
   return (
     <Box data-testid="also-in" sx={sx}>
       <ButtonBase aria-expanded={open} aria-controls={listId} onClick={() => setOpen((o) => !o)} sx={lineSx}>
@@ -87,13 +113,6 @@ export default function AlsoIn({ alsoIn, openInNewTab = true, storyId = null, sx
             </Link>
           </Box>
         ))}
-        {storyId ? (
-          <Box component="li" sx={{ display: 'flex' }}>
-            <Link component={RouterLink} to={`/story/${encodeURIComponent(storyId)}`} underline="always" data-testid="all-coverage" sx={{ ...linkSx, fontWeight: 700 }}>
-              {ALL_COVERAGE}
-            </Link>
-          </Box>
-        ) : null}
       </Box>
     </Box>
   );

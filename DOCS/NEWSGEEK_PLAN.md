@@ -874,8 +874,9 @@ The section pages do not apply this (their Mongo filter has no byline rule).
   (`drops.file_title`). Capital-letter entities are decoded ("&Aacute;brego").
 
 ### The story page (`/story/:id`)
-- **Reached from "All coverage →"**, the last entry of a story's opened "Also in" list (Today,
-  Everything, the section pages). It is there whenever the article has a story.
+- **Reached from the story's "Also in X +N · All coverage →" line**, which is one link to it
+  (Today, Everything, the section pages) whenever the article has a story. (Until the
+  2026-11-29 overnight pass, "All coverage →" was the last entry of the opened "Also in" list.)
 - **Shows:** the headline Today would show; "12 sources · National"; "First told 2d ago · latest
   1h ago"; then **one item per telling, newest first**: publisher, their headline, their
   excerpt, a link out (the reader's opener and window mode apply, as everywhere). Copies of
