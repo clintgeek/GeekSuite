@@ -9,7 +9,6 @@ import React from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { GraphQLError } from 'graphql';
 import userEvent from '@testing-library/user-event';
-import { Route, Routes } from 'react-router-dom';
 import ArticleItem from '../../components/ArticleItem';
 import { pageNavigation } from '../../utils/openUrl';
 import { SET_NEWS_PREFS, SET_NEWS_PUBLISHER_OPENER } from '../../graphql/mutations';
@@ -114,18 +113,13 @@ describe('a story’s ⋯ menu', () => {
     expect(open).toHaveBeenCalledWith('https://pub.example/a?b=1', '_blank', 'noopener,noreferrer');
   });
 
-  it('with no links: "Open at publisher", Copy link and "Add open-with links…", which goes to Settings', async () => {
-    renderWithProviders(
-      <Routes>
-        <Route path="/" element={<ArticleItem article={STORY} readerLinks={[]} />} />
-        <Route path="/settings" element={<p>settings page</p>} />
-      </Routes>
-    );
+  // Overnight 2026-11-29: no "Add open-with links…" advert in every story's menu.
+  it('with no links: just "Open at publisher" and Copy link — no item that sends you to Settings', async () => {
+    renderWithProviders(<ArticleItem article={STORY} readerLinks={[]} />);
     await userEvent.click(screen.getByRole('button', { name: /More for/ }));
     const items = within(await screen.findByRole('menu')).getAllByRole('menuitem');
-    expect(items.map((i) => i.textContent)).toEqual(['Open at publisher', 'Copy link', 'Add open-with links…']);
-    await userEvent.click(items[2]);
-    expect(await screen.findByText('settings page')).toBeInTheDocument();
+    expect(items.map((i) => i.textContent)).toEqual(['Open at publisher', 'Copy link']);
+    expect(screen.queryByRole('menuitem', { name: /open-with links/i })).toBeNull();
   });
 
   it('with reader links but no opener for this publisher, the headline opens the publisher', async () => {
