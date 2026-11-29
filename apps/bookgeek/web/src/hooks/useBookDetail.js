@@ -21,6 +21,8 @@ import { isAsIsFormat } from "../utils/comic";
 import { calendarDayToIso, isoToCalendarDay, todayAsCalendarIso } from "../utils/lastRead";
 import { notifyMovedToRead } from "../views/detail/movedToReadToast";
 import { notifyMovedToTrash } from "../views/detail/movedToTrashToast";
+import { notifyFinishedProgress, notifyReadingSession } from "../views/detail/readingSessionToast";
+import { FINISHED_AT, progressOf, progressToSave, startReadingExtra } from "../utils/readingSession";
 import { bookIdOf, restoreBookRecord, useBookActions } from "./useBookActions";
 import { useBookEdit } from "./useBookEdit";
 import { useCoverTools } from "./useCoverTools";
@@ -113,6 +115,130 @@ export function useBookDetail({ bookId, onClose, onDeleted, readerId = null }) {
   const flushProgressRef = useRef(null);
   flushProgressRef.current = flushProgressCommit;
   useEffect(() => () => flushProgressRef.current?.(), []);
+
+  // ---- Reading in the app (utils/readingSession.js) ------------------------
+  // One session per opening of the reader: what the book was before (for
+  // Undo), whether opening it moved it to Reading, and the first and latest
+  // percentage the reader reported.
+  const bookRef = useRef(selectedBook);
+  bookRef.current = selectedBook;
+  const sessionRef = useRef(null);
+  const readerOpen = reader.readerOpen;
+
+  useEffect(() => {
+    const book = bookRef.current;
+    if (readerOpen && book && !sessionRef.current) {
+      sessionRef.current = {
+        before: {
+          shelf: book.shelf || "",
+          dateStarted: book.dateStarted || null,
+          readingProgress: progressOf(book),
+        },
+        moved: false,
+        setStarted: false,
+        first: null,
+        latest: null,
+        saved: null,
+      };
+    } else if (!readerOpen && sessionRef.current) {
+      endReadingSessionRef.current?.();
+    }
+  }, [readerOpen]);
+
+  /** The reader put its first page up: a book you had not started moves to Reading. */
+  function handleReaderRendered() {
+    const session = sessionRef.current;
+    const book = bookRef.current;
+    if (!session || session.moved || !book) return;
+    const extra = startReadingExtra(book);
+    if (!extra) return;
+    session.moved = true;
+    session.setStarted = "dateStarted" in extra;
+    actions.updateShelf(book, "reading", extra).catch((err) => {
+      session.moved = false;
+      notify(err?.message || "Couldn't move it to Reading.", { tone: "error" });
+    });
+  }
+
+  /** Every percentage the reader works out (null until it knows). */
+  function handleReaderProgress(pct) {
+    const session = sessionRef.current;
+    if (!session || !Number.isFinite(pct)) return;
+    if (session.first === null) session.first = pct;
+    session.latest = pct;
+  }
+
+  /** Save the session's percentage now, if it earns a save. Resolves to it, or null. */
+  async function saveSessionProgress(session) {
+    const value = progressToSave({
+      first: session.first,
+      latest: session.latest,
+      saved: session.before.readingProgress,
+    });
+    if (value === null || value === session.saved) return session.saved;
+    const id = bookIdOf(bookRef.current);
+    if (!id) return null;
+    session.saved = value;
+    try {
+      await actions.updateBook(id, { readingProgress: value }, "Couldn't save how far you read");
+      return value;
+    } catch (err) {
+      session.saved = null;
+      notify(err?.message || "Couldn't save how far you read", { tone: "error" });
+      return null;
+    }
+  }
+
+  // The app sent to the background mid-book (a phone locking, a PWA swiped
+  // away) saves too; the toast waits for the reader to close.
+  useEffect(() => {
+    if (!readerOpen || typeof document === "undefined") return undefined;
+    const onHide = () => {
+      if (document.visibilityState === "hidden" && sessionRef.current) {
+        saveSessionProgress(sessionRef.current);
+      }
+    };
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readerOpen]);
+
+  async function endReadingSession() {
+    const session = sessionRef.current;
+    sessionRef.current = null;
+    if (!session) return;
+    const saved = await saveSessionProgress(session);
+    const book = bookRef.current;
+    const finished = Number.isFinite(session.latest) && session.latest >= FINISHED_AT && book?.shelf !== "read";
+    notifyReadingSession(
+      notify,
+      { moved: session.moved, saved, finished },
+      {
+        undo: () => {
+          const current = bookRef.current || book;
+          const input = {};
+          if (Number.isFinite(saved)) input.readingProgress = session.before.readingProgress;
+          if (session.setStarted) input.dateStarted = session.before.dateStarted;
+          const undone = session.moved
+            ? actions.updateShelf(current, session.before.shelf, input)
+            : actions.updateBook(bookIdOf(current), input, "Couldn't undo that.");
+          undone.catch((err) => notify(err?.message || "Couldn't undo that.", { tone: "error" }));
+        },
+        markRead: () => {
+          const current = bookRef.current || book;
+          const before = { shelf: current.shelf || "", dateFinished: current.dateFinished || null };
+          actions
+            .updateShelf(current, "read")
+            .then((updated) => announceMovedToRead(updated, before))
+            .catch((err) => notify(err?.message || "Couldn't move it to Read.", { tone: "error" }));
+        },
+      }
+    );
+  }
+  const endReadingSessionRef = useRef(null);
+  endReadingSessionRef.current = endReadingSession;
+  // The sheet going away with the reader still open (Back twice) ends it too.
+  useEffect(() => () => endReadingSessionRef.current?.(), []);
 
   function handleUploadFileChange(event) {
     const file = event.target.files && event.target.files[0];
@@ -296,7 +422,20 @@ export function useBookDetail({ bookId, onClose, onDeleted, readerId = null }) {
     setProgressSavingId(id);
     setProgressError(null);
     try {
-      await actions.updateBook(id, { readingProgress: next }, "Failed to update progress");
+      const updated = await actions.updateBook(id, { readingProgress: next }, "Failed to update progress");
+      // 100% on a book that is not on Read asks, once, whether it is finished.
+      if (next >= 100 && (updated?.shelf ?? book.shelf) !== "read") {
+        notifyFinishedProgress(notify, {
+          moveToRead: () => {
+            const current = bookRef.current || updated || book;
+            const before = { shelf: current.shelf || "", dateFinished: current.dateFinished || null };
+            actions
+              .updateShelf(current, "read")
+              .then((moved) => announceMovedToRead(moved, before))
+              .catch((err) => notify(err?.message || "Couldn't move it to Read.", { tone: "error" }));
+          },
+        });
+      }
     } catch (err) {
       console.error("Failed to update progress", err);
       setProgressError(err?.message || "Failed to save progress");
@@ -502,6 +641,8 @@ export function useBookDetail({ bookId, onClose, onDeleted, readerId = null }) {
     ...covers,
     ...edit,
     reader,
+    handleReaderRendered,
+    handleReaderProgress,
     setReaderOpen: reader.setReaderOpen,
     setReaderError: reader.setReaderError,
   };

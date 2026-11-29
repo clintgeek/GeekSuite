@@ -82,6 +82,8 @@ function BookDetail({ bookId }) {
           readerToc={reader.readerToc}
           locationsReady={reader.locationsReady}
           goToHref={reader.goToHref}
+          onRendered={detail.handleReaderRendered}
+          onProgress={detail.handleReaderProgress}
         />
       ) : null}
     </>

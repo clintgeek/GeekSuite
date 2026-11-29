@@ -84,6 +84,10 @@ export default function ReaderModal({
   readerToc = [],
   locationsReady = false,
   goToHref,
+  // Reading keeps the shelf and progress in step (utils/readingSession.js):
+  // told once when the first page is up, and of every percentage.
+  onRendered,
+  onProgress,
 }) {
   const reducedMotion = usePrefersReducedMotion();
   const mode = readerTheme === "light" ? "light" : "dark";
@@ -324,6 +328,15 @@ export default function ReaderModal({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedBook?.id, selectedBook?._id]);
+
+  const reportRef = useRef({});
+  reportRef.current = { onRendered, onProgress };
+  useEffect(() => {
+    if (bookRendered) reportRef.current.onRendered?.();
+  }, [bookRendered]);
+  useEffect(() => {
+    if (Number.isFinite(progressPct)) reportRef.current.onProgress?.(progressPct);
+  }, [progressPct]);
 
   // Locations arrive after the first page: re-read where we are so the rail
   // and the percentage fill in without waiting for a page turn.

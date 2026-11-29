@@ -95,7 +95,7 @@ only — never bold it). What changed is the store around them:
   band, the shelf word in Caveat marker, curled corner) and a solid **block**
   with a paper window. One colour
   per shelf (theme `STICKER`) — Reading (yellow), On reader (mint), Read
-  (blue), Want to read (lavender), Abandoned (coral, reads "Gave up"). **Tilt rule (Chef, 2026-10-08): no tilted buttons or UI
+  (blue), Want to read (lavender), Gave up (coral; the `abandoned` shelf, labelled "Gave up" everywhere since 2026-11-29). **Tilt rule (Chef, 2026-10-08): no tilted buttons or UI
   elements in BookGeek — but stickers on books tilt, for realism.** Each
   sticker's shape, corner (top-left or top-right — always left when the book
   shows a bookmark ribbon), tilt (≤ 12°) and offset (4–30px down, 4–18px in)
@@ -976,7 +976,7 @@ is opt-in, off by default, and nothing on either path writes to a book.
   same as the rest of the module.
 - **Web**: `components/WhatNextSheet.jsx` (was `WhatNextShelf.jsx`; see below), `utils/libraryAssistant.js` (tag merge
   + the provenance wording), the `GET_WHAT_NEXT` / `DRAFT_BOOK_METADATA`
-  documents, a **Library assistant** switch in Settings → AI, a "Draft
+  documents, a **Library assistant** switch in Settings → Library assistant (was "AI"), a "Draft
   description & tags" button plus a real **Description** field in
   `EditMetadataDialog`, and the App state/handlers behind all of it.
 - **Tests**: `bookgeekLibraryAI.test.js` (18, gateway), `WhatNextSheet.test.jsx`
@@ -1445,6 +1445,19 @@ against the sidebar, and Settings keeps its centred 1200px column in
 
 ---
 
+## Overnight pass (2026-11-29)
+
+See `DOCS/OVERNIGHT_2026-11-29.md`. In short: reading in the app moves an
+unstarted book to Reading and saves how far in you are (forward only, with
+Undo; `utils/readingSession.js`); the progress slider shows only on books
+being read or part-read; empty built-in shelves are left off the phone strip
+and the sidebar (`navConfig.visibleShelves`); the Shelf sheet has no "No
+shelf" row (Unread is the same list); `abandoned` is labelled "Gave up";
+Settings folds Library maintenance (imports, rescans, AI check) behind one
+tap and saves the default shelf when picked; the filter panel opens three
+sections, not seven; cards lost the Owned ✓; Edit metadata puts "Just for
+you" fields before the shared ones.
+
 ## "Last read" (2026-10-08)
 
 Chef: "BookGeek needs a way to set/show a 'last read' date."
@@ -1475,10 +1488,11 @@ Chef: "BookGeek needs a way to set/show a 'last read' date."
   back — to empty) and **Change date** (opens the row's editor). With a date
   already, only the shelf moves and the toast asks: "Moved to Read · Last read
   Mar 2024" with **Set to today** and **Undo** (`views/detail/movedToReadToast.jsx`).
-  Today the detail page's Shelf sheet is the only way a book reaches Read
-  (What-next only starts books; Add book creates rather than moves), but the
-  fill lives in `updateShelf`, so any new path gets the date — the toast is
-  the caller's job.
+  Three paths reach Read: the detail page's Shelf sheet, and (since
+  2026-11-29) the "Mark as read" / "Move to Read" actions on the toasts after
+  closing the reader at the end or dragging progress to 100%
+  (`views/detail/readingSessionToast.jsx`). All go through `updateShelf`, so
+  all get the date; the toast is the caller's job.
 - **Known gap:** the toast renders outside the detail sheet's modal, so while
   the sheet is open MUI marks it aria-hidden and the focus trap keeps the
   keyboard out of it. The sheet carries the equivalents (the Last read row;

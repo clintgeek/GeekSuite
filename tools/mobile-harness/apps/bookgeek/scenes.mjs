@@ -2,10 +2,12 @@
 // AI library-assistant scenes (R117/R126), and the faceted library of
 // Phase C2 (DOCS/BOOKGEEK_CLEANUP_PLAN.md: @geeksuite/collection, 06b–06j),
 // the tag vocabulary (DOCS/TAGS.md: 03b, 06k–06m), and Recently deleted
-// (S-D5: 06n–06p).
+// (S-D5: 06n–06p). Overnight 2026-11-29: Library maintenance folded behind
+// one tap (06q; 06m opens it first), and closing the reader saves how far
+// in you are (09d).
 import { body, json, graphqlRoute } from '../../lib/net.mjs';
 import { sampleEpub } from './epub.mjs';
-import { OPS, WHAT_NEXT_PICKS, DRAFT_BOOK_METADATA } from './fixtures.mjs';
+import { BOOKS, OPS, WHAT_NEXT_PICKS, DRAFT_BOOK_METADATA } from './fixtures.mjs';
 
 // The covers/list switch: its own button at md+, a row in the ⋯ menu on a
 // phone (the header row has no room for it there).
@@ -271,12 +273,37 @@ export const scenes = [
     name: '06m-comics-scan',
     goto: '/settings',
     async setup(page, h) {
+      // Folded behind "Library maintenance" since 2026-11-29.
+      const fold = page.getByRole('button', { name: 'Library maintenance' });
+      await fold.waitFor({ timeout: 8000 });
+      await fold.scrollIntoViewIfNeeded();
+      await fold.click();
+      await h.settle(300);
       const scan = page.getByRole('button', { name: 'Scan comics folder' });
       await scan.waitFor({ timeout: 8000 }).catch(() => {});
       if (!(await scan.count())) throw new Error('Settings does not offer "Scan comics folder" with the feature on');
       await scan.scrollIntoViewIfNeeded();
       await scan.click();
       await page.getByText('Comics folder: 2 added, 1 updated, 14 unchanged.').waitFor({ timeout: 5000 });
+      await h.settle(400);
+    },
+  },
+  {
+    // Settings with Library maintenance opened (overnight 2026-11-29): it
+    // starts folded, so the page a reader sees ends at Recently deleted;
+    // one tap shows the imports, scans and the AI check.
+    name: '06q-settings-maintenance',
+    goto: '/settings',
+    async setup(page, h) {
+      const fold = page.getByRole('button', { name: 'Library maintenance' });
+      await fold.waitFor({ timeout: 8000 });
+      if ((await fold.getAttribute('aria-expanded')) !== 'false') throw new Error('Library maintenance does not start folded');
+      if (await page.getByRole('button', { name: 'Rescan library' }).count()) throw new Error('maintenance jobs show while folded');
+      await fold.scrollIntoViewIfNeeded();
+      await fold.click();
+      const rescan = page.getByRole('button', { name: 'Rescan library' });
+      await rescan.waitFor({ timeout: 3000 });
+      await fold.evaluate((el) => el.scrollIntoView({ block: 'start' }));
       await h.settle(400);
     },
   },
@@ -346,6 +373,15 @@ export const scenes = [
     async setup(page, h) {
       const section = page.locator('[data-facet="format"]');
       if (!(await section.count())) return false;
+      // These four start closed since 2026-11-29 (utils/facets.js
+      // DEFAULT_OPEN): open them to see what is inside.
+      for (const id of ['format', 'copy', 'read', 'rating']) {
+        const head = page.locator(`[data-facet="${id}"] [aria-expanded="false"]`).first();
+        if (await head.count()) {
+          await head.click();
+          await h.settle(150);
+        }
+      }
       await section.evaluate((el) => el.scrollIntoView({ block: 'start' }));
       await h.settle(400);
     },
@@ -632,6 +668,43 @@ export const scenes = [
       if (after !== before) throw new Error(`reopened at "${after}", left at "${before}"`);
       await page.goBack();
       await h.settle(900);
+    },
+    teardown: (page, h) => h.esc(),
+  },
+  {
+    // Reading keeps progress in step (overnight 2026-11-29,
+    // utils/readingSession.js): page on past where "Lock In" was (42%),
+    // close the reader, and the toast says how far in you are, with Undo
+    // (and Mark as read if the end was reached).
+    name: '09d-reader-close-saves-progress',
+    freshPage: true,
+    goto: '/',
+    async setup(page, h) {
+      const writes = [];
+      await graphqlRoute(page, {
+        ...OPS,
+        UpdateBook: (v) => {
+          writes.push(v.input);
+          return { updateBook: { ...BOOKS.find((b) => b.id === v.id), ...v.input } };
+        },
+      });
+      if (!(await openReader(page, h))) return false;
+      for (let i = 0; i < 6; i += 1) {
+        await page.keyboard.press('ArrowRight');
+        await h.settle(250);
+      }
+      const where = (await page.getByTestId('reader-position').innerText()).trim();
+      const pct = Number((where.match(/^(\d+)%/) || [])[1]);
+      // Back closes the reader only (09c), and the chrome may have faded.
+      await page.goBack();
+      await h.settle(600);
+      if (pct > 42) {
+        await page.getByText(/% read/).first().waitFor({ timeout: 5000 });
+        if (!writes.some((w) => w.readingProgress === pct)) throw new Error(`closing at ${pct}% saved ${JSON.stringify(writes)}`);
+      } else if (writes.length) {
+        throw new Error(`closing at ${pct}% (below 42%) still wrote ${JSON.stringify(writes)}`);
+      }
+      await h.settle(400);
     },
     teardown: (page, h) => h.esc(),
   },

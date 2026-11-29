@@ -180,14 +180,31 @@ describe('BookDetailModal', () => {
     expect(handleUpdateProgress).toHaveBeenCalledWith(book, 52);
   });
 
-  it('opens the Shelf sheet and calls handleUpdateShelf, including "" for "No shelf"', async () => {
+  it('shows no progress slider on an unread book with no progress, and does on a part-read one', () => {
+    const { unmount } = renderWithProviders(
+      <BookDetailModal {...baseProps({ selectedBook: { ...book, shelf: 'unread', readingProgress: 0 } })} />
+    );
+    expect(screen.queryByRole('slider', { name: 'Percent read' })).not.toBeInTheDocument();
+    unmount();
+    renderWithProviders(
+      <BookDetailModal {...baseProps({ selectedBook: { ...book, shelf: 'want-to-read', readingProgress: 30 } })} />
+    );
+    expect(screen.getByRole('slider', { name: 'Percent read' })).toBeInTheDocument();
+  });
+
+  it('the Shelf sheet has no "No shelf" row: a book with no shelf is checked on Unread', async () => {
     const user = userEvent.setup();
     const handleUpdateShelf = vi.fn();
-    renderWithProviders(<BookDetailModal {...baseProps({ handleUpdateShelf })} />);
+    renderWithProviders(
+      <BookDetailModal {...baseProps({ handleUpdateShelf, selectedBook: { ...book, shelf: '', dateFinished: null } })} />
+    );
     await user.click(screen.getByRole('button', { name: 'Shelf' }));
-    const noShelfRow = await screen.findByText('No shelf');
-    await user.click(noShelfRow);
-    expect(handleUpdateShelf).toHaveBeenCalledWith(book, '');
+    const unread = await screen.findByRole('button', { name: 'Unread' });
+    expect(screen.queryByText('No shelf')).not.toBeInTheDocument();
+    expect(unread).toHaveClass('Mui-selected');
+    // Picking what it already is writes nothing.
+    await user.click(unread);
+    expect(handleUpdateShelf).not.toHaveBeenCalled();
   });
 
   it('the Shelf sheet also offers the real shelves, calling handleUpdateShelf with their id', async () => {

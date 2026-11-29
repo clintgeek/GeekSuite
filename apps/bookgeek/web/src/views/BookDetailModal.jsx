@@ -42,6 +42,7 @@ import MetadataList from "./detail/MetadataList";
 import MoreSheet from "./detail/MoreSheet";
 import ProgressRow from "./detail/ProgressRow";
 import ShelfSheet from "./detail/ShelfSheet";
+import { showsProgress } from "../utils/readingSession";
 
 /** The four sticky-bar buttons share one shape: 44px, 12px label, 16px icon. */
 const BAR_BUTTON_SX = {
@@ -270,15 +271,20 @@ export default function BookDetailModal({
         >
           <Box sx={{ minWidth: 0 }}>
             <DetailHero book={selectedBook} shelves={shelves} onRate={onRate} />
-            <ProgressRow
-              book={selectedBook}
-              progressDraft={progressDraft}
-              progressError={progressError}
-              progressSavingId={progressSavingId}
-              scheduleProgressCommit={scheduleProgressCommit}
-              setProgressDraft={setProgressDraft}
-              handleUpdateProgress={handleUpdateProgress}
-            />
+            {/* Only where a book is being read, or is part-way: an unread
+                book's 0% slider was a control with nothing to say
+                (utils/readingSession.js). */}
+            {showsProgress(selectedBook) ? (
+              <ProgressRow
+                book={selectedBook}
+                progressDraft={progressDraft}
+                progressError={progressError}
+                progressSavingId={progressSavingId}
+                scheduleProgressCommit={scheduleProgressCommit}
+                setProgressDraft={setProgressDraft}
+                handleUpdateProgress={handleUpdateProgress}
+              />
+            ) : null}
           </Box>
 
           <Box sx={{ minWidth: 0, pt: { md: 3 } }}>
