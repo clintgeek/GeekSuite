@@ -38,7 +38,7 @@ export const scenes = [
     goto: '/',
     wait: 1200,
     async setup(page, h) {
-      const settingsBtn = page.getByRole('button', { name: 'Blocks and backdrop' });
+      const settingsBtn = page.getByRole('button', { name: 'Settings' });
       if (!(await settingsBtn.count())) return false;
       await settingsBtn.click();
       await h.settle(500);
@@ -176,6 +176,45 @@ export const scenes = [
       await h.settle(500);
       if (!(await page.getByRole('button', { name: 'Undo' }).count())) throw new Error('a ticked task offered no Undo');
     },
+  },
+
+  // The Tasks panel (overnight 2026-11-29): an event the gateway lists in
+  // both `events` and `due` is drawn once; a task with no date sits on
+  // Today with no date words and is never called late.
+  {
+    name: '13-tasks-today',
+    goto: '/',
+    wait: 1200,
+    async setup(page, h) {
+      const tasks = page.getByRole('region', { name: 'Tasks' });
+      if (!(await tasks.count())) return false;
+      const standup = await tasks.getByRole('button', { name: 'Mark done: Standup' }).count();
+      if (standup !== 1) throw new Error(`the event Standup is drawn ${standup} times`);
+      const stamps = tasks.getByRole('button', { name: /^Mark done: Buy stamps/ });
+      if (!(await stamps.count())) throw new Error('a task with no date is missing from the panel');
+      if ((await tasks.getByText(/late$/i).count()) !== 1) throw new Error('only the overdue task may say late');
+      if (await tasks.getByText(/!(high|medium|low)/).count()) throw new Error('a priority word is still shown');
+      await tasks.scrollIntoViewIfNeeded();
+      await h.settle(300);
+    },
+  },
+
+  // The help card: TodoGeek's current grammar, short, and the whole card
+  // reachable on a phone (it used to be cut off below the fold).
+  {
+    name: '14-help',
+    goto: '/',
+    wait: 1200,
+    async setup(page, h) {
+      await page.getByRole('button', { name: 'Open command box help' }).click();
+      await h.settle(400);
+      const dialog = page.getByRole('dialog', { name: 'Command box help' });
+      if (!(await dialog.count())) throw new Error('the help card did not open');
+      for (const gone of ['~blocked', '$^', '!medium', 'medium', 'low)']) {
+        if (await dialog.getByText(gone, { exact: false }).count()) throw new Error(`the help still offers ${gone}`);
+      }
+    },
+    teardown: (page, h) => h.esc(300),
   },
 ];
 

@@ -58,8 +58,9 @@ temperature, 400/500 for content, Geist Mono for labels, counts, and streaks.
 ## Settings
 
 `SettingsContext` persists `{ backdrop, clock, modules, ask, calendars }` to
-`localStorage['startgeek.settings']`. No backend. The sheet opens from the rail
-control or the `,` key. Block list, defaults, and allowed values live in
+`localStorage['startgeek.settings']`. No backend. The sheet is called
+"Settings" everywhere since 2026-11-29 (it was "Blocks and backdrop" on the
+button and "Modules" in the sheet) and opens from the rail control or the `,` key. Block list, defaults, and allowed values live in
 `src/config/modules.js` (`weather`, `today` = Tasks, `calendar`, `fitness`,
 `reading`). `ask` is the `??` opt-in, off by default; `calendars` is a list of
 `{ url, color }` ICS feeds, empty by default.
@@ -136,10 +137,10 @@ src/
     DraftPreview.jsx      — The model's draft as an offer: Create or Edit, nothing saved yet
     Module.jsx            — Panel wrapper: label, count, link, foot, span
     ModuleGrid.jsx        — Tasks (overdue / today / upcoming, scrolls) beside stacked Fitness + Reading
-    TaskRow.jsx           — Task line with dot, tags, event time, overdue pill
+    TaskRow.jsx           — Task line with dot (late red, important accent, event sky), `!` flag, tags, event time, overdue pill
     FitnessModule.jsx     — Calories meter, meals, streak
     ReadingModule.jsx     — One book: cover, title, author, progress
-    SettingsSheet.jsx     — Blocks, backdrop, clock; focus-trapped
+    SettingsSheet.jsx     — "Settings": blocks, Ask, calendars, backdrop, clock; focus-trapped
     AppDock.jsx, DockItem.jsx, SessionButton.jsx, icons.jsx
   context/
     SettingsContext.jsx   — localStorage-backed settings
@@ -160,12 +161,24 @@ src/
     csrfHeal.js           — shouldHealCsrf / triggerCsrfReloadOnce (+ .test.js)
     captureDraft.js       — When a `>`/`<` line is worth a model call, and the draft round trip
     capture.js            — One capture, written once; createTask input via @geeksuite/task-grammar
+    taskGroups.js         — The Tasks panel's Overdue / Today / Upcoming, each task once (+ .test.js)
     queries.js, basegeek.js, engines.js, commandMode.js
 ```
 
 `> task` reads TodoGeek's own grammar from the shared `@geeksuite/task-grammar`
 package (since 2026-11-18; StartGeek's old copy did not know plain-word dates
 or `(private)`), so a line means the same thing in both places.
+
+Since 2026-11-29 (DOCS/OVERNIGHT_2026-11-29.md), as in TodoGeek: a task typed
+without a date has NO date (`toCreateInput(..., { undated: true })`; a note
+`-`, an event `@` and a repeat still get today) and the toast says "Added, no
+date"; there is one flag, important (`!high` or a leading `!`; `!medium` /
+`!low` and a draft's 2 or 3 are read and send nothing, `settleFields` in
+`lib/capture.js`); a plain-word repeat ("every 2 weeks", "every weekday")
+keeps its interval and days through the Ask draft and its Edit round trip.
+`~blocked`, `$^note` and the `?` kind still parse but are not in the help.
+The glance `tasks.due` list carries undated tasks after the dated ones; the
+panel shows them under Today with no date words, and never as overdue.
 
 ## a11y pass (2026-09-05, TODO_ORDER Q51)
 

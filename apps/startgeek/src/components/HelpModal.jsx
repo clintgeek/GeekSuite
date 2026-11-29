@@ -62,129 +62,104 @@ const HelpModal = ({ open, onClose }) => {
   if (!open) return null
 
   return (
+    // The overlay scrolls, so the whole card is reachable on a short phone
+    // screen (until 2026-11-29 it started 22vh down with no scroll, and the
+    // bottom of the old two-column card was cut off at 390x660).
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: ANIMATION.FAST }}
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[22vh] px-4"
-      style={{ background: 'rgba(0, 0, 0, 0.45)' }}
+      className="fixed inset-0 z-50 overflow-y-auto"
+      style={{ background: 'rgba(0, 0, 0, 0.55)' }}
     >
-      <motion.div
-        ref={panelRef}
-        initial={{ opacity: 0, y: -10 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -10 }}
-        transition={{ duration: ANIMATION.FAST, ease: ANIMATION.EASE }}
-        className="w-full max-w-2xl rounded-2xl p-6 md:p-8 text-white/90"
-        style={{
-          background: 'rgba(0, 0, 0, 0.55)',
-          backdropFilter: 'blur(24px)',
-          WebkitBackdropFilter: 'blur(24px)',
-        }}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Command box help"
-      >
-        <div className="flex items-start justify-between mb-5">
-          <h2 className="text-base font-semibold text-white">Command box help</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-xs text-white/50 hover:text-white/90 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 rounded px-2 py-1"
-          >
-            Close
-          </button>
-        </div>
+      <div className="min-h-full flex items-start justify-center px-4 py-6 sm:pt-[12vh]">
+        <motion.div
+          ref={panelRef}
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -10 }}
+          transition={{ duration: ANIMATION.FAST, ease: ANIMATION.EASE }}
+          className="w-full max-w-xl rounded-2xl border border-hair-strong px-5 py-4 sm:px-7 sm:py-6 text-ink"
+          style={{
+            background: 'rgba(12, 15, 21, 0.94)',
+            backdropFilter: 'blur(24px)',
+            WebkitBackdropFilter: 'blur(24px)',
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Command box help"
+        >
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="label">Command box</h2>
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[44px] -mr-2 px-3 rounded-lg font-mono text-[12px] tracking-wide text-ink-2 hover:text-ink transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
+            >
+              Close
+            </button>
+          </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <section>
-            <h3 className="text-sm font-semibold text-white mb-2">Web search</h3>
-            <p className="text-sm text-white/70 leading-relaxed">
-              Just type. Tab switches engine (Google, DuckDuckGo, Brave, Bing, Wikipedia).
-              Your choice is remembered.
-            </p>
-          </section>
+          <p className="text-[15px] leading-relaxed text-ink-2">
+            Type to search the web. Start the line with a mark to do something else.
+          </p>
 
-          <section>
-            <h3 className="text-sm font-semibold text-white mb-2">Keys</h3>
-            <p className="text-sm text-white/70 leading-relaxed">
-              <span className="font-mono text-white/90">/</span> focus box ·{' '}
-              <span className="font-mono text-white/90">Tab</span> next engine ·{' '}
-              <span className="font-mono text-white/90">Esc</span> close ·{' '}
-              <span className="font-mono text-white/90">↑ ↓ Enter</span> in results
-            </p>
-          </section>
+          <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-[15px] leading-snug">
+            {PREFIX_ROWS.map(([mark, what]) => (
+              <Row key={mark} mark={mark} what={what} />
+            ))}
+          </dl>
 
-          <section>
-            <h3 className="text-sm font-semibold text-white mb-2">
-              <span className="font-mono text-white/90">&gt;</span> Task → TodoGeek
-            </h3>
-            <p className="text-sm text-white/70 leading-relaxed">
-              <code className="font-mono text-white/90">&gt; Call Dana tomorrow 2pm #work !high</code>
-            </p>
-            <ul className="mt-2 text-sm text-white/60 space-y-0.5">
-              <li><span className="font-mono text-white/80">#tag</span> tag</li>
-              <li><span className="font-mono text-white/80">!high</span> priority (high · medium · low)</li>
-              <li><span className="font-mono text-white/80">tomorrow 2pm</span> friday · /2026-09-10 · plain words or /dates</li>
-              <li><span className="font-mono text-white/80">(private)</span> TodoGeek hides the words on a desktop until clicked</li>
-              <li><span className="font-mono text-white/80">(daily)</span> recurrence</li>
-              <li><span className="font-mono text-white/80">^note</span> task note</li>
-              <li><span className="font-mono text-white/80">$^note</span> also creates a NoteGeek note</li>
-              <li><span className="font-mono text-white/80">~blocked reason</span> tags it #blocked, reason in the note</li>
-              <li><span className="font-mono text-white/80">@</span> at the start marks an event</li>
-            </ul>
-            <p className="mt-2 text-sm text-white/60 leading-relaxed">
-              With Ask on, a line the shorthand can’t read — “remind me to call the
-              vet friday afternoon” — is drafted by aiGeek and previewed first:
-              Enter creates it, Esc drops it back in the box to edit.
-            </p>
-          </section>
+          <h3 className="label !text-[12px] !text-ink-3 mt-5 mb-2 font-normal">In a task</h3>
+          <p className="text-[15px] leading-relaxed text-ink-2">
+            <code className="font-mono text-ink">&gt; call Dana tomorrow 2pm #work</code>
+          </p>
+          <dl className="mt-2.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-[14px] leading-snug">
+            {TASK_ROWS.map(([mark, what]) => (
+              <Row key={mark} mark={mark} what={what} />
+            ))}
+          </dl>
 
-          <section>
-            <h3 className="text-sm font-semibold text-white mb-2">
-              <span className="font-mono text-white/90">&lt;</span> Note → NoteGeek
-            </h3>
-            <p className="text-sm text-white/70 leading-relaxed">
-              <code className="font-mono text-white/90">&lt; remember the milk</code>
-            </p>
-            <p className="mt-2 text-sm text-white/60 leading-relaxed">
-              With Ask on, a long line or one carrying <span className="font-mono text-white/80">#tags</span>{' '}
-              is drafted with a title first — Enter saves it, Esc drops it back to edit.
-            </p>
-          </section>
-
-          <section>
-            <h3 className="text-sm font-semibold text-white mb-2">
-              <span className="font-mono text-white/90">?</span> Search the suite
-            </h3>
-            <p className="text-sm text-white/70 leading-relaxed">
-              Notes, tasks, books, birds. Instant, local, as you type.
-            </p>
-          </section>
-
-          <section>
-            <h3 className="text-sm font-semibold text-white mb-2">
-              <span className="font-mono text-white/90">??</span> Ask the suite
-            </h3>
-            <p className="text-sm text-white/70 leading-relaxed">
-              <code className="font-mono text-white/90">?? what am I reading</code>
-            </p>
-            <p className="mt-2 text-sm text-white/60 leading-relaxed">
-              A question in plain words. aiGeek plans the search and answers from
-              your own Things, citing the ones it used — or says nothing when the
-              answer is not there. Press Enter to run it. Off until you switch on
-              “Ask the suite with AI” in settings.
-            </p>
-          </section>
-        </div>
-
-        <p className="mt-8 text-xs text-white/35 text-center">
-          Capture and suite search need you signed in.
-        </p>
-      </motion.div>
+          <p className="mt-5 text-[13px] leading-relaxed text-ink-3">
+            With Ask on, a line the shorthand can’t read is drafted first: Enter creates
+            it, Esc puts it back in the box to edit.
+          </p>
+          <p className="mt-2 hidden sm:block font-mono text-[12px] tracking-wide text-ink-3">
+            /  focus · Tab  engine · ↑ ↓ Enter  results · Esc  close · ,  settings
+          </p>
+        </motion.div>
+      </div>
     </motion.div>
   )
 }
+
+// The four marks the box reads, and what each does.
+const PREFIX_ROWS = [
+  ['> task', 'a task in TodoGeek'],
+  ['< note', 'a note in NoteGeek'],
+  ['? milk', 'search your notes, tasks, books and birds'],
+  ['?? question', 'ask the suite with AI (switch it on in Settings)'],
+]
+
+// TodoGeek's grammar, as its own help card says it (2026-11-29): one flag,
+// plain-word repeats, a task with no date stays on Today.
+const TASK_ROWS = [
+  ['buy stamps', 'no date: it stays on Today until done'],
+  ['tomorrow 2pm', 'a date and time; also friday, next week, /mar 15'],
+  ['#work', 'a tag'],
+  ['!high', 'important (or start the task with !)'],
+  ['every monday', 'repeats; also every day, every weekday, every 2 weeks'],
+  ['(private)', 'hidden until tapped in TodoGeek; reads “Private task” here'],
+  ['^bring the form', 'a note on the task (last)'],
+  ['@ standup', 'an event'],
+]
+
+const Row = ({ mark, what }) => (
+  <>
+    <dt className="font-mono text-ink whitespace-nowrap">{mark}</dt>
+    <dd className="text-ink-2 min-w-0">{what}</dd>
+  </>
+)
 
 export default HelpModal

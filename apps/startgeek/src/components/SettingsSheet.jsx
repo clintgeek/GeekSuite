@@ -108,7 +108,7 @@ const SettingsSheet = ({ open, onClose }) => {
             ref={panelRef}
             role="dialog"
             aria-modal="true"
-            aria-label="Modules and backdrop"
+            aria-label="Settings"
             initial={REDUCED_MOTION ? false : { x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
@@ -121,7 +121,7 @@ const SettingsSheet = ({ open, onClose }) => {
             }}
           >
             <div className="flex items-center justify-between mb-4">
-              <h2 className="label">Modules</h2>
+              <h2 className="label">Settings</h2>
               <button
                 type="button"
                 onClick={onClose}
@@ -132,13 +132,12 @@ const SettingsSheet = ({ open, onClose }) => {
               </button>
             </div>
 
-            <p className="text-[12.5px] leading-relaxed text-ink-3 mb-2">
-              Switch a module off and the grid re-packs. Choices are kept in this
-              browser. Modules with nothing to show stay hidden regardless.
-              {!signedIn && ' Sign in to see the rest of the modules.'}
-            </p>
-
-            <Group>
+            <Group title="On the page">
+              {!signedIn && (
+                <p className="text-[12.5px] leading-relaxed text-ink-3 mb-1">
+                  Sign in for tasks, fitness and reading.
+                </p>
+              )}
               {visibleModules.map((m) => (
                 <button
                   key={m.id}
@@ -169,25 +168,17 @@ const SettingsSheet = ({ open, onClose }) => {
                   <span className="flex-1 min-w-0">
                     <span className="block text-ink">Ask the suite with AI</span>
                     <span className="block text-xs text-ink-3">
-                      Type <span className="font-mono">??</span> to ask · drafts{' '}
-                      <span className="font-mono">&gt;</span> and{' '}
-                      <span className="font-mono">&lt;</span> captures the parser can’t read
+                      Type <span className="font-mono">??</span> to ask; drafts a{' '}
+                      <span className="font-mono">&gt;</span> or{' '}
+                      <span className="font-mono">&lt;</span> line the shorthand can’t read
                     </span>
                   </span>
                   <span className="switch" aria-hidden="true" />
                 </button>
                 <p className="text-[12.5px] leading-relaxed text-ink-3 mt-2.5">
-                  Ask sends your question and the matching notes, tasks, books and birds
-                  to aiGeek, which answers from that and nothing else. Locked and
-                  encrypted notes are never included. Off by default;
-                  <span className="font-mono"> ? </span> stays a plain, local search.
-                </p>
-                <p className="text-[12.5px] leading-relaxed text-ink-3 mt-2">
-                  It also drafts captures: when the shorthand parser can’t read a
-                  <span className="font-mono"> &gt; </span> or
-                  <span className="font-mono"> &lt; </span> line, aiGeek proposes the
-                  task or note and you confirm it. The parser is still tried first,
-                  and nothing is saved until you press Enter.
+                  Sends your question and the matching notes, tasks, books and birds to
+                  aiGeek; locked notes never go. A draft is saved only when you press
+                  Enter. <span className="font-mono">?</span> stays a plain, local search.
                 </p>
               </Group>
             )}
@@ -240,9 +231,8 @@ const SettingsSheet = ({ open, onClose }) => {
                 Add calendar
               </button>
               <p className="text-[12.5px] leading-relaxed text-ink-3 mt-2.5">
-                Paste the public ICS URL for each calendar. Google Calendar calls it
-                “Secret address in iCal format”; Outlook calls it “Subscribe to this calendar”
-                or provides an ICS link. A label and color help tell them apart in the pane.
+                Paste each calendar’s ICS link (Google calls it “Secret address in
+                iCal format”).
               </p>
             </Group>
 
@@ -257,8 +247,7 @@ const SettingsSheet = ({ open, onClose }) => {
                 ]}
               />
               <p className="text-[12.5px] leading-relaxed text-ink-3 mt-2.5">
-                Photo keeps a fresh wallpaper behind the panels. Void drops it for a
-                flat ground with a faint grid.
+                Photo: a fresh wallpaper. Void: a flat, dark ground.
               </p>
             </Group>
 
@@ -275,6 +264,9 @@ const SettingsSheet = ({ open, onClose }) => {
             </Group>
 
             <Group>
+              <p className="text-[12.5px] leading-relaxed text-ink-3 mb-2">
+                Kept in this browser only.
+              </p>
               <button
                 type="button"
                 onClick={reset}

@@ -23,11 +23,17 @@ export const TODAY = {
     due: [
       { id: 't1', content: 'Finish the startgeek mobile pass', signifier: '!', status: 'pending', priority: 1, dueDate: '2026-09-05T14:00:00Z', tags: ['work'] },
       { id: 't2', content: 'Standup', signifier: '@', status: 'pending', priority: 2, dueDate: '2026-09-05T15:00:00Z', tags: [] },
+      // No date (2026-11-29): on Today, with no date words and never late.
+      { id: 't5', content: 'Buy stamps', signifier: '*', status: 'pending', priority: null, dueDate: null, tags: [] },
     ],
     overdue: [
       { id: 't3', content: 'Reply to Chef about the merger doc', signifier: null, status: 'pending', priority: 1, dueDate: '2026-09-03T09:00:00Z', tags: [] },
     ],
-    events: [],
+    // The gateway lists a today's event in BOTH events and due; the panel
+    // must draw it once.
+    events: [
+      { id: 't2', content: 'Standup', signifier: '@', status: 'pending', priority: 2, dueDate: '2026-09-05T15:00:00Z', tags: [] },
+    ],
     upcoming: [
       { id: 't4', content: 'Renew domain', signifier: null, status: 'pending', priority: 3, dueDate: '2026-09-08T09:00:00Z', tags: ['admin'] },
     ],

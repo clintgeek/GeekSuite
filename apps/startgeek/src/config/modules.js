@@ -2,9 +2,9 @@
 // `auth` blocks only appear when signed in. A block with no data stays
 // hidden even when switched on.
 export const MODULES = [
-  { id: 'weather', name: 'Weather', desc: 'Today at a glance; click for details and the week', auth: false },
-  { id: 'today',   name: 'Tasks',   desc: 'Due today, events, and overdue', auth: true },
-  { id: 'calendar', name: 'Calendar', desc: 'Google Calendar agenda feed', auth: true },
+  { id: 'weather', name: 'Weather', desc: 'Today here; the week behind one tap', auth: false },
+  { id: 'today',   name: 'Tasks',   desc: 'Overdue, today and upcoming', auth: true },
+  { id: 'calendar', name: 'Calendar', desc: 'An agenda from the calendars you add below', auth: true },
   { id: 'fitness', name: 'Fitness', desc: 'Calories against goal, meals, streak', auth: true },
   { id: 'reading', name: 'Reading', desc: 'The book you are on', auth: true },
 ]

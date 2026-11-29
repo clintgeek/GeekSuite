@@ -7,28 +7,22 @@ import { gql } from '../lib/graphql'
 import { isAuthFailure } from '../lib/commandFailure'
 import { toggleTaskWithUndo } from '../lib/feedback'
 import { UPDATE_TASK_STATUS } from '../lib/queries'
+import { isImportant } from '../lib/taskGroups'
 
 // How long a ticked row stays struck through before the list refetches and
 // it leaves: long enough to see which task it was.
 const LEAVE_MS = 700
 
-const DOT_COLOR = {
-  '!': 'text-accent',
-  '@': 'text-sky',
-  '*': 'text-critical',
-  '?': 'text-[#c9a0f0]',
-  '#': 'text-[#7bc49a]',
-}
-
+// One flag since 2026-11-29 (TodoGeek): the dot is red when late, the
+// accent when important, sky for an event, and plain otherwise. Until then
+// every ordinary task (signifier `*`, the grammar's default) had the same
+// red dot as a late one, and `?` / `#` / priority 2 had colours of their own.
 const dotColor = (task, late) => {
   if (late) return 'text-critical'
-  if (task.signifier && DOT_COLOR[task.signifier]) return DOT_COLOR[task.signifier]
-  if (task.priority === 1) return 'text-accent'
-  if (task.priority === 2) return 'text-ink-2'
-  return 'text-ink-3'
+  if (isImportant(task)) return 'text-accent'
+  if (task.signifier === '@') return 'text-sky'
+  return 'text-ink-2'
 }
-
-const PRIORITY_TAG = { 1: '!high', 2: '!medium', 3: '!low' }
 
 // Clock time for an event when its due date carries one. Midnight means
 // "no time was set" and shows nothing.
@@ -84,7 +78,7 @@ const TaskRow = ({ task, late = false, today, aside = null }) => {
   const isEvent = task.signifier === '@'
   const time = eventTime(task)
   const lateTag = late ? daysLate(task, today) : null
-  const priorityTag = !late && task.priority === 1 ? PRIORITY_TAG[1] : null
+  const important = isImportant(task)
 
   return (
     <div className="flex items-start gap-2.5 min-w-0">
@@ -102,7 +96,12 @@ const TaskRow = ({ task, late = false, today, aside = null }) => {
         }`}
       >
         <span className={`break-words ${ticked ? 'line-through text-ink-2' : ''}`}>{task.content}</span>
-        {priorityTag && <span className="ml-1.5 font-mono text-[12px] text-ink-3">{priorityTag}</span>}
+        {important && (
+          <>
+            <span className="ml-1.5 font-mono text-[13px] font-medium text-accent" aria-hidden="true">!</span>
+            <span className="sr-only">, important</span>
+          </>
+        )}
         {task.tags?.length > 0 &&
           task.tags.map((tag) => (
             <span key={tag} className="ml-1.5 font-mono text-[12px] text-ink-3">

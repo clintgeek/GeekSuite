@@ -61,8 +61,8 @@ function Console() {
             type="button"
             onClick={() => setSettingsOpen(true)}
             className="hit44 w-[30px] h-[30px] rounded-lg grid place-items-center text-ink-2 border border-transparent hover:text-ink hover:border-hair-strong hover:bg-panel transition-colors"
-            aria-label="Blocks and backdrop"
-            title="Blocks and backdrop  ( , )"
+            aria-label="Settings"
+            title="Settings  ( , )"
           >
             <SlidersIcon />
           </button>
@@ -79,7 +79,7 @@ function Console() {
               <span><kbd className="px-1 border border-hair rounded">/</kbd> focus</span>
               <span><kbd className="px-1 border border-hair rounded">Tab</kbd> engine</span>
               <span><kbd className="px-1 border border-hair rounded">Esc</kbd> close</span>
-              <span><kbd className="px-1 border border-hair rounded">,</kbd> modules</span>
+              <span><kbd className="px-1 border border-hair rounded">,</kbd> settings</span>
             </div>
           </div>
           {showWeather && <WeatherBlock onOpen={() => setWeatherOpen(true)} />}

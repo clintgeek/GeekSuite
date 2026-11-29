@@ -10,6 +10,7 @@ import FitnessModule from './FitnessModule'
 import ReadingModule from './ReadingModule'
 import { LoadProblem, StaleNotice } from './LoadProblem'
 import { glanceRowState } from '../lib/glanceState'
+import { taskGroups } from '../lib/taskGroups'
 
 const containerVariants = {
   hidden: { opacity: 0 },
@@ -81,10 +82,8 @@ const ModuleGrid = () => {
   }
 
   const tasks = data?.tasks
-  const overdue = tasks?.overdue || []
-  const todayRows = [...(tasks?.events || []), ...(tasks?.due || [])]
-  const upcoming = tasks?.upcoming || []
-  const total = overdue.length + todayRows.length + upcoming.length
+  // Each task once; a task with no date sits on Today (lib/taskGroups.js).
+  const { overdue, today: todayRows, upcoming, total } = taskGroups(tasks)
 
   const hasCalendar = on.calendar && settings.calendars?.some((cal) => cal.url)
   const hasTasks = on.today && total > 0
