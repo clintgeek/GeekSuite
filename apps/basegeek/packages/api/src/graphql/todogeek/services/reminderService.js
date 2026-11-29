@@ -4,7 +4,7 @@ import logger from '../../../lib/logger.js';
 import rrulePkg from 'rrule';
 // A cycle (taskService imports effectiveHasDueTime from here), safe because
 // both sides only use the other's hoisted functions at call time.
-import { correctForZone } from './taskService.js';
+import { correctForZone, expandableRule } from './taskService.js';
 
 const { rrulestr } = rrulePkg;
 
@@ -371,7 +371,8 @@ class ReminderService {
     // A raw occurrence can move up to an hour either way under the zone
     // correction, so the raw search is widened and the corrected one re-checked.
     const SLACK = 2 * 60 * 60 * 1000;
-    const hits = rule
+    // BYDAY on the zone's local days for a timed series (expandableRule).
+    const hits = expandableRule(rule, master)
       .between(new Date(lower.getTime() - SLACK), new Date(upper.getTime() + SLACK), true)
       .map((raw) => correctForZone(raw, dtstart, zone))
       .filter((d) => d > lower && d <= upper)

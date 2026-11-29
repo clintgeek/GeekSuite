@@ -111,6 +111,63 @@ export function correctForZone(raw, dtstart, timeZone) {
   }
 }
 
+/**
+ * BYDAY MEANS THE LOCAL WEEKDAY (2026-11-29).
+ *
+ * rrule evaluates BYDAY on the UTC calendar. A timed series "every weekday at
+ * 9 pm" in America/Chicago has DTSTART at 03:00Z the NEXT UTC day, so
+ * `BYDAY=MO,TU,WE,TH,FR` fired Sunday to Thursday evenings, local.
+ *
+ * For a timed, zoned series whose rule names weekdays, this expands a copy of
+ * the rule moved by a CONSTANT — the zone's offset at DTSTART — so its UTC
+ * fields are the local wall-clock fields and BYDAY picks local days. Query
+ * bounds go in shifted by the same constant and results come back shifted out
+ * of it, which makes them exactly the raw occurrences the callers already
+ * expect: `correctForZone` still applies the DST correction afterwards,
+ * unchanged.
+ *
+ * Every other rule — no BYDAY, untimed, or no zone — is returned as is, so
+ * FREQ=DAILY/WEEKLY/MONTHLY (with or without INTERVAL) expands exactly as it
+ * always has. A date-only series needs no shift: its DTSTART is the day's UTC
+ * midnight and the client reads it by its UTC day, so BYDAY in UTC already is
+ * the right day.
+ *
+ * Note: like rrule itself, a DTSTART on a day BYDAY does not name is NOT an
+ * occurrence (a weekday series started on a Saturday first occurs on Monday).
+ *
+ * @param {object} rule  what `rrulestr` returned
+ * @param {object} master the series master (hasDueTime / dueDate / timeZone)
+ * @returns {{ between: Function, before: Function, after: Function }}
+ */
+export function expandableRule(rule, master) {
+  const opts = rule?.origOptions;
+  const weekdays = opts?.byweekday;
+  const namesWeekdays = Array.isArray(weekdays) ? weekdays.length > 0 : weekdays != null;
+  const zone = master?.timeZone || null;
+  if (!(rule instanceof RRule) || !namesWeekdays || !zone || !opts.dtstart || !effectiveHasDueTime(master)) {
+    return rule;
+  }
+  let base;
+  try {
+    base = zoneOffsetMinutes(zone, opts.dtstart) * 60000;
+  } catch {
+    return rule;
+  }
+  if (!base) return rule;
+  const local = new RRule({
+    ...opts,
+    dtstart: new Date(opts.dtstart.getTime() + base),
+    until: opts.until ? new Date(opts.until.getTime() + base) : opts.until,
+  });
+  const into = (d) => new Date(d.getTime() + base);
+  const outOf = (d) => (d ? new Date(d.getTime() - base) : d);
+  return {
+    between: (after, before, inc = false) => local.between(into(after), into(before), inc).map(outOf),
+    before: (dt, inc = false) => outOf(local.before(into(dt), inc)),
+    after: (dt, inc = false) => outOf(local.after(into(dt), inc)),
+  };
+}
+
 class TaskService {
   /**
    * How far either side of today the 'all' view expands recurring rules.
@@ -536,6 +593,8 @@ class TaskService {
         const dtstart = rule.options?.dtstart;
         const zone = effectiveHasDueTime(master) ? master.timeZone : null;
         const fix = (raw) => correctForZone(raw, dtstart, zone);
+        // BYDAY on the local calendar for a timed, zoned series (expandableRule).
+        const expand = expandableRule(rule, master);
         const floor = master.skipMissedBefore ? new Date(master.skipMissedBefore).getTime() : null;
         const excluded = (date) => (
           (master.exdates || []).some((ex) => ex.getTime() === date.getTime())
@@ -543,7 +602,7 @@ class TaskService {
         // A raw occurrence near a window edge can move up to an hour either
         // way, so the raw search is widened and the corrected date re-checked.
         const SLACK = 2 * 60 * 60 * 1000;
-        const inWindow = rule
+        const inWindow = expand
           .between(new Date(viewStart.getTime() - SLACK), new Date(viewEnd.getTime() + SLACK), true)
           .map(fix)
           .filter((d) => d >= viewStart && d <= viewEnd);
@@ -553,10 +612,10 @@ class TaskService {
           occurrences.push({ date, carried: false });
         }
         if (carryForward) {
-          const raw = rule.before(new Date(viewStart.getTime() - SLACK), false);
+          const raw = expand.before(new Date(viewStart.getTime() - SLACK), false);
           // The last occurrence before the window, corrected — or the one the
           // slack skipped over, if it corrects to before viewStart.
-          const between = rule
+          const between = expand
             .between(new Date(viewStart.getTime() - SLACK), viewStart, true)
             .map(fix)
             .filter((d) => d < viewStart);
@@ -566,7 +625,7 @@ class TaskService {
         if (viewType === 'all') {
           // One occurrence past the dense window, so a series whose next
           // date is further out is still in Upcoming's "Later" and in Search.
-          const raw = rule.after(new Date(viewEnd.getTime() + SLACK), false);
+          const raw = expand.after(new Date(viewEnd.getTime() + SLACK), false);
           if (raw) {
             const next = fix(raw);
             if (!excluded(next)) occurrences.push({ date: next, carried: false });
@@ -943,7 +1002,7 @@ class TaskService {
     try {
       const rule = rrulestr(master.recurrenceRule);
       const dtstart = rule.options?.dtstart;
-      const raw = rule.after(new Date(dtstart.getTime() - 1000), true);
+      const raw = expandableRule(rule, master).after(new Date(dtstart.getTime() - 1000), true);
       if (!raw) return null;
       const zone = effectiveHasDueTime(master) ? master.timeZone : null;
       return correctForZone(raw, dtstart, zone);
@@ -993,7 +1052,12 @@ class TaskService {
     const to = new Date(updateData.dueDate);
     const from = new Date(fromDate);
     const delta = to.getTime() - from.getTime();
-    if (!delta || Number.isNaN(delta) || !master.recurrenceRule) return null;
+    // "Clear the time for every one" (hasDueTime false) makes the series
+    // date-only. It goes through here even when the occurrence did not move
+    // (a 6 pm Central occurrence IS UTC midnight), because the snap below is
+    // what puts DTSTART and every key on a UTC midnight.
+    const toDateOnly = updateData.hasDueTime === false;
+    if (Number.isNaN(delta) || (!delta && !toDateOnly) || !master.recurrenceRule) return null;
     let rule;
     try {
       rule = rrulestr(master.recurrenceRule);
@@ -1002,21 +1066,37 @@ class TaskService {
     }
     if (!(rule instanceof RRule) || !rule.origOptions?.dtstart) return null;
 
+    // TO DATE-ONLY, EVERY DATE ON A UTC MIDNIGHT (2026-11-29).
+    //
+    // `from` is the occurrence as shown — DST-corrected, so 09:00 CST is
+    // 15:00Z — but a DTSTART written in summer is 14:00Z, and DTSTART + delta
+    // landed at 23:00Z the day BEFORE. A date-only series ignores its zone and
+    // is read by its UTC day, so every occurrence read a day early. Each
+    // shifted instant is therefore rounded to the NEAREST UTC midnight (the
+    // error is the DST hour, never half a day): 23:00Z goes forward, 01:00Z
+    // back. A timed shift is untouched.
+    const DAY = 86400000;
+    const snap = (ms) => (toDateOnly ? Math.round(ms / DAY) * DAY : ms);
+    const move = (d) => new Date(snap(new Date(d).getTime() + delta));
+
     const opts = rule.origOptions;
     const shiftedRule = new RRule({
       ...opts,
-      dtstart: new Date(opts.dtstart.getTime() + delta),
+      dtstart: move(opts.dtstart),
     }).toString();
-    const shiftedDue = master.dueDate ? new Date(new Date(master.dueDate).getTime() + delta) : new Date(opts.dtstart.getTime() + delta);
+    const shiftedDue = move(master.dueDate || opts.dtstart);
     const { dueDate: _occurrenceDue, ...rest } = updateData;
     const updated = await this.taskModel.findOneAndUpdate(
       { _id: master._id, createdBy: userId },
       {
         ...rest,
+        // `rest` carries it (updateTask resolves it), but date-only is the
+        // point of this write, so it is never left to chance.
+        ...(toDateOnly ? { hasDueTime: false, remindedOccurrence: null } : {}),
         recurrenceRule: shiftedRule,
         dueDate: shiftedDue,
-        exdates: (master.exdates || []).map((d) => new Date(new Date(d).getTime() + delta)),
-        skipMissedBefore: master.skipMissedBefore ? new Date(new Date(master.skipMissedBefore).getTime() + delta) : null,
+        exdates: (master.exdates || []).map(move),
+        skipMissedBefore: master.skipMissedBefore ? move(master.skipMissedBefore) : null,
         remindedAt: null,
         updatedAt: new Date(),
       },
@@ -1025,10 +1105,18 @@ class TaskService {
 
     // Re-key the series' overrides. Two passes through a far-off parking
     // range, because (series, originalDueDate) is unique and a one-pass shift
-    // by exactly one interval collides with the next occurrence's row.
+    // by exactly one interval collides with the next occurrence's row. Going
+    // date-only, the parking pass also rounds to the nearest UTC midnight
+    // (x + 12h, less (x + 12h) mod one day), the same as `snap`; two
+    // occurrences of one series never share a day, so the rounded keys stay
+    // distinct.
     const PARK = 1000 * 365 * 86400000;
     const filter = { createdBy: userId, seriesId: String(master._id), originalDueDate: { $type: 'date' } };
-    await this.taskModel.updateMany(filter, [{ $set: { originalDueDate: { $add: ['$originalDueDate', delta + PARK] } } }]);
+    const shiftedKey = { $add: ['$originalDueDate', delta + (toDateOnly ? DAY / 2 : 0)] };
+    const parked = toDateOnly
+      ? { $add: [{ $subtract: [shiftedKey, { $mod: [{ $toLong: shiftedKey }, DAY] }] }, PARK] }
+      : { $add: ['$originalDueDate', delta + PARK] };
+    await this.taskModel.updateMany(filter, [{ $set: { originalDueDate: parked } }]);
     await this.taskModel.updateMany(filter, [{ $set: { originalDueDate: { $subtract: ['$originalDueDate', PARK] } } }]);
     return updated;
   }
@@ -1075,7 +1163,8 @@ class TaskService {
     const zone = effectiveHasDueTime(master) ? master.timeZone : null;
     if (zone) {
       const dtstart = rule.options?.dtstart;
-      const near = rule.between(
+      // Raw occurrences as the expansion makes them (BYDAY on local days).
+      const near = expandableRule(rule, master).between(
         new Date(splitDate.getTime() - 2 * 3600000),
         new Date(splitDate.getTime() + 2 * 3600000),
         true
