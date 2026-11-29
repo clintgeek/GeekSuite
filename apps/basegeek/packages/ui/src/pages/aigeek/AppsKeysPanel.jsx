@@ -12,6 +12,9 @@
  * calls in-process and presents no key, so it renders with an "internal" chip
  * where the others get Mint.
  *
+ * The routing controls sit behind "Change routing" on each card, which shows a
+ * one-line summary when closed (2026-11-29).
+ *
  * Every control on a card writes straight through (`onPatchRouting`). There is
  * no Save button, because a switch that needs one is a chore and this page is
  * meant to have none; the routing *dialog* survives only for the fields a
@@ -49,7 +52,9 @@ import {
   VpnKey as VpnKeyIcon,
   ContentCopy as CopyIcon,
   HelpOutline as HelpOutlineIcon,
+  ExpandMore as ExpandMoreIcon,
 } from '@mui/icons-material';
+import { useState } from 'react';
 import { GeekEmptyState, GeekErrorState } from '@geeksuite/ui';
 import ResponsiveTable from '../../components/primitives/ResponsiveTable';
 import AliveModelPicker from './AliveModelPicker';
@@ -304,9 +309,42 @@ function RoutingControls({ group, saving, picker, onPatch }) {
   );
 }
 
+/** The door's default when an app's `dailyCap` is blank (see the cap helper text). */
+const DEFAULT_DAILY_CAP = 200;
+
+/**
+ * An app's routing in one plain line, for the closed card: what a monthly look
+ * wants to confirm ("still free only? still pinned to that model?") without
+ * opening two switches and their paragraphs.
+ */
+export function routingSummary(config) {
+  if (!config) return 'No routing row yet: calls run on the automatic defaults.';
+  const parts = [];
+  if (routingMode(config.tier) === PINNED) {
+    parts.push(config.model
+      ? `Pinned to ${config.provider ? `${config.provider} · ` : ''}${config.model}`
+      : 'Pinned, no model chosen');
+  } else {
+    parts.push('Automatic');
+    parts.push(config.allowPaid === true ? 'may spend' : 'free only');
+    if (config.sticky === 'per-conversation') parts.push('sticky per conversation');
+  }
+  parts.push(`cap ${config.dailyCap ?? DEFAULT_DAILY_CAP} a day`);
+  return parts.join(' · ');
+}
+
 /** One app: its routing, and every key filed under it. */
 function AppGroupCard({ group, picker, saving, onEditRouting, onDeleteRouting, onPatchRouting, onMintKey, onCopy, onEditKey, onRevokeKey }) {
   const { config, keys, appId, displayName, isInternal, discovered, status } = group;
+  /*
+   * Routing is set once and checked now and then, so a card shows it as one
+   * line and keeps the controls one tap away. On a phone the open controls
+   * (a segmented toggle, two switches with a paragraph each, the cap) were
+   * about a screen per app, ten apps deep, between the usage panel and the
+   * provider keys (2026-11-29).
+   */
+  const [routingOpen, setRoutingOpen] = useState(false);
+  const routingId = `routing-${appId}`;
 
   return (
     <Card variant="outlined">
@@ -347,23 +385,67 @@ function AppGroupCard({ group, picker, saving, onEditRouting, onDeleteRouting, o
           </Typography>
         )}
 
-        <RoutingControls
-          group={group}
-          saving={saving}
-          picker={picker}
-          onPatch={(patch) => onPatchRouting(appId, patch)}
-        />
-
-        <Box sx={{ mt: 1.5, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+        <Box sx={{ mt: 1, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', justifyContent: 'space-between' }}>
+          <Typography variant="body2" data-testid={`routing-summary-${appId}`} sx={{ fontSize: 13, minWidth: 0, flex: '1 1 200px' }}>
+            {routingSummary(config)}
+          </Typography>
           <Button
             size="small"
-            variant="outlined"
-            startIcon={<EditIcon />}
-            onClick={() => onEditRouting(group)}
-            sx={{ minHeight: 44, fontSize: 12 }}
+            onClick={() => setRoutingOpen((open) => !open)}
+            aria-expanded={routingOpen}
+            aria-controls={routingId}
+            endIcon={<ExpandMoreIcon sx={{ transform: routingOpen ? 'rotate(180deg)' : 'none', transition: 'transform 150ms' }} />}
+            sx={{ minHeight: 44, fontSize: 12, flexShrink: 0 }}
           >
-            {config ? 'More routing options' : 'Add routing'}
+            {routingOpen ? 'Hide routing' : 'Change routing'}
           </Button>
+        </Box>
+
+        <Collapse in={routingOpen} unmountOnExit>
+          <Box id={routingId}>
+            <RoutingControls
+              group={group}
+              saving={saving}
+              picker={picker}
+              onPatch={(patch) => onPatchRouting(appId, patch)}
+            />
+            {config && (
+              <Box sx={{ mt: 1.5, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<EditIcon />}
+                  onClick={() => onEditRouting(group)}
+                  sx={{ minHeight: 44, fontSize: 12 }}
+                >
+                  More routing options
+                </Button>
+                <Button
+                  size="small"
+                  color="error"
+                  startIcon={<DeleteIcon />}
+                  onClick={() => onDeleteRouting(config.appName)}
+                  sx={{ minHeight: 44, fontSize: 12 }}
+                >
+                  Remove routing
+                </Button>
+              </Box>
+            )}
+          </Box>
+        </Collapse>
+
+        <Box sx={{ mt: 1.5, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+          {!config && (
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<EditIcon />}
+              onClick={() => onEditRouting(group)}
+              sx={{ minHeight: 44, fontSize: 12 }}
+            >
+              Add routing
+            </Button>
+          )}
           {isInternal ? (
             // Deliberately not a chip: in a row of buttons an outlined pill
             // reads as one more thing to press, and there is nothing to press.
@@ -380,17 +462,6 @@ function AppGroupCard({ group, picker, saving, onEditRouting, onDeleteRouting, o
               sx={{ minHeight: 44, fontSize: 12 }}
             >
               Mint key
-            </Button>
-          )}
-          {config && (
-            <Button
-              size="small"
-              color="error"
-              startIcon={<DeleteIcon />}
-              onClick={() => onDeleteRouting(config.appName)}
-              sx={{ minHeight: 44, fontSize: 12 }}
-            >
-              Remove routing
             </Button>
           )}
         </Box>
@@ -512,11 +583,15 @@ export default function AppsKeysPanel({
           </Button>
         </Box>
 
-        <Alert severity="info" sx={{ mb: 2, fontSize: 12 }}>
-          aiGeek names the caller from the API key&apos;s own <code>appName</code>, lowercased.
-          An <code>appName</code> in the request body is ignored, so routing and cost follow the
-          key rather than whatever the client claimed to be.
-        </Alert>
+        {/*
+          * Was a blue info Alert on every visit, above the first card. It is
+          * a fact about how attribution works, not something to act on, so it
+          * is one muted line now (2026-11-29).
+          */}
+        <Typography variant="body2" color="text.muted" sx={{ fontSize: 12, mb: 2 }}>
+          Each app is named by its API key&apos;s <code>appName</code>, never by what the request
+          claims, so routing and cost follow the key.
+        </Typography>
 
         {error ? (
           <GeekErrorState title="Couldn't load apps and keys" error={error} onRetry={onRefresh} />

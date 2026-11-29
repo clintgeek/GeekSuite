@@ -223,11 +223,51 @@ describe('AppsKeysPanel — apps and their keys', () => {
 });
 
 describe('AppsKeysPanel — the routing controls on the card', () => {
+  /** Render, then open the card's routing (it starts closed, as a summary line). */
+  const renderRouting = (props) => {
+    const result = renderWithProviders(<AppsKeysPanel {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Change routing' }));
+    return result;
+  };
+
   const onlyAuto = (overrides = {}) => baseProps({ appGroups: [AUTO_GROUP], ...overrides });
   const onlyPinned = (overrides = {}) => baseProps({ appGroups: [APP_GROUPS[0]], ...overrides });
 
-  it('offers exactly Automatic and Pinned', () => {
+  it('a card starts with its routing as one line; the controls are one tap away', async () => {
     renderWithProviders(<AppsKeysPanel {...onlyAuto()} />);
+    expect(screen.getByTestId('routing-summary-storygeek'))
+      .toHaveTextContent('Automatic · free only · cap 200 a day');
+    expect(screen.queryByRole('button', { name: 'Automatic' })).toBeNull();
+    expect(screen.queryByLabelText('May spend for storygeek')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove routing' })).toBeNull();
+    const toggle = screen.getByRole('button', { name: 'Change routing' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(screen.getByLabelText('May spend for storygeek')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove routing' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hide routing' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('the summary names a pin, and a spending, sticky, capped automatic row', () => {
+    const spending = {
+      ...AUTO_GROUP,
+      config: { ...AUTO_GROUP.config, allowPaid: true, sticky: 'per-conversation', dailyCap: 40 },
+    };
+    renderWithProviders(<AppsKeysPanel {...baseProps({ appGroups: [APP_GROUPS[0], spending] })} />);
+    expect(screen.getByTestId('routing-summary-fitnessgeek'))
+      .toHaveTextContent('Pinned to groq · llama-3.3-70b · cap 200 a day');
+    expect(screen.getByTestId('routing-summary-storygeek'))
+      .toHaveTextContent('Automatic · may spend · sticky per conversation · cap 40 a day');
+  });
+
+  it('an app with no routing row keeps Add routing on the card', () => {
+    renderWithProviders(<AppsKeysPanel {...baseProps()} />);
+    expect(screen.getByTestId('routing-summary-startgeek')).toHaveTextContent(/No routing row yet/);
+    expect(screen.getByRole('button', { name: 'Add routing' })).toBeInTheDocument();
+  });
+
+  it('offers exactly Automatic and Pinned', () => {
+    renderRouting(onlyAuto());
     expect(screen.getByRole('button', { name: 'Automatic', pressed: true })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Pinned', pressed: false })).toBeInTheDocument();
   });
@@ -237,21 +277,21 @@ describe('AppsKeysPanel — the routing controls on the card', () => {
       // Every row in production is one of these until it is next saved, and
       // `auto` is exactly what `aiRoute.resolveRoute` reads them as.
       const group = { ...AUTO_GROUP, config: { ...AUTO_GROUP.config, tier: legacy } };
-      renderWithProviders(<AppsKeysPanel {...baseProps({ appGroups: [group] })} />);
+      renderRouting(baseProps({ appGroups: [group] }));
       expect(screen.getByRole('button', { name: 'Automatic', pressed: true })).toBeInTheDocument();
     });
   }
 
   it('choosing Pinned writes the tier straight through — no Save button on the card', () => {
     const onPatchRouting = vi.fn();
-    renderWithProviders(<AppsKeysPanel {...onlyAuto({ onPatchRouting })} />);
+    renderRouting(onlyAuto({ onPatchRouting }));
     fireEvent.click(screen.getByRole('button', { name: 'Pinned' }));
     expect(onPatchRouting).toHaveBeenCalledWith('storygeek', { tier: 'specific' });
     expect(screen.queryByRole('button', { name: /^Save$/ })).toBeNull();
   });
 
   it('the Pinned picker never renders a text input for a model id — it is a select of alive rows (D3)', () => {
-    renderWithProviders(<AppsKeysPanel {...onlyPinned()} />);
+    renderRouting(onlyPinned());
     const picker = screen.getByLabelText('Pinned model');
     expect(picker.tagName).toBe('SELECT');
     // The old console had a "Model ID" text field here, typed from another tab.
@@ -271,7 +311,7 @@ describe('AppsKeysPanel — the routing controls on the card', () => {
 
   it('picking a model from the picker patches the tier, provider and model together', () => {
     const onPatchRouting = vi.fn();
-    renderWithProviders(<AppsKeysPanel {...onlyPinned({ onPatchRouting })} />);
+    renderRouting(onlyPinned({ onPatchRouting }));
     fireEvent.change(screen.getByLabelText('Pinned model'), { target: { value: 'cerebras::qwen-3-235b' } });
     expect(onPatchRouting).toHaveBeenCalledWith('fitnessgeek', {
       tier: 'specific', provider: 'cerebras', model: 'qwen-3-235b',
@@ -283,21 +323,21 @@ describe('AppsKeysPanel — the routing controls on the card', () => {
       ...APP_GROUPS[0],
       config: { ...APP_GROUPS[0].config, provider: 'groq', model: 'retired-model' },
     };
-    renderWithProviders(<AppsKeysPanel {...baseProps({ appGroups: [group] })} />);
+    renderRouting(baseProps({ appGroups: [group] }));
     expect(screen.getByLabelText('Pinned model')).toHaveValue('groq::retired-model');
     expect(screen.getByText('not answering')).toBeInTheDocument();
   });
 
   it('the Suggest button toggles the steward for that app', () => {
     const onToggleSuggest = vi.fn();
-    renderWithProviders(<AppsKeysPanel {...onlyPinned({ picker: basePicker({ onToggleSuggest }) })} />);
+    renderRouting(onlyPinned({ picker: basePicker({ onToggleSuggest }) }));
     fireEvent.click(screen.getByRole('button', { name: 'Suggest' }));
     expect(onToggleSuggest).toHaveBeenCalledWith('fitnessgeek');
   });
 
   it('sticky patches the enum value, not a boolean', () => {
     const onPatchRouting = vi.fn();
-    renderWithProviders(<AppsKeysPanel {...onlyAuto({ onPatchRouting })} />);
+    renderRouting(onlyAuto({ onPatchRouting }));
     const sticky = screen.getByLabelText('Sticky per conversation for storygeek');
     expect(sticky).not.toBeChecked();
     fireEvent.click(sticky);
@@ -309,14 +349,14 @@ describe('AppsKeysPanel — the routing controls on the card', () => {
   it('turning sticky off patches null, not false', () => {
     const onPatchRouting = vi.fn();
     const group = { ...AUTO_GROUP, config: { ...AUTO_GROUP.config, sticky: 'per-conversation' } };
-    renderWithProviders(<AppsKeysPanel {...baseProps({ appGroups: [group], onPatchRouting })} />);
+    renderRouting(baseProps({ appGroups: [group], onPatchRouting }));
     fireEvent.click(screen.getByLabelText('Sticky per conversation for storygeek'));
     expect(onPatchRouting).toHaveBeenCalledWith('storygeek', { sticky: null });
   });
 
   it('May spend is off by default — the default that keeps the $10 lasting', () => {
     const onPatchRouting = vi.fn();
-    renderWithProviders(<AppsKeysPanel {...onlyAuto({ onPatchRouting })} />);
+    renderRouting(onlyAuto({ onPatchRouting }));
     const paid = screen.getByLabelText('May spend for storygeek');
     expect(paid).not.toBeChecked();
     fireEvent.click(paid);
@@ -324,14 +364,14 @@ describe('AppsKeysPanel — the routing controls on the card', () => {
   });
 
   it('disables both switches under Pinned rather than hiding them — not applicable, not gone', () => {
-    renderWithProviders(<AppsKeysPanel {...onlyPinned()} />);
+    renderRouting(onlyPinned());
     expect(screen.getByLabelText('Sticky per conversation for fitnessgeek')).toBeDisabled();
     expect(screen.getByLabelText('May spend for fitnessgeek')).toBeDisabled();
   });
 
   it('the daily cap saves on blur, as a number', () => {
     const onPatchRouting = vi.fn();
-    renderWithProviders(<AppsKeysPanel {...onlyAuto({ onPatchRouting })} />);
+    renderRouting(onlyAuto({ onPatchRouting }));
     const cap = screen.getByLabelText('Daily cap for storygeek');
     fireEvent.change(cap, { target: { value: '40' } });
     expect(onPatchRouting).not.toHaveBeenCalled(); // typing is not saving
@@ -342,7 +382,7 @@ describe('AppsKeysPanel — the routing controls on the card', () => {
   it('an emptied daily cap saves null — the door default, not zero', () => {
     const onPatchRouting = vi.fn();
     const group = { ...AUTO_GROUP, config: { ...AUTO_GROUP.config, dailyCap: 40 } };
-    renderWithProviders(<AppsKeysPanel {...baseProps({ appGroups: [group], onPatchRouting })} />);
+    renderRouting(baseProps({ appGroups: [group], onPatchRouting }));
     const cap = screen.getByLabelText('Daily cap for storygeek');
     fireEvent.change(cap, { target: { value: '' } });
     fireEvent.blur(cap);
@@ -351,7 +391,7 @@ describe('AppsKeysPanel — the routing controls on the card', () => {
 
   it('a blur with the cap unchanged writes nothing', () => {
     const onPatchRouting = vi.fn();
-    renderWithProviders(<AppsKeysPanel {...onlyAuto({ onPatchRouting })} />);
+    renderRouting(onlyAuto({ onPatchRouting }));
     fireEvent.blur(screen.getByLabelText('Daily cap for storygeek'));
     expect(onPatchRouting).not.toHaveBeenCalled();
   });

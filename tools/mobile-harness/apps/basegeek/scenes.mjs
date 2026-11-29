@@ -103,7 +103,14 @@ export const scenes = [
     name: '13-aigeek-routing',
     goto: '/aigeek',
     wait: 1800,
+    // Since 2026-11-29 a card shows its routing as one summary line; the
+    // controls open behind "Change routing", so open the first card first.
     async setup(page, h) {
+      const change = page.getByRole('button', { name: 'Change routing' }).first();
+      if (!(await change.count())) return h.log('no "Change routing" toggle') ?? false;
+      await change.scrollIntoViewIfNeeded();
+      await change.click();
+      await h.settle(400);
       const pinned = page.getByRole('button', { name: 'Pinned' }).first();
       if (!(await pinned.count())) return h.log('no Pinned toggle') ?? false;
       await pinned.scrollIntoViewIfNeeded();
