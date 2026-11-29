@@ -8,6 +8,7 @@ import {
 } from '@mui/material';
 import { formatRelativeTime } from '../../utils/dateUtils';
 import { previewText } from '../../utils/previewText';
+import { rowTitle } from '../../utils/noteTitle';
 import { rowTagLabels } from '../../utils/tagPath';
 import { highlightTerms, termRegExp } from '../../utils/highlightTerms';
 import { graphiteTokens } from '../../theme/tokens';
@@ -34,6 +35,14 @@ function getPreview(note, maxLen = 120) {
         return p.length > maxLen ? `${p.slice(0, maxLen - 1).trimEnd()}…` : p;
     }
     return previewText(note.content, type, maxLen, { shape: true });
+}
+
+/** The note's own words, uncut, for naming an untitled row (utils/noteTitle.js). */
+function plainWords(note) {
+    if (typeof note.preview === 'string' && note.preview.trim()) return note.preview;
+    const type = normalizeNoteType(note.type);
+    if (type === 'handwritten' || typeof note.content !== 'string') return '';
+    return previewText(note.content, type, 400, { shape: true });
 }
 
 /** Search hits under a pass of highlighter (`mark`, styled in the theme). */
@@ -149,7 +158,11 @@ function NoteRow({
     // words are, by definition, not what found it.
     const byMeaning = note.matchedBy === 'meaning';
     const why = (byMeaning || prominent) && note.why ? note.why : null;
-    const preview = why || getPreview(note, maxPreview);
+    // No title: the row is named by its first words, and the preview carries
+    // on after them (a search snippet or matched passage stays as it is).
+    const named = rowTitle(note.title, plainWords(note));
+    const ownPreview = named.derived && !note.snippet ? named.rest : getPreview(note, maxPreview);
+    const preview = why || ownPreview;
     const highlight = byMeaning ? null : query;
     const g = graphiteTokens(theme);
 
@@ -254,9 +267,7 @@ function NoteRow({
                         lineHeight: 1.4,
                     }}
                 >
-                    {highlight
-                        ? highlightQuery(note.title || 'Untitled', highlight)
-                        : (note.title || 'Untitled')}
+                    {highlight ? highlightQuery(named.title, highlight) : named.title}
                 </Typography>
 
                 {/* Preview */}

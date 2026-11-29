@@ -38,3 +38,38 @@ describe('NoteRow — pinned indicator', () => {
     expect(screen.queryByRole('img', { name: 'Pinned' })).not.toBeInTheDocument();
   });
 });
+
+// Overnight 2026-11-29: quick captures have no title, and a list of them read
+// "Untitled" down the page. The row is named by its first words instead.
+describe('NoteRow — a note with no title', () => {
+  const untitled = (extra) => note({ title: '', content: undefined, ...extra });
+
+  it('is named by its first words, and the preview does not repeat them', () => {
+    renderWithProviders(<NoteRow note={untitled({ preview: 'call the roofer about the quote' })} />);
+    expect(screen.queryByText('Untitled')).toBeNull();
+    expect(screen.getAllByText('call the roofer about the quote')).toHaveLength(1);
+  });
+
+  it('a long one is cut at a word, and the preview carries on from there', () => {
+    const words = 'Brown the butter first, then chill the dough overnight, and pull them while the centres still look soft';
+    renderWithProviders(<NoteRow note={untitled({ preview: words })} />);
+    expect(screen.getByText('Brown the butter first, then chill the dough overnight, and')).toBeInTheDocument();
+    expect(screen.getByText('pull them while the centres still look soft')).toBeInTheDocument();
+  });
+
+  it('a handwritten one is named by its transcript', () => {
+    renderWithProviders(<NoteRow note={untitled({ type: 'handwritten', preview: 'Milk, eggs, flour' })} />);
+    expect(screen.getByText('Milk, eggs, flour')).toBeInTheDocument();
+  });
+
+  it('says "Untitled" only when there are no words at all', () => {
+    renderWithProviders(<NoteRow note={untitled({ type: 'handwritten', preview: null })} />);
+    expect(screen.getByText('Untitled')).toBeInTheDocument();
+  });
+
+  it('a note with a title keeps it, and its preview', () => {
+    renderWithProviders(<NoteRow note={note({ content: undefined, preview: 'call back tomorrow' })} />);
+    expect(screen.getByText('Roof quote')).toBeInTheDocument();
+    expect(screen.getByText('call back tomorrow')).toBeInTheDocument();
+  });
+});
