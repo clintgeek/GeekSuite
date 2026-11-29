@@ -18,24 +18,19 @@ async function act(page, h, text) {
 export const scenes = [
   { name: '01-list', goto: '/', wait: 1200 },
   {
-    // The FAB is the one create action below `md`.
-    name: '02-new-tale-dialog',
+    // The FAB is the one create action below `md`. Since 2026-11-29 it opens
+    // the Begin a Tale page (the list's New Tale dialog is gone): this scene
+    // proves the FAB lands there.
+    name: '02-new-tale',
     goto: '/',
     wait: 1200,
     viewports: ['phone'],
     async setup(page, h) {
       const fab = page.getByRole('button', { name: /^new tale$/i }).first();
-      if (!(await fab.count())) {
-        h.log('no "New Tale" FAB at', h.viewport, h.scheme);
-        return false;
-      }
+      if (!(await fab.count())) throw new Error('missing: "New Tale" FAB');
       await fab.click();
+      await page.getByRole('heading', { name: 'Set the Scene' }).first().waitFor({ timeout: 5000 });
       await h.settle(700);
-    },
-    // This dialog closes via its own Close button, not Escape.
-    async teardown(page, h) {
-      await page.getByRole('button', { name: /^close$/i }).first().click();
-      await h.settle(500);
     },
   },
   {
@@ -165,6 +160,30 @@ export const scenes = [
       try {
         await act(page, h, '/recall what do we know about Mira');
         await page.getByText('From the Record').first().waitFor({ timeout: 5000 });
+        await h.settle(900);
+      } catch (err) {
+        await page.unroute('**/api/stories/s1/continue');
+        throw err;
+      }
+    },
+    async teardown(page) {
+      await page.unroute('**/api/stories/s1/continue');
+    },
+  },
+  {
+    // The canon scroll with "The record behind this" opened (2026-11-29: the
+    // per-fact seals fold behind that tap when a summary is present).
+    name: '10b-canon-record',
+    goto: '/play/s1',
+    wait: 1400,
+    viewports: ['phone'],
+    async setup(page, h) {
+      await page.route('**/api/stories/s1/continue', (r) => json(r, CANON));
+      try {
+        await act(page, h, '/recall what do we know about Mira');
+        const toggle = page.getByRole('button', { name: /the record behind this/i }).first();
+        await toggle.waitFor({ timeout: 5000 });
+        await toggle.click();
         await h.settle(900);
       } catch (err) {
         await page.unroute('**/api/stories/s1/continue');

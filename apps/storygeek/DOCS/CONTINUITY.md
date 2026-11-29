@@ -105,6 +105,11 @@ actions like "I ask the guard what he knows") — bypass the GM entirely:
   fallback; the UI renders the whole thing as a provenance-badged CANON card
   (YOU / NARRATOR / OPENING · turn) with an explicit "anything not listed
   has not been established" footer.
+  (Presentation, 2026-11-29: when the summary is present it reads first and
+  the per-fact record — seals, who-knows-what, threads, the footer — folds
+  behind one tap, "The record behind this (N)"; with no summary it shows
+  open. Seals read "Narrator · turn 3", and the "Canon" overline is gone.
+  Nothing about the payload changed. See DOCS/OVERNIGHT_2026-11-29.md.)
 
 Anti-laundering on the write side: the extractor distinguishes durable facts
 from vivid embellishment (sensory color is prose, not canon, unless the

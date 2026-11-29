@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, within, fireEvent, act } from '@testing-library/react';
+import { render, screen, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from '@mui/material/styles';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { lightTheme } from '../testUtils';
 import api from '../../api';
-import StoryList from '../../pages/StoryList';
+import StoryList, { lastPlayedLabel } from '../../pages/StoryList';
 
 vi.mock('../../api', () => ({
   default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
@@ -53,13 +53,16 @@ const storyFixtures = [
 function renderStoryList() {
   return render(
     <ThemeProvider theme={lightTheme}>
-      <MemoryRouter>
-        {/* The real provider, not the no-op fallback: `handleStartStory` and
-            `handleDeleteStory` report failures through `useToast()`, so
+      <MemoryRouter initialEntries={['/']}>
+        {/* The real provider, not the no-op fallback: `handleDeleteStory` and
+            the undo report failures through `useToast()`, so
             without it a test cannot tell a surfaced error from a swallowed
             one. Layout.jsx wraps the page the same way in the real app. */}
         <GeekToastProvider>
-          <StoryList />
+          <Routes>
+            <Route path="/" element={<StoryList />} />
+            <Route path="/create" element={<p>create page</p>} />
+          </Routes>
         </GeekToastProvider>
       </MemoryRouter>
     </ThemeProvider>
@@ -88,73 +91,52 @@ describe('StoryList', () => {
     expect(api.get).toHaveBeenCalledWith('/stories/user/user-1');
   });
 
-  it('opens the New Tale dialog and submits it', async () => {
+  // Overnight 2026-11-29: one way to begin a tale. The New Tale dialog that
+  // used to open here is gone; its guarantees (exact start body, blank title,
+  // server message) moved to StoryCreation.test.jsx with the form itself.
+  it('New Tale goes to the Set the Scene page instead of opening a dialog', async () => {
     const user = userEvent.setup();
-    api.post.mockResolvedValue({ data: { storyId: 'story-3' } });
     renderStoryList();
     await screen.findByText('The Fog-Bound Crossroads');
 
     await user.click(screen.getByRole('button', { name: /new tale/i }));
-
-    const dialog = await screen.findByRole('dialog');
-    const promptField = within(dialog).getByLabelText(/story prompt/i);
-    // fireEvent.change, not user.type: MUI's autosizing multiline TextField
-    // recomputes its row height on every keystroke, which makes a
-    // character-by-character type() of a full sentence unnecessarily slow
-    // under jsdom. A single change event exercises the same onChange path.
-    fireEvent.change(promptField, { target: { value: 'A wanderer arrives at a crossroads.' } });
-
-    const beginButton = within(dialog).getByRole('button', { name: /begin/i });
-    expect(beginButton).toBeEnabled();
-    await user.click(beginButton);
-
-    // Going-over 2026-09-05: this used to assert `userId: 'user-1'` was in the
-    // body — which is exactly what broke story creation. `startStorySchema` is
-    // `.strict()` and has no `userId`, so every submit 400'd with
-    // "Unrecognized key(s) in object: 'userId'" and the user saw only
-    // "Failed to start story". The owner comes from the session
-    // (`requireAuth` in storyController), never from the body. An
-    // `objectContaining` assertion could not see the extra key, so the shape
-    // is pinned exactly here.
-    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
-    const [path, body] = api.post.mock.calls[0];
-    expect(path).toBe('/stories/start');
-    expect(body).toEqual({
-      prompt: 'A wanderer arrives at a crossroads.',
-      title: 'Untitled Story',
-      genre: 'Fantasy',
-    });
-    expect(Object.keys(body)).not.toContain('userId');
+    expect(await screen.findByText('create page')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('surfaces the server message rather than a generic failure', async () => {
-    const user = userEvent.setup();
-    const err = new Error("Validation failed — (root): Unrecognized key(s) in object: 'userId'");
-    api.post.mockRejectedValue(err);
+  it('the FAB goes to the Set the Scene page too', async () => {
     renderStoryList();
     await screen.findByText('The Fog-Bound Crossroads');
-
-    await user.click(screen.getByRole('button', { name: /new tale/i }));
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText(/story prompt/i), {
-      target: { value: 'A wanderer arrives at a crossroads.' },
-    });
-    await user.click(within(dialog).getByRole('button', { name: /begin/i }));
-
-    // api.js's response interceptor lifts the backend's envelope onto
-    // `err.message`; the page must show it instead of swallowing it, or a
-    // rejected create is a mystery to whoever hits it.
-    expect(await screen.findByText(/Unrecognized key/)).toBeInTheDocument();
+    const fab = registerPrimaryAction.mock.calls.at(-1)?.[0];
+    act(() => fab.onClick());
+    expect(await screen.findByText('create page')).toBeInTheDocument();
   });
 
-  it('keeps Begin disabled until a prompt is entered', async () => {
-    const user = userEvent.setup();
+  it('leads with the most recently played unfinished tale, with a filled Continue', async () => {
+    const finishedNewest = {
+      _id: 'story-0', title: 'Already Told', genre: 'Horror', status: 'completed',
+      stats: { totalInteractions: 9 }, worldState: {}, updatedAt: '2026-08-05T00:00:00.000Z',
+    };
+    api.get.mockResolvedValue({ data: [finishedNewest, ...storyFixtures] });
     renderStoryList();
-    await screen.findByText('The Fog-Bound Crossroads');
-    await user.click(screen.getByRole('button', { name: /new tale/i }));
+    const lead = await screen.findByRole('region', { name: /pick up where you left off/i });
+    // A finished tale is never the one to carry on, even when it is newest.
+    expect(within(lead).getByText('The Fog-Bound Crossroads')).toBeInTheDocument();
+    expect(within(lead).queryByText('Already Told')).not.toBeInTheDocument();
+    const cont = within(lead).getByRole('button', { name: 'Continue' });
+    expect(cont.className).toMatch(/MuiButton-contained/);
+    // The rest sit under "Other tales".
+    const rest = screen.getByRole('region', { name: /other tales/i });
+    expect(within(rest).getByText('Already Told')).toBeInTheDocument();
+    expect(within(rest).getByText('Neon Dead Drop')).toBeInTheDocument();
+  });
 
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('button', { name: /begin/i })).toBeDisabled();
+  it('tags only the tales that are not simply under way', async () => {
+    renderStoryList();
+    const active = (await screen.findByText('The Fog-Bound Crossroads')).closest('article');
+    expect(within(active).queryByText(/^active$/i)).not.toBeInTheDocument();
+    const paused = screen.getByText('Neon Dead Drop').closest('article');
+    expect(within(paused).getByText('Paused')).toBeInTheDocument();
   });
 
   it('deletes a story through the delete confirm dialog', async () => {
@@ -293,16 +275,16 @@ describe('StoryList — finished and under-way tales', () => {
   });
 });
 
-// UX review 2026-11-18, StoryGeek bug: the hint promised an AI title, but a
-// blank title is saved as "Untitled Story".
-describe('StoryList — the New Tale title hint', () => {
-  it('says what a blank title becomes and promises no AI title', async () => {
-    renderStoryList();
-    await screen.findByText('The Fog-Bound Crossroads');
-    fireEvent.click(screen.getByRole('button', { name: /new tale/i }));
-    const dialog = await screen.findByRole('dialog');
-    const title = within(dialog).getByLabelText(/title/i);
-    expect(title).toHaveAttribute('placeholder', 'Left blank, it is “Untitled Story”');
-    expect(within(dialog).queryByPlaceholderText(/AI will suggest/i)).not.toBeInTheDocument();
+// Local calendar days, not 24-hour blocks (the brief's "dates are local days").
+describe('lastPlayedLabel', () => {
+  const now = new Date(2026, 10, 29, 8, 0); // 29 Nov 2026, 08:00 local
+  it('counts calendar days', () => {
+    expect(lastPlayedLabel(new Date(2026, 10, 29, 0, 5), now)).toBe('today');
+    expect(lastPlayedLabel(new Date(2026, 10, 28, 23, 30), now)).toBe('yesterday');
+    expect(lastPlayedLabel(new Date(2026, 10, 25, 12, 0), now)).toBe('4 days ago');
+  });
+  it('falls back to a date after a week, with the year only when it differs', () => {
+    expect(lastPlayedLabel(new Date(2026, 10, 2, 12, 0), now)).toBe('Nov 2');
+    expect(lastPlayedLabel(new Date(2025, 10, 2, 12, 0), now)).toBe('Nov 2, 2025');
   });
 });

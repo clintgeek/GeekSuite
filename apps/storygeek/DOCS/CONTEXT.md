@@ -167,6 +167,27 @@ under `prefers-reduced-motion: reduce` (`index.css`, and `scrollIntoView` uses
 
 ---
 
+## Overnight UI pass — 2026-11-29 (supersedes some lines above)
+
+Full write-up: `DOCS/OVERNIGHT_2026-11-29.md`. What it changes in this file:
+- **One way to begin a tale.** The list's New Tale dialog is gone; the FAB,
+  the desktop "New Tale" button, the empty state and the sidebar all open
+  `/create` ("Begin a Tale"). The exact-body / no-`userId` / blank-title-is-
+  "Untitled Story" guarantees that `StoryList.test.jsx` pinned now live in
+  `StoryCreation.test.jsx`. `/create` now honours the Settings pin for every
+  new tale (the dialog never sent it) and never navigates to `/play/undefined`
+  when the narrator declines.
+- **The list leads with "Pick up where you left off"**: the newest tale that is
+  not finished, with a filled Continue. Status tags show only when a tale is
+  not simply under way ("Active" is no longer printed).
+- **Phone play header is one row** (back, scene strip, tools). The tale's name
+  moves into the top bar via `store/playTitleStore.js` (phone only; desktop
+  unchanged). The sidebar's "This Tale › At the Table" row is gone.
+- **Canon scroll**: the record folds behind "The record behind this" when a
+  summary is present; seals read "turn 7" (was "T7"). Presentation only.
+
+---
+
 ## Known quirk — the StoryPlay test stall (root-caused 2026-09-05)
 
 `StoryPlay.test.jsx` was `describe.skip`ped for a day because every interaction test pinned

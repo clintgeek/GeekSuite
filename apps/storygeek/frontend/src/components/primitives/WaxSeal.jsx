@@ -34,7 +34,10 @@ export function Seal({ source, size = 22 }) {
   );
 }
 
-/** Seal + "You · T7" label. `turn` may be null. */
+/**
+ * Seal + "You · turn 7" label. `turn` may be null (or "?", unknown: no turn
+ * is shown). "turn 7", not "T7" (overnight 2026-11-29): words, not a code.
+ */
 export default function WaxSeal({ source, turn, size = 22, sx }) {
   const theme = useTheme();
   const meta = provenanceOf(source);
@@ -46,7 +49,7 @@ export default function WaxSeal({ source, turn, size = 22, sx }) {
         textTransform: 'uppercase', color: theme.palette.candle.inkSoft, whiteSpace: 'nowrap',
         fontVariantNumeric: 'lining-nums tabular-nums',
       }}>
-        {meta.label}{turn != null ? ` · T${turn}` : ''}
+        {meta.label}{turn != null && turn !== '?' ? ` · turn ${turn}` : ''}
       </Typography>
     </Box>
   );
