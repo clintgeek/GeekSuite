@@ -86,6 +86,16 @@ export function WhereList({ value, onPick, exclude, mode = 'where', allowNone = 
     return flat.filter((r) => nodeLabel(r.node, nodesById).toLowerCase().includes(q)).map((r) => ({ ...r, depth: 0, match: true }));
   }, [nodes, nodesById, exclude, mode, filterText]);
 
+  // A listbox may hold only options, and must hold at least one: when the
+  // filter matches nothing, the message stands in for the list.
+  if (!rows.length && filterText.trim()) {
+    return (
+      <Typography role="status" sx={{ px: 1.5, py: 1.5, fontSize: '0.875rem', color: 'text.secondary' }}>
+        Nothing called “{filterText.trim()}” yet.
+      </Typography>
+    );
+  }
+
   return (
     <Box component="ul" role="listbox" aria-label={mode === 'move' ? 'Move inside' : 'Where it is'} sx={{ m: 0, p: 0 }}>
       {allowNone && !filterText.trim() ? <Row label={noneLabel} selected={!value} onClick={() => onPick(null)} testId="where-none" /> : null}
@@ -102,11 +112,6 @@ export function WhereList({ value, onPick, exclude, mode = 'where', allowNone = 
           testId="where-option"
         />
       ))}
-      {!rows.length && filterText.trim() ? (
-        <Typography component="li" role="none" sx={{ listStyle: 'none', px: 1.5, py: 1.5, fontSize: '0.875rem', color: 'text.secondary' }}>
-          Nothing called “{filterText.trim()}” yet.
-        </Typography>
-      ) : null}
     </Box>
   );
 }

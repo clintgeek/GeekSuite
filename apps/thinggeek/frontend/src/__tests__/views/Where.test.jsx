@@ -103,6 +103,17 @@ describe('the "where is it?" picker', () => {
     expect(screen.getByRole('textbox', { name: 'New location' })).toHaveValue('Attic');
     expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled();
   });
+
+  // The harness (axe aria-required-children) failed this on 2026-11-29: the
+  // "nothing found" line sat inside the listbox, which may hold only options.
+  it('a filter that matches nothing shows a message, not a listbox with no options', async () => {
+    renderWithProviders(<WherePicker value={null} onChange={() => {}} />, { mocks: [treeMock(), typesMock] });
+    fireEvent.click(await screen.findByRole('button', { name: /^Where it is: / }));
+    await screen.findByRole('listbox', { name: 'Where it is' });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Find a place' }), { target: { value: 'Attic' } });
+    expect(await screen.findByRole('status')).toHaveTextContent('Nothing called “Attic” yet.');
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
 });
 
 describe('the Where page on a phone: a drill-down, not a tree', () => {
