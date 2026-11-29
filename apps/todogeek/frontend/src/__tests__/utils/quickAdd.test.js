@@ -72,7 +72,7 @@ describe('describeParse — what a screen reader hears', () => {
   });
   it('says "due today" for a note or a repeat typed without a date', () => {
     expect(describeParse(parse('- the plumber was here'), now)).toBe('Task: the plumber was here. Marked as a note. Due today.');
-    expect(describeParse(parse('(daily) take vitamins'), now)).toBe('Task: take vitamins. Due today. Repeats.');
+    expect(describeParse(parse('(daily) take vitamins'), now)).toBe('Task: take vitamins. Due today. Repeats every day.');
   });
   it('a leading ! is the Important flag, not a kind; !medium and !low say nothing', () => {
     expect(describeParse(parse('!call the bank'), now)).toBe('Task: call the bank. No date. Important.');

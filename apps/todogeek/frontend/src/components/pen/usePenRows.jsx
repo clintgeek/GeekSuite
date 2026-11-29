@@ -26,7 +26,7 @@
  * sheet SAVES what changed (InlineEditor.requestSave). Escape and Cancel
  * inside the editor are the explicit discard.
  */
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Box, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { GeekSheet } from '@geeksuite/ui';
@@ -38,7 +38,9 @@ import useKeyboardInset from '../../hooks/useKeyboardInset';
 import useTodoLayout from '../../hooks/useTodoLayout';
 import { usePen } from '../../context/PenContext';
 import { usePrivacy } from '../../context/PrivacyContext';
-import { isDone, taskId } from '../../utils/penViews';
+import { useReminderStatus } from '../../hooks/reminderStatus';
+import { isDone, tagSuggestions, taskId } from '../../utils/penViews';
+import usePinnedTags from '../../hooks/usePinnedTags';
 import { isCheckable } from './penKinds';
 
 export default function usePenRows(order, { onMove, onDragEnd, pane = false } = {}) {
@@ -51,6 +53,13 @@ export default function usePenRows(order, { onMove, onDragEnd, pane = false } = 
   const narrow = useMediaQuery(theme.breakpoints.down('md'));
   const asSheet = narrow && !pane;
   const keyboard = useKeyboardInset();
+  // This device's reminders: a timed row draws a bell when they are on.
+  const remindOn = useReminderStatus().status === 'on';
+  // The editor's Tags field offers these to tap: pinned, then most used.
+  const { pinned } = usePinnedTags();
+  const suggestions = useMemo(() => tagSuggestions(pinned, pen.corpus), [pinned, pen.corpus]);
+  const suggestionsRef = useRef(suggestions);
+  suggestionsRef.current = suggestions;
 
   const penRef = useRef(pen);
   penRef.current = pen;
@@ -99,6 +108,13 @@ export default function usePenRows(order, { onMove, onDragEnd, pane = false } = 
     if (expandedRef.current !== null && !collapse()) return;
     setExpandedId(id);
   }, [collapse, setExpandedId]);
+  /** Open a task's editor from outside the list (a tapped reminder). */
+  const openTask = useCallback((task) => {
+    const id = taskId(task);
+    if (expandedRef.current === id) return;
+    if (expandedRef.current !== null && !collapse()) return;
+    setExpandedId(id);
+  }, [collapse, setExpandedId]);
   const onRowMove = useCallback((task, delta) => sortingRef.current.onMove?.(task, delta), []);
   const onRowDragEnd = useCallback((task) => sortingRef.current.onDragEnd?.(task), []);
 
@@ -117,6 +133,7 @@ export default function usePenRows(order, { onMove, onDragEnd, pane = false } = 
       task={task}
       layout={layout}
       apiRef={editorApi}
+      tagSuggestions={suggestionsRef.current}
       onCancel={() => setExpandedId(expandedRef.current === taskId(task) ? null : expandedRef.current)}
       onSave={async (fields, scope) => Boolean(await penRef.current.save(task, fields, scope))}
       onDelete={(t) => { setExpandedId(null); penRef.current.remove(t); }}
@@ -144,6 +161,7 @@ export default function usePenRows(order, { onMove, onDragEnd, pane = false } = 
         onMove={sortable ? onRowMove : undefined}
         onDragEnd={sortable ? onRowDragEnd : undefined}
         inlineWhen={inlineWhen}
+        remindOn={remindOn}
         controlsId={pane && expanded ? paneId : undefined}
         editor={expanded && !asSheet && !pane ? openEditor(task, 'inline') : null}
       />
@@ -198,5 +216,5 @@ export default function usePenRows(order, { onMove, onDragEnd, pane = false } = 
     </Box>
   ) : null;
 
-  return { renderRow, sheet, detail, focusedTaskId: keys.focusedTaskId, expandedId, collapse };
+  return { renderRow, sheet, detail, focusedTaskId: keys.focusedTaskId, expandedId, collapse, openTask };
 }

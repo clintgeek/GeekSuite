@@ -9,9 +9,17 @@
  * date-only (UTC midnight), a date with a time is an instant — the same rule
  * the gateway and reminders use (utils/dueDate.js).
  *
- * A task that already REPEATS keeps its Repeats select exactly as the old
- * editor had it (None / Daily / Weekly / Monthly → RRULE). Repeats are not
- * offered on a task that does not have them: that is Phase 2's redesign.
+ * ## Repeats, on every task (2026-11-29, UX review §3)
+ * One "Repeats" menu under the date: Never · Every day · Weekdays · Every
+ * week on <the task's weekday> · Every month on the <task's date> · Every few
+ * days… / weeks… (which shows "every [N] days"). No RRULE text anywhere
+ * (utils/repeats.js). A task with no date that is given a repeat starts
+ * today: the Date field fills in. "Weekdays" on a Saturday or Sunday task
+ * moves it to Monday, where the series starts. On a task that already
+ * repeats, a change to the repeat is a change to the series: it saves for
+ * every one, with no "this one or every one?" (one Save, and a line that
+ * says so). An occurrence that has its own row (moved or edited alone)
+ * shows no Repeats menu: its series is changed from another occurrence.
  *
  * ## Ruled paper (UX review 2026-11-18 #3)
  * The editor was the one stock-Material screen: outlined boxes with floating
@@ -45,14 +53,18 @@
  */
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  Box, Button, Checkbox, FormControlLabel, InputBase, MenuItem, Select,
+  Box, Button, ButtonBase, Checkbox, FormControlLabel, InputBase, MenuItem, Select,
   useMediaQuery,
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { EyeOff } from 'lucide-react';
 import { useGeekToastClearance } from '@geeksuite/ui';
 import { penOf } from '../../theme/pen';
-import { changedFields, initialForm, isRepeating } from './editorForm';
+import { addDays } from 'date-fns';
+import { localDateString } from '@geeksuite/utils';
+import { canChooseRepeat, changedFields, initialForm, isRepeating, parseTagText } from './editorForm';
+import { repeatOptions } from '../../utils/repeats';
+import ReminderOffer, { useReminderOffer } from './ReminderOffer';
 
 /** The hairline under every field; 2px of ink while it has focus. */
 const lineSx = (p) => ({
@@ -104,10 +116,38 @@ function MarginMark({ p }) {
   );
 }
 
-export default function InlineEditor({ task, onSave, onCancel, onDelete, apiRef, layout = 'inline' }) {
+/**
+ * Your tags, to tap instead of typing from memory (2026-11-29, UX review
+ * §12): the pinned ones, then the most used, minus those already on the task.
+ * A tap adds `#tag` to the field. 44px tall targets, slim grey pills.
+ */
+function TagPicks({ tags, current, onPick, p }) {
+  const have = new Set(parseTagText(current));
+  const left = (tags || []).filter((t) => !have.has(t));
+  if (!left.length) return null;
+  return (
+    <Box data-tag-picks role="group" aria-label="Your tags" sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 1, mt: 1 }}>
+      {left.map((tag) => (
+        <ButtonBase
+          key={tag}
+          onClick={() => onPick(tag)}
+          aria-label={`Add #${tag}`}
+          sx={{ minHeight: 44, px: 0.5, borderRadius: '4px', '&.Mui-focusVisible': { outline: `2px solid ${p.ink}`, outlineOffset: -2 } }}
+        >
+          <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', height: 28, px: 2.5, borderRadius: '14px', border: `1px solid ${p.rule}`, color: p.grey, fontSize: '0.875rem', fontWeight: 500 }}>
+            #{tag}
+          </Box>
+        </ButtonBase>
+      ))}
+    </Box>
+  );
+}
+
+export default function InlineEditor({ task, onSave, onCancel, onDelete, apiRef, layout = 'inline', tagSuggestions = [] }) {
   const theme = useTheme();
   const p = penOf(theme);
   const [form, setForm] = useState(() => initialForm(task));
+  const [initialTime] = useState(() => initialForm(task).time);
   const [saving, setSaving] = useState(false);
   const [askScope, setAskScope] = useState(false);
   const repeating = isRepeating(task);
@@ -122,8 +162,31 @@ export default function InlineEditor({ task, onSave, onCancel, onDelete, apiRef,
   const uid = useId();
   // Toasts rise above the sheet's Save footer instead of covering it.
   useGeekToastClearance(footerRef, sheet);
-  // A repeating task with changes: which ones to save is the Save button.
-  const choosing = repeating && changed;
+  // A change to the repeat itself is a change to the series: it saves for
+  // every one, without asking.
+  const seriesEdit = repeating && 'recurrenceRule' in changes;
+  // A repeating task with other changes: which ones to save is the Save button.
+  const choosing = repeating && changed && !seriesEdit;
+  const offerRepeat = canChooseRepeat(task);
+  // A time given here, with reminders off on this device: offer them, once.
+  const reminderOffer = useReminderOffer();
+  const timeGiven = Boolean(form.time) && !initialTime;
+  const repeatDay = form.date ? new Date(`${form.date}T12:00:00`) : new Date();
+
+  /** The Repeats menu: a repeat needs a day to start on, and "weekdays" a weekday. */
+  const chooseRepeat = (e) => {
+    const repeat = e.target.value;
+    setForm((f) => {
+      let date = f.date;
+      if (repeat !== 'none' && !date) date = localDateString(new Date());
+      if (repeat === 'weekdays' && date) {
+        const d = new Date(`${date}T12:00:00`);
+        const skip = d.getDay() === 6 ? 2 : d.getDay() === 0 ? 1 : 0;
+        if (skip) date = localDateString(addDays(d, skip));
+      }
+      return { ...f, repeat, date };
+    });
+  };
   // Fields back to what is saved: nothing is being asked any more, so a
   // later change does not find the question already standing.
   useEffect(() => { if (!changed) setAskScope(false); }, [changed]);
@@ -145,6 +208,7 @@ export default function InlineEditor({ task, onSave, onCancel, onDelete, apiRef,
     e?.preventDefault();
     if (empty) return;
     if (!changed) { onCancel?.(); return; }
+    if (seriesEdit) { commit('ALL_INSTANCES'); return; }
     if (repeating) { ask(); return; }
     commit();
   };
@@ -157,6 +221,7 @@ export default function InlineEditor({ task, onSave, onCancel, onDelete, apiRef,
       requestSave: () => {
         if (!Object.keys(changes).length) return 'clean';
         if (empty) return 'blocked';
+        if (seriesEdit) { commit('ALL_INSTANCES'); return 'saved'; }
         if (repeating) { ask(); return 'asked'; }
         commit();
         return 'saved';
@@ -176,7 +241,7 @@ export default function InlineEditor({ task, onSave, onCancel, onDelete, apiRef,
   const idBase = `edit-${String(task.id ?? task._id)}-${uid.replace(/:/g, '')}`;
   const ids = {
     task: `${idBase}-task`, date: `${idBase}-date`, time: `${idBase}-time`, tags: `${idBase}-tags`,
-    note: `${idBase}-note`, repeat: `${idBase}-repeat`,
+    note: `${idBase}-note`, repeat: `${idBase}-repeat`, every: `${idBase}-every`,
   };
 
   return (
@@ -218,8 +283,47 @@ export default function InlineEditor({ task, onSave, onCancel, onDelete, apiRef,
         <PenField id={ids.time} label="Time">
           <InputBase id={ids.time} type="time" value={form.time} onChange={set('time')} disabled={!form.date} sx={lineSx(p)} />
         </PenField>
+        {timeGiven && reminderOffer.open && (
+          <ReminderOffer offer={reminderOffer} sx={{ gridColumn: '1 / -1', mt: -3 }} />
+        )}
+        {offerRepeat && (
+          <Box sx={{ gridColumn: '1 / -1', display: 'flex', columnGap: 4, alignItems: 'flex-end' }}>
+            <PenField id={ids.repeat} label="Repeats" sx={{ flex: 1 }}>
+              <Select
+                labelId={`${ids.repeat}-label`}
+                id={ids.repeat}
+                value={form.repeat}
+                onChange={chooseRepeat}
+                input={<InputBase sx={lineSx(p)} />}
+                // "custom": a rule written elsewhere, shown in words and kept unless changed.
+                renderValue={(v) => (v === 'custom' ? 'Its own pattern (kept)' : repeatOptions(repeatDay).find((o) => o.value === v)?.label)}
+              >
+                {repeatOptions(repeatDay).map((o) => <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>)}
+                {form.repeat === 'custom' && <MenuItem value="custom">Its own pattern (kept)</MenuItem>}
+              </Select>
+            </PenField>
+            {(form.repeat === 'days' || form.repeat === 'weeks') && (
+              <PenField id={ids.every} label={form.repeat === 'days' ? 'Days apart' : 'Weeks apart'} sx={{ width: 120, flexShrink: 0 }}>
+                <InputBase
+                  id={ids.every}
+                  type="number"
+                  value={form.every}
+                  onChange={set('every')}
+                  inputProps={{ min: 2, max: 99, inputMode: 'numeric' }}
+                  sx={lineSx(p)}
+                />
+              </PenField>
+            )}
+          </Box>
+        )}
         <PenField id={ids.tags} label="Tags" sx={{ gridColumn: '1 / -1' }}>
           <InputBase id={ids.tags} value={form.tags} onChange={set('tags')} placeholder="#work #fd" sx={lineSx(p)} />
+          <TagPicks
+            tags={tagSuggestions}
+            current={form.tags}
+            p={p}
+            onPick={(tag) => setForm((f) => ({ ...f, tags: `${f.tags.trim()}${f.tags.trim() ? ' ' : ''}#${tag}` }))}
+          />
         </PenField>
       </Box>
 
@@ -248,6 +352,17 @@ export default function InlineEditor({ task, onSave, onCancel, onDelete, apiRef,
           label={<><EyeOff size={16} strokeWidth={1.75} aria-hidden />Private</>}
         />
         <Box id={`${idBase}-private-hint`} sx={{ display: 'none' }}>Hidden until you tap or click it.</Box>
+        {/* A time can be taken off without fighting the phone's clock picker;
+            on an old "9am" repeat, with "Save every one", it makes the series
+            date-only (REMINDERS.md). */}
+        {form.time && (
+          <Button
+            onClick={() => setForm((f) => ({ ...f, time: '' }))}
+            sx={{ minHeight: 44, px: 2, color: p.grey, fontWeight: 600, textDecoration: 'underline', textUnderlineOffset: '3px' }}
+          >
+            Remove time
+          </Button>
+        )}
         {form.date && (
           <Button
             onClick={() => setForm((f) => ({ ...f, date: '', time: '' }))}
@@ -258,22 +373,6 @@ export default function InlineEditor({ task, onSave, onCancel, onDelete, apiRef,
         )}
       </Box>
 
-      {repeating && (
-        <PenField id={ids.repeat} label="Repeats" sx={{ maxWidth: 240 }}>
-          <Select
-            labelId={`${ids.repeat}-label`}
-            id={ids.repeat}
-            value={form.repeat}
-            onChange={set('repeat')}
-            input={<InputBase sx={lineSx(p)} />}
-          >
-            <MenuItem value="none">Never</MenuItem>
-            <MenuItem value="daily">Daily</MenuItem>
-            <MenuItem value="weekly">Weekly</MenuItem>
-            <MenuItem value="monthly">Monthly</MenuItem>
-          </Select>
-        </PenField>
-      )}
 
       <PenField id={ids.note} label="Note">
         <InputBase id={ids.note} value={form.note} onChange={set('note')} multiline minRows={2} maxRows={8} fullWidth sx={lineSx(p)} />
@@ -292,6 +391,11 @@ export default function InlineEditor({ task, onSave, onCancel, onDelete, apiRef,
           } : null),
         }}
       >
+        {seriesEdit && (
+          <Box data-editor-series-note sx={{ flexBasis: '100%', fontSize: '0.875rem', color: p.grey, pb: 1 }}>
+            A change to the repeat changes every one.
+          </Box>
+        )}
         {choosing && askScope && (
           <Box role="alert" data-editor-scope-question sx={{ flexBasis: '100%', fontSize: '0.9375rem', color: p.ink, pb: 1 }}>
             This task repeats. Save the change to this one, or to every one?

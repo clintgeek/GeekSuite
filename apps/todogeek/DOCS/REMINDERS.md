@@ -32,9 +32,13 @@ Existing repeats are not migrated. A series typed without a time before
 2026-11-28 is stored at 09:00 with `hasDueTime: true` (or no flag, which the
 legacy rule reads as timed), indistinguishable from one typed "9am". Those
 keep showing 9am and, with per-occurrence reminders below, push at 9am on
-every occurrence on a subscribed device. Clearing the time in the editor for
-the whole series should make one date-only (`shiftSeries` moves DTSTART to
-the day's UTC midnight); that path was not checked end to end on 2026-11-28.
+every occurrence on a subscribed device. The fix a person can apply: open the
+task, tap **Remove time** (or clear the Time field), **Save every one**. Checked
+end to end on 2026-11-29: `shiftSeries` rounds DTSTART, the master's date, the
+exdates, the late floor and the override keys to the day's UTC midnight when
+the update says `hasDueTime: false` (a summer-written 09:00 series used to land
+a day early), and the series stops pushing
+(`__tests__/todogeekRepeatRules.test.js`; UI half in `pen/inlineEditor.test.jsx`).
 
 ## Private tasks: no words in the push (2026-10-01)
 
@@ -160,8 +164,21 @@ re-subscribe. Treat the pair as permanent unless it leaks.
   `pushManager`, and saves the subscription via GraphQL. Its `status` is one of
   `loading` / `unsupported` / `denied` / `off` / `on`, read from the live browser
   subscription rather than from anything we store.
-- The toggle is the bell row in the sidebar footer, above **Sign out**. It hides
-  itself entirely when the browser has no Push API or the server has no key.
+- The toggle is the bell row in the sidebar footer, above **Sign out** (and in
+  the account menu). It hides itself entirely when the browser has no Push API
+  or the server has no key.
+- **Seen on the rows (2026-11-29).** The hook publishes this device's status to
+  `hooks/reminderStatus.js`; a timed, open, not-late row draws a small bell when
+  it is `on`. The first time a task gets a time while it is `off`, one line
+  offers "Turn on reminders for this phone" (add box or editor), once per
+  device (localStorage `todogeek:reminder-offer-done`).
+- **Done / Tomorrow buttons (2026-11-29).** The notification carries both (and
+  the task id). The worker does not call the gateway: writes need the CSRF
+  double-submit header from `document.cookie` and possibly the bearer token in
+  localStorage, which a worker cannot read, and it cannot refresh a session. A
+  button opens `/today?task=<id>&act=done|tomorrow`; the app does it with Undo
+  (`hooks/useNotificationAction.js`). A tap opens `/today?task=<id>` (the task's
+  editor). Repeats push their occurrence's virtual id, which is the row's id.
 
 The server cannot know the viewer's timezone, so the notification body it sends
 renders the due time in UTC as a fallback; the service worker re-renders it in

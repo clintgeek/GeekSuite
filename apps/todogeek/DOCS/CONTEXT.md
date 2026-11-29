@@ -52,6 +52,21 @@ tasks in `tasks.due` (`graphql/glance/resolvers.js`). (5) Phone: a one-line date
 search box (Search covers it). Where an older section below says Anytime, "carried over", "Move all to
 today" or three priorities, read this paragraph.
 
+Amended 2026-11-29 (overnight, `DOCS/OVERNIGHT_2026-11-29.md`): **Repeats and reminders made obvious.**
+Repeats: plain words in the shared grammar (`every day|weekday|monday|2 weeks|month …`, first or last words
+only); a Repeats menu in every task's editor (`utils/repeats.js`, `editorForm.repeatChoiceOf/ruleForChoice`;
+a change to the repeat saves ALL_INSTANCES; an override row shows no menu); a ↻ on repeating rows; "Done.
+Next: Mon 30 Nov" (`PenContext.nextOccurrence`). Gateway: `expandableRule` (BYDAY on the local calendar for a
+timed zoned series) and `shiftSeries` rounding to UTC midnight when a series goes date-only. Reminders: a bell
+on timed rows when this device is subscribed and a once-per-device offer to turn them on
+(`hooks/reminderStatus.js`, `components/pen/ReminderOffer.jsx`, localStorage `todogeek:reminder-offer-done`);
+Done/Tomorrow notification buttons open `/today?task=<id>&act=…`, handled in the app
+(`hooks/useNotificationAction.js`), never written from the worker. Also: a passed time is grey; tag chips only
+on Today and Upcoming (Done/Search clear the filter); Upcoming has a day line on a phone and the add box
+(`components/pen/AddDock.jsx`); editor tag chips (`penViews.tagSuggestions`); the move sheet is ruled paper; the
+add box has no Private button (type `(private)` or use the editor). Where a section below says the add box has
+a Private tick box, or that Repeats shows only on a repeating task, read this paragraph.
+
 Amended 2026-10-01: **Tags follow the suite standard** (`@geeksuite/tags`, `DOCS/TAG_STANDARD.md`) —
 lowercase kebab-case, `/` nests. The add box reads `#tags` with the suite's one reader
 (`findTagTokens`, hex-colour skip off): `#GeekSuite` saves `geek-suite`, `#home/garage` is one nested tag
@@ -440,9 +455,8 @@ The gateway stays compatible with the live old bundle and NoteGeek's Send tasks.
   (`useBackToClose` in `@geeksuite/ui`).
 
 ### Known gaps
-- `components/pen/editorForm.js` and `DatePickSheet.jsx` still pass a bare `dueDate` to `hasDueTime` /
-  `dueDayKey` (correct only because the client moves timed values off UTC midnight on ingest).
-- `utils/quickAdd.describeParse` still says Private is "hidden on a desktop".
+- ~~`editorForm.js` and `DatePickSheet.jsx` pass a bare `dueDate`~~ — they pass the task since 2026-11-29.
+- ~~`utils/quickAdd.describeParse` still says Private is "hidden on a desktop".~~ Stale: it says "hidden until you tap it".
 - The recurring-edit dialog's Escape discarding the edit could not be reproduced (MUI Modal swallows Escape); a
   guard was added anyway.
 - Whole-page tests need the 20 s `testTimeout` raised on 2026-11-15.

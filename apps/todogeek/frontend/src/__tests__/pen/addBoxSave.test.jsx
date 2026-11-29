@@ -70,15 +70,16 @@ describe('3.17 two lines and a preview', () => {
     expect(line('buy milk')).toBe('');
     expect(line('- the plumber was here')).toBe('note · today');
     expect(line('@standup')).toBe('event · today');
-    expect(line('water the plants (daily)')).toBe('today · repeats');
+    expect(line('water the plants (daily)')).toBe('today · every day');
     expect(line('!call the bank')).toBe('important');
     expect(line('call the bank !low')).toBe('');
   });
   it('is empty for a line with no words of its own', () => {
     expect(previewLine(parseTaskInputDetailed('', { now: new Date() }), new Date())).toBe('');
   });
-  it('labels Private on every width', () => {
+  it('has no Private button: (private) is typed, or ticked in the editor (2026-11-29, §2)', () => {
     mount(vi.fn());
-    expect(screen.getByRole('checkbox', { name: 'Private' }).textContent).toContain('Private');
+    expect(screen.queryByRole('checkbox', { name: 'Private' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'How to write a task' })).toBeInTheDocument();
   });
 });

@@ -53,7 +53,29 @@ import { useAuth } from './AuthContext';
 import { PrivacyProvider } from './PrivacyContext.jsx';
 import { CREATE_NOTE } from '../graphql/notegeekMutations';
 import { dueDateOn, filterByTag, isDone, taskId } from '../utils/penViews';
-import { hasDueTime as isTimed } from '../utils/dueDate';
+import { dueDayKey, dueDayStart, hasDueTime as isTimed } from '../utils/dueDate';
+import { nextLabel } from '../utils/repeats';
+
+/**
+ * The next open occurrence of `task`'s series after it, from the list on
+ * hand (the gateway expands about two months ahead, and one beyond), or null
+ * for a task that does not repeat. A series master's own row (straight after
+ * it was added) is its series by its id.
+ */
+export function nextOccurrence(list, task) {
+  const series = task?.seriesId || (task?.recurrenceRule ? taskId(task) : null);
+  if (!series) return null;
+  const after = dueDayKey(task);
+  const id = taskId(task);
+  let best = null;
+  for (const t of list || []) {
+    if (!t || taskId(t) === id || isDone(t) || String(t.seriesId || '') !== String(series)) continue;
+    const key = dueDayKey(t);
+    if (!key || (after && key <= after)) continue;
+    if (!best || key < dueDayKey(best)) best = t;
+  }
+  return best;
+}
 
 /**
  * How long Undo is offered: the suite's life for a toast that carries an
@@ -296,7 +318,9 @@ export function PenProvider({ children }) {
     // takes the ones on screen away now rather than at the next read.
     const due = task.dueDate ? new Date(task.dueDate).getTime() : NaN;
     if (completing && task.seriesId && due <= Date.now()) skipEarlierOccurrences?.(task.seriesId, task.dueDate);
-    offerUndo(completing ? 'Done.' : 'Back on the list.', () => {
+    // A repeat says what happens next (2026-11-29): "Done. Next: Mon 30 Nov".
+    const next = completing ? nextOccurrence(corpusRef.current, task) : null;
+    offerUndo(completing ? (next ? `Done. Next: ${nextLabel(dueDayStart(next))}` : 'Done.') : 'Back on the list.', () => {
       updateTaskStatus(newId, previous);
     });
     return newId;
@@ -379,11 +403,14 @@ export function PenProvider({ children }) {
   const save = useCallback(async (task, fields, editScope = 'THIS_INSTANCE') => {
     try {
       const updated = await updateTask(taskId(task), fields, editScope);
+      // A repeat made, changed or stopped, or a change to every one: the rows
+      // are the gateway's expansion of the series, so read them again.
+      if (updated && ('recurrenceRule' in fields || editScope === 'ALL_INSTANCES')) refresh();
       return updated || null;
     } catch {
       return null;
     }
-  }, [updateTask]);
+  }, [updateTask, refresh]);
 
   /**
    * Add from the add box. Offers Undo only when the new task lands somewhere

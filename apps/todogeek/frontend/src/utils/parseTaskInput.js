@@ -18,9 +18,12 @@ import {
   parseTaskInputDetailed as readDetailed,
   buildRecurrenceRule,
   frequencyFromRecurrenceRule,
+  recurrenceParts,
+  reanchorRecurrenceRule,
+  WEEKDAYS_BYDAY,
 } from '@geeksuite/task-grammar';
 
-export { buildRecurrenceRule, frequencyFromRecurrenceRule };
+export { buildRecurrenceRule, frequencyFromRecurrenceRule, recurrenceParts, reanchorRecurrenceRule, WEEKDAYS_BYDAY };
 
 export function parseTaskInputDetailed(text, options) {
   const parsed = readDetailed(text, options);

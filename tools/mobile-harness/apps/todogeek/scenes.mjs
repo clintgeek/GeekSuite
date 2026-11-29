@@ -280,7 +280,8 @@ export const scenes = [
     },
   },
   {
-    // The add box: "(private)" typed, underlined, and the Private box ticked in ink.
+    // The add box: "(private)" typed, underlined, and said in the grey line.
+    // Its Private button left the add box 2026-11-29 (UX review §2).
     name: '43-add-box-private',
     goto: '/today',
     wait: 1400,
@@ -290,8 +291,10 @@ export const scenes = [
       await box.click();
       await page.keyboard.type('Fire Jane (private) friday #manager');
       await page.waitForTimeout(300);
-      const tick = page.getByRole('checkbox', { name: 'Private', exact: true }).first();
-      if ((await tick.getAttribute('aria-checked')) !== 'true') throw new Error('typing (private) did not tick the box');
+      if (await page.getByRole('checkbox', { name: 'Private', exact: true }).count()) throw new Error('the Private button is back in the add box');
+      if (!(await page.locator('[data-add-overlay] [data-kind="private"]').count())) throw new Error('(private) is not underlined');
+      const preview = (await page.locator('[data-add-preview]').first().textContent()) || '';
+      if (!/private/.test(preview)) throw new Error('the grey line does not say "private"');
     },
     teardown: async (page) => {
       const box = page.getByRole('textbox', { name: /^new task$/i }).first();
@@ -446,6 +449,70 @@ export const scenes = [
       if (!(await page.locator('[data-record-glyph="-"]').count())) throw new Error('no note glyph');
       if (!(await page.locator('[data-time-passed="true"]').count())) throw new Error('a passed time is not marked');
       await page.locator('[data-record-glyph="-"]').first().scrollIntoViewIfNeeded();
+    },
+  },
+  // ── Repeats and reminders, made obvious (2026-11-29, UX review §3 §4). These THROW when a part is missing. ──
+  {
+    // A repeating row carries ↻; any task's editor has a Repeats menu, in words.
+    name: '65-repeats-menu',
+    goto: '/today',
+    wait: 1400,
+    async setup(page) {
+      if (!(await page.locator('[data-repeat-mark]').count())) throw new Error('no ↻ on the repeating row');
+      const words = page.getByRole('button', { name: /^write the retro notes/i }).first();
+      if (!(await words.count())) return false;
+      await words.click();
+      await page.waitForTimeout(500);
+      const repeats = page.locator('[data-pen-editor]').first().getByLabel('Repeats', { exact: true });
+      if (!(await repeats.count())) throw new Error('no Repeats menu on a task that does not repeat yet');
+      await repeats.click();
+      await page.waitForTimeout(400);
+      for (const name of ['Never', 'Every day', 'Weekdays (Mon–Fri)']) {
+        if (!(await page.getByRole('option', { name, exact: true }).count())) throw new Error(`the Repeats menu has no "${name}"`);
+      }
+      if (await page.getByText(/RRULE|FREQ=/).count()) throw new Error('rule text on screen');
+    },
+    teardown: (page, h) => h.esc(),
+  },
+  {
+    // Plain words in the add box: the repeat underlined and said in the grey line.
+    name: '66-add-box-repeat',
+    goto: '/today',
+    wait: 1400,
+    async setup(page) {
+      const box = page.getByRole('textbox', { name: /^new task$/i }).first();
+      if (!(await box.count())) return false;
+      await box.click();
+      await page.keyboard.type('call mum every monday #family');
+      await page.waitForTimeout(300);
+      if (!(await page.locator('[data-add-overlay] [data-kind="recurrence"]').count())) throw new Error('"every monday" is not underlined');
+      const preview = (await page.locator('[data-add-preview]').first().textContent()) || '';
+      if (!/every Monday/.test(preview)) throw new Error(`the grey line does not say the repeat: "${preview}"`);
+    },
+    teardown: async (page) => {
+      const box = page.getByRole('textbox', { name: /^new task$/i }).first();
+      await box.fill('');
+      await page.keyboard.press('Escape');
+    },
+  },
+  {
+    // Upcoming: the add box is there too (§11); on a phone each day is a line above its rows (§10).
+    name: '67-upcoming-add',
+    goto: '/upcoming',
+    wait: 1400,
+    async setup(page, h) {
+      if (!(await page.getByRole('textbox', { name: /^new task$/i }).count())) throw new Error('no add box on Upcoming');
+      if (h.isPhone && !h.isTablet && !(await page.locator('[data-day-line]').count())) throw new Error('the phone Upcoming still has the numeral column');
+      if (await page.getByRole('navigation', { name: 'Filter by tag' }).count() === 0) throw new Error('Upcoming lost its tag chips');
+    },
+  },
+  {
+    // Search: no tag chips (§8); `#work` typed is the filter.
+    name: '68-search-tag',
+    goto: '/search?q=%23work',
+    wait: 1400,
+    async setup(page) {
+      if (await page.getByRole('navigation', { name: 'Filter by tag' }).count()) throw new Error('tag chips on Search');
     },
   },
   {

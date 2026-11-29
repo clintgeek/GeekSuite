@@ -37,22 +37,24 @@
  * The box is cleared after the round trip only if the line is still the one
  * that was sent: whatever you typed while the request was out stays.
  *
- * PRIVATE (2026-10-01): the eye-slash "Private" tick box beside the line and
- * the typed `(private)` token are the same thing — the line is the only state.
- * Ticking appends the token; unticking takes every copy out; typing or
- * deleting it ticks or unticks the box. The token is underlined like the other
- * modifiers, and the ticked box is drawn in ink: that is the mark.
+ * PRIVATE: typed as `(private)`, underlined like the other modifiers and said
+ * in the grey line ("private"); the editor's Private tick box does the same
+ * for a task already written. (2026-11-29, UX review §2: the eye-slash
+ * "Private" tick box that sat beside the line — plan item 3.17 — is gone. It
+ * took about 110px of a phone's add box, all day, for a rare need. Reverting
+ * this unit brings it back.)
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Box, ButtonBase, IconButton, InputBase, Tooltip } from '@mui/material';
+import { Box, ButtonBase, IconButton, InputBase } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { EyeOff, HelpCircle } from 'lucide-react';
+import { HelpCircle } from 'lucide-react';
 import { slashFocusProps } from '@geeksuite/ui';
 import { penOf } from '../../theme/pen';
 import { srOnly } from './penMarks';
 import { parseTaskInputDetailed } from '../../utils/parseTaskInput';
-import { describeParse, segmentLine, setPrivateToken, spokenDate, toCreateInput } from '../../utils/quickAdd';
+import { describeParse, segmentLine, spokenDate, toCreateInput } from '../../utils/quickAdd';
 import { previewLine } from './addPreview';
+import ReminderOffer, { useReminderOffer } from './ReminderOffer';
 import { localDateString } from '@geeksuite/utils';
 
 
@@ -69,23 +71,15 @@ export default function AddBox({ onAdd, onHelp, autoFocus = false, now, pendingT
   const [announce, setAnnounce] = useState('');
   const [busy, setBusy] = useState(false);
   const describeId = useId();
+  // 2026-11-29 (UX review §4): the first task added with a time, while this
+  // device has reminders off, offers to turn them on — once (ReminderOffer).
+  const [timedAdded, setTimedAdded] = useState(false);
+  const reminderOffer = useReminderOffer();
   const clock = useMemo(() => now || new Date(), [now]);
 
   const parsed = useMemo(() => (value.trim() ? parseTaskInputDetailed(value, { now: clock }) : null), [value, clock]);
   const segments = useMemo(() => (parsed ? segmentLine(value, parsed.spans) : []), [parsed, value]);
   const summary = describeParse(parsed, clock);
-  const isPrivate = Boolean(parsed?.private);
-
-  const togglePrivate = () => {
-    const next = setPrivateToken(value, !isPrivate);
-    setValue(next);
-    requestAnimationFrame(() => {
-      const el = inputRef.current;
-      if (!el) return;
-      el.focus();
-      try { el.setSelectionRange(next.length, next.length); } catch { /* not a text input */ }
-    });
-  };
 
   useEffect(() => {
     if (autoFocus) inputRef.current?.focus();
@@ -123,6 +117,7 @@ export default function AddBox({ onAdd, onHelp, autoFocus = false, now, pendingT
     }
     // Only the line that was sent is cleared: words typed during the round trip stay.
     setValue((cur) => (cur === sent ? '' : cur));
+    if (detail.hasTime) setTimedAdded(true);
     // A private task's words are not repeated, even to the live region.
     setAnnounce(`Added${input.private ? ' a private task' : `: ${input.content}`}${where && where !== 'today' ? `, for ${where}` : ''}.`);
     inputRef.current?.focus();
@@ -240,27 +235,6 @@ export default function AddBox({ onAdd, onHelp, autoFocus = false, now, pendingT
           }}
         />
       </Box>
-      <Tooltip title="Private: hidden until you tap it" enterDelay={400}>
-        <ButtonBase
-          role="checkbox"
-          aria-checked={isPrivate}
-          aria-label="Private"
-          onClick={togglePrivate}
-          data-add-private={isPrivate ? 'true' : undefined}
-          sx={{
-            minWidth: 44, height: 44, px: 2, gap: 1, flexShrink: 0, borderRadius: '4px',
-            fontSize: '0.8125rem', fontWeight: 600,
-            color: isPrivate ? p.paper : p.grey,
-            backgroundColor: isPrivate ? p.ink : 'transparent',
-            '&:hover': { color: isPrivate ? p.paper : p.ink },
-            '&.Mui-focusVisible': { outline: `2px solid ${p.ink}`, outlineOffset: 2 },
-          }}
-        >
-          <EyeOff size={18} strokeWidth={1.75} aria-hidden />
-          {/* Labelled on every width: an unlabelled eye-slash on a phone said nothing. */}
-          <Box component="span" aria-hidden>Private</Box>
-        </ButtonBase>
-      </Tooltip>
       <IconButton aria-label="How to write a task" onClick={onHelp} sx={{ width: 44, height: 44, color: p.grey }}>
         <HelpCircle size={20} strokeWidth={1.75} />
       </IconButton>
@@ -297,6 +271,7 @@ export default function AddBox({ onAdd, onHelp, autoFocus = false, now, pendingT
         {preview}
       </Box>
     )}
+    {timedAdded && !preview && <ReminderOffer offer={reminderOffer} sx={{ pl: 1 }} />}
     </Box>
   );
 }

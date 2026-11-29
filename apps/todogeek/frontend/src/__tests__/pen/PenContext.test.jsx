@@ -72,6 +72,28 @@ describe('Undo', () => {
     expect(fake.updateTaskStatus).toHaveBeenLastCalledWith('real9', 'pending');
   });
 
+  it('ticking a repeat says when the next one is: "Done. Next: Mon 30 Nov" (2026-11-29)', async () => {
+    const occ = (day) => task({ id: `virtual_m1_${day}`, seriesId: 'm1', hasDueTime: false, dueDate: `2026-11-${day}T00:00:00.000Z`, recurrenceRule: 'DTSTART:20261101T000000Z\nRRULE:FREQ=DAILY' });
+    const { ref } = mount([occ('29'), occ('30'), occ('28')], { skipEarlierOccurrences: vi.fn() });
+    await act(async () => { await ref.current.toggleDone(occ('29')); });
+    expect(toasts.at(-1).message).toBe('Done. Next: Mon 30 Nov');
+    // Undo is still the action.
+    act(() => lastUndo()());
+    expect(fake.updateTaskStatus).toHaveBeenLastCalledWith('virtual_m1_29', 'pending');
+  });
+
+  it('a change to a repeat, or to every one, reads the list again (the rows are the series)', async () => {
+    const { ref } = mount();
+    await act(async () => { await Promise.resolve(); });
+    const reads = fake.fetchTasks.mock.calls.length;
+    await act(async () => { await ref.current.save(task(), { content: 'x' }, 'THIS_INSTANCE'); });
+    expect(fake.fetchTasks.mock.calls.length).toBe(reads);
+    await act(async () => { await ref.current.save(task(), { recurrenceRule: 'DTSTART:20261129T000000Z\nRRULE:FREQ=DAILY', dueDate: '2026-11-29' }); });
+    expect(fake.fetchTasks.mock.calls.length).toBe(reads + 1);
+    await act(async () => { await ref.current.save(task({ id: 'virtual_m1_1' }), { dueDate: '2026-11-30' }, 'ALL_INSTANCES'); });
+    expect(fake.fetchTasks.mock.calls.length).toBe(reads + 2);
+  });
+
   it('un-ticking from Done puts it back, and Undo re-completes it', async () => {
     const { ref } = mount([task({ status: 'completed' })]);
     await act(async () => { await ref.current.toggleDone(task({ status: 'completed' })); });

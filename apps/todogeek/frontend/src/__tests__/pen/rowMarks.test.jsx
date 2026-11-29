@@ -133,6 +133,7 @@ describe('done is neutral ink, not red (D7)', () => {
 
 describe('a passed time is marked', () => {
   const when = { text: '9am' };
+  const rgb = (h) => `rgb(${[0, 2, 4].map((i) => parseInt(h.replace('#', '').slice(i, i + 2), 16)).join(', ')})`;
   it('an open task timed earlier today', () => {
     expect(timePassed(t({ dueDate: new Date(2026, 8, 29, 9).toISOString() }), when, now)).toBe(true);
   });
@@ -142,9 +143,15 @@ describe('a passed time is marked', () => {
     expect(timePassed(t(), { text: '' }, now)).toBe(false);
     expect(timePassed(t({ dueDate: new Date(2026, 8, 28, 9).toISOString() }), { text: '1 day late', late: true }, now)).toBe(false);
   });
-  it('the row says so', () => {
-    row(t({ dueDate: new Date(2026, 8, 29, 9).toISOString() }));
-    expect(screen.getByText('9am · passed')).toBeInTheDocument();
+  it('the row says so, in grey: red is for late and important (2026-11-29, §6)', () => {
+    const { unmount } = row(t({ dueDate: new Date(2026, 8, 29, 9).toISOString() }));
+    const passed = screen.getByText('9am · passed');
+    expect(getComputedStyle(passed).color).toBe(rgb(p.grey));
+    expect(getComputedStyle(passed).color).not.toBe(rgb(p.red));
+    unmount();
+    // Late stays red.
+    row(t({ dueDate: new Date(2026, 8, 27, 9).toISOString() }));
+    expect(getComputedStyle(screen.getByText('2 days late')).color).toBe(rgb(p.red));
   });
 });
 
@@ -224,5 +231,40 @@ describe('the date sheet: "No date", and not the day it is already on (2026-11-2
     const { onPick } = sheet(task);
     fireEvent.click(screen.getByRole('button', { name: 'Today' }));
     expect(onPick).toHaveBeenCalledWith(task, '2026-09-29', 'Moved to today.');
+  });
+});
+
+describe('the date sheet is ruled paper, like the editor (2026-11-29, §13)', () => {
+  it('has no outlined boxes or floating labels; "Another day" is a label above a line', () => {
+    const onPick = vi.fn();
+    render(<ThemeProvider theme={theme}><DatePickSheet task={t()} now={now} onPick={onPick} onClose={vi.fn()} /></ThemeProvider>);
+    const sheet = screen.getByRole('dialog');
+    expect(sheet.querySelector('.MuiOutlinedInput-root, fieldset, .MuiInputLabel-root, .MuiButton-outlined')).toBeNull();
+    const field = screen.getByLabelText('Another day');
+    const label = sheet.querySelector(`label[for="${field.id}"]`);
+    expect(label.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.change(field, { target: { value: '2026-10-14' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: 't1' }), '2026-10-14', 'Moved to Wed 14 Oct.');
+  });
+});
+
+describe('a repeat shows ↻ (2026-11-29, UX review §3)', () => {
+  const rule = 'DTSTART:20260929T000000Z\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR';
+  it('beside the date, named for a screen reader', () => {
+    row(t({ id: 'virtual_m1_1', seriesId: 'm1', recurrenceRule: rule, dueDate: '2026-09-30T00:00:00.000Z', hasDueTime: false }));
+    const mark = screen.getByRole('img', { name: 'Repeats every weekday' });
+    expect(mark.closest('[data-row-when]')).not.toBeNull();
+  });
+  it('after the words when there is no date to say (today, no time)', () => {
+    row(t({ id: 'virtual_m1_1', seriesId: 'm1', recurrenceRule: 'DTSTART:20260929T000000Z\nRRULE:FREQ=DAILY', hasDueTime: false }));
+    expect(screen.getByRole('img', { name: 'Repeats every day' })).toBeInTheDocument();
+  });
+  it('not on a task that does not repeat, nor on Done', () => {
+    const { unmount } = row(t());
+    expect(document.querySelector('[data-repeat-mark]')).toBeNull();
+    unmount();
+    row(t({ id: 'virtual_m1_1', seriesId: 'm1', recurrenceRule: rule, status: 'completed' }), { context: 'done' });
+    expect(document.querySelector('[data-repeat-mark]')).toBeNull();
   });
 });

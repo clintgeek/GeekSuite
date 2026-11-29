@@ -1,6 +1,6 @@
 /**
- * Marking a task private: the add box's Private tick box and the typed
- * `(private)` token are one thing; the inline editor turns it on and off; and
+ * Marking a task private: the typed `(private)` token in the add box (its
+ * Private button went 2026-11-29); the inline editor turns it on and off; and
  * nothing the app says out loud afterwards (the live region, the toasts)
  * repeats a private task's words.
  */
@@ -22,30 +22,16 @@ const mountBox = (onAdd = vi.fn(() => Promise.resolve({ id: 'n1' }))) => {
   return { ...utils, onAdd };
 };
 const box = () => screen.getByRole('textbox', { name: 'New task' });
-const tick = () => screen.getByRole('checkbox', { name: 'Private' });
 
-describe('the add box: tick box and token are one thing', () => {
-  it('typing (private) ticks the box, underlines the token, and marks it', () => {
+describe('the add box: the typed (private) is the way in (2026-11-29, §2)', () => {
+  it('typing (private) underlines the token and says "private"; there is no Private button beside the line', () => {
     const { container } = mountBox();
-    expect(tick()).toHaveAttribute('aria-checked', 'false');
+    expect(screen.queryByRole('checkbox', { name: 'Private' })).toBeNull();
+    expect(container.querySelector('[data-add-private]')).toBeNull();
     fireEvent.change(box(), { target: { value: 'Fire Jane (private) #hr' } });
-    expect(tick()).toHaveAttribute('aria-checked', 'true');
-    expect(container.querySelector('[data-add-private="true"]')).not.toBeNull();
     const kinds = [...container.querySelectorAll('[data-add-overlay] [data-kind]')].map((el) => [el.dataset.kind, el.textContent]);
     expect(kinds).toEqual([['private', '(private)'], ['tag', '#hr']]);
-  });
-
-  it('ticking adds the token; unticking takes it out', () => {
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { cb(); return 0; });
-    mountBox();
-    fireEvent.change(box(), { target: { value: 'Fire Jane #hr' } });
-    fireEvent.click(tick());
-    expect(box()).toHaveValue('Fire Jane #hr (private)');
-    expect(tick()).toHaveAttribute('aria-checked', 'true');
-    expect(document.activeElement).toBe(box());
-    fireEvent.click(tick());
-    expect(box()).toHaveValue('Fire Jane #hr');
-    expect(tick()).toHaveAttribute('aria-checked', 'false');
+    expect(container.querySelector('[data-add-preview]').textContent).toContain('private');
   });
 
   it('Enter sends private: true and the live region does not repeat the words', async () => {

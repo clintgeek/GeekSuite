@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@apollo/client';
 import { GET_PUSH_VAPID_KEY } from '../graphql/queries';
 import { SAVE_PUSH_SUBSCRIPTION, REMOVE_PUSH_SUBSCRIPTION } from '../graphql/mutations';
+import { publishReminders, readReminders, useReminderStatus } from './reminderStatus';
 
 /**
  * The VAPID key arrives as base64url text and `pushManager.subscribe` wants raw
@@ -36,7 +37,13 @@ const supported = () =>
  * anything we store — a subscription can be revoked out from under the app.
  */
 export default function usePushReminders() {
-  const [status, setStatus] = useState('loading');
+  const [status, setStatus] = useState(() => readReminders().status);
+  // Another copy of this hook (the sidebar and the top bar both mount one)
+  // may turn reminders on or off: follow it.
+  const shared = useReminderStatus();
+  useEffect(() => {
+    if (shared.status === 'on' || shared.status === 'off' || shared.status === 'denied') setStatus(shared.status);
+  }, [shared.status]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -131,6 +138,10 @@ export default function usePushReminders() {
       setBusy(false);
     }
   }, [removeSubscription]);
+
+  // Rows, the add box and the editor read this device's state from here
+  // (hooks/reminderStatus.js), without asking the gateway themselves.
+  useEffect(() => { publishReminders({ status, enable }); }, [status, enable]);
 
   const toggle = useCallback(
     () => (status === 'on' ? disable() : enable()),

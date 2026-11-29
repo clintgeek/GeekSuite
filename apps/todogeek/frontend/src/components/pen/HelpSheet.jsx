@@ -16,7 +16,8 @@ const GRAMMAR = [
   ['!high   or start with !', 'important'],
   ['^remember the badge', 'a note (last)'],
   ['@  -', 'first character: event, note'],
-  ['(daily)  (weekly)  (monthly)', 'repeats'],
+  ['every day  every monday', 'repeats; also every weekday, every 2 weeks, every month. (daily) still works'],
+  ['every day 9pm', 'repeats at a time'],
   ['(private)', 'private: hidden until you tap it'],
 ];
 
@@ -36,6 +37,8 @@ const KEYS = [
 // bars and the ? ! > < glyphs are gone from the rows and from this legend.
 const MARKS = [
   ['red bar', 'important'],
+  ['↻', 'repeats; ticking it says when the next one is'],
+  ['bell beside a time', 'it will remind you then, on this device (turn reminders on in your account menu)'],
   ['–  note    @  event', 'written down, not ticked; not counted as to do'],
   ['red words, “2 days late”', 'it had a date, and the date has passed'],
   ['“9am · passed”', 'timed earlier today and still open'],

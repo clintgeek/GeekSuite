@@ -39,24 +39,25 @@
  * tablet, desktop) Today is two panes (`GeekTwoPane`): the list, which keeps
  * its scroll, and the open task in the right pane instead of under its row.
  */
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Reorder } from 'framer-motion';
 import { Box, Button, ButtonBase, Typography, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { Link as RouterLink } from 'react-router-dom';
 import { format } from 'date-fns';
-import { GeekContentColumn, GeekTwoPane, useGeekShell, useGeekToastClearance } from '@geeksuite/ui';
+import { GeekTwoPane } from '@geeksuite/ui';
 import { usePen } from '../context/PenContext';
 import { penOf } from '../theme/pen';
 import AddBox from '../components/pen/AddBox';
 import TagChips from '../components/pen/TagChips';
-import PenPage, { PenLoadError, PenLoading, usePenColumnWidth } from '../components/pen/PenPage';
+import PenPage, { PenLoadError, PenLoading } from '../components/pen/PenPage';
+import AddDock from '../components/pen/AddDock';
 import usePenRows from '../components/pen/usePenRows';
 import { DeskDate } from '../components/pen/PenHeadings';
 import { srOnly } from '../components/pen/penMarks';
-import useKeyboardInset from '../hooks/useKeyboardInset';
 import useDailyOrder from '../hooks/useDailyOrder';
 import useTodoLayout from '../hooks/useTodoLayout';
+import useNotificationAction from '../hooks/useNotificationAction';
 import { PRIVATE_LABEL } from '../context/PrivacyContext';
 import { dayKey, taskId, todaySections, upcomingGroups, withSettling } from '../utils/penViews';
 import { applyKinds } from '../components/pen/penKinds';
@@ -132,71 +133,6 @@ function TodayEmpty({ tagFilter, next, addBelow, p }) {
   );
 }
 
-/**
- * The dock's height from the bottom of the screen, as `--pen-dock-clear` on
- * <html>, for AppShell's toast stack. `useGeekToastClearance` computes the
- * same number, but from 600 px wide MUI's Snackbar has its own
- * `@media (min-width:600px) { bottom: 24px }`, which beats the provider's
- * plain `bottom`: on a portrait tablet the toast sat ON the add box. AppShell
- * re-applies it inside that media query (see TOAST_SX there).
- */
-export const DOCK_CLEAR_VAR = '--pen-dock-clear';
-function useDockClearanceVar(ref, keyboard) {
-  useLayoutEffect(() => {
-    const el = ref.current;
-    const root = typeof document !== 'undefined' ? document.documentElement : null;
-    if (!el || !root) return undefined;
-    const measure = () => {
-      const rect = el.getBoundingClientRect();
-      const clear = rect.height ? Math.max(0, window.innerHeight - rect.top) + 8 : 0;
-      root.style.setProperty(DOCK_CLEAR_VAR, `${Math.round(clear)}px`);
-    };
-    measure();
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
-    observer?.observe(el);
-    window.addEventListener('resize', measure);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', measure);
-      root.style.removeProperty(DOCK_CLEAR_VAR);
-    };
-  }, [ref, keyboard]);
-}
-
-function Dock({ children }) {
-  const { bottomInset, leftInset } = useGeekShell();
-  const column = usePenColumnWidth();
-  const keyboard = useKeyboardInset();
-  const theme = useTheme();
-  const p = penOf(theme);
-  const ref = useRef(null);
-  // Toasts ("Done. Undo", "Added for tomorrow.") rise above the box instead of
-  // sitting on it, and above the keyboard with it (3.13).
-  useGeekToastClearance(ref, true);
-  useDockClearanceVar(ref, keyboard);
-  return (
-    <Box
-      ref={ref}
-      data-add-dock
-      sx={{
-        position: 'fixed',
-        // Beside the tablet's rail, never under it (0 on a phone).
-        left: leftInset ? `${leftInset}px` : 0,
-        right: 0,
-        bottom: keyboard ? `${keyboard}px` : `calc(${bottomInset}px + env(safe-area-inset-bottom, 0px))`,
-        zIndex: (t) => t.zIndex.appBar - 1,
-        px: 4,
-        py: 2,
-        backgroundColor: p.paper,
-        borderTop: `1px solid ${p.rule}`,
-      }}
-    >
-      {/* As wide as the page's column, centred over it (a phone: full width). */}
-      <GeekContentColumn maxWidth={column} data-add-dock-column sx={{ maxWidth: column, mx: 'auto', px: { xs: 0, sm: 2 } }}>{children}</GeekContentColumn>
-    </Box>
-  );
-}
-
 /** Two panes, nothing open: a quiet line where the task will be. */
 function DetailPlaceholder({ p }) {
   return (
@@ -217,6 +153,8 @@ function DetailPane({ children, p }) {
     </Box>
   );
 }
+
+export { DOCK_CLEAR_VAR } from '../components/pen/AddDock';
 
 /** Today's list pane is wider than GeekTwoPane's default: it is the page, not an index. */
 export const TODAY_LIST_WIDTH = 'clamp(360px, 46vw, 560px)';
@@ -317,7 +255,9 @@ const TodayPage = () => {
     () => [...sections.overdue, ...sections.today].map(real),
     [sections],
   );
-  const { renderRow, sheet, detail } = usePenRows(order, { onMove, onDragEnd, pane: layout.twoPane });
+  const { renderRow, sheet, detail, openTask } = usePenRows(order, { onMove, onDragEnd, pane: layout.twoPane });
+  // A reminder's Done / Tomorrow buttons, or a tap on it, land here.
+  useNotificationAction({ pen, open: openTask });
   const row = (t) => renderRow(real(t), { crossed: Boolean(t.__real) });
   // Grips: always on a desktop; on a phone only in Reorder mode.
   const gripsOn = !isPhone || reorder;
@@ -413,7 +353,7 @@ const TodayPage = () => {
       {/* Always there on a phone and a portrait tablet: the editor is a sheet
           over it, so it no longer vanishes with the editor (or when the open
           task is ticked, 3.19). */}
-      {docked && <Dock>{addBox}</Dock>}
+      {docked && <AddDock>{addBox}</AddDock>}
       {sheet}
     </PenPage>
   );

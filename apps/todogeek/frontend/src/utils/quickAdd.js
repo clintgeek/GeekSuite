@@ -26,6 +26,7 @@
  *   gateway that predates the field never sees it from an ordinary entry.
  */
 import { format } from 'date-fns';
+import { describeRepeat } from './repeats';
 
 const KIND_WORD = { '@': 'event', '-': 'note' };
 
@@ -66,7 +67,10 @@ export function describeParse(parsed, now = new Date()) {
   if (parsed.priority === 1) parts.push('Important.');
   const tags = [...(parsed.tags || []), ...(parsed.blocked ? ['blocked'] : [])];
   if (tags.length) parts.push(`Tagged ${tags.join(', ')}.`);
-  if (parsed.recurrenceRule) parts.push('Repeats.');
+  if (parsed.recurrenceRule) {
+    const words = describeRepeat(parsed.recurrenceRule, parsed.dueDate ? new Date(parsed.dueDate) : now);
+    parts.push(words ? `Repeats ${words}.` : 'Repeats.');
+  }
   if (parsed.private) parts.push('Private: hidden until you tap it.');
   if (parsed.note) parts.push('With a note.');
   if (parsed.noteGeekNote) parts.push('Note saved to NoteGeek.');

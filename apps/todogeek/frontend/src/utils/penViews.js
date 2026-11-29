@@ -283,6 +283,19 @@ export function tagCounts(tasks) {
   return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([tag]) => tag);
 }
 
+/**
+ * The tags the editor offers to tap (2026-11-29, UX review §12): the pinned
+ * ones first, then the most used, `limit` in all, in the suite spelling.
+ */
+export function tagSuggestions(pinned, tasks, limit = 8) {
+  const out = [];
+  for (const tag of [...(pinned || []).map((t) => normalizeTag(String(t))), ...tagCounts(tasks)]) {
+    if (tag && !out.includes(tag)) out.push(tag);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 /* ---------- words for the right-hand side of a row ---------- */
 
 /** A due time as a row says it: "9am", "2:30pm". Empty for a date-only due date. */

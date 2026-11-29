@@ -325,3 +325,11 @@ TodoGeek, GeekDay and StartGeek: all three).
 - Not done from the review: repeats (§3), reminders (§4), "passed" in grey (§6), the tag filter (§8),
   Upcoming on a phone (§10), adding from Upcoming (§11), tag suggestions (§12), the Private button (§2).
 
+## Repeats and reminders, overnight (2026-11-29, local, not deployed)
+
+Phase 2, as `UX_REVIEW_2026-11-29.md` §3–§4 shaped it; the record is `OVERNIGHT_2026-11-29.md`.
+Plain-word repeats in the shared grammar; a Repeats menu on every task (no RRULE text); ↻ on rows; "Done.
+Next: …"; a bell on timed rows when this device has reminders on; one "Turn on reminders" offer per
+device instead of the plan's per-task "Remind me" switch (not built, by decision); Done/Tomorrow on the
+notification, done in the app. Also §6, §8, §10–§13 and the Private button (§2, reverses 3.17).
+

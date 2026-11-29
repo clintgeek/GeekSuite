@@ -14,7 +14,10 @@
  *   not an alarm) and the red strike is drawn through the words (penMarks.js)
  *   while the row settles; the words then grey.
  * - Right-hand side: the time, "tomorrow", a weekday — grey — or, when it is
- *   late, red words ("2 days late").
+ *   late, red words ("2 days late"). A time that has passed today says
+ *   "9am · passed" in the same grey (2026-11-29: it was bold red, and by
+ *   afternoon most of the list was red). A ↻ marks a repeat, a bell a time
+ *   that will buzz on this device.
  * - Tapping the words opens the inline editor below the row.
  * - Any device that has a hover-capable pointer (`any-hover`, so a tablet with
  *   a trackpad counts): done / tomorrow / pick-a-date buttons appear on hover
@@ -35,13 +38,16 @@ import { memo, useEffect, useId, useRef } from 'react';
 import { Reorder, useDragControls } from 'framer-motion';
 import { Box, ButtonBase, IconButton, Tooltip, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { ArrowRight, CalendarDays, Check, EyeOff, GripVertical } from 'lucide-react';
+import { ArrowRight, Bell, CalendarDays, Check, EyeOff, GripVertical, Repeat } from 'lucide-react';
 import { useReducedMotion } from '@geeksuite/ui';
 import { penOf } from '../../theme/pen';
 import { STRIKE_MS, TICK_PATH, redactionWidth, srOnly, strikeImage } from './penMarks';
 import useSwipe from '../../hooks/useSwipe';
 import { isCheckable } from './penKinds';
 import { isDone, isImportant, whenLabel } from '../../utils/penViews';
+import { dueDayStart, hasDueTime } from '../../utils/dueDate';
+import { describeRepeat } from '../../utils/repeats';
+import { isRepeating } from './editorForm';
 import { HIDDEN_LABEL, PRIVATE_LABEL, usePrivacy } from '../../context/PrivacyContext';
 
 const KIND = {
@@ -131,6 +137,43 @@ function PriorityMark({ important, p }) {
       data-priority-mark="1"
       sx={{ position: 'absolute', left: 2, width: 4, borderRadius: '2px', top: 10, bottom: 10, backgroundColor: p.red }}
     />
+  );
+}
+
+/**
+ * The repeat mark (2026-11-29, UX review §3): a small grey ↻ beside the date
+ * of a task that repeats, named for a screen reader ("Repeats every
+ * weekday"). Nothing on a row used to say a task repeats.
+ */
+export function repeatName(task) {
+  const words = describeRepeat(task?.recurrenceRule, dueDayStart(task));
+  return words ? `Repeats ${words}` : 'Repeats';
+}
+function RepeatMark({ task, p, sx }) {
+  return (
+    <Box
+      component="span"
+      role="img"
+      aria-label={repeatName(task)}
+      data-repeat-mark
+      sx={{ display: 'inline-flex', verticalAlign: '-2px', color: p.grey, ...sx }}
+    >
+      <Repeat size={14} strokeWidth={2} aria-hidden />
+    </Box>
+  );
+}
+
+/**
+ * The bell (2026-11-29, UX review §4): beside the time of an open, timed
+ * task when THIS device has reminders on — so a row says whether it will
+ * buzz. Not on a late row (its time is not shown, and it will not remind
+ * again unless it repeats).
+ */
+function BellMark({ p, sx }) {
+  return (
+    <Box component="span" role="img" aria-label="Reminder" data-bell-mark sx={{ display: 'inline-flex', verticalAlign: '-2px', color: p.grey, ...sx }}>
+      <Bell size={13} strokeWidth={2} aria-hidden />
+    </Box>
   );
 }
 
@@ -252,6 +295,7 @@ function PenRow({
   onDragEnd,
   inlineWhen = false,
   controlsId,
+  remindOn = false,
 }) {
   const theme = useTheme();
   const p = penOf(theme);
@@ -268,6 +312,9 @@ function PenRow({
   const kind = KIND[task.signifier];
   const checkable = isCheckable(task);
   const passed = timePassed(task, when, now);
+  // A finished row is history: no repeat mark on Done.
+  const repeats = context !== 'done' && isRepeating(task);
+  const bell = remindOn && context !== 'done' && !isDone(task) && !when.late && hasDueTime(task) && Boolean(when.text);
   const privacy = usePrivacy();
   const isPrivate = task.private === true;
   const revealed = isPrivate && privacy.isRevealed(id);
@@ -498,13 +545,19 @@ function PenRow({
               data-time-passed={passed ? 'true' : undefined}
               sx={{
                 ml: 2, fontSize: '0.875rem', whiteSpace: 'nowrap',
-                color: when.late || passed ? p.red : p.grey,
-                fontWeight: when.late || passed ? 600 : 400,
+                // A passed time is grey like any time (2026-11-29, §6): red is
+                // for late and important, not for a daily routine at 2pm.
+                color: when.late ? p.red : p.grey,
+                fontWeight: when.late ? 600 : 400,
               }}
             >
+              {repeats && <RepeatMark task={task} p={p} sx={{ mr: 1 }} />}
+              {bell && <BellMark p={p} sx={{ mr: 1 }} />}
               {passed ? `${when.text} · passed` : when.text}
             </Box>
           )}
+          {/* No date words to sit beside (today, untimed): the mark follows the words. */}
+          {repeats && !when.text && <RepeatMark task={task} p={p} sx={{ ml: 2 }} />}
           {task.note && !expanded && (
             <Box component="span" sx={{ display: 'block', fontSize: '0.875rem', color: p.muted, mt: 0.5, overflowWrap: 'anywhere' }}>
               {task.note.split('\n')[0]}
@@ -542,10 +595,13 @@ function PenRow({
               mt: { xs: '-6px', sm: 0 },
               pr: 1, fontSize: '0.875rem', lineHeight: '20px',
               whiteSpace: 'nowrap',
-              color: when.late || passed ? p.red : p.grey,
-              fontWeight: when.late || passed ? 600 : 400,
+              // A passed time is grey; red is for late (2026-11-29, §6).
+              color: when.late ? p.red : p.grey,
+              fontWeight: when.late ? 600 : 400,
             }}
           >
+            {repeats && <RepeatMark task={task} p={p} sx={{ mr: 1 }} />}
+            {bell && <BellMark p={p} sx={{ mr: 1 }} />}
             {passed ? `${when.text} · passed` : when.text}
           </Box>
         )}

@@ -13,7 +13,34 @@
  *
  * The server cannot know the viewer's timezone, so `body` carries a UTC
  * fallback and the local time is rendered here instead.
+ *
+ * ## Done and Tomorrow (2026-11-29, UX review §4)
+ * The notification carries two buttons, Done and Tomorrow (Android shows
+ * them; iOS web push shows the plain notification). They do NOT call the
+ * gateway from here: a write needs the double-submit CSRF header read off
+ * `document.cookie` and, on some devices, the bearer token kept in
+ * localStorage, and a worker can reach neither — nor refresh an expired
+ * session. So a button opens the app at `/today?act=done&task=<id>` (or
+ * `act=tomorrow`), and the app does it there with its own signed-in client,
+ * with the usual Undo (pages/TodayPage.jsx, `useNotificationAction`). A tap on
+ * the notification itself opens that task (`/today?task=<id>`).
  */
+
+/** The URL a tap (`action` '' ) or a button ('done' | 'tomorrow') opens. */
+function targetFor(data, action) {
+  const base = (data && data.url) || '/today';
+  const taskId = data && data.taskId;
+  if (!taskId) return base;
+  let url;
+  try {
+    url = new URL(base, self.registration.scope);
+  } catch {
+    return base;
+  }
+  url.searchParams.set('task', String(taskId));
+  if (action === 'done' || action === 'tomorrow') url.searchParams.set('act', action);
+  return url.pathname + url.search;
+}
 
 self.addEventListener('push', (event) => {
   let payload = {};
@@ -44,14 +71,17 @@ self.addEventListener('push', (event) => {
       // One notification per task: a re-push for the same task replaces rather
       // than stacks.
       tag: payload.taskId ? `todo-task-${payload.taskId}` : 'todo-reminder',
-      data: { url: payload.url || '/today' },
+      data: { url: payload.url || '/today', taskId: payload.taskId || null },
+      actions: payload.taskId
+        ? [{ action: 'done', title: 'Done' }, { action: 'tomorrow', title: 'Tomorrow' }]
+        : [],
     })
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = (event.notification.data && event.notification.data.url) || '/today';
+  const target = targetFor(event.notification.data, event.action);
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
