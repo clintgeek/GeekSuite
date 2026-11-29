@@ -86,7 +86,7 @@ function Brand() {
 
 export default function Sidebar() {
   const location = useLocation();
-  // Admin-only rows (DataGeek, UserGeek, AIGeek) are hidden from everyone else;
+  // Admin-only rows (AI, Databases, Users) are hidden from everyone else;
   // the routes themselves are gated by `RequireAdmin` in App.jsx and by
   // requireAdmin on the API. This only stops the nav offering a dead end.
   const { isAdmin } = useBaseGeekAuth();
@@ -111,6 +111,8 @@ export default function Sidebar() {
           '& .MuiSvgIcon-root': { fontSize: 20 },
         },
         '& .MuiListItemText-primary': { fontSize: '0.8125rem', fontWeight: 400, letterSpacing: '0.01em' },
+        // The row's one-line "what is in here" (navConfig `description`).
+        '& .MuiListItemText-secondary': { fontSize: '0.75rem', lineHeight: 1.35, color: 'text.secondary' },
         '&:hover': { color: 'text.primary' },
         // The brass inset bar comes from the theme's `.Mui-selected`
         // override; only the ink weighting is decided here.

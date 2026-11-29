@@ -44,9 +44,16 @@ export const navSections = [
       // `adminOnly` rows are hidden from non-admins by `visibleNavSections`.
       // All three sit behind `requireAdmin` / `requireAdminUser` on the API,
       // so for anyone else the row was a link to a page full of 403s.
-      { id: '/datageek', label: 'DataGeek', to: '/datageek', icon: <StorageIcon />, adminOnly: true },
-      { id: '/usergeek', label: 'UserGeek', to: '/usergeek', icon: <PeopleIcon />, adminOnly: true },
-      { id: '/aigeek', label: 'AIGeek', to: '/aigeek', icon: <SmartToyIcon />, adminOnly: true },
+      //
+      // Plain words, and the order of how often each is looked at (2026-11-29):
+      // "what did AI cost, which provider is failing" most, the databases
+      // next, the user list least. The rows used to read DataGeek / UserGeek
+      // / AIGeek — service names that say nothing about what is behind them.
+      // The one-line `description` says what each page holds; the routes and
+      // the service names in the docs are unchanged.
+      { id: '/aigeek', label: 'AI', description: 'Cost, providers, app keys', to: '/aigeek', icon: <SmartToyIcon />, adminOnly: true },
+      { id: '/datageek', label: 'Databases', description: 'Mongo, Redis, Postgres, Influx', to: '/datageek', icon: <StorageIcon />, adminOnly: true },
+      { id: '/usergeek', label: 'Users', description: 'Who can sign in', to: '/usergeek', icon: <PeopleIcon />, adminOnly: true },
     ],
   },
 ];

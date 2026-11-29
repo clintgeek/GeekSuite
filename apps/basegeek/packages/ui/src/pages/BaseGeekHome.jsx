@@ -286,11 +286,11 @@ function AnnunciatorPanel({ status }) {
       tabIndex={-1}
       sx={{ scrollMarginTop: 72, '&:focus': { outline: 'none' } }}
       caption={status
-        ? active ? `${active} alarm ${active === 1 ? 'window' : 'windows'} lit. AIGeek has the detail and the fixes.` : 'Every window dark: nothing on the AI attention list.'
+        ? active ? `${active} alarm ${active === 1 ? 'window' : 'windows'} lit. The AI page has the detail and the fixes.` : 'Every window dark: nothing on the AI attention list.'
         : 'Waiting for the AI status.'}
       actions={(
         <Button component={RouterLink} to="/aigeek" variant="outlined" size="small">
-          Open AIGeek
+          Open the AI page
         </Button>
       )}
     >

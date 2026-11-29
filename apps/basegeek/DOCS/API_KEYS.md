@@ -54,8 +54,8 @@ Configurable limits per API key:
 ### 1. Create an API Key
 
 1. Log into BaseGeek UI
-2. Navigate to "API Keys" in the sidebar
-3. Click "Create API Key"
+2. Open **AI** in the sidebar (the `/aigeek` page; `/api-keys` redirects there) and scroll to "Apps and keys"
+3. On the app's card, click "Mint key"
 4. Fill in the details:
    - **Name**: Descriptive name for the key
    - **App Name**: Application identifier (letters, numbers, hyphens, underscores)
