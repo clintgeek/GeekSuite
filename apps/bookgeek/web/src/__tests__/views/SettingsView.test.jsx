@@ -90,15 +90,18 @@ describe('SettingsView', () => {
     expect(handleSaveProfile).toHaveBeenCalledTimes(1);
   });
 
-  it('"Save" under Default shelf calls handleSaveDefaultShelf', async () => {
+  it('picking a default shelf saves it at once (no Save button)', async () => {
     const userEv = userEvent.setup();
     const handleSaveDefaultShelf = vi.fn();
-    renderWithProviders(<SettingsView {...baseProps({ handleSaveDefaultShelf })} />);
-    // Two "Save" buttons exist (send-to-device form, default shelf) — scope to
-    // the default-shelf section by its preceding label text.
-    const buttons = screen.getAllByRole('button', { name: 'Save' });
-    await userEv.click(buttons[1]);
-    expect(handleSaveDefaultShelf).toHaveBeenCalledTimes(1);
+    const setDefaultShelfPref = vi.fn();
+    renderWithProviders(<SettingsView {...baseProps({ handleSaveDefaultShelf, setDefaultShelfPref })} />);
+    // Only the Send to device form has a Save now.
+    expect(screen.getAllByRole('button', { name: 'Save' })).toHaveLength(1);
+    await userEv.click(screen.getByLabelText('Default shelf'));
+    const listbox = await screen.findByRole('listbox');
+    await userEv.click(within(listbox).getByText('Reading'));
+    expect(setDefaultShelfPref).toHaveBeenCalledWith('reading');
+    expect(handleSaveDefaultShelf).toHaveBeenCalledWith('reading');
   });
 
   it('"Add" submits the new-shelf form', async () => {
@@ -116,8 +119,35 @@ describe('SettingsView', () => {
     const userEv = userEvent.setup();
     const handleCheckAiStatus = vi.fn();
     renderWithProviders(<SettingsView {...baseProps({ handleCheckAiStatus })} />);
+    await userEv.click(screen.getByRole('button', { name: 'Library maintenance' }));
     await userEv.click(screen.getByRole('button', { name: 'Check' }));
     expect(handleCheckAiStatus).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('SettingsView — Library maintenance is folded away', () => {
+  it('starts closed: no import, dedupe, rescan or AI check on the page', () => {
+    renderWithProviders(<SettingsView {...baseProps({ comicsEnabled: true })} />);
+    const toggle = screen.getByRole('button', { name: 'Library maintenance' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    for (const name of ['Import', 'Merge duplicates', 'Rescan library', 'Scan comics folder', 'Check']) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+    // What a reader uses stays in view.
+    expect(screen.getByRole('checkbox', { name: 'Library assistant' })).toBeInTheDocument();
+  });
+
+  it('one tap opens all of it, and the jobs still run', async () => {
+    const handleCalibreRescan = vi.fn();
+    const handleGoodreadsDedupe = vi.fn();
+    renderWithProviders(<SettingsView {...baseProps({ handleCalibreRescan, handleGoodreadsDedupe })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Library maintenance' }));
+    expect(screen.getByRole('button', { name: 'Library maintenance' })).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(screen.getByRole('button', { name: 'Rescan library' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Merge duplicates' }));
+    expect(handleCalibreRescan).toHaveBeenCalledTimes(1);
+    expect(handleGoodreadsDedupe).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Import' })).toBeInTheDocument();
   });
 });
 
@@ -148,8 +178,9 @@ describe('SettingsView — the Library assistant switch', () => {
 });
 
 describe('SettingsView — the comics folder', () => {
-  it('is not offered on a server without one', () => {
+  it('is not offered on a server without one', async () => {
     renderWithProviders(<SettingsView {...baseProps()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Library maintenance' }));
     expect(screen.queryByRole('button', { name: 'Scan comics folder' })).not.toBeInTheDocument();
     expect(screen.queryByText('Comics folder')).not.toBeInTheDocument();
     // The other maintenance jobs are untouched.
@@ -159,14 +190,16 @@ describe('SettingsView — the comics folder', () => {
   it('is offered when the server has one, and the button scans', async () => {
     const handleComicsScan = vi.fn();
     renderWithProviders(<SettingsView {...baseProps({ comicsEnabled: true, handleComicsScan })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Library maintenance' }));
     await userEvent.click(screen.getByRole('button', { name: 'Scan comics folder' }));
     expect(handleComicsScan).toHaveBeenCalledTimes(1);
   });
 
-  it('is busy while it scans', () => {
+  it('is busy while it scans', async () => {
     renderWithProviders(
       <SettingsView {...baseProps({ comicsEnabled: true, comicsScanLoading: true, handleComicsScan: vi.fn() })} />
     );
+    await userEvent.click(screen.getByRole('button', { name: 'Library maintenance' }));
     expect(screen.getByRole('button', { name: 'Scan comics folder' })).toBeDisabled();
   });
 

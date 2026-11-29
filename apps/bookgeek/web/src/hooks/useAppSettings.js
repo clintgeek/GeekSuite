@@ -55,12 +55,17 @@ export function useAppSettings({ params }) {
     setPrefSaveMessage(null);
   }
 
-  async function handleSaveDefaultShelf() {
+  /**
+   * Settings saves the moment a shelf is picked, so it passes the new value
+   * (state set in the same tick is not visible here yet).
+   */
+  async function handleSaveDefaultShelf(value = defaultShelfPref) {
+    const shelf = typeof value === "string" && value ? value : defaultShelfPref;
     setPrefSaveLoading(true);
     clearPrefMessages();
     try {
-      await updateAppPreferences({ defaultShelfFilter: defaultShelfPref });
-      setPrefSaveMessage("Saved default shelf preference.");
+      await updateAppPreferences({ defaultShelfFilter: shelf });
+      setPrefSaveMessage("Saved. BookGeek will open on that shelf.");
     } catch (err) {
       setPrefSaveError(err?.message || "Failed to save preference.");
     } finally {

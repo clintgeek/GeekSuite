@@ -2,12 +2,15 @@
  * BookGeek settings view — the "profile" pane behind the sidebar's Settings.
  *
  * Real MUI page (DOCS/MOBILE_UI_PLAN.md §3.4): Account, Send to device,
- * Default shelf, Shelves, Library maintenance, AI — each a caption-labeled
- * section separated by dividers. Sign-out and "back to library" are gone;
+ * Shelves, Opens on (the default shelf, saved when picked), Library
+ * assistant, Recently deleted, and — folded behind one tap since the
+ * overnight pass of 2026-11-29 — Library maintenance (Goodreads import and
+ * dedupe, Calibre rescan, the comics scan, the AI service check). Each is a
+ * caption-labeled section separated by dividers. Sign-out and "back to library" are gone;
  * the top bar's account menu owns both. State stays in `App`; this
  * component only renders what it is given.
  */
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import Alert from "@mui/material/Alert";
 import Avatar from "@mui/material/Avatar";
 import Box from "@mui/material/Box";
@@ -28,6 +31,7 @@ import FormControlLabel from "@mui/material/FormControlLabel";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import { loginRedirect } from "@geeksuite/auth";
 import { GeekEmptyState, GeekErrorState, useToast } from "@geeksuite/ui";
 import { displayNameFrom, initialsFrom, secondaryFrom } from "../utils/userDisplay";
@@ -126,6 +130,7 @@ export default function SettingsView({
   user,
 }) {
   const { notify } = useToast();
+  const [maintenanceOpen, setMaintenanceOpen] = useState(false);
 
   // Terminal notices for the page's async actions (TODO_ORDER #15): each of
   // these is reset to null at the start of its handler, so a fresh non-null
@@ -283,38 +288,6 @@ export default function SettingsView({
           </Stack>
         </Box>
 
-        {/* Default shelf */}
-        <Stack spacing={1.5}>
-          <SectionLabel>Default shelf</SectionLabel>
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            Choose which shelf loads by default when you open BookGeek.
-          </Typography>
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
-            <FormControl sx={{ minWidth: 220 }}>
-              <InputLabel id="default-shelf-label">Default shelf</InputLabel>
-              <Select
-                labelId="default-shelf-label"
-                label="Default shelf"
-                value={defaultShelfPref}
-                onChange={(e) => setDefaultShelfPref(e.target.value)}
-              >
-                {shelves.map((shelf) => (
-                  <MenuItem key={shelf.id} value={shelf.id}>
-                    {shelf.label}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            <SpinnerButton
-              variant="contained"
-              loading={prefSaveLoading}
-              onClick={handleSaveDefaultShelf}
-            >
-              Save
-            </SpinnerButton>
-          </Stack>
-        </Stack>
-
         {/* Shelves */}
         <Stack spacing={1.5}>
           <SectionLabel>Shelves</SectionLabel>
@@ -379,121 +352,39 @@ export default function SettingsView({
           </Box>
         </Stack>
 
-        {/* Library maintenance */}
+        {/* Default shelf — saved the moment it is picked (no Save button). */}
         <Stack spacing={1.5}>
-          <SectionLabel>Library maintenance</SectionLabel>
-          <Grid container spacing={2}>
-            <Grid item xs={12} md={4}>
-              <Stack spacing={1} sx={{ height: "100%" }}>
-                <Typography variant="body1" sx={{ fontWeight: 500 }}>
-                  Goodreads import
-                </Typography>
-                <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                  Upload your Goodreads library CSV export to import ratings, shelves, and read
-                  dates onto your existing books.
-                </Typography>
-                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-                  <Button variant="outlined" component="label">
-                    Choose file…
-                    <input
-                      type="file"
-                      accept=".csv,text/csv"
-                      hidden
-                      onChange={handleGoodreadsFileChange}
-                    />
-                  </Button>
-                  {goodreadsFile ? (
-                    <Typography variant="body2" sx={{ color: "text.secondary" }} noWrap>
-                      {goodreadsFile.name}
-                    </Typography>
-                  ) : null}
-                </Stack>
-                <Box>
-                  <SpinnerButton
-                    variant="contained"
-                    loading={goodreadsImportLoading}
-                    disabled={!goodreadsFile}
-                    onClick={handleGoodreadsImport}
-                  >
-                    Import
-                  </SpinnerButton>
-                </Box>
-              </Stack>
-            </Grid>
-
-            <Grid item xs={12} md={4}>
-              <Stack spacing={1} sx={{ height: "100%" }}>
-                <Typography variant="body1" sx={{ fontWeight: 500 }}>
-                  Goodreads dedupe
-                </Typography>
-                <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                  Merge Goodreads-only records into the matching primary book already in your
-                  library.
-                </Typography>
-                <Box>
-                  <SpinnerButton
-                    variant="contained"
-                    loading={goodreadsDedupeLoading}
-                    onClick={handleGoodreadsDedupe}
-                  >
-                    Merge duplicates
-                  </SpinnerButton>
-                </Box>
-              </Stack>
-            </Grid>
-
-            <Grid item xs={12} md={4}>
-              <Stack spacing={1} sx={{ height: "100%" }}>
-                <Typography variant="body1" sx={{ fontWeight: 500 }}>
-                  Calibre rescan
-                </Typography>
-                <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                  Walks your on-disk BookGeek library and attaches files to existing books,
-                  marking them as owned, or creates new records if nothing matches.
-                </Typography>
-                <Box>
-                  <SpinnerButton
-                    variant="contained"
-                    loading={calibreRescanLoading}
-                    onClick={handleCalibreRescan}
-                  >
-                    Rescan library
-                  </SpinnerButton>
-                </Box>
-              </Stack>
-            </Grid>
-
-            {comicsEnabled ? (
-              <Grid item xs={12} md={4}>
-                <Stack spacing={1} sx={{ height: "100%" }}>
-                  <Typography variant="body1" sx={{ fontWeight: 500 }}>
-                    Comics folder
-                  </Typography>
-                  <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                    Adds the volumes in the comics folder to your library, where they are. It
-                    runs by itself every few minutes; this looks now.
-                  </Typography>
-                  <Box>
-                    <SpinnerButton
-                      variant="contained"
-                      loading={comicsScanLoading}
-                      onClick={handleComicsScan}
-                      sx={{ minHeight: 44 }}
-                    >
-                      Scan comics folder
-                    </SpinnerButton>
-                  </Box>
-                </Stack>
-              </Grid>
-            ) : null}
-          </Grid>
+          <SectionLabel>Opens on</SectionLabel>
+          <Typography variant="body2" sx={{ color: "text.secondary" }}>
+            The shelf the library shows when you open BookGeek.
+          </Typography>
+          <Stack direction="row" spacing={1.5} alignItems="center">
+            <FormControl sx={{ minWidth: 220 }}>
+              <InputLabel id="default-shelf-label">Default shelf</InputLabel>
+              <Select
+                labelId="default-shelf-label"
+                label="Default shelf"
+                value={defaultShelfPref}
+                disabled={prefSaveLoading}
+                onChange={(e) => {
+                  setDefaultShelfPref(e.target.value);
+                  handleSaveDefaultShelf?.(e.target.value);
+                }}
+              >
+                {shelves.map((shelf) => (
+                  <MenuItem key={shelf.id} value={shelf.id}>
+                    {shelf.label}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            {prefSaveLoading ? <CircularProgress size={20} aria-label="Saving" /> : null}
+          </Stack>
         </Stack>
-
-        {recentlyDeleted}
 
         {/* AI */}
         <Stack spacing={1.5}>
-          <SectionLabel>AI</SectionLabel>
+          <SectionLabel>Library assistant</SectionLabel>
 
           {/* The library assistant (DOCS/AI_IDEAS.md #4). Off by default and
               per user: with it off the app never sends either AI query, and
@@ -522,26 +413,160 @@ export default function SettingsView({
             save it. Titles, authors, tags and your ratings are sent to the
             suite&rsquo;s AI provider; reviews and reading progress are not.
           </Typography>
+        </Stack>
 
-          <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
-            <SpinnerButton variant="outlined" loading={aiStatusLoading} onClick={handleCheckAiStatus}>
-              Check
-            </SpinnerButton>
-            {aiStatus ? (
+        {recentlyDeleted}
+
+        {/* Library maintenance — one-off and household jobs, folded away
+            (overnight 2026-11-29): reading doesn't need them, and a reader
+            who isn't the librarian shouldn't have to scroll past them. */}
+        <Stack spacing={1.5}>
+          <Button
+            variant="text"
+            onClick={() => setMaintenanceOpen((v) => !v)}
+            aria-expanded={maintenanceOpen}
+            aria-controls="settings-maintenance"
+            endIcon={<ExpandMoreIcon sx={{ transform: maintenanceOpen ? "rotate(180deg)" : "none", transition: "transform 150ms" }} />}
+            sx={{ alignSelf: "flex-start", minHeight: 44, px: 0, color: "text.secondary", textTransform: "none", fontWeight: 600 }}
+          >
+            Library maintenance
+          </Button>
+          {maintenanceOpen ? (
+            <Stack id="settings-maintenance" spacing={3}>
               <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                AI: <strong>{aiStatus.enabled ? "enabled" : "disabled"}</strong> · key:{" "}
-                {aiStatus.apiKeyConfigured ? "configured" : "missing"}
+                Imports and scans for the whole library. You won&rsquo;t need these to read.
               </Typography>
-            ) : null}
-          </Stack>
-          {aiStatusError ? (
-            <GeekErrorState
-              compact
-              align="start"
-              title="Could not check AI status"
-              error={aiStatusError}
-              onRetry={handleCheckAiStatus}
-            />
+              <Grid container spacing={2}>
+                <Grid item xs={12} md={4}>
+                  <Stack spacing={1} sx={{ height: "100%" }}>
+                    <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                      Goodreads import
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                      Upload your Goodreads library CSV export to import ratings, shelves, and read
+                      dates onto your existing books.
+                    </Typography>
+                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                      <Button variant="outlined" component="label">
+                        Choose file…
+                        <input
+                          type="file"
+                          accept=".csv,text/csv"
+                          hidden
+                          onChange={handleGoodreadsFileChange}
+                        />
+                      </Button>
+                      {goodreadsFile ? (
+                        <Typography variant="body2" sx={{ color: "text.secondary" }} noWrap>
+                          {goodreadsFile.name}
+                        </Typography>
+                      ) : null}
+                    </Stack>
+                    <Box>
+                      <SpinnerButton
+                        variant="contained"
+                        loading={goodreadsImportLoading}
+                        disabled={!goodreadsFile}
+                        onClick={handleGoodreadsImport}
+                      >
+                        Import
+                      </SpinnerButton>
+                    </Box>
+                  </Stack>
+                </Grid>
+
+                <Grid item xs={12} md={4}>
+                  <Stack spacing={1} sx={{ height: "100%" }}>
+                    <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                      Goodreads dedupe
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                      Merge Goodreads-only records into the matching primary book already in your
+                      library.
+                    </Typography>
+                    <Box>
+                      <SpinnerButton
+                        variant="contained"
+                        loading={goodreadsDedupeLoading}
+                        onClick={handleGoodreadsDedupe}
+                      >
+                        Merge duplicates
+                      </SpinnerButton>
+                    </Box>
+                  </Stack>
+                </Grid>
+
+                <Grid item xs={12} md={4}>
+                  <Stack spacing={1} sx={{ height: "100%" }}>
+                    <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                      Calibre rescan
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                      Walks your on-disk BookGeek library and attaches files to existing books,
+                      marking them as owned, or creates new records if nothing matches.
+                    </Typography>
+                    <Box>
+                      <SpinnerButton
+                        variant="contained"
+                        loading={calibreRescanLoading}
+                        onClick={handleCalibreRescan}
+                      >
+                        Rescan library
+                      </SpinnerButton>
+                    </Box>
+                  </Stack>
+                </Grid>
+
+                {comicsEnabled ? (
+                  <Grid item xs={12} md={4}>
+                    <Stack spacing={1} sx={{ height: "100%" }}>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        Comics folder
+                      </Typography>
+                      <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                        Adds the volumes in the comics folder to your library, where they are. It
+                        runs by itself every few minutes; this looks now.
+                      </Typography>
+                      <Box>
+                        <SpinnerButton
+                          variant="contained"
+                          loading={comicsScanLoading}
+                          onClick={handleComicsScan}
+                          sx={{ minHeight: 44 }}
+                        >
+                          Scan comics folder
+                        </SpinnerButton>
+                      </Box>
+                    </Stack>
+                  </Grid>
+                ) : null}
+              </Grid>
+              <Stack spacing={1}>
+                <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                  AI service
+                </Typography>
+                <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
+                  <SpinnerButton variant="outlined" loading={aiStatusLoading} onClick={handleCheckAiStatus}>
+                    Check
+                  </SpinnerButton>
+                  {aiStatus ? (
+                    <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                      AI: <strong>{aiStatus.enabled ? "enabled" : "disabled"}</strong> · key:{" "}
+                      {aiStatus.apiKeyConfigured ? "configured" : "missing"}
+                    </Typography>
+                  ) : null}
+                </Stack>
+                {aiStatusError ? (
+                  <GeekErrorState
+                    compact
+                    align="start"
+                    title="Could not check AI status"
+                    error={aiStatusError}
+                    onRetry={handleCheckAiStatus}
+                  />
+                ) : null}
+              </Stack>
+            </Stack>
           ) : null}
         </Stack>
       </Stack>
