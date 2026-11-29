@@ -9,6 +9,12 @@ vi.mock('../../api', () => ({
   default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
 }));
 
+// The signed-in admin is chef (u1), as GET /auth/profile reports it.
+const ME = { current: { id: 'u1', username: 'chef', role: 'admin' } };
+vi.mock('../../components/AuthContext', () => ({
+  useBaseGeekAuth: () => ({ user: ME.current, isAdmin: true }),
+}));
+
 const USERS = [
   { id: 'u1', username: 'chef', email: 'chef@clintgeek.com' },
   { id: 'u2', username: 'sage', email: 'sage@clintgeek.com' },
@@ -103,9 +109,9 @@ describe('UserGeekPage', () => {
     await waitFor(() => expect(screen.getByText('chef')).toBeInTheDocument());
 
     const user = userEvent.setup();
-    await user.click(screen.getAllByLabelText('delete')[0]);
+    await user.click(screen.getByRole('button', { name: 'Delete sage' }));
 
-    expect(await screen.findByText('Delete chef?')).toBeInTheDocument();
+    expect(await screen.findByText('Delete sage?')).toBeInTheDocument();
     expect(api.delete).not.toHaveBeenCalled();
   });
 
@@ -116,11 +122,11 @@ describe('UserGeekPage', () => {
     await waitFor(() => expect(screen.getByText('chef')).toBeInTheDocument());
 
     const user = userEvent.setup();
-    await user.click(screen.getAllByLabelText('delete')[0]);
+    await user.click(screen.getByRole('button', { name: 'Delete sage' }));
     await user.click(await screen.findByRole('button', { name: 'Cancel' }));
 
     expect(api.delete).not.toHaveBeenCalled();
-    expect(screen.getByText('chef')).toBeInTheDocument();
+    expect(screen.getByText('sage')).toBeInTheDocument();
   });
 
   it('confirming deletes that user and refreshes the list without an error state', async () => {
@@ -130,10 +136,10 @@ describe('UserGeekPage', () => {
     await waitFor(() => expect(screen.getByText('chef')).toBeInTheDocument());
 
     const user = userEvent.setup();
-    await user.click(screen.getAllByLabelText('delete')[0]);
+    await user.click(screen.getByRole('button', { name: 'Delete sage' }));
     await user.click(await screen.findByRole('button', { name: 'Delete user' }));
 
-    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/users/u1'));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/users/u2'));
     expect(screen.queryByText("Couldn't load users")).not.toBeInTheDocument();
   });
 
@@ -144,12 +150,38 @@ describe('UserGeekPage', () => {
     await waitFor(() => expect(screen.getByText('chef')).toBeInTheDocument());
 
     const user = userEvent.setup();
-    await user.click(screen.getAllByLabelText('delete')[0]);
+    await user.click(screen.getByRole('button', { name: 'Delete sage' }));
     await user.click(await screen.findByRole('button', { name: 'Delete user' }));
 
     await waitFor(() => expect(api.delete).toHaveBeenCalled());
     // The list stays exactly as it was — no error state replaced it.
     expect(screen.getByText('chef')).toBeInTheDocument();
     expect(screen.queryByText("Couldn't load users")).not.toBeInTheDocument();
+  });
+
+  // 2026-11-29: the API lets an admin delete their own record, and with one
+  // admin that is a lockout from this console with no way back from the UI.
+  it('offers no trash button on your own row, and marks it as you', async () => {
+    api.get.mockResolvedValue({ data: { users: USERS } });
+    renderWithProviders(<UserGeekPage />);
+    await waitFor(() => expect(screen.getByText('chef')).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Delete chef' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Delete sage' })).toBeInTheDocument();
+    expect(screen.getByText('(you)')).toBeInTheDocument();
+  });
+
+  it('names each trash button for its user, so a screen reader hears whose', async () => {
+    api.get.mockResolvedValue({ data: { users: USERS } });
+    renderWithProviders(<UserGeekPage />);
+    await waitFor(() => expect(screen.getByText('sage')).toBeInTheDocument());
+    expect(screen.queryByLabelText('delete')).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^Delete / })).toHaveLength(1);
+  });
+
+  it('counts people in plain words', async () => {
+    api.get.mockResolvedValue({ data: { users: [{ ...USERS[0], role: 'admin' }, USERS[1]] } });
+    renderWithProviders(<UserGeekPage />);
+    await waitFor(() => expect(screen.getByText(/2 users · 1 admin/)).toBeInTheDocument());
+    expect(screen.queryByText(/tokens issued/)).toBeNull();
   });
 });

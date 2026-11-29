@@ -7,6 +7,7 @@ import ConsoleDialog from '../components/primitives/ConsoleDialog';
 import api from '../api';
 import Panel from '../signalbox/Panel';
 import { Dymo } from '../signalbox/Labels';
+import { useBaseGeekAuth } from '../components/AuthContext';
 
 /**
  * UserGeek — the token board.
@@ -19,7 +20,18 @@ import { Dymo } from '../signalbox/Labels';
  *
  * Deleting a user withdraws their token from every app with no undo on the
  * server, which is why it stays behind the confirmation dialog.
+ *
+ * 2026-11-29: the rows speak plainly ("3 users", "joined", "last signed in"),
+ * each trash button names its user, and your own row has no trash button at
+ * all — the server would let an admin delete their own record, and with one
+ * admin that locks the owner out of this console for good.
  */
+function sameUser(a, b) {
+  if (!a || !b) return false;
+  if (a.id != null && b.id != null) return String(a.id) === String(b.id);
+  return Boolean(a.username) && a.username === b.username;
+}
+
 function initials(user) {
   const name = user.profile?.displayName || user.username || '?';
   const parts = String(name).trim().split(/[\s._-]+/).filter(Boolean);
@@ -65,6 +77,7 @@ function Token({ user }) {
 export default function UserGeekPage() {
   const formId = useId();
   const { notify } = useToast();
+  const { user: me } = useBaseGeekAuth();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   // Only the initial (or retried) load replaces the list with GeekErrorState;
@@ -149,8 +162,8 @@ export default function UserGeekPage() {
       <Panel
         title="Token board"
         caption={loadError
-          ? 'Every suite user holds one token: their userGeek record.'
-          : `${users.length} ${users.length === 1 ? 'token' : 'tokens'} issued · ${adminCount} admin. A token signs its holder in to every GeekSuite app.`}
+          ? 'Everyone who can sign in to the suite.'
+          : `${users.length} ${users.length === 1 ? 'user' : 'users'} · ${adminCount} admin. One account signs a person in to every GeekSuite app.`}
         actions={(
           <Button variant="outlined" startIcon={<AddIcon />} onClick={handleOpenCreate} size="small">
             Add user
@@ -166,6 +179,7 @@ export default function UserGeekPage() {
             {users.map((user) => {
               const joined = shortDate(user.createdAt);
               const seen = shortDate(user.lastLogin);
+              const isMe = sameUser(user, me);
               return (
                 <Box
                   component="li"
@@ -187,24 +201,32 @@ export default function UserGeekPage() {
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
                         <Typography sx={{ fontWeight: 700, fontSize: '0.9rem', overflowWrap: 'anywhere' }}>{user.username}</Typography>
                         {user.role && <Dymo tone={user.role === 'admin' ? 'red' : 'black'} tilt={false}>{user.role}</Dymo>}
+                        {isMe && (
+                          <Typography component="span" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>(you)</Typography>
+                        )}
                       </Box>
                       <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary', overflowWrap: 'anywhere' }}>{user.email}</Typography>
                     </Box>
                     {(joined || seen) && (
                       <Typography component="span" sx={{ fontFamily: 'fontFamilyMono', fontSize: '0.75rem', color: 'text.secondary', lineHeight: 1.5 }}>
-                        {joined && <Box component="span" sx={{ display: 'block' }}>issued {joined}</Box>}
-                        <Box component="span" sx={{ display: 'block' }}>last in {seen || 'never'}</Box>
+                        {joined && <Box component="span" sx={{ display: 'block' }}>joined {joined}</Box>}
+                        <Box component="span" sx={{ display: 'block' }}>last signed in {seen || 'never'}</Box>
                       </Typography>
                     )}
                   </Box>
-                  <IconButton
-                    aria-label="delete"
-                    onClick={() => setConfirmDelete(user)}
-                    disabled={deleting === user.id}
-                    sx={{ width: 44, height: 44, color: 'text.secondary', '@media (hover: hover)': { '&:hover': { color: 'error.main' } } }}
-                  >
-                    {deleting === user.id ? <CircularProgress size={18} /> : <DeleteIcon fontSize="small" />}
-                  </IconButton>
+                  {isMe ? (
+                    // Same width as the button, so the rows still line up.
+                    <Box aria-hidden="true" sx={{ width: 44, flexShrink: 0 }} />
+                  ) : (
+                    <IconButton
+                      aria-label={`Delete ${user.username}`}
+                      onClick={() => setConfirmDelete(user)}
+                      disabled={deleting === user.id}
+                      sx={{ width: 44, height: 44, color: 'text.secondary', '@media (hover: hover)': { '&:hover': { color: 'error.main' } } }}
+                    >
+                      {deleting === user.id ? <CircularProgress size={18} /> : <DeleteIcon fontSize="small" />}
+                    </IconButton>
+                  )}
                 </Box>
               );
             })}
@@ -236,8 +258,8 @@ export default function UserGeekPage() {
       >
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
           This removes {confirmDelete?.username}
-          {confirmDelete?.email ? ` (${confirmDelete.email})` : ''} from userGeek across every
-          GeekSuite app. It cannot be undone.
+          {confirmDelete?.email ? ` (${confirmDelete.email})` : ''} from every GeekSuite app:
+          they will no longer be able to sign in. It cannot be undone.
         </Typography>
       </ConsoleDialog>
 
