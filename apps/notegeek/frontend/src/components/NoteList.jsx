@@ -6,9 +6,15 @@ import {
     ButtonBase,
     Skeleton,
     Divider,
+    Menu,
+    MenuItem,
+    ListItemIcon,
+    ListItemText,
     useTheme,
 } from '@mui/material';
 import LocalOfferOutlined from '@mui/icons-material/LocalOfferOutlined';
+import ExpandMore from '@mui/icons-material/ExpandMore';
+import Check from '@mui/icons-material/Check';
 import { GeekEmptyState, GeekErrorState, GeekSheet, geekTarget } from '@geeksuite/ui';
 import { getApolloContext, useQuery } from '@apollo/client';
 import { GET_NOTES_PAGE } from '../graphql/queries';
@@ -80,12 +86,77 @@ function FilterChip({ type, active, onClick }) {
 
 const NOTE_NOUN = ['note', 'notes'];
 
-// Sort options
+// Sort options. `menu` is how the choice reads in the sort menu.
 const SORT_OPTIONS = [
-    { value: 'updated', label: 'Recent' },
-    { value: 'created', label: 'Created' },
-    { value: 'title',   label: 'A-Z' },
+    { value: 'updated', label: 'Recent', menu: 'Recently edited' },
+    { value: 'created', label: 'Created', menu: 'Date created' },
+    { value: 'title',   label: 'A-Z', menu: 'Title, A to Z' },
 ];
+
+/**
+ * The sort, as ONE quiet button naming the current order, with a menu
+ * (overnight 2026-11-29). It was three buttons side by side, which with the
+ * count, Select and Tags made five controls in a row above the first note,
+ * for a choice most people make once if ever.
+ */
+function SortMenu({ value, onChange }) {
+    const theme = useTheme();
+    const g = graphiteTokens(theme);
+    const [anchor, setAnchor] = useState(null);
+    const current = SORT_OPTIONS.find((o) => o.value === value) || SORT_OPTIONS[0];
+    return (
+        <>
+            <ButtonBase
+                onClick={(e) => setAnchor(e.currentTarget)}
+                aria-haspopup="menu"
+                aria-expanded={anchor ? true : undefined}
+                aria-label={`Sort: ${current.label}`}
+                data-sort-menu={current.value}
+                sx={{
+                    ...tapTarget44,
+                    gap: '2px',
+                    pl: '8px',
+                    pr: '4px',
+                    borderRadius: '8px',
+                    fontSize: '0.8125rem',
+                    fontWeight: 500,
+                    color: 'text.secondary',
+                    '&:hover': { color: 'text.primary' },
+                    '&:focus-visible': { outline: `2px solid ${g.ink}`, outlineOffset: 2 },
+                }}
+            >
+                {current.label}
+                <ExpandMore aria-hidden sx={{ fontSize: 18 }} />
+            </ButtonBase>
+            <Menu
+                anchorEl={anchor}
+                open={Boolean(anchor)}
+                onClose={() => setAnchor(null)}
+                anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+                transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+                MenuListProps={{ 'aria-label': 'Sort notes by' }}
+            >
+                {SORT_OPTIONS.map((opt) => {
+                    const on = opt.value === current.value;
+                    return (
+                        <MenuItem
+                            key={opt.value}
+                            selected={on}
+                            aria-checked={on}
+                            role="menuitemradio"
+                            onClick={() => { setAnchor(null); onChange(opt.value); }}
+                        >
+                            <ListItemIcon sx={{ minWidth: 32 }}>
+                                {on ? <Check fontSize="small" /> : null}
+                            </ListItemIcon>
+                            <ListItemText>{opt.menu}</ListItemText>
+                        </MenuItem>
+                    );
+                })}
+            </Menu>
+        </>
+    );
+}
 
 // The server's own sort names (gateway `notes(sort:)`). Sorting on the server
 // means A–Z is A–Z of every note, not of the 200 newest (5.2).
@@ -291,34 +362,7 @@ function NoteList({ tag, prefix, under, notUnder, defaultSort = 'updated', typeF
                     </ButtonBase>
                 )}
 
-                <Box role="group" aria-label="Sort" sx={{ display: 'flex' }}>
-                    {SORT_OPTIONS.map((opt) => {
-                        const on = sortBy === opt.value;
-                        return (
-                            <ButtonBase
-                                key={opt.value}
-                                onClick={() => setSortBy(opt.value)}
-                                aria-pressed={on}
-                                sx={{
-                                    ...tapTarget44,
-                                    px: '8px',
-                                    borderRadius: '8px',
-                                    fontSize: '0.8125rem',
-                                    fontWeight: on ? 600 : 400,
-                                    color: on ? 'text.primary' : 'text.secondary',
-                                    textDecoration: on ? 'underline' : 'none',
-                                    textDecorationColor: g.ink,
-                                    textDecorationThickness: '2px',
-                                    textUnderlineOffset: '6px',
-                                    '&:hover': { color: 'text.primary' },
-                                    '&:focus-visible': { outline: `2px solid ${g.ink}`, outlineOffset: -2 },
-                                }}
-                            >
-                                {opt.label}
-                            </ButtonBase>
-                        );
-                    })}
-                </Box>
+                <SortMenu value={sortBy} onChange={setSortBy} />
             </Box>
             )}
 

@@ -17,6 +17,12 @@ function mockNotesQuery(notes = [], variables = DEFAULT_VARS) {
     };
 }
 
+// The sort is one button naming the order, with a menu (overnight 2026-11-29).
+function chooseSort(name) {
+    fireEvent.click(screen.getByRole('button', { name: /^Sort: / }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name }));
+}
+
 describe('NoteList Unit Tests', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -56,7 +62,7 @@ describe('NoteList Unit Tests', () => {
         expect(today).toHaveTextContent('Fresh');
         expect(today).not.toHaveTextContent('Old');
 
-        fireEvent.click(screen.getByRole('button', { name: 'A-Z' }));
+        chooseSort('Title, A to Z');
         expect(await screen.findByText('Fresh')).toBeInTheDocument();
         expect(screen.queryByRole('heading', { name: 'Today' })).not.toBeInTheDocument();
         expect(screen.getByText('Old')).toBeInTheDocument();
@@ -178,10 +184,24 @@ describe('NoteList — server sort and keyset paging (review 5.1/5.2)', () => {
             ],
         });
         await screen.findByText('Note 1');
-        fireEvent.click(screen.getByRole('button', { name: 'A-Z' }));
+        chooseSort('Title, A to Z');
         const apple = await screen.findByText('apple');
         const banana = screen.getByText('Banana');
         expect(apple.compareDocumentPosition(banana) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('the sort is one button naming the current order, not three', async () => {
+        const rows = [row(1)];
+        renderWithProviders(<NoteList />, { mocks: [mockNotesQuery(rows), mockNotesQuery(rows, { ...DEFAULT_VARS, sort: 'createdAt_desc' })] });
+        await screen.findByText('Note 1');
+        expect(screen.queryByRole('button', { name: 'Created' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'A-Z' })).toBeNull();
+        const sort = screen.getByRole('button', { name: 'Sort: Recent' });
+        expect(sort).toHaveAttribute('aria-haspopup', 'menu');
+        fireEvent.click(sort);
+        expect(screen.getByRole('menuitemradio', { name: 'Recently edited' })).toHaveAttribute('aria-checked', 'true');
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Date created' }));
+        expect(await screen.findByRole('button', { name: 'Sort: Created' })).toBeInTheDocument();
     });
 
     it('shows the server preview, not the body (lists carry no content)', async () => {
