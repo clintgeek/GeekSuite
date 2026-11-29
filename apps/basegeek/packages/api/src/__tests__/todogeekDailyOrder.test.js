@@ -60,6 +60,26 @@ describe('dailyTaskOrder — read back, owner only', () => {
     expect(await read(ALICE, '2026-10-30')).toEqual([]);
   });
 
+  test('a day with no order of its own gets the most recent EARLIER one (2026-11-29)', async () => {
+    const old = [oid(), oid()];
+    const newer = [oid(), oid(), oid()];
+    await save(ALICE, '2026-10-20', old);
+    await save(ALICE, '2026-10-27', newer);
+    // The order stays from day to day until it is changed…
+    expect(await read(ALICE, '2026-10-28')).toEqual(newer);
+    expect(await read(ALICE, '2026-11-30')).toEqual(newer);
+    // …a day between two saves gets the one before it, never a later day's…
+    expect(await read(ALICE, '2026-10-22')).toEqual(old);
+    expect(await read(ALICE, '2026-10-19')).toEqual([]);
+    // …a day's own row wins, and saving it does not rewrite the earlier row.
+    const mine = [oid()];
+    await save(ALICE, '2026-10-28', mine);
+    expect(await read(ALICE, '2026-10-28')).toEqual(mine);
+    expect(await read(ALICE, '2026-10-27')).toEqual(newer);
+    // …and it is still the caller's own rows only.
+    expect(await read(BOB, '2026-10-28')).toEqual([]);
+  });
+
   test('another user’s order for the same day is never returned', async () => {
     const mine = [oid(), oid()];
     await save(BOB, '2026-10-29', [oid(), oid(), oid()]);

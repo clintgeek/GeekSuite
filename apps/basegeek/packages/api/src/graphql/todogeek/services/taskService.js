@@ -633,7 +633,7 @@ class TaskService {
 
     if (viewType === 'daily') {
       const dateKey = this.formatDateKey(startDate);
-      const orderDoc = await TaskOrder.findOne({ userId, dateKey }).lean();
+      const orderDoc = await this.findOrderDoc(userId, dateKey);
       if (orderDoc && Array.isArray(orderDoc.orderedTaskIds) && orderDoc.orderedTaskIds.length > 0) {
         // Stored ids are strings (or, in rows older than 2026-10-29,
         // ObjectIds) — compared as strings either way.
@@ -750,14 +750,28 @@ class TaskService {
   }
 
   /**
-   * The caller's saved order for one day, as id strings — `[]` when there is
-   * none. Scoped by `userId` like every read here: another user's row for the
+   * The order row that applies to `dateKey`: that day's own, or, when the day
+   * has none, the most recent EARLIER day's (2026-11-29). Today's list is one
+   * list that carries on from day to day, so the order you dragged it into
+   * stays until you change it; it used to reset every midnight. A save still
+   * writes the day's own row, so yesterday's row is never rewritten. `dateKey`
+   * is `yyyy-MM-dd`, which sorts as text. A LATER day's row is never used.
+   */
+  async findOrderDoc(userId, dateKey) {
+    const own = await TaskOrder.findOne({ userId, dateKey }).lean();
+    if (own) return own;
+    return TaskOrder.findOne({ userId, dateKey: { $lt: dateKey } }).sort({ dateKey: -1 }).lean();
+  }
+
+  /**
+   * The caller's saved order for one day (or the most recent earlier one,
+   * `findOrderDoc`), as id strings — `[]` when there is none. Scoped by `userId` like every read here: another user's row for the
    * same day is never seen. Rows written before the ids became strings hold
    * ObjectIds; `String()` reads both the same.
    */
   async getDailyOrder({ userId, dateKey }) {
     this.requireUser(userId);
-    const doc = await TaskOrder.findOne({ userId, dateKey }).lean();
+    const doc = await this.findOrderDoc(userId, dateKey);
     return Array.isArray(doc?.orderedTaskIds) ? doc.orderedTaskIds.map((id) => String(id)) : [];
   }
 
