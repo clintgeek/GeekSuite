@@ -1,6 +1,9 @@
 import { create } from 'zustand';
 import { deviceLibraryWhenRead } from '../offline/deviceLibrary.js';
 import { localNotes } from '../offline/noteLibrary.js';
+import { searchDevice } from '../offline/noteSearch.js';
+import { currentSavedCopy } from '../offline/savedCopy.js';
+import { reachability } from '@geeksuite/offline';
 // Import all needed API functions
 import {
     getNotesApi,
@@ -31,6 +34,8 @@ const useNoteStore = create((set, get) => {
         searchResults: [],
         isSearching: false,
         searchError: null,
+        // When the results are word matches from the device's copy: the time it was read (ms). Null when they are the server's.
+        searchFromDevice: null,
 
         // Action to clear all notes state (used during logout)
         clearNotes: () => {
@@ -45,6 +50,7 @@ const useNoteStore = create((set, get) => {
                 searchResults: [],
                 isSearching: false,
                 searchError: null,
+                searchFromDevice: null,
             });
         },
 
@@ -121,11 +127,32 @@ const useNoteStore = create((set, get) => {
             lastSearchQuery = query;
             lastSearchUnder = under;
             set({ isSearching: true, searchError: null });
+            // The server can't be reached: word matches from the notes this
+            // device kept (DOCS/OFFLINE_PLAN.md A5). Resolves false when the
+            // device has no library, or a newer search has started.
+            const fromDevice = async () => {
+                const device = await deviceLibraryWhenRead();
+                if (seq !== searchSeq || !device?.rows) return false;
+                const results = await searchDevice({ copy: currentSavedCopy(), library: device, q: query, under });
+                if (seq !== searchSeq) return false;
+                set({ searchResults: results, isSearching: false, searchError: null, searchFromDevice: device.readAt ?? 0 });
+                return true;
+            };
+            // Already known to be down: answer from the device at once. A
+            // powered-off box does not refuse, it hangs until the timeout,
+            // and each search would wait that long before falling back.
+            const knownDown = reachability.get() === false
+                || (typeof navigator !== 'undefined' && navigator.onLine === false);
+            let shown = false;
+            if (knownDown) shown = await fromDevice().catch(() => false);
+            if (seq !== searchSeq) return;
             try {
                 const response = under ? await searchNotesApi(query, under) : await searchNotesApi(query);
                 if (seq !== searchSeq) return;
-                set({ searchResults: response.data, isSearching: false });
+                set({ searchResults: response.data, isSearching: false, searchFromDevice: null });
             } catch (error) {
+                if (seq !== searchSeq || shown) return;
+                if (await fromDevice().catch(() => false)) return;
                 if (seq !== searchSeq) return;
                 set({
                     searchError: error.message || 'Failed to search notes',
@@ -139,7 +166,7 @@ const useNoteStore = create((set, get) => {
             // the user has cleared the box.
             searchSeq += 1;
             lastSearchQuery = '';
-            set({ searchResults: [], searchError: null, isSearching: false });
+            set({ searchResults: [], searchError: null, isSearching: false, searchFromDevice: null });
         },
 
         /**

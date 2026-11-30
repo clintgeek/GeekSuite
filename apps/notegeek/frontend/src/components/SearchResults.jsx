@@ -12,7 +12,7 @@ import {
     Divider,
     useTheme,
 } from '@mui/material';
-import { GeekEmptyState, GeekErrorState, GeekSlashHint, slashFocusProps } from '@geeksuite/ui';
+import { GeekEmptyState, GeekErrorState, GeekSlashHint, GeekSyncStatus, slashFocusProps } from '@geeksuite/ui';
 // Deep-import (see MarkdownEditor.jsx for why) instead of the
 // '@mui/icons-material' barrel.
 import SearchIcon from '@mui/icons-material/Search';
@@ -99,7 +99,7 @@ function SearchResults() {
     // person's 1:1s (DOCS/ONE_ON_ONE_SPEC.md req 4). It stays while you type.
     const under = searchParams.get('under') || '';
     const [searchTerm, setSearchTerm] = useState(query);
-    const { searchNotes, searchResults, isSearching, searchError, clearSearchResults } = useNoteStore();
+    const { searchNotes, searchResults, isSearching, searchError, searchFromDevice, clearSearchResults } = useNoteStore();
     const inputRef = useRef(null);
     const meaningCount = searchResults.filter((r) => r.matchedBy === 'meaning').length;
     // Hybrid search may name one clear answer (DOCS/CONTEXT.md §11). It gets
@@ -191,6 +191,19 @@ function SearchResults() {
                         Search all notes
                     </Button>
                 </Box>
+            ) : null}
+
+            {/* The server could not be asked: these are word matches from the
+                notes this device kept. Search by meaning needs the server. */}
+            {searchFromDevice != null && query ? (
+                <GeekSyncStatus
+                    data-search-behind
+                    appName="NoteGeek"
+                    what="word matches in your notes"
+                    savedAt={searchFromDevice || undefined}
+                    onRetry={() => (under ? searchNotes(query, under) : searchNotes(query))}
+                    sx={{ px: 0.5, mb: 1 }}
+                />
             ) : null}
 
             {/* Results. While a newer search is in flight the previous results
