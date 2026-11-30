@@ -211,6 +211,18 @@ Do not name a source folder `data/`: the repo's `.gitignore` ignores it, the
 files never reach the image, and the build fails on the import (it happened
 on the first deploy; the store is `src/store/` for that reason).
 
+## tldraw's assets are served from this origin (2026-11-30, OFFLINE_PLAN §3.2)
+
+`<Tldraw>` without `assetUrls` fetches icons, fonts and translations from `cdn.tldraw.com`, so the ink
+page could not open offline. `src/tldrawAssets.js` exports one stable `tldrawAssetUrls`
+(`getAssetUrlsByImport()` from `@tldraw/assets/imports.vite`; `@tldraw/assets` pinned to 2.4.6 like tldraw)
+and `InkCanvas` passes it. Vite emits the four editor fonts and the icon sprite; the existing
+`globPatterns` (`woff2`, `svg`) precache them, no config change: 38 entries / 2,325,266 B became
+43 entries / 2,750,148 B (+5 entries, +424,882 B; 361,017 B of it the fonts and sprite, the rest the larger JS chunk). English needs no file (`en.json` is `{}`, inlined). Other locales
+(~494 KB) and embed icons are emitted but not precached; a non-English browser falls back to English offline.
+`cdn.tldraw.com` still appears once in the built JS as a default base that `assetUrls` overrides, plus the
+licence watermark image (never blocks the editor). Guard: `__tests__/lib/tldrawAssets.test.js`.
+
 ## Background reader (2026-11-22)
 
 A day's page is a NoteGeek sketch, and it used to be read (made searchable) only when opened in

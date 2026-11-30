@@ -3,6 +3,7 @@ import { Box, CircularProgress, useTheme } from '@mui/material';
 import { isEmptySketchBody, parseSketchBody } from '@geeksuite/ink';
 import { Box as TlBox, Tldraw, loadSnapshot as loadTldrawSnapshot, useEditor, useTldrawUser } from '@tldraw/tldraw';
 import '@tldraw/tldraw/tldraw.css';
+import { tldrawAssetUrls } from '../../tldrawAssets';
 import { paperSheetOf } from '@geeksuite/ui';
 import EditorErrorBoundary from '../editors/EditorErrorBoundary';
 import { PaperBackground } from '../editors/Paper';
@@ -176,6 +177,7 @@ function SketchReference({ content }) {
                     user={user}
                     components={COMPONENTS}
                     options={OPTIONS}
+                    assetUrls={tldrawAssetUrls}
                 >
                     <ReferencePaper onScheme={setScheme} />
                 </Tldraw>

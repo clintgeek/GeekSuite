@@ -29,6 +29,7 @@
     "@mui/icons-material": "^5.18.0",
     "@mui/material": "^5.18.0",
     "@tabler/icons-react": "^3.31.0",
+    "@tldraw/assets": "2.4.6",
     "@tldraw/tldraw": "^2.0.0",
     "axios": "^1.8.4",
     "graphql": "^16.13.0",

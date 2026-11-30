@@ -1049,6 +1049,20 @@ The flow and its limits: `HANDWRITING.md` §4. Facts for whoever touches it next
   mermaid package to `assets/mermaid/`; workbox `globIgnores` leaves them out of the precache and a `CacheFirst`
   rule (`notegeek-mermaid`, text/html refused) caches them on first use. `tools/pwa-audit.mjs` now accepts a
   hashed asset that is not precached when the SW names its folder in a CacheFirst/StaleWhileRevalidate route.
+- **tldraw's own assets are served from this origin (2026-11-30, OFFLINE_PLAN §3.2).** Without an `assetUrls`
+  prop `<Tldraw>` fetches icons, fonts and translations from `cdn.tldraw.com`, so the sketch editor could not
+  open offline. `src/tldrawAssets.js` builds one stable `tldrawAssetUrls` with `getAssetUrlsByImport()` from
+  `@tldraw/assets/imports.vite` (`@tldraw/assets` pinned to 2.4.6, tldraw's version; it is NOT a dependency of
+  tldraw 2.4.6, so it is added to the frontend `package.json`), and `HandwrittenEditor` and `SketchReference`
+  pass it. Vite emits the four editor fonts (`.woff2`) and the one icon sprite (`0_merged-*.svg`); the existing
+  `globPatterns` already match both, so no config change: precache went 30 entries / 2,921,322 B to
+  35 entries / 3,346,505 B (+5 entries, +425,183 B; 361,017 B of it the fonts and sprite, the rest the larger JS chunk). English needs no file (`en.json` is `{}`, inlined as a data URI;
+  tldraw's text is built in). The 31 other locales (~494 KB of `.json`) and the embed icons are emitted but NOT
+  precached: a non-English browser locale offline falls back to English text. The built JS still contains the
+  string `https://cdn.tldraw.com`: it is only the default base for urls `assetUrls` overrides, plus the
+  licence watermark image (fetched only when tldraw licensing shows it, never blocks the editor, falls back
+  to an inline copy after 3 s). `__tests__/utils/tldrawAssets.test.js` guards both. A new `<Tldraw>` mount
+  must pass `assetUrls={tldrawAssetUrls}`.
 - **Landmines.** (1) A client on an old SW that opens its first diagram after a deploy asks for chunk names the
   server no longer has: the block shows its source and the error, and the next load fixes it. (2) `<` is refused
   by the gateway check only when it starts a tag (`<-->` is an arrow). (3) `click`/`href` are refused only outside

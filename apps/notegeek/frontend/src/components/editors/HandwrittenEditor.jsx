@@ -8,6 +8,7 @@ import {
     attachPenButton, attachPenKey, attachTwoFingerTap, fineStrokeHandler, isEmptySketchBody, parseSketchBody,
     findInkLines, inkBoxesOf,
 } from '@geeksuite/ink';
+import { tldrawAssetUrls } from '../../tldrawAssets';
 import { findInSketch } from '../../utils/sketchFind';
 import { FindBar, FindHighlight } from './SketchFind';
 import { FindHighlightContext } from './findHighlight';
@@ -761,6 +762,7 @@ const HandwrittenEditor = ({ content, setContent, readOnly = false, sketchApiRef
                         autoFocus={autoFocus}
                         components={HIDDEN_TLDRAW_COMPONENTS}
                         options={TLDRAW_OPTIONS}
+                        assetUrls={tldrawAssetUrls}
                         maxImageDimension={SKETCH_IMAGE_MAX_EDGE}
                         maxAssetSize={SKETCH_IMAGE_INPUT_MAX_BYTES}
                     >

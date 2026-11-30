@@ -26,6 +26,7 @@
     "@geeksuite/utils": "workspace:*",
     "@mui/icons-material": "^5.16.7",
     "@mui/material": "^5.16.7",
+    "@tldraw/assets": "2.4.6",
     "@tldraw/tldraw": "^2.0.0",
     "axios": "^1.7.2",
     "graphql": "^16.10.0",

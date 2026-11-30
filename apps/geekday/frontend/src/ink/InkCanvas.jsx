@@ -43,6 +43,7 @@ import {
   PAPER_SHEET_SHAPE_ID, PAPER_TEMPLATE_META_KEY, isPaperSheetShape, isPaperSheetTemplate, paperSheetOf, paperSheetTemplateOf, placePaperSheet,
   removePaperSheet,
 } from '@geeksuite/ui';
+import { tldrawAssetUrls } from '../tldrawAssets';
 import InkToolbar from './InkToolbar';
 import { INK_TOOLS } from './inkTools';
 import { createInkSaver } from './inkSaver';
@@ -884,7 +885,7 @@ export default function InkCanvas({
       }}
     >
       <InkPageContext.Provider value={pageContext}>
-      <Tldraw onMount={handleMount} hideUi autoFocus={autoFocus} components={TLDRAW_COMPONENTS} options={TLDRAW_OPTIONS}>
+      <Tldraw onMount={handleMount} hideUi autoFocus={autoFocus} components={TLDRAW_COMPONENTS} options={TLDRAW_OPTIONS} assetUrls={tldrawAssetUrls}>
         <ColorSchemeSync light={light} />
         {!readOnly && editor ? (
           <>
