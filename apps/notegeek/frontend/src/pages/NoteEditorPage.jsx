@@ -29,6 +29,7 @@ import useOnline from '../hooks/useOnline';
 import { currentSavedCopy } from '../offline/savedCopy.js';
 import { rememberSaved } from '../offline/noteLibrary.js';
 import { requestLibrarySync } from '../offline/deviceLibrary.js';
+import { useDeviceNote } from '../offline/useDeviceLibrary.js';
 import useEditorChrome from '../store/editorChromeStore';
 import { toDate } from '../utils/dateUtils';
 import { useDeleteNote } from '../hooks/useDeleteNote';
@@ -84,11 +85,16 @@ function NoteEditorPage({ editorKey } = {}) {
 
   const isNewNote = !id || id === 'new';
 
-  const { data, loading: isLoadingSelected, error: queryError, refetch } = useQuery(GET_NOTE_BY_ID, {
+  // The edit address can be opened cold (a reload, a deep link): the copy of
+  // the note kept on this device goes into the cache first, as NotePage does
+  // for the viewer (DOCS/OFFLINE_PLAN.md A5).
+  const deviceTried = useDeviceNote(isNewNote ? null : id);
+  const { data, loading: queryLoading, error: queryError, refetch } = useQuery(GET_NOTE_BY_ID, {
     variables: { id },
-    skip: isNewNote || id === 'undefined',
+    skip: isNewNote || id === 'undefined' || !deviceTried,
     fetchPolicy: 'cache-and-network',
   });
+  const isLoadingSelected = queryLoading || !deviceTried;
   const noteToEdit = data?.note;
   const online = useOnline();
   // Seed the editor only from a network-fresh copy (1.4). `cache-and-network`

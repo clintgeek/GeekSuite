@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { getDeviceLibrary } from '../offline/deviceLibrary.js';
+import { deviceLibraryWhenRead } from '../offline/deviceLibrary.js';
 import { localNotes } from '../offline/noteLibrary.js';
 // Import all needed API functions
 import {
@@ -67,7 +67,7 @@ const useNoteStore = create((set, get) => {
                 // The server can't be reached: the rows this device kept are
                 // the list (DOCS/OFFLINE_PLAN.md A5). `listFromDevice` is
                 // when they were read, for the line that says so.
-                const device = getDeviceLibrary();
+                const device = await deviceLibraryWhenRead();
                 if (device?.rows) {
                     set({ notes: localNotes(device.rows, filters), isLoadingList: false, listFromDevice: device.readAt ?? null });
                     return;

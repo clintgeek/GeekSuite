@@ -150,6 +150,15 @@ describe('syncLibrary', () => {
     expect(everything).not.toContain('SECRET');
   });
 
+  it('a sealed note keeps no text at all on the device, even if a preview were sent for it', async () => {
+    const copy = device();
+    const notes = [full('locked', { isLocked: true, preview: 'SECRET PREVIEW', content: 'x' }), full('enc', { isEncrypted: true, preview: 'SECRET PREVIEW', content: 'x' })];
+    await syncLibrary({ client: server(notes), copy, now: () => NOW });
+    const lib = (await copy.get(LIBRARY_KEY)).value;
+    expect(lib.rows.map((r) => r.preview)).toEqual([null, null]);
+    expect(JSON.stringify(lib)).not.toContain('SECRET');
+  });
+
   it('a second pass fetches only what changed', async () => {
     const copy = device();
     const notes = [full('a'), full('b')];

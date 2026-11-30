@@ -378,6 +378,35 @@ All eight accepted as recommended, 2026-11-30.
 - A new note or an edit made while the server is down still fails to save
   and waits as a draft, as before (Milestone B).
 
+**Browser check (2026-11-30), built apps in Chromium, gateway stubbed, then
+`/graphql` and `/api` refused, and again answered with 502.**
+
+- Passed for all three: no sign-in splash, the kept data on screen 220–700 ms
+  after a cold start (no wait for a timeout), the status line, no uncaught
+  page errors, and the shell from the service worker with the whole origin
+  dead. TodoGeek: Today, Upcoming, Done, Search. GeekDay: today, tomorrow
+  (from the prefetch), the ink canvas. NoteGeek: the list, tag pages, the
+  sidebar tree, a typed note, a sketch. No locked or encrypted note text in
+  IndexedDB or localStorage.
+- It found three gaps the unit tests had not, all fixed and re-checked:
+  1. NoteGeek Home showed an error on a cold start: the request failed before
+     the device library had been read. `fetchNotes` now waits for that read
+     (`deviceLibraryWhenRead`).
+  2. `/notes/:id/edit` did not read the device copy; only the viewer route
+     did. `NoteEditorPage` now calls `useDeviceNote` too.
+  3. GeekDay's week page worked only if it had been opened while up. The
+     prefetch now keeps the week page's own list (`readWeekTasks`).
+- And one hardening: a locked or encrypted note's row is stored with no
+  preview whatever the server sends. The gateway already sends null; the
+  device no longer relies on it.
+- Seen and left: TodoGeek's toast for a tick that fails while down reads
+  "Failed to fetch" (that path is replaced in B3); "Opening the list…" shows
+  for about 200 ms on TodoGeek's Upcoming behind the service worker; NoteGeek's
+  editor stamp reads "saved · 2h ago" on a note opened while down, until the
+  first edit turns it to "offline · not saved"; NoteGeek search and Archived
+  still need the server.
+- The check's scripts are scratch files, not harness scenes; §3.5's scenes are
+  still to be written.
+
 **Milestone A is built and committed on `offline-milestone-a`. Not pushed, so
-not deployed.** Before a push: a browser check of each app with `/graphql` and
-`/api` blocked (the harness scenes in §3.5 do not exist yet), and D7's drill.
+not deployed.** Before a push: D7's drill on the phone and the tablet.

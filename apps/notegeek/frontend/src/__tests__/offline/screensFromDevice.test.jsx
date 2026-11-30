@@ -79,25 +79,37 @@ describe('NoteList with the server down', () => {
 });
 
 describe('Home with the server down', () => {
-  it('fetchNotes falls back to the device rows and records when they were read', async () => {
-    await deviceWith(ROWS);
-    vi.resetModules();
-    vi.doMock('../../services/api', () => ({
-      getNotesApi: () => Promise.reject(new TypeError('Failed to fetch')),
-      createNoteApi: vi.fn(), deleteNoteApi: vi.fn(), searchNotesApi: vi.fn(), restoreNoteApi: vi.fn(),
-    }));
-    // The store module reads the library through the same deviceLibrary instance only if it is not reset.
-    vi.doMock('../../offline/deviceLibrary.js', () => ({ getDeviceLibrary: () => ({ rows: ROWS, readAt: READ_AT }) }));
+  // Found in the browser check 2026-11-30: on a cold start the request fails
+  // before the device library has been read, and Home showed an error.
+  it('a cold start: the request fails before the device library is read, and Home still gets the kept rows', async () => {
+    user += 1;
+    const copy = savedCopyFor(`chef-${user}`);
+    await copy.put(LIBRARY_KEY, { rows: ROWS, tags: [], kept: {}, readAt: READ_AT });
+    // The device answers slower than the request fails, as IndexedDB does on
+    // a cold start against a server that refuses at once.
+    const get = copy.get.bind(copy);
+    copy.get = (key) => new Promise((resolve) => { setTimeout(() => resolve(get(key)), 300); });
     const { default: useNoteStore } = await import('../../store/noteStore');
+    useNoteStore.setState({ notes: [], listError: null, listFromDevice: null, isLoadingList: false });
+    const deadClient = { query: () => Promise.reject(new TypeError('Failed to fetch')) };
+
+    // Sign-in and the first list request happen together; nothing is awaited between them.
+    openDeviceLibrary({ id: `chef-${user}` }, deadClient);
+    expect(getDeviceLibrary()).toBeNull();
     await useNoteStore.getState().fetchNotes({ limit: 1 });
 
     const state = useNoteStore.getState();
-    expect(state.notes.map((n) => n.id)).toHaveLength(1);
+    expect(state.notes).toHaveLength(1);
     expect(state.listError).toBeNull();
     expect(state.listFromDevice).toBe(READ_AT);
-    vi.doUnmock('../../services/api');
-    vi.doUnmock('../../offline/deviceLibrary.js');
-    vi.resetModules();
+  });
+
+  it('nothing kept on the device: the error, as before', async () => {
+    const { default: useNoteStore } = await import('../../store/noteStore');
+    useNoteStore.setState({ notes: [], listError: null, listFromDevice: null, isLoadingList: false });
+    await useNoteStore.getState().fetchNotes({ limit: 6 });
+    expect(useNoteStore.getState().listError).toBeTruthy();
+    expect(useNoteStore.getState().notes).toEqual([]);
   });
 });
 

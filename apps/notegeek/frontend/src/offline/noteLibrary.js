@@ -179,7 +179,10 @@ export async function syncLibrary({ client, copy, now = () => Date.now(), cancel
     if (!Array.isArray(data?.notes)) return out;
     const previous = (await copy.get(LIBRARY_KEY))?.value;
     library = {
-      rows: data.notes.map(({ __typename, ...row }) => row),
+      // A locked or encrypted note keeps its row but no text at all: the
+      // gateway already answers a null preview for them, and the device does
+      // not rely on that.
+      rows: data.notes.map(({ __typename, ...row }) => (isSealed(row) ? { ...row, preview: null } : row)),
       tags: Array.isArray(data.noteTags) ? data.noteTags : [],
       kept: { ...(previous?.kept || {}) },
       readAt: now(),

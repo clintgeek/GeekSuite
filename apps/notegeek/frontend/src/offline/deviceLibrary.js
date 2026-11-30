@@ -28,6 +28,8 @@ let interval = null;
 let running = null;
 let lastSyncAt = 0;
 let generation = 0;
+// Settles once the device's library has been read for the signed-in user.
+let firstRead = Promise.resolve();
 
 function publish(next) {
   library = next;
@@ -35,6 +37,12 @@ function publish(next) {
 }
 
 export const getDeviceLibrary = () => library;
+/**
+ * The library once the device has been asked for it. A request can fail
+ * before that first read finishes (a cold start with the server down), and a
+ * caller that only looked at `getDeviceLibrary()` then would find nothing.
+ */
+export const deviceLibraryWhenRead = () => firstRead.then(() => library);
 export function subscribeDeviceLibrary(listener) {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -76,7 +84,7 @@ export function openDeviceLibrary(user, apolloClient) {
   generation += 1;
   const mine = generation;
   requestPersistence();
-  copy.get(LIBRARY_KEY).then((saved) => {
+  firstRead = copy.get(LIBRARY_KEY).then((saved) => {
     if (mine === generation && saved?.value && !library) publish(saved.value);
   }).catch(() => {});
   schedule(FIRST_SYNC_AFTER_MS);

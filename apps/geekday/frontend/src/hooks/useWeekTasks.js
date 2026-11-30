@@ -67,6 +67,21 @@ export function weekOffsets(monday) {
 }
 
 /**
+ * The week page's list from the server: the week's tasks (once per offset in
+ * a clock-change week) and the "not scheduled" ones, merged. All or nothing:
+ * half an answer would be drawn as a week with less to do than it has. Also
+ * used by offline/prefetchWeek.js, so the copy it keeps is the page's own.
+ */
+export async function readWeekTasks(client, monday, today) {
+  const read = (query, variables) => client.query({ query, variables, fetchPolicy: 'no-cache', context: { timeoutMs: READ_TIMEOUT_MS } });
+  const [unscheduled, ...weeks] = await Promise.all([
+    read(GET_UNSCHEDULED_TASKS, { date: today, tzOffsetMinutes: tzOffsetFor(today) }),
+    ...weekOffsets(monday).map((tzOffsetMinutes) => read(GET_WEEK_TASKS, { date: monday, tzOffsetMinutes })),
+  ]);
+  return mergeTaskLists(...weeks.map((answer) => answer.data?.weeklyTasks), unscheduled.data?.dailyTasks);
+}
+
+/**
  * @param {string} monday  the key of the week's Monday
  * @param {string} today   today's key
  */
@@ -91,20 +106,14 @@ export function useWeekTasks(monday, today) {
   const load = useCallback(async () => {
     const mine = ++seq.current;
     const writesAtStart = writes.current;
-    const read = (query, variables) => client.query({ query, variables, fetchPolicy: 'no-cache', context: { timeoutMs: READ_TIMEOUT_MS } });
     try {
-      // All or nothing: half an answer would be drawn as a week with less to do than it has.
-      const [unscheduled, ...weeks] = await Promise.all([
-        read(GET_UNSCHEDULED_TASKS, { date: today, tzOffsetMinutes: tzOffsetFor(today) }),
-        ...weekOffsets(monday).map((tzOffsetMinutes) => read(GET_WEEK_TASKS, { date: monday, tzOffsetMinutes })),
-      ]);
+      const list = await readWeekTasks(client, monday, today);
       if (mine !== seq.current) return;
       // A change made while this read was in the air is newer than its answer.
       if (writesAtStart !== writes.current) return;
       loaded.current = true;
       fresh.current = true;
       failed.current = false;
-      const list = mergeTaskLists(...weeks.map((answer) => answer.data?.weeklyTasks), unscheduled.data?.dailyTasks);
       const readAt = Date.now();
       setTasks(list);
       setStatus('ready');

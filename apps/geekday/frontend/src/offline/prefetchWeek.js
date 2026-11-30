@@ -16,9 +16,10 @@
  * Nothing here is shown or reported; a failure costs nothing but the copy.
  */
 import { CHECK_DAY_NOTE, FIND_DAY_NOTE, GET_DAY_TASKS } from '../graphql/documents.js';
-import { dayTagFor, tzOffsetFor, weekKeys } from '../lib/days.js';
+import { dayTagFor, tzOffsetFor, weekKeys, weekStart } from '../lib/days.js';
+import { readWeekTasks } from '../hooks/useWeekTasks.js';
 import { pickDayNote } from '../store/dayNoteStore.js';
-import { dayNoteKey, dayTasksKey } from './savedCopy.js';
+import { dayNoteKey, dayTasksKey, weekTasksKey } from './savedCopy.js';
 
 export const MAX_AGE_MS = 60 * 60 * 1000;
 const TIMEOUT_MS = 20000;
@@ -33,12 +34,22 @@ const read = (client, query, variables) =>
  * @param {string} opts.today    today's key; its week is the one kept
  * @param {string} [opts.skip]   a day already on screen (its hooks keep it)
  * @param {() => boolean} [opts.cancelled]
- * @returns {Promise<{ tasks: number, notes: number, stopped: boolean }>} what was fetched
+ * @returns {Promise<{ week: number, tasks: number, notes: number, stopped: boolean }>} what was fetched
  */
 export async function prefetchWeek({ client, copy, today, skip = null, cancelled = () => false, now = () => Date.now() }) {
-  const done = { tasks: 0, notes: 0, stopped: false };
+  const done = { week: 0, tasks: 0, notes: 0, stopped: false };
   if (!client || !copy || !today) return done;
   try {
+    // The week page keeps its own merged list; keep that too, so the week
+    // opens with the server down even if it was never opened while up.
+    const monday = weekStart(today);
+    const keptWeek = await copy.get(weekTasksKey(monday));
+    if (!keptWeek || now() - (keptWeek.value?.readAt ?? 0) > MAX_AGE_MS) {
+      const list = await readWeekTasks(client, monday, today);
+      if (cancelled()) return done;
+      await copy.put(weekTasksKey(monday), { tasks: list, readAt: now() });
+      done.week = 1;
+    }
     for (const dayKey of weekKeys(today)) {
       if (dayKey === skip) continue;
       if (cancelled()) return done;
