@@ -243,6 +243,9 @@ function NoteList({ tag, prefix, under, notUnder, defaultSort = 'updated', typeF
     const { loading: isLoadingList, error, data, refetch } = useQuery(GET_NOTES_PAGE, {
         variables,
         fetchPolicy: 'cache-and-network',
+        // A powered-off box hangs instead of refusing: without a limit the
+        // rows from the device never said they were a copy.
+        context: { timeoutMs: 15000 },
     });
 
     // Pages after the first, fetched on "Show more". Kept here rather than

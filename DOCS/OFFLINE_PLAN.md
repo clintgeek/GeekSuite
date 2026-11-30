@@ -12,6 +12,54 @@ This supersedes the one-paragraph "Phase 7 — Offline-first" in
 
 ---
 
+## 0. The goal (Chef, 2026-11-30, after Milestone A was built)
+
+"The power went out yesterday. I had my tablet, I did not have ANY access to my
+notes. I want to be able to use these apps on a plane, I want to be able to
+access them in the event of hardware failure."
+
+Three situations, and what each asks of this plan. The plan was written around
+the first one and a ten-minute fleet restart; the other two are longer and
+fail differently.
+
+| Situation | How long | What it needs | Where the plan stands |
+|---|---|---|---|
+| **Power out, box off** | hours | Open and read on a device already in hand. | Milestone A. Built; on no device until it is pushed and each app has been opened once on that device with the server up. |
+| **A plane** | hours, known in advance | Read **and write**. A way to see, before leaving, that the device holds everything. | Writing is Milestone B, so B is not optional. The "is it all here" readout is not in the plan (D11 below). |
+| **Hardware failure** | days to weeks | Read and write for as long as it takes. The device may now hold the newest copy of something. Getting the data off the device if the server never returns. | Reading is A. Three gaps, below. |
+
+What the long cases change:
+
+1. **A dead box hangs; it does not refuse.** Requests wait for the timeout
+   instead of failing at once. A captive portal (plane or hotel Wi-Fi) answers
+   every request with a web page. Neither was in the first browser check; both
+   are checked in §8.
+2. **A server restored from a backup is older than the device.** Backups are
+   nightly. Today the server's answer replaces the device copy, and
+   `syncLibrary` removes the body of any note the server no longer lists. So a
+   note written after the last backup, which the tablet still holds, is
+   deleted from the tablet the first time it reaches the restored server. That
+   is the one case where the device copy is the only copy, and the plan loses
+   it. (D9.)
+3. **The device copy is for access, not a backup.** It leaves out sketches
+   older than 90 days that are not pinned (D2), archived notes, and locked or
+   encrypted notes (D6). After a hardware failure those wait for the restore.
+   (D10.)
+4. **A queue that waits for weeks** (Milestone B) must survive an expired
+   session and a closed app, and say how old it is. §5 already says so; it is
+   now a requirement, not a risk.
+
+### New decisions for Chef
+
+| | Question | Recommendation |
+|---|---|---|
+| D9 | The server comes back older than the device (restored from a backup). | Two parts. A guard: when the server's newest note is older than the newest one this device read from it before, stop removing anything from the device and say so in the status line. And "Save a copy of the notes on this device" (one file) in NoteGeek's settings, which works with the server down. |
+| D10 | Keep more sketches on the device now that outages may be long? | Drop the 90-day rule; keep sketches newest first until the 300 MB is used. Pinned ones first, as now. |
+| D11 | A readout of what is on the device, to check before a flight. | Yes: in each app's settings, "On this device: 412 notes and 38 sketches, read at 2:02 PM. 12 sketches not kept." and a "Read everything now" button. |
+| D12 | Order. | Push Milestone A now (it is on no device until then), drill it, then Milestone B. D9–D11 are each under a day and go in before B. |
+
+---
+
 ## 1. What "functional" means
 
 The server is unreachable: the box is off, the fleet is restarting after a push, or
@@ -369,8 +417,13 @@ All eight accepted as recommended, 2026-11-30.
 - `useOnline` now also follows the reachability signal, so the editor says
   "offline · not saved" when only the server is down (the item moved from A1).
 - Signing out removes the library; an expired session keeps it.
-- **Not built, though §1 lists it:** the plain word search over the notes on
-  the device. Search still needs the server.
+- Word search over the notes on the device (`offline/noteSearch.js`, added
+  after the browser check): when the search request fails, or the server is
+  already known to be unreachable, the search page answers from the device.
+  Every word of the query must be in the note's title, tags or kept text; a
+  note whose body is not kept matches on its list preview; a locked or
+  encrypted note on title and tags only. The page says "Showing word matches
+  in your notes from …". Search by meaning still needs the server.
 - **Not done here:** sketch thumbnails in the list are drawn only for bodies
   already in memory; the reference pane, backlinks, Related notes, history
   and the archive and Recently deleted lists still need the server. Nothing
@@ -410,3 +463,49 @@ All eight accepted as recommended, 2026-11-30.
 
 **Milestone A is built and committed on `offline-milestone-a`. Not pushed, so
 not deployed.** Before a push: D7's drill on the phone and the tablet.
+
+**Second browser check (2026-11-30), against the goal in §0: a server that
+hangs, a captive portal, airplane mode.** Same built apps; the server replaced
+by a socket that accepts and never answers, by one answering every request
+with `200 text/html`, by a 302 to a portal, and by nothing at all.
+
+- Airplane mode and the 302 portal passed for all three, reload and cold
+  start, kept data on screen in 220–1100 ms.
+- It found four failures and three smaller things. Fixed the same day:
+  1. **A captive portal signed the user out of all three apps** and hid the
+     kept data. `getMe()` read the portal's page as "no user". A 2xx that is
+     not JSON is now "can't reach the server" (`packages/auth`), so the kept
+     copy stays on screen with the line.
+  2. **NoteGeek Home sat on skeleton rows for as long as the server hung.**
+     Its read had no time limit and the device copy was used only after a
+     failure. Home now draws the kept rows while it asks, and the read gives
+     up after 15 s.
+  3. **A kept sketch and the editor sat on "Loading note..." for 33 s** with a
+     hung server. The editor now opens the copy it has after 4 s without an
+     answer (`SEED_WAIT_MS`); the save's base check protects it, as offline.
+  4. **TodoGeek and NoteGeek's lists never said they were a copy** while the
+     server hung: their reads had no time limit. TodoGeek's list read now
+     gives up after 20 s, NoteGeek's after 15 s, a note's after 30 s.
+  5. NoteGeek's service worker kept the portal's page as an API answer. Its
+     `api-cache` now stores JSON only.
+  6. GeekDay flashed "Couldn't load your tasks" ahead of the kept tasks in
+     airplane mode. The hooks now wait for the device read before calling a
+     failed read an error.
+- Re-checked in the browser after a rebuild: all six pass, no regressions
+  across the 3 apps × 4 modes. Behind the portal the kept data and the line
+  are on screen in 240–980 ms; with a hung server NoteGeek Home draws in
+  0.3 s and says so at 15 s, the editor and a sketch open at about 4.5 s,
+  TodoGeek's line arrives at 20 s.
+- The re-check found one more, fixed after it and **covered by unit tests
+  only, not yet seen in a browser**: the first search against a hung server
+  sat on "Searching…" for good. A search with no answer after 2.5 s is now
+  answered from the device while the server is still asked, and the request
+  gives up at 20 s. Also from that run, same standing: `packages/user`'s
+  bootstrap took a portal's page as its answer and then wrote the theme back;
+  a non-JSON answer is now a failure.
+- Seen and left: GeekDay's status line has a refresh icon, not "Try now"; an open typed note
+  says nothing about being a copy.
+- Not tested: a box that is truly powered off (the stand-in accepted the
+  connection; a real one drops it, which fails sooner or later depending on
+  the OS); a real phone; pressing sign-in after a portal.
+

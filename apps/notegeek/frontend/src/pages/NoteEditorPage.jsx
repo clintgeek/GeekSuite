@@ -27,7 +27,7 @@ import { SaveStatus, SaveAlert } from '../components/notes/SaveStatus';
 import { saveStampState } from '../utils/saveStamp';
 import useOnline from '../hooks/useOnline';
 import { currentSavedCopy } from '../offline/savedCopy.js';
-import { rememberSaved } from '../offline/noteLibrary.js';
+import { rememberSaved, NOTE_READ_TIMEOUT_MS, SEED_WAIT_MS } from '../offline/noteLibrary.js';
 import { requestLibrarySync } from '../offline/deviceLibrary.js';
 import { useDeviceNote } from '../offline/useDeviceLibrary.js';
 import useEditorChrome from '../store/editorChromeStore';
@@ -93,6 +93,7 @@ function NoteEditorPage({ editorKey } = {}) {
     variables: { id },
     skip: isNewNote || id === 'undefined' || !deviceTried,
     fetchPolicy: 'cache-and-network',
+    context: { timeoutMs: NOTE_READ_TIMEOUT_MS },
   });
   const isLoadingSelected = queryLoading || !deviceTried;
   const noteToEdit = data?.note;
@@ -102,7 +103,18 @@ function NoteEditorPage({ editorKey } = {}) {
   // copy and saving it wrote another device's newer text back over itself.
   // Offline, or when the network failed, the cached copy is all there is —
   // and C3's base check still protects the save.
-  const freshEnough = !isLoadingSelected || !online || Boolean(queryError);
+  // A server that hangs (a powered-off box does not refuse) is neither: after
+  // SEED_WAIT_MS with a copy in hand and no answer, the copy is used. The
+  // save's base check is the protection, as it is offline.
+  const [waitedOut, setWaitedOut] = useState(false);
+  const haveCopy = Boolean(noteToEdit);
+  useEffect(() => {
+    setWaitedOut(false);
+    if (!haveCopy || !queryLoading) return undefined;
+    const timer = setTimeout(() => setWaitedOut(true), SEED_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [id, haveCopy, queryLoading]);
+  const freshEnough = !isLoadingSelected || !online || Boolean(queryError) || (waitedOut && haveCopy);
   // A failure only matters when there is nothing to show.
   const selectedError = noteToEdit ? null : queryError?.message;
 

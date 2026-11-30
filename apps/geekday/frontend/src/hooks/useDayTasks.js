@@ -36,6 +36,8 @@ export function useDayTasks(dayKey, today) {
   const failed = useRef(false);
   /** Bumped by every local change, so a read that started before it is not applied over it. */
   const writes = useRef(0);
+  /** Settles when the device has been asked for this day's copy. */
+  const restoring = useRef(Promise.resolve());
 
   const load = useCallback(async () => {
     const mine = ++seq.current;
@@ -64,6 +66,11 @@ export function useDayTasks(dayKey, today) {
     } catch {
       if (mine !== seq.current) return;
       failed.current = true;
+      // The read can fail before the device has been asked for its copy
+      // (airplane mode fails at once): wait for that, or the error flashes
+      // up ahead of the kept tasks.
+      await restoring.current;
+      if (mine !== seq.current) return;
       if (loaded.current) setStale(true);
       else setStatus('error');
     }
@@ -78,12 +85,11 @@ export function useDayTasks(dayKey, today) {
     setStatus('loading');
     setStale(false);
     setAsOf(null);
-    load();
     // Open to the copy this device kept (OFFLINE_PLAN A4). The server's
     // answer replaces it; if the server has already answered, or the read has
     // already failed, that is taken into account.
     let cancelled = false;
-    currentSavedCopy()?.get(dayTasksKey(dayKey)).then((saved) => {
+    restoring.current = Promise.resolve(currentSavedCopy()?.get(dayTasksKey(dayKey))).then((saved) => {
       const list = saved?.value?.tasks;
       if (cancelled || fresh.current || !Array.isArray(list)) return;
       loaded.current = true;
@@ -92,6 +98,7 @@ export function useDayTasks(dayKey, today) {
       setAsOf(saved.value.readAt ?? saved.savedAt ?? null);
       if (failed.current) setStale(true);
     }).catch(() => {});
+    load();
     return () => {
       cancelled = true;
       seq.current += 1;

@@ -29,6 +29,10 @@ async function bootstrap() {
   setState({ loading: true, error: null });
   try {
     const res = await _apiInstance.get('/users/bootstrap');
+    // A 2xx that is not our JSON did not come from GeekSuite (a captive
+    // portal answers everything with its own page). Taking it as the answer
+    // set `loaded` with no preferences, and the theme was then written back.
+    if (!res.data || typeof res.data !== 'object') throw new Error('Bootstrap was answered by something other than GeekSuite');
     setState({
       identity: res.data.identity,
       profile: res.data.profile,

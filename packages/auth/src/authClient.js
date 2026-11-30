@@ -611,6 +611,16 @@ export async function getMe() {
   }
 
   const json = await res.json().catch(() => null);
+  // A 2xx that is not JSON did not come from GeekSuite: a captive portal
+  // (plane or hotel Wi-Fi) answers every request with its own sign-in page.
+  // That is "can't reach the server", never "signed out": returning null
+  // here signed the user out and hid the copy kept on the device
+  // (DOCS/OFFLINE_PLAN.md §0, 2026-11-30).
+  if (res.ok && (json === null || typeof json !== 'object')) {
+    const error = new Error('The session check was answered by something other than GeekSuite');
+    error.notGeekSuite = true;
+    throw error;
+  }
   if (!res.ok || json?.success === false) {
     const message =
       json?.error?.message || json?.message || 'Failed to load session';

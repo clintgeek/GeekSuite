@@ -90,6 +90,8 @@ describe('API Service', () => {
             query: GET_NOTES,
             variables: filters,
             fetchPolicy: 'network-only',
+            // Limited, so a server that hangs reaches Home's device fallback.
+            context: { timeoutMs: 15000 },
         });
     });
 
@@ -139,6 +141,7 @@ describe('API Service', () => {
             query: SEARCH_NOTES,
             variables: { q: 'query', hybrid: true },
             fetchPolicy: 'network-only',
+            context: { timeoutMs: 20000 },
         });
 
         const searchError = new Error('Network error');

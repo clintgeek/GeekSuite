@@ -16,11 +16,19 @@ import { compareTasks, sortTasks } from '../utils/taskSort.js';
 /**
  * How long a write may take before it is given up (plan 1.10). The request is
  * aborted and the caller told; a create is retried with the SAME clientId
- * (contract C1), so a write that did land is never made twice. Reads are not
- * limited: `allTasks` on a slow phone connection may honestly take longer.
+ * (contract C1), so a write that did land is never made twice.
  */
 export const WRITE_TIMEOUT_MS = 15000;
 const WRITE_CONTEXT = { timeoutMs: WRITE_TIMEOUT_MS };
+
+/**
+ * How long the list read may take. It was unlimited, for slow phone
+ * connections; but a box that is powered off does not refuse, it hangs, and
+ * the list kept on the device then never said it was a copy (browser check
+ * 2026-11-30). Giving up costs nothing: the kept list stays on screen with
+ * the line and "Try now".
+ */
+export const READ_TIMEOUT_MS = 20000;
 
 /** How many times a read that overlapped a local write is re-run (plan 1.9). */
 export const MAX_FETCH_ATTEMPTS = 4;
@@ -440,7 +448,8 @@ const TaskProvider = ({ children, userId = null, savedCopy = null }) => {
   const runQuery = useCallback(async () => {
     const res = await apolloClient.query({
       query: GET_ALL_TASKS,
-      fetchPolicy: 'no-cache'
+      fetchPolicy: 'no-cache',
+      context: { timeoutMs: READ_TIMEOUT_MS },
     });
     return res.data?.allTasks || [];
   }, [apolloClient]);

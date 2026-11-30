@@ -9,6 +9,7 @@ import NoteViewer from '../components/NoteViewer';
 import NoteEditorPage from './NoteEditorPage';
 import { useQuery } from '@apollo/client';
 import { GET_NOTE_BY_ID } from '../graphql/queries';
+import { NOTE_READ_TIMEOUT_MS } from '../offline/noteLibrary.js';
 
 function NotePage() {
     const { id } = useParams();
@@ -27,6 +28,7 @@ function NotePage() {
         variables: { id },
         skip: isNewNote || id === 'undefined' || !isAuthenticated || !deviceTried,
         fetchPolicy: 'cache-and-network',
+        context: { timeoutMs: NOTE_READ_TIMEOUT_MS },
     });
 
     const isLoadingSelected = queryLoading || !deviceTried;

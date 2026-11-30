@@ -30,7 +30,9 @@ setupAxiosInterceptors(apiClient);
 
 // Notes
 export const getNotesApi = async (filters = {}) => {
-    const { data } = await apolloClient.query({ query: GET_NOTES, variables: filters, fetchPolicy: 'network-only' });
+    // Limited: a powered-off box hangs instead of refusing, and Home's
+    // fall-back to the device copy only runs once this fails.
+    const { data } = await apolloClient.query({ query: GET_NOTES, variables: filters, fetchPolicy: 'network-only', context: { timeoutMs: 15000 } });
     return { data: data.notes };
 };
 export const createNoteApi = async (noteData) => {
@@ -80,7 +82,7 @@ export const searchNotesApi = async (query, under = null) => {
     try {
         // Hybrid: keyword hits plus meaning hits, fused on the gateway. It
         // degrades to keyword-only by itself when the embeddings are down.
-        const { data } = await apolloClient.query({ query: SEARCH_NOTES, variables: under ? { q: query, hybrid: true, under } : { q: query, hybrid: true }, fetchPolicy: 'network-only' });
+        const { data } = await apolloClient.query({ query: SEARCH_NOTES, variables: under ? { q: query, hybrid: true, under } : { q: query, hybrid: true }, fetchPolicy: 'network-only', context: { timeoutMs: 20000 } });
         return { data: data.searchNotes };
     } catch (error) {
         console.error('Search failed:', error.message);

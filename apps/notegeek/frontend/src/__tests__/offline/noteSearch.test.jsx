@@ -14,7 +14,7 @@ vi.mock('../../services/api', () => ({
   searchNotesApi: vi.fn(),
 }));
 
-import { searchNotesApi } from '../../services/api';
+import { searchNotesApi, getNotesApi } from '../../services/api';
 import useNoteStore from '../../store/noteStore';
 import SearchResults from '../../components/SearchResults';
 import { renderWithProviders } from '../testUtils';
@@ -184,5 +184,36 @@ describe('the search page with the server down', () => {
     const second = useNoteStore.getState().searchNotes('milk');
     await Promise.all([first, second]);
     expect(useNoteStore.getState().searchResults.map((n) => n.id)).toEqual(['2']);
+  });
+
+  it('Home, with a server that hangs: the rows the device kept are drawn while it is asked', async () => {
+    await deviceWith(ROWS, BODIES);
+    // A powered-off box: the request never answers.
+    getNotesApi.mockReturnValue(new Promise(() => {}));
+    useNoteStore.getState().fetchNotes({ limit: 2 });
+    await waitFor(() => expect(useNoteStore.getState().notes.map((n) => n.id)).toEqual(['3', '2']));
+    // Not yet known to be a copy: the line waits for the read to fail.
+    expect(useNoteStore.getState().listFromDevice).toBeNull();
+  });
+
+  it('a server that hangs, not yet known to be down: the device answers after a short wait', async () => {
+    await deviceWith(ROWS, BODIES);
+    searchNotesApi.mockReturnValue(new Promise(() => {}));
+    useNoteStore.getState().searchNotes('generator');
+    await waitFor(() => expect(useNoteStore.getState().searchResults.map((n) => n.id)).toEqual(['1']), { timeout: 4500 });
+    expect(useNoteStore.getState().isSearching).toBe(false);
+    expect(useNoteStore.getState().searchFromDevice).toBe(READ_AT);
+  });
+
+  it('a slow server that does answer replaces what the device showed', async () => {
+    await deviceWith(ROWS, BODIES);
+    let answer;
+    searchNotesApi.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const search = useNoteStore.getState().searchNotes('generator');
+    await waitFor(() => expect(useNoteStore.getState().searchFromDevice).toBe(READ_AT), { timeout: 4500 });
+    answer({ data: [{ _id: '9', title: 'From the server', type: 'markdown', tags: [] }] });
+    await search;
+    expect(useNoteStore.getState().searchResults.map((n) => n._id)).toEqual(['9']);
+    expect(useNoteStore.getState().searchFromDevice).toBeNull();
   });
 });

@@ -161,6 +161,12 @@ describe('getMe — only a failed session is "no user"', () => {
     assert.equal(localStorage.getItem('geek_token'), 'old.jwt');
   });
 
+  test('a 200 that is not JSON (a captive portal page) throws, not "no user"', async () => {
+    mockFetch({ me: [{ status: 200, ok: true, json: async () => { throw new SyntaxError('<!doctype'); } }] });
+    await assert.rejects(getMe(), /other than GeekSuite/);
+    assert.equal(localStorage.getItem('geek_token'), 'old.jwt');
+  });
+
   test('a 502 from /api/me throws (a restart is not a sign-out)', async () => {
     mockFetch({ me: [json(502, { message: 'bad gateway' })] });
     await assert.rejects(getMe());

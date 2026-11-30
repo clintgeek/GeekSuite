@@ -40,6 +40,10 @@ export const SKETCH_KEEP_DAYS = 90;
 export const SKETCH_BUDGET_CHARS = 300_000_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const READ_TIMEOUT_MS = 30000;
+/** How long a screen's read of one note may hang before it counts as failed (a sketch is up to 5 MB). */
+export const NOTE_READ_TIMEOUT_MS = 30000;
+/** How long the editor waits for the server before it opens the copy it has. */
+export const SEED_WAIT_MS = 4000;
 
 /** The note types whose body is a drawing: megabytes, so rationed. */
 const SKETCH_TYPES = new Set(['handwritten', 'mindmap']);

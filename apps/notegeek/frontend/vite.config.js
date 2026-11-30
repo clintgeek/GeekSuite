@@ -195,7 +195,18 @@ export default defineConfig(({ mode }) => {
                 },
                 cacheableResponse: {
                   statuses: [0, 200]
-                }
+                },
+                // Only JSON is an API answer. A captive portal (plane or
+                // hotel Wi-Fi) answers /api/* with 200 and its own sign-in
+                // page, and that page was being kept as the API's answer
+                // (browser check 2026-11-30). Declining the write still
+                // hands the response to the page.
+                plugins: [{
+                  cacheWillUpdate: async ({ response }) => {
+                    const type = response.headers.get('content-type') || '';
+                    return type.includes('json') ? response : null;
+                  }
+                }]
               }
             }
           ]

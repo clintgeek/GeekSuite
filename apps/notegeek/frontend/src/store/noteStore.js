@@ -12,6 +12,9 @@ import {
     searchNotesApi
 } from '../services/api';
 
+/** How long a search waits for the server before the device answers meanwhile. */
+export const DEVICE_SEARCH_AFTER_MS = 2500;
+
 const useNoteStore = create((set, get) => {
     // Monotonic id for search requests — only the newest one may write.
     let searchSeq = 0;
@@ -59,8 +62,20 @@ const useNoteStore = create((set, get) => {
             if (get().isLoadingList) return;
             lastListFilters = filters;
             set({ isLoadingList: true, listError: null });
+            // Nothing on screen yet: draw the rows this device kept while the
+            // server is asked, so a server that hangs is not a page of
+            // skeletons. Its answer replaces them; `listFromDevice` (the line
+            // that says they are a copy) is set only if it fails.
+            let answered = false;
+            if (get().notes.length === 0) {
+                deviceLibraryWhenRead().then((device) => {
+                    if (answered || !device?.rows || get().notes.length > 0) return;
+                    set({ notes: localNotes(device.rows, filters) });
+                }).catch(() => {});
+            }
             try {
                 const response = await getNotesApi(filters);
+                answered = true;
                 // Handle new paginated response format
                 const data = response.data;
                 if (data.notes && data.pagination) {
@@ -73,6 +88,7 @@ const useNoteStore = create((set, get) => {
                 // The server can't be reached: the rows this device kept are
                 // the list (DOCS/OFFLINE_PLAN.md A5). `listFromDevice` is
                 // when they were read, for the line that says so.
+                answered = true;
                 const device = await deviceLibraryWhenRead();
                 if (device?.rows) {
                     set({ notes: localNotes(device.rows, filters), isLoadingList: false, listFromDevice: device.readAt ?? null });
@@ -144,13 +160,26 @@ const useNoteStore = create((set, get) => {
             const knownDown = reachability.get() === false
                 || (typeof navigator !== 'undefined' && navigator.onLine === false);
             let shown = false;
+            let answered = false;
             if (knownDown) shown = await fromDevice().catch(() => false);
             if (seq !== searchSeq) return;
+            // Not known to be down, and no answer yet: after
+            // DEVICE_SEARCH_AFTER_MS the device answers while the server is
+            // still asked. (The first search against a box that hangs sat on
+            // "Searching…" for good: browser check 2026-11-30.)
+            const waiting = shown ? null : setTimeout(() => {
+                if (answered || seq !== searchSeq) return;
+                fromDevice().then((ok) => { if (ok) shown = true; }).catch(() => {});
+            }, DEVICE_SEARCH_AFTER_MS);
             try {
                 const response = under ? await searchNotesApi(query, under) : await searchNotesApi(query);
+                answered = true;
+                clearTimeout(waiting);
                 if (seq !== searchSeq) return;
                 set({ searchResults: response.data, isSearching: false, searchFromDevice: null });
             } catch (error) {
+                answered = true;
+                clearTimeout(waiting);
                 if (seq !== searchSeq || shown) return;
                 if (await fromDevice().catch(() => false)) return;
                 if (seq !== searchSeq) return;

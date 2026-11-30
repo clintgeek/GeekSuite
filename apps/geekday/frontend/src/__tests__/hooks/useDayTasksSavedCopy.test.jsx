@@ -54,6 +54,19 @@ describe('useDayTasks and the device copy', () => {
     expect(result.current.asOf).toBe(1_000);
   });
 
+  it('the read fails before the device has answered: no error is shown ahead of the kept tasks', async () => {
+    // Airplane mode fails a request at once; IndexedDB takes longer than that.
+    await copy.put(dayTasksKey(DAY), { tasks: [TASK], readAt: 1_000 });
+    const get = copy.get.bind(copy);
+    copy.get = (key) => new Promise((resolve) => setTimeout(() => resolve(get(key)), 150));
+    query.mockImplementation(down);
+    const seen = [];
+    const { result } = renderHook(() => { const day = useDayTasks(DAY, DAY); seen.push(day.status); return day; });
+    await waitFor(() => expect(result.current.stale).toBe(true));
+    expect(seen).not.toContain('error');
+    expect(all(result.current.groups)).toEqual(['t1']);
+  });
+
   it('server down and nothing kept: the error, as before', async () => {
     query.mockImplementation(down);
     const { result } = renderHook(() => useDayTasks(DAY, DAY));
