@@ -10,3 +10,4 @@ export { GeekToastClearanceContext, GeekToastContext, useGeekToastClearance, use
 export { GeekUpdateIndicator, useServiceWorkerUpdating } from './GeekUpdateIndicator.jsx';
 export { GeekLoadError } from './GeekLoadError.jsx';
 export { geekLoadStatus } from './loadStatus.js';
+export { GeekSyncStatus, savedAtWords, syncStatusWords } from './GeekSyncStatus.jsx';

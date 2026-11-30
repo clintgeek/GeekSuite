@@ -168,6 +168,10 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: packages/auth
         run: npm test
+      - name: offline (the saved copy on the device, and whether the server answers)
+        if: ${{ !cancelled() }}
+        working-directory: packages/offline
+        run: npm test
       - name: logger
         if: ${{ !cancelled() }}
         working-directory: packages/logger

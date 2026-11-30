@@ -1,0 +1,30 @@
+{
+    "name": "@geeksuite/offline",
+    "version": "0.1.0",
+    "private": true,
+    "description": "What an app keeps on the device so it still works when the server can't be reached: the saved copy of what it last loaded, and whether the server is answering. See DOCS/OFFLINE_PLAN.md.",
+    "type": "module",
+    "main": "src/index.js",
+    "exports": {
+        ".": "./src/index.js",
+        "./react": "./src/react.js"
+    },
+    "sideEffects": false,
+    "scripts": {
+        "test": "node --test src/__tests__/*.test.js",
+        "lint": "eslint ."
+    },
+    "peerDependencies": {
+        "react": ">=18"
+    },
+    "peerDependenciesMeta": {
+        "react": {
+            "optional": true
+        }
+    },
+    "devDependencies": {
+        "@geeksuite/eslint-config": "workspace:*",
+        "eslint": "^9.39.2",
+        "fake-indexeddb": "^6.0.0"
+    }
+}

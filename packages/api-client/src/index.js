@@ -41,6 +41,7 @@ export const authLink = setContext(async (_, { headers }) => {
 
 import { onError } from '@apollo/client/link/error';
 import { Observable } from '@apollo/client/utilities';
+import { reachability, isUnreachable } from '@geeksuite/offline';
 import {
     logout,
     loginRedirect,
@@ -357,8 +358,32 @@ export const timeoutLink = new ApolloLink((operation, forward) => {
     });
 });
 
+/**
+ * Tells @geeksuite/offline whether the gateway is answering (2026-11-30,
+ * DOCS/OFFLINE_PLAN.md §3.1). `navigator.onLine` stays true when the server
+ * is off or restarting, so the only honest signal is whether requests come
+ * back. Outermost in the chain: it sees what the caller sees, after any
+ * refresh-and-replay errorLink did. A refusal (400, 401, a GraphQL error)
+ * still counts as reachable; only no answer, a timeout, or a proxy's
+ * 502/503/504 does not. A request the page itself cancelled says nothing.
+ */
+export const reachabilityLink = (signal = reachability) => new ApolloLink((operation, forward) => new Observable((observer) => {
+    const sub = forward(operation).subscribe({
+        next: (result) => {
+            signal.report(true);
+            observer.next(result);
+        },
+        error: (err) => {
+            if (err?.name !== 'AbortError') signal.report(!isUnreachable(err));
+            observer.error(err);
+        },
+        complete: () => observer.complete(),
+    });
+    return () => sub.unsubscribe();
+}));
+
 export const createApolloClient = (appName) => new ApolloClient({
-    link: errorLink(appName).concat(timeoutLink).concat(authLink).concat(httpLink),
+    link: reachabilityLink().concat(errorLink(appName)).concat(timeoutLink).concat(authLink).concat(httpLink),
     cache: new InMemoryCache()
 });
 
