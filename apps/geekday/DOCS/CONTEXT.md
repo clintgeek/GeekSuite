@@ -237,3 +237,22 @@ it with `autoTranscribeSketch(background: true)`. `InkCanvas`'s API gained `isRe
 Templates lock on the first mark (2026-11-22, `DOCS/TEMPLATES_SPEC.md` T4): `setSheet` does
 nothing once the page has ink, and `PageMenu` takes `sheetLocked`. `exportPage()` sends the sheet
 with the writing (T6); the lasso still sends the circled ink alone.
+
+## The copy kept on the device (2026-11-30, DOCS/OFFLINE_PLAN.md A4)
+
+GeekDay opens when the server can't be reached. `src/offline/savedCopy.js`
+holds one IndexedDB store per signed-in user (`@geeksuite/offline`), with three
+kinds of record, each carrying `readAt`:
+
+| Key | What | Written by |
+|---|---|---|
+| `tasks:day:<day>` | the `dailyTasks` answer | `hooks/useDayTasks.js`, `offline/prefetchWeek.js` |
+| `tasks:week:<monday>` | the merged week list | `hooks/useWeekTasks.js` |
+| `note:day:<day>` | `{ noteId, content, updatedAt }`; `noteId` null = no page | `store/dayNoteStore.js`, `offline/prefetchWeek.js` |
+
+Each reader opens to its record while it asks the server; the server's answer
+replaces it. `stale` plus `asOf` drive the "Can't reach GeekDay. Showing your
+tasks from …" banner. `App.jsx` names the store's owner in the session
+keeper's `onUser` (before the routes mount) and removes the store on sign-out.
+Writes are not queued yet: with the server down a tick rolls back and ink
+waits in memory (Milestone B).

@@ -113,6 +113,23 @@ export const FIND_DAY_NOTE = gql`
   }
 `;
 
+/**
+ * Has a day's page changed? The same `notes` read as FindDayNote without the
+ * megabytes of `content`, so the device's copies of this week's pages can be
+ * checked cheaply before any is fetched again (offline/prefetchWeek.js).
+ */
+export const CHECK_DAY_NOTE = gql`
+  query CheckDayNote($tag: String!) {
+    notes(tag: $tag, type: "handwritten", limit: 5, sort: "createdAt_asc") {
+      id
+      archived
+      deletedAt
+      createdAt
+      updatedAt
+    }
+  }
+`;
+
 /** Write answers never select `content`: a sketch is megabytes. */
 export const CREATE_DAY_NOTE = gql`
   mutation CreateDayNote($title: String, $content: String!, $tags: [String!]) {

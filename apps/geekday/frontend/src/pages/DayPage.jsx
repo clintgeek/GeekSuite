@@ -16,6 +16,7 @@ import DockedView from '../components/DockedView.jsx';
 import InkPane from '../components/InkPane.jsx';
 import { useDayNote, useUnsavedInkGuard } from '../hooks/useDayNote.js';
 import { landsOn, useDayTasks } from '../hooks/useDayTasks.js';
+import { useWeekPrefetch } from '../hooks/useWeekPrefetch.js';
 import { useIdle, useMinuteClock, useSwipe, useToday, useWakeLock } from '../hooks/useDevice.js';
 import { newClientId } from '../lib/capture.js';
 import { addDays, isDayKey, monthDay, relativeName, shortDay, weekStart, weekdayName } from '../lib/days.js';
@@ -51,6 +52,8 @@ export default function DayPage({ onSignOut }) {
   );
 
   const tasks = useDayTasks(dayKey, today);
+  // Keep the rest of this week on the device once the server is answering.
+  useWeekPrefetch(today, dayKey, tasks.status === 'ready' && !tasks.stale);
   const { state: noteState, store: noteStore } = useDayNote(dayKey);
   useUnsavedInkGuard();
   useWakeLock(true);

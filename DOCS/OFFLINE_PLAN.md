@@ -322,3 +322,21 @@ All eight accepted as recommended, 2026-11-30.
 - Writes are unchanged: with the server down they still fail and roll back
   with a toast. That is Milestone B.
 - *Not yet checked:* how far ahead the server expands repeating tasks (§3.3).
+
+**A4 — GeekDay opens to its saved copy (2026-11-30).**
+
+- `useDayTasks` and `useWeekTasks` write each good read to the device and open
+  to it; a copy restored while the read fails is marked stale, and the stale
+  banners now say "Can't reach GeekDay. Showing your tasks from 2:02 PM."
+- `dayNoteStore` does the same for the ink page, including "this day has no
+  page". Ink drawn on a restored page is saved against the version the copy
+  was read at, so the existing conflict check still applies. After a save the
+  server accepts, the copy is updated.
+- `offline/prefetchWeek.js`: once the day on screen has loaded, the other six
+  days of this week are read quietly, one request at a time. Tasks are re-read
+  when the copy is over an hour old. An ink page is fetched only when a check
+  without `content` (`CheckDayNote`, the same `notes` read) says it changed.
+- Signing out removes the copy.
+- **Not done here:** unsaved ink still lives in memory and is lost on a reload
+  (B4). The week page's thumbnails are not kept. Nothing was checked in a
+  browser with the server off.

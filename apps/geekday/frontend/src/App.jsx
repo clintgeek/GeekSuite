@@ -19,6 +19,8 @@ import { GeekToastProvider, LoginSplash } from '@geeksuite/ui';
 import DayPage from './pages/DayPage.jsx';
 import WeekPage from './pages/WeekPage.jsx';
 import { resetDayNoteStores } from './store/dayNoteStore.js';
+import { forgetDaySavedCopy, savedCopyFor } from './offline/savedCopy.js';
+import { requestPersistence } from '@geeksuite/offline';
 import { DISPLAY_FONT } from './theme/theme.js';
 import BackgroundReader from './components/BackgroundReader.jsx';
 
@@ -63,6 +65,8 @@ export default function App() {
     const keeper = createSessionKeeper({
       getMe,
       onUser: (me) => {
+        // Before the routes mount: the day page reads this device's copy as it opens.
+        if (savedCopyFor(me?.id ?? me?._id ?? null)) requestPersistence();
         setError('');
         setSession({ loading: false, user: me });
         if (!timerStarted) {
@@ -106,6 +110,8 @@ export default function App() {
   const endSession = () => {
     keeperRef.current?.stop();
     clearCachedUser();
+    // Signing out leaves nothing of this person's on the device.
+    forgetDaySavedCopy().catch(() => {});
     resetUserStore();
     resetDayNoteStores();
     stopRefreshTimer();

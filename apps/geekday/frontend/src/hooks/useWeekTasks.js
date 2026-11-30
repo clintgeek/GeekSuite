@@ -56,6 +56,7 @@ import { addWeeks, tzOffsetFor, weekKeys } from '../lib/days.js';
 import { dueFieldsOn, hasDueTime, isDone } from '../lib/tasks.js';
 import { groupWeek, mergeTaskLists } from '../lib/week.js';
 
+import { currentSavedCopy, weekTasksKey } from '../offline/savedCopy.js';
 const READ_TIMEOUT_MS = 15000;
 const WRITE_TIMEOUT_MS = 15000;
 const POLL_MS = 5 * 60 * 1000;
@@ -76,8 +77,14 @@ export function useWeekTasks(monday, today) {
   const [status, setStatus] = useState('loading');
   /** True when the week on screen is older than a re-read that just failed. */
   const [stale, setStale] = useState(false);
+  /** When the week on screen was last read from the server (ms), or null. */
+  const [asOf, setAsOf] = useState(null);
   const seq = useRef(0);
   const loaded = useRef(false);
+  /** True once the server has answered for this week: the device's copy no longer applies. */
+  const fresh = useRef(false);
+  /** True when the last read failed, so a copy restored after it is known to be behind. */
+  const failed = useRef(false);
   /** Bumped by every local change, so a read that started before it is not applied over it. */
   const writes = useRef(0);
 
@@ -95,11 +102,19 @@ export function useWeekTasks(monday, today) {
       // A change made while this read was in the air is newer than its answer.
       if (writesAtStart !== writes.current) return;
       loaded.current = true;
-      setTasks(mergeTaskLists(...weeks.map((answer) => answer.data?.weeklyTasks), unscheduled.data?.dailyTasks));
+      fresh.current = true;
+      failed.current = false;
+      const list = mergeTaskLists(...weeks.map((answer) => answer.data?.weeklyTasks), unscheduled.data?.dailyTasks);
+      const readAt = Date.now();
+      setTasks(list);
       setStatus('ready');
       setStale(false);
+      setAsOf(readAt);
+      // Kept on the device so this week opens when the server can't be reached.
+      currentSavedCopy()?.put(weekTasksKey(monday), { tasks: list, readAt });
     } catch {
       if (mine !== seq.current) return;
+      failed.current = true;
       if (loaded.current) setStale(true);
       else setStatus('error');
     }
@@ -108,14 +123,29 @@ export function useWeekTasks(monday, today) {
   // A new week is a new list: never show last week's rows under this week's dates.
   useEffect(() => {
     loaded.current = false;
+    fresh.current = false;
+    failed.current = false;
     setTasks([]);
     setStatus('loading');
     setStale(false);
+    setAsOf(null);
     load();
+    // Open to the copy this device kept (OFFLINE_PLAN A4); see useDayTasks.
+    let cancelled = false;
+    currentSavedCopy()?.get(weekTasksKey(monday)).then((saved) => {
+      const list = saved?.value?.tasks;
+      if (cancelled || fresh.current || !Array.isArray(list)) return;
+      loaded.current = true;
+      setTasks(list);
+      setStatus('ready');
+      setAsOf(saved.value.readAt ?? saved.savedAt ?? null);
+      if (failed.current) setStale(true);
+    }).catch(() => {});
     return () => {
+      cancelled = true;
       seq.current += 1;
     };
-  }, [load]);
+  }, [load, monday]);
 
   useRefetchOnResume(load, { pollMs: POLL_MS });
 
@@ -200,5 +230,5 @@ export function useWeekTasks(monday, today) {
   const keys = useMemo(() => weekKeys(monday), [monday]);
   const groups = useMemo(() => groupWeek(tasks, keys, today), [tasks, keys, today]);
 
-  return { keys, groups, status, stale, retry, toggleDone, moveTo, restoreDue };
+  return { keys, groups, status, stale, asOf, retry, toggleDone, moveTo, restoreDue };
 }

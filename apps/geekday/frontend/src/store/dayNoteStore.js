@@ -35,6 +35,8 @@ import { CREATE_DAY_NOTE, FIND_DAY_NOTE, SAVE_DAY_NOTE } from '../graphql/docume
 import { dayTagFor, noteTagsFor, noteTitleFor } from '../lib/days.js';
 
 /** The gateway's ceiling for a sketch body (notegeek validation SNAPSHOT_CONTENT_MAX). */
+import { currentSavedCopy, dayNoteKey } from '../offline/savedCopy.js';
+
 export const SKETCH_MAX_CHARS = 5_000_000;
 /** Waits between retries of a failed save; the last one repeats. */
 export const RETRY_DELAYS_MS = [3000, 10000, 30000, 60000];
@@ -66,6 +68,10 @@ const INITIAL = {
   /** 'idle' | 'saving' | 'saved' | 'error' | 'conflict' | 'tooLarge' */
   save: 'idle',
   noteId: null,
+  /** When `content` was last read from the server (ms), or null. */
+  asOf: null,
+  /** True while the page on screen is the device's copy with no fresh read behind it. */
+  fromDevice: false,
 };
 
 export class DayNoteStore {
@@ -75,7 +81,11 @@ export class DayNoteStore {
     // Wrapped, not passed bare: a browser's setTimeout throws "Illegal invocation" when called as a method of another object.
     setTimer = (fn, ms) => setTimeout(fn, ms),
     clearTimer = (timer) => clearTimeout(timer),
+    // The device's saved copy, asked for when it is needed: it exists only once someone is signed in.
+    getCopy = currentSavedCopy,
   }) {
+    this.getCopy = getCopy;
+    this.restoring = Promise.resolve(false);
     this.client = client;
     this.dayKey = dayKey;
     this.setTimer = setTimer;
@@ -112,7 +122,10 @@ export class DayNoteStore {
     const seq = ++this.loadSeq;
     // Unsaved ink is newer than anything the server has: keep showing it.
     if (this.hasUnsaved()) return;
-    if (this.state.phase !== 'ready') this.set({ phase: 'loading' });
+    if (this.state.phase !== 'ready') {
+      this.set({ phase: 'loading' });
+      this.restore(seq);
+    }
     try {
       const { data } = await this.client.query({
         query: FIND_DAY_NOTE,
@@ -127,17 +140,66 @@ export class DayNoteStore {
       const content = note?.content || null;
       const changed = this.state.phase !== 'ready' || content !== this.state.content;
       this.updatedAt = note?.updatedAt || null;
+      const readAt = Date.now();
       this.set({
         phase: 'ready',
         noteId: note?.id || null,
         content,
         revision: changed ? this.state.revision + 1 : this.state.revision,
+        asOf: readAt,
+        fromDevice: false,
       });
+      this.keep(content, readAt);
     } catch {
       if (seq !== this.loadSeq) return;
-      // A page that is already on screen stays; only a first load can fail visibly.
+      // A page that is already on screen stays; only a first load can fail visibly,
+      // and only when this device kept no copy of the page either.
+      if (this.state.phase === 'ready') return;
+      await this.restoring;
+      if (seq !== this.loadSeq) return;
       if (this.state.phase !== 'ready') this.set({ phase: 'loadError' });
     }
+  }
+
+  /**
+   * Open to the copy of this page the device kept (DOCS/OFFLINE_PLAN.md A4),
+   * while the server is asked. The server's answer replaces it; ink drawn on
+   * it is saved against the version it was read at, so a page that changed
+   * elsewhere meanwhile still meets the conflict check.
+   */
+  restore(seq) {
+    const copy = this.getCopy?.();
+    if (!copy) {
+      this.restoring = Promise.resolve(false);
+      return;
+    }
+    this.restoring = copy
+      .get(dayNoteKey(this.dayKey))
+      .then((saved) => {
+        const kept = saved?.value;
+        if (!kept || seq !== this.loadSeq || this.state.phase === 'ready' || this.hasUnsaved()) return false;
+        this.updatedAt = kept.updatedAt || null;
+        this.set({
+          phase: 'ready',
+          noteId: kept.noteId || null,
+          content: kept.content || null,
+          revision: this.state.revision + 1,
+          asOf: kept.readAt ?? saved.savedAt ?? null,
+          fromDevice: true,
+        });
+        return true;
+      })
+      .catch(() => false);
+  }
+
+  /** Write the page as the server has it to the device. */
+  keep(content, readAt) {
+    this.getCopy?.()?.put(dayNoteKey(this.dayKey), {
+      noteId: this.state.noteId,
+      content,
+      updatedAt: this.updatedAt,
+      readAt,
+    });
   }
 
   /**
@@ -196,7 +258,10 @@ export class DayNoteStore {
       }
       this.inFlight = false;
       this.attempt = 0;
-      this.set({ save: this.pending === null ? 'saved' : 'saving' });
+      // The server now has this ink: so does the device's copy.
+      const savedAt = Date.now();
+      this.keep(content, savedAt);
+      this.set({ save: this.pending === null ? 'saved' : 'saving', asOf: savedAt, fromDevice: false });
       this.pump();
     } catch (error) {
       this.inFlight = false;

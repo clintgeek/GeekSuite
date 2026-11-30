@@ -9,7 +9,7 @@ import CheckRounded from '@mui/icons-material/CheckRounded';
 import EastRounded from '@mui/icons-material/EastRounded';
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import ReplayRounded from '@mui/icons-material/ReplayRounded';
-import { GeekLoadError } from '@geeksuite/ui';
+import { GeekLoadError, syncStatusWords } from '@geeksuite/ui';
 import { describeReading, readTask } from '../lib/capture.js';
 import { keyToDate, relativeName, shortDay } from '../lib/days.js';
 import { describeRepeat } from '../lib/repeats.js';
@@ -266,7 +266,7 @@ export function AddBox({ dayKey, onAdd, now }) {
 }
 
 export default function Agenda({ dayKey, today, tasks, onToggle, onMove, onAdd, now }) {
-  const { groups, status, stale, retry } = tasks;
+  const { groups, status, stale, asOf, retry } = tasks;
   const rowProps = { dayKey, onToggle, onMove, now };
   const open = openCount(groups);
   const empty = status === 'ready' && open === 0 && groups.done.length === 0;
@@ -317,7 +317,7 @@ export default function Agenda({ dayKey, today, tasks, onToggle, onMove, onAdd, 
             data-testid="agenda-stale"
             sx={{ mx: 1.5, mb: 1, display: 'flex', alignItems: 'center', gap: 0.5, color: 'text.secondary', fontSize: '0.8125rem' }}
           >
-            <Box sx={{ flex: 1 }}>Couldn’t refresh. This list may be out of date.</Box>
+            <Box sx={{ flex: 1 }}>{syncStatusWords({ appName: 'GeekDay', what: 'your tasks', savedAt: asOf ?? undefined })}</Box>
             <IconButton onClick={retry} aria-label="Refresh tasks" sx={{ width: TARGET, height: TARGET }}>
               <ReplayRounded sx={{ fontSize: 20 }} />
             </IconButton>

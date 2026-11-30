@@ -12,6 +12,7 @@ import { useApolloClient } from '@apollo/client';
 import { useRefetchOnResume } from '@geeksuite/ui';
 import { CREATE_DAY_TASK, GET_DAY_TASKS, MOVE_DAY_TASK, SET_DAY_TASK_STATUS } from '../graphql/documents.js';
 import { tzOffsetFor } from '../lib/days.js';
+import { currentSavedCopy, dayTasksKey } from '../offline/savedCopy.js';
 import { dueDayKey, dueFieldsOn, groupDayTasks, hasDueTime, isDone, nextDayKey } from '../lib/tasks.js';
 
 const READ_TIMEOUT_MS = 15000;
@@ -25,8 +26,14 @@ export function useDayTasks(dayKey, today) {
   const [status, setStatus] = useState('loading');
   /** True when the list on screen is older than a re-read that just failed. */
   const [stale, setStale] = useState(false);
+  /** When the list on screen was last read from the server (ms), or null. */
+  const [asOf, setAsOf] = useState(null);
   const seq = useRef(0);
   const loaded = useRef(false);
+  /** True once the server has answered for this day: the device's copy no longer applies. */
+  const fresh = useRef(false);
+  /** True when the last read failed, so a copy restored after it is known to be behind. */
+  const failed = useRef(false);
   /** Bumped by every local change, so a read that started before it is not applied over it. */
   const writes = useRef(0);
 
@@ -44,11 +51,19 @@ export function useDayTasks(dayKey, today) {
       // A change made while this read was in the air is newer than its answer.
       if (writesAtStart !== writes.current) return;
       loaded.current = true;
-      setTasks(data?.dailyTasks || []);
+      fresh.current = true;
+      failed.current = false;
+      const list = data?.dailyTasks || [];
+      const readAt = Date.now();
+      setTasks(list);
       setStatus('ready');
       setStale(false);
+      setAsOf(readAt);
+      // Kept on the device so this day opens when the server can't be reached.
+      currentSavedCopy()?.put(dayTasksKey(dayKey), { tasks: list, readAt });
     } catch {
       if (mine !== seq.current) return;
+      failed.current = true;
       if (loaded.current) setStale(true);
       else setStatus('error');
     }
@@ -57,14 +72,31 @@ export function useDayTasks(dayKey, today) {
   // A new day is a new list: never show yesterday's rows under today's date.
   useEffect(() => {
     loaded.current = false;
+    fresh.current = false;
+    failed.current = false;
     setTasks([]);
     setStatus('loading');
     setStale(false);
+    setAsOf(null);
     load();
+    // Open to the copy this device kept (OFFLINE_PLAN A4). The server's
+    // answer replaces it; if the server has already answered, or the read has
+    // already failed, that is taken into account.
+    let cancelled = false;
+    currentSavedCopy()?.get(dayTasksKey(dayKey)).then((saved) => {
+      const list = saved?.value?.tasks;
+      if (cancelled || fresh.current || !Array.isArray(list)) return;
+      loaded.current = true;
+      setTasks(list);
+      setStatus('ready');
+      setAsOf(saved.value.readAt ?? saved.savedAt ?? null);
+      if (failed.current) setStale(true);
+    }).catch(() => {});
     return () => {
+      cancelled = true;
       seq.current += 1;
     };
-  }, [load]);
+  }, [load, dayKey]);
 
   useRefetchOnResume(load, { pollMs: POLL_MS });
 
@@ -173,7 +205,7 @@ export function useDayTasks(dayKey, today) {
 
   const groups = useMemo(() => groupDayTasks(tasks, dayKey, today), [tasks, dayKey, today]);
 
-  return { groups, status, stale, retry, toggleDone, moveTo, restoreDue, addTask };
+  return { groups, status, stale, asOf, retry, toggleDone, moveTo, restoreDue, addTask };
 }
 
 /** Whether a task created or moved just now belongs on the page for `dayKey`. */

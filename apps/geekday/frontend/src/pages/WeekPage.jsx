@@ -9,7 +9,7 @@ import { createPortal } from 'react-dom';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Box, Button, CircularProgress, IconButton, useMediaQuery } from '@mui/material';
 import ReplayRounded from '@mui/icons-material/ReplayRounded';
-import { GeekLoadError, useToast } from '@geeksuite/ui';
+import { GeekLoadError, syncStatusWords, useToast } from '@geeksuite/ui';
 import MoveMenu from '../components/week/MoveMenu.jsx';
 import { DayCell, UNSCHEDULED_CELL, UnscheduledCell } from '../components/week/WeekCell.jsx';
 import WeekHeader from '../components/week/WeekHeader.jsx';
@@ -51,7 +51,7 @@ export default function WeekPage() {
   const goThisWeek = useCallback(() => go(today), [go, today]);
 
   const week = useWeekTasks(monday, today);
-  const { keys, groups, status, stale, retry } = week;
+  const { keys, groups, status, stale, asOf, retry } = week;
   const ready = status === 'ready';
   const thumbs = useWeekNotes(keys, ready);
 
@@ -173,7 +173,7 @@ export default function WeekPage() {
             data-testid="week-stale"
             sx={{ mx: { xs: 1.5, sm: 2.5 }, mb: 0.5, display: 'flex', alignItems: 'center', gap: 0.5, color: 'text.secondary', fontSize: '0.8125rem' }}
           >
-            <Box sx={{ flex: 1 }}>Couldn’t refresh. This week may be out of date.</Box>
+            <Box sx={{ flex: 1 }}>{syncStatusWords({ appName: 'GeekDay', what: 'this week', savedAt: asOf ?? undefined })}</Box>
             <IconButton onClick={retry} aria-label="Refresh this week" sx={{ width: 44, height: 44 }}>
               <ReplayRounded sx={{ fontSize: 20 }} />
             </IconButton>
