@@ -89,7 +89,7 @@ const UpcomingPage = () => {
   );
 
   return (
-    <PenPage dock={layout.docked}>
+    <PenPage pen={pen} dock={layout.docked}>
       <PageTitle aside={pen.loaded ? `${total} coming up` : null}>Upcoming</PageTitle>
       <Box sx={{ pb: 4 }}><TagChips /></Box>
       {!layout.docked && (

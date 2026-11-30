@@ -298,7 +298,7 @@ const TodayPage = () => {
   const undatable = sections.overdue.map(real).filter((t) => !isRepeating(t));
 
   const list = (
-    <PenPage dock={docked}>
+    <PenPage pen={pen} dock={docked}>
       <DeskDate compact={isPhone} date={pen.now} toDo={counts.toDo} done={counts.done} loading={!pen.loaded || Boolean(pen.loadError && !pen.corpus?.length)} />
       {/* Phone: "Reorder" sits at the end of the chip row, not on a 48px line
           of its own (UX review 2026-11-18 #1: Today showed 2.5 rows). */}

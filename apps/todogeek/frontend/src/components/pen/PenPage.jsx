@@ -6,7 +6,7 @@
  * reserves room at the bottom for the pinned add box (phone, portrait tablet).
  */
 import { Box, Button } from '@mui/material';
-import { GeekContentColumn, GeekLoadError } from '@geeksuite/ui';
+import { GeekContentColumn, GeekLoadError, GeekSyncStatus } from '@geeksuite/ui';
 import useTodoLayout from '../../hooks/useTodoLayout';
 
 export const PEN_COLUMN = 720;
@@ -16,7 +16,7 @@ export function usePenColumnWidth() {
   return useTodoLayout().tablet ? PEN_COLUMN_TABLET : PEN_COLUMN;
 }
 
-export default function PenPage({ children, dock = false }) {
+export default function PenPage({ children, dock = false, pen = null }) {
   const maxWidth = usePenColumnWidth();
   return (
     <GeekContentColumn
@@ -30,8 +30,28 @@ export default function PenPage({ children, dock = false }) {
         pb: dock ? 38 : { xs: 8, md: 12 },
       }}
     >
+      <PenBehindLine pen={pen} />
       {children}
     </GeekContentColumn>
+  );
+}
+
+/**
+ * The list could not be re-read and what is showing is the copy kept on this
+ * device: say so, and from when, for as long as it is true
+ * (DOCS/OFFLINE_PLAN.md A3). Nothing when the list is current, or where the
+ * frame is drawn without a pen (signed out, the loading fallback).
+ */
+export function PenBehindLine({ pen }) {
+  if (!pen?.behind) return null;
+  return (
+    <GeekSyncStatus
+      data-list-behind
+      appName="TodoGeek"
+      what="your list"
+      savedAt={pen.listAsOf ?? undefined}
+      onRetry={pen.refresh}
+    />
   );
 }
 

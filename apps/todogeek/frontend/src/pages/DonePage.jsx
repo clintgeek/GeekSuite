@@ -27,7 +27,7 @@ const DonePage = () => {
   const { renderRow, sheet } = usePenRows(order);
 
   return (
-    <PenPage>
+    <PenPage pen={pen}>
       <PageTitle aside={pen.loaded ? `${total} crossed off` : null}>Done</PageTitle>
       {/* No search box here (UX review 2026-11-29 §7): Search lists finished
           tasks too. No tag chips either (§8): `#work` in Search finds them. */}

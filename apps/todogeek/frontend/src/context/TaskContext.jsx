@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useRef, useMemo } from 'react';
+import React, { createContext, useContext, useState, useCallback, useRef, useMemo, useEffect } from 'react';
 import { useApolloClient } from '@apollo/client';
 import { localTimeZone } from '@geeksuite/task-grammar';
 import { GET_ALL_TASKS } from '../graphql/queries';
@@ -7,6 +7,8 @@ import {
 } from '../graphql/mutations';
 import { avoidUtcMidnight, dueFields, withExplicitTime } from '../utils/dueDate';
 import { newClientId } from '../utils/clientId.js';
+import { requestPersistence } from '@geeksuite/offline';
+import { savedCopyFor, SAVED_LIST_KEY } from '../offline/savedCopy.js';
 // Pure sort module — keeps the comparator testable without this file's deps.
 import { compareTasks, sortTasks } from '../utils/taskSort.js';
 
@@ -275,7 +277,16 @@ export const useTaskContext = () => {
  * own (it sits outside the toast provider — PenContext turns `error` into a
  * toast). The retired screens' snackbar and recurring-scope dialog are gone.
  */
-const TaskProvider = ({ children }) => {
+/** How long after the list last changed it is written to the device. */
+export const SAVE_COPY_AFTER_MS = 800;
+
+/**
+ * `userId` is who is signed in; with it the list is kept on this device and
+ * the app opens to that copy before (or instead of) the server's answer
+ * (DOCS/OFFLINE_PLAN.md A3). Without it nothing is kept. `savedCopy` is for
+ * tests.
+ */
+const TaskProvider = ({ children, userId = null, savedCopy = null }) => {
   const apolloClient = useApolloClient();
 
   // Main state
@@ -295,6 +306,47 @@ const TaskProvider = ({ children }) => {
       return next;
     });
   }, []);
+
+  /* ---------- the copy on this device (OFFLINE_PLAN A3) ---------- */
+
+  const copy = useMemo(() => savedCopy || savedCopyFor(userId), [savedCopy, userId]);
+  // When the list on screen was last read from the server (ms), and whether
+  // it is the device's copy with no fresh read behind it yet.
+  const [listAsOf, setListAsOf] = useState(null);
+  const [restored, setRestored] = useState(false);
+  const readAtRef = useRef(null);
+  const freshApplied = useRef(false);
+
+  // Open to the saved copy. The server's answer replaces it when it comes;
+  // if that already happened, or a list is already showing, leave it alone.
+  useEffect(() => {
+    if (!copy) return undefined;
+    let cancelled = false;
+    requestPersistence();
+    copy.get(SAVED_LIST_KEY).then((saved) => {
+      if (cancelled || freshApplied.current || !saved) return;
+      const list = saved.value?.tasks;
+      if (!Array.isArray(list) || tasksRef.current.length > 0) return;
+      const readAt = saved.value.readAt ?? saved.savedAt ?? null;
+      readAtRef.current = readAt;
+      commit(ingest(list));
+      setListAsOf(readAt);
+      setRestored(true);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [copy, commit]);
+
+  // Keep the copy current with what is on screen after local changes too, so
+  // a task added a minute before the server went away is in it. Only once a
+  // fresh read has been applied: the device's own copy is never written back
+  // over itself.
+  useEffect(() => {
+    if (!copy || !freshApplied.current) return undefined;
+    const timer = setTimeout(() => {
+      copy.put(SAVED_LIST_KEY, { tasks, readAt: readAtRef.current });
+    }, SAVE_COPY_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [copy, tasks]);
 
   /* ---------- write sequencing (1.9) ---------- */
 
@@ -423,6 +475,11 @@ const TaskProvider = ({ children }) => {
           continue;
         }
         commit(ingest(responseData));
+        freshApplied.current = true;
+        readAtRef.current = Date.now();
+        setListAsOf(readAtRef.current);
+        setRestored(false);
+        copy?.put(SAVED_LIST_KEY, { tasks: responseData, readAt: readAtRef.current });
         return { status: 'ok' };
       }
       return { status: 'stale' };
@@ -437,7 +494,7 @@ const TaskProvider = ({ children }) => {
     } finally {
       if (mine === fetchSeq.current) setLoading(LoadingState.IDLE);
     }
-  }, [runQuery, writesSettled, commit]);
+  }, [runQuery, writesSettled, commit, copy]);
 
   /* ---------- writes ---------- */
 
@@ -704,6 +761,10 @@ const TaskProvider = ({ children }) => {
     tasks,
     loading,
     error,
+    // The saved copy: when the list was last read from the server, and
+    // whether what is showing is the device's copy.
+    listAsOf,
+    restored,
 
     // Error handling
     clearError,
@@ -723,6 +784,8 @@ const TaskProvider = ({ children }) => {
     tasks,
     loading,
     error,
+    listAsOf,
+    restored,
     fetchTasks,
     createTask,
     updateTask,

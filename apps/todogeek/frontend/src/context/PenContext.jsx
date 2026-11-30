@@ -94,7 +94,6 @@ const ONLINE_THROTTLE_MS = 5 * 1000;
 /** A read dropped because writes kept overlapping it is tried again after this. */
 const STALE_RETRY_MS = 1500;
 /** A re-read failed with a list on screen: the list stays, this says it may be behind. */
-export const STALE_LIST_NOTE = 'Couldn’t reach your list. What you see may be out of date.';
 
 /** A network failure or timeout, as opposed to the server saying no. */
 const isTransient = (err) => {
@@ -119,6 +118,7 @@ export function PenProvider({ children }) {
   const {
     tasks, fetchTasks, createTask, updateTask, updateTaskStatus, deleteTask,
     error: taskError, clearError, skipEarlierOccurrences,
+    listAsOf = null, restored = false,
   } = useTaskContext();
   const { user } = useAuth();
   const { notify, dismiss } = useToast();
@@ -131,8 +131,6 @@ export function PenProvider({ children }) {
   const corpusRef = useRef([]);
   // Read through a ref: `refresh` keys the sign-in effect, so it must not
   // change identity when the toast API does.
-  const notifyRef = useRef(notify);
-  notifyRef.current = notify;
   const [pendingTagDismissed, setPendingTagDismissed] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const [hidden, setHidden] = useState(() => new Set());
@@ -165,14 +163,14 @@ export function PenProvider({ children }) {
     }
     if (status === 'error') {
       // Said once, in plain words. With nothing on screen the page says it
-      // (PenLoadError, with Retry). With a list on screen the page keeps it,
-      // so a quiet toast says it may be behind — once per outage, not on
-      // every poll. Never the server's own words (review 2026-11-18 #10).
-      const already = loadErrorRef.current;
+      // (PenLoadError, with Retry). With a list on screen the page keeps it
+      // and a line above it says it is a saved copy and from when (`behind`,
+      // PenBehindLine) for as long as that is true. It was a toast until
+      // 2026-11-30; a toast leaves while the list stays stale. Never the
+      // server's own words (review 2026-11-18 #10).
       const shown = { message: "Couldn't reach your list.", error: result.error ?? null };
       loadErrorRef.current = shown;
       setLoadError(shown);
-      if (!already && corpusRef.current.length > 0) notifyRef.current(STALE_LIST_NOTE);
       return false;
     }
     if (status === 'stale') {
@@ -482,8 +480,11 @@ export function PenProvider({ children }) {
   }, [createTask, createNote, notify, offerUndo, deleteTask, pendingTag, tagFilter, refresh]);
 
   const value = useMemo(() => ({
-    loaded,
+    loaded: loaded || restored,
     loadError,
+    // The list on screen could not be re-read: it is the copy from `listAsOf`.
+    behind: Boolean(loadError) && corpus.length > 0,
+    listAsOf,
     pendingTag,
     dismissPendingTag,
     restorePendingTag,
@@ -504,7 +505,7 @@ export function PenProvider({ children }) {
     save,
     add,
     offerUndo,
-  }), [loaded, loadError, pendingTag, dismissPendingTag, restorePendingTag, now, corpus, visible, settling, tagFilter, helpOpen, refresh, toggleDone, moveTo, moveToTomorrow,
+  }), [loaded, restored, listAsOf, loadError, pendingTag, dismissPendingTag, restorePendingTag, now, corpus, visible, settling, tagFilter, helpOpen, refresh, toggleDone, moveTo, moveToTomorrow,
     removeDates, remove, save, add, offerUndo]);
 
   return (

@@ -93,6 +93,13 @@ function AppWithAuth() {
   );
 }
 
+/** The task list is kept on the device per signed-in user (OFFLINE_PLAN A3). */
+function SignedInTaskProvider({ children }) {
+  const { user } = useAuth();
+  const userId = user ? (user.id ?? user._id ?? null) : null;
+  return <TaskProvider userId={userId}>{children}</TaskProvider>;
+}
+
 function AppContent() {
   const { theme } = useThemeMode();
   const muiTheme = useMemo(() => createTodoTheme(theme), [theme]);
@@ -104,11 +111,11 @@ function AppContent() {
       <GeekUpdateIndicator />
       <AuthProvider>
         <AppBootstrapper>
-          <TaskProvider>
+          <SignedInTaskProvider>
             <Router>
               <AppWithAuth />
             </Router>
-          </TaskProvider>
+          </SignedInTaskProvider>
         </AppBootstrapper>
       </AuthProvider>
     </MuiThemeProvider>

@@ -16,6 +16,7 @@ import { useMutation, useQuery } from '@apollo/client';
 import { useToast } from '@geeksuite/ui';
 import { GET_DAILY_TASK_ORDER } from '../graphql/queries';
 import { SAVE_DAILY_TASK_ORDER } from '../graphql/mutations';
+import { currentSavedCopy, savedOrderKey } from '../offline/savedCopy.js';
 
 export const SAVE_FAILED = "Couldn't save the new order. Try again.";
 const NONE = [];
@@ -32,7 +33,25 @@ export default function useDailyOrder(dateKey) {
   const [local, setLocal] = useState(null);
   const seq = useRef(0);
 
-  const server = data?.dailyTaskOrder ?? NONE;
+  // The order as the server last gave it, kept on the device so Today opens
+  // in the same order when the server can't be reached (OFFLINE_PLAN A3).
+  const [saved, setSaved] = useState(null);
+  const answered = data?.dailyTaskOrder;
+  useEffect(() => {
+    const copy = currentSavedCopy();
+    if (!copy || !dateKey) return undefined;
+    if (answered) {
+      copy.put(savedOrderKey(dateKey), answered);
+      return undefined;
+    }
+    let cancelled = false;
+    copy.get(savedOrderKey(dateKey)).then((kept) => {
+      if (!cancelled && Array.isArray(kept?.value)) setSaved({ dateKey, ids: kept.value });
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [dateKey, answered]);
+
+  const server = answered ?? (saved && saved.dateKey === dateKey ? saved.ids : NONE);
   const ids = local && local.dateKey === dateKey ? local.ids : server;
   const idsRef = useRef(ids);
   idsRef.current = ids;

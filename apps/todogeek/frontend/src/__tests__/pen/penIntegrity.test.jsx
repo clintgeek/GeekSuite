@@ -24,7 +24,7 @@ vi.mock('@geeksuite/ui', async () => ({
   useReducedMotion: () => true,
 }));
 
-const { PenProvider, usePen, REFRESH_AFTER_MS, STALE_LIST_NOTE } = await import('../../context/PenContext.jsx');
+const { PenProvider, usePen, REFRESH_AFTER_MS } = await import('../../context/PenContext.jsx');
 
 function mount(overrides = {}) {
   fake.tasks = [];
@@ -76,16 +76,51 @@ describe('a failed load is not "Nothing due today" (1.12)', () => {
     expect(toasts).toEqual([]);
   });
 
-  it('with a list on screen, a failed re-read says so once, in plain words, not on every poll', async () => {
+  // The stale list used to be a toast, which left while the list stayed
+  // stale. It is now a line on the page for as long as it is true (`behind`,
+  // OFFLINE_PLAN A3); no toast as well, or one fact is said twice.
+  it('with a list on screen, a failed re-read marks the list as behind and raises no toast', async () => {
     const fetchTasks = vi.fn()
       .mockResolvedValueOnce({ status: 'ok' })
       .mockResolvedValue({ status: 'error', error: new Error('Service unavailable') });
+    const { ref } = mount({ fetchTasks, tasks: [{ id: 't1', content: 'Water the plants', status: 'pending' }], listAsOf: 1234 });
+    await flush();
+    expect(ref.current.behind).toBe(false);
+    await act(async () => { await ref.current.refresh(); });
+    await act(async () => { await ref.current.refresh(); });
+    expect(ref.current.behind).toBe(true);
+    expect(ref.current.listAsOf).toBe(1234);
+    expect(toasts).toEqual([]);
+  });
+
+  it('a list that is read again is no longer behind', async () => {
+    const fetchTasks = vi.fn()
+      .mockResolvedValueOnce({ status: 'error', error: new Error('x') })
+      .mockResolvedValue({ status: 'ok' });
     const { ref } = mount({ fetchTasks, tasks: [{ id: 't1', content: 'Water the plants', status: 'pending' }] });
     await flush();
+    expect(ref.current.behind).toBe(true);
     await act(async () => { await ref.current.refresh(); });
-    await act(async () => { await ref.current.refresh(); });
-    expect(toasts.map((t) => t.message)).toEqual([STALE_LIST_NOTE]);
-    expect(toasts[0].tone).toBeUndefined();
+    expect(ref.current.behind).toBe(false);
+  });
+
+  it('with nothing on screen a failed load is not "behind": the page shows the error instead', async () => {
+    const { ref } = mount({ fetchTasks: vi.fn(() => Promise.resolve({ status: 'error', error: new Error('x') })) });
+    await flush();
+    expect(ref.current.behind).toBe(false);
+  });
+
+  it('a list restored from the device counts as loaded, so the page draws it (OFFLINE_PLAN A3)', async () => {
+    const { ref } = mount({
+      fetchTasks: vi.fn(() => Promise.resolve({ status: 'error', error: new Error('Failed to fetch') })),
+      tasks: [{ id: 't1', content: 'Water the plants', status: 'pending' }],
+      restored: true,
+      listAsOf: 1234,
+    });
+    await flush();
+    expect(ref.current.loaded).toBe(true);
+    expect(ref.current.behind).toBe(true);
+    expect(ref.current.corpus.map((t) => t.id)).toEqual(['t1']);
   });
 
   it('TaskContext errors are said as a toast, once', async () => {

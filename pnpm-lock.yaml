@@ -1026,6 +1026,9 @@ importers:
       '@mui/material':
         specifier: ^5.0.0
         version: 5.18.0(@emotion/react@11.14.0(@types/react@19.2.14)(react@18.3.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.2.14)(react@18.3.1))(@types/react@19.2.14)(react@18.3.1))(@types/react@19.2.14)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@tldraw/assets':
+        specifier: 2.4.6
+        version: 2.4.6
       '@tldraw/tldraw':
         specifier: ^2.0.0
         version: 2.4.6(@types/react-dom@18.3.7(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -1306,6 +1309,9 @@ importers:
       '@tabler/icons-react':
         specifier: ^3.31.0
         version: 3.36.1(react@18.3.1)
+      '@tldraw/assets':
+        specifier: 2.4.6
+        version: 2.4.6
       '@tldraw/tldraw':
         specifier: ^2.0.0
         version: 2.4.6(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -1856,6 +1862,9 @@ importers:
       '@geeksuite/auth':
         specifier: workspace:*
         version: link:../../../packages/auth
+      '@geeksuite/offline':
+        specifier: workspace:*
+        version: link:../../../packages/offline
       '@geeksuite/tags':
         specifier: workspace:*
         version: link:../../../packages/tags
@@ -1965,6 +1974,9 @@ importers:
       '@geeksuite/auth':
         specifier: workspace:*
         version: link:../auth
+      '@geeksuite/offline':
+        specifier: workspace:*
+        version: link:../offline
       graphql:
         specifier: ^16.8.1
         version: 16.13.0
@@ -2119,6 +2131,22 @@ importers:
       vitest:
         specifier: ^4.0.18
         version: 4.0.18(@opentelemetry/api@1.9.0)(@types/node@25.2.3)(jiti@1.21.7)(jsdom@28.1.0(@noble/hashes@1.8.0))(sass@1.97.3)(sugarss@5.0.1(postcss@8.5.6))(terser@5.46.0)(yaml@2.8.2)
+
+  packages/offline:
+    dependencies:
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+    devDependencies:
+      '@geeksuite/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
+      eslint:
+        specifier: ^9.39.2
+        version: 9.39.2(jiti@1.21.7)
+      fake-indexeddb:
+        specifier: ^6.0.0
+        version: 6.2.8
 
   packages/schemas:
     dependencies:
@@ -5824,6 +5852,9 @@ packages:
     peerDependencies:
       '@testing-library/dom': '>=7.21.4'
 
+  '@tldraw/assets@2.4.6':
+    resolution: {integrity: sha512-NHOEnzMeLCeM6Tx30qKoMFO22y6yDaN1hGuGgGSzO5kWBMjQh4X+ShhXbGMRgUYV+ogUTQXZ0ZCjTEikIZI5Kg==}
+
   '@tldraw/editor@2.4.6':
     resolution: {integrity: sha512-oeGyObXp+bBZpTo9QlNHm+8E+t3oFYljqrapDqNy65jC84b8kY+43ma50YM9aux2KFYqzTZTGvjS8a6Y63UWtg==}
     peerDependencies:
@@ -7671,6 +7702,10 @@ packages:
 
   extend@3.0.2:
     resolution: {integrity: sha512-fjquC59cD7CyW6urNXK0FBufkZcoiGG80wTuPujX590cB5Ttln20E2UB4S/WARVqhXffZl2LNgS+gQdPIIim/g==}
+
+  fake-indexeddb@6.2.8:
+    resolution: {integrity: sha512-mpVW/HLUqwKXJ6F/s0hMgdK1eQfM4ncTHDioNGHWL0WKV3VcZCoZq1NKgboBbAge07aRCO7L48yziKssL59XEQ==}
+    engines: {node: '>=18'}
 
   fast-copy@3.0.2:
     resolution: {integrity: sha512-dl0O9Vhju8IrcLndv2eU4ldt1ftXMqqfgN4H1cpmGV7P6jeB9FwpN9a2c8DPGE1Ys88rNUJVYDHq73CGAGOPfQ==}
@@ -16709,6 +16744,10 @@ snapshots:
     dependencies:
       '@testing-library/dom': 10.4.1
 
+  '@tldraw/assets@2.4.6':
+    dependencies:
+      '@tldraw/utils': 2.4.6
+
   '@tldraw/editor@2.4.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
       '@tldraw/state': 2.4.6
@@ -19060,6 +19099,8 @@ snapshots:
       type: 2.7.3
 
   extend@3.0.2: {}
+
+  fake-indexeddb@6.2.8: {}
 
   fast-copy@3.0.2: {}
 

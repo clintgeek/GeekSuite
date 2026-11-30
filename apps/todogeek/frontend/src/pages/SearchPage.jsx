@@ -31,7 +31,7 @@ const SearchPage = () => {
   const { renderRow, sheet } = usePenRows(order);
 
   return (
-    <PenPage>
+    <PenPage pen={pen}>
       <PageTitle>Search</PageTitle>
       <Box sx={{ pb: 4 }}>
         <SearchField

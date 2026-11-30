@@ -16,6 +16,7 @@ vi.mock('@geeksuite/ui', () => ({
 const { default: useDailyOrder, SAVE_FAILED } = await import('../../hooks/useDailyOrder');
 const { GET_DAILY_TASK_ORDER } = await import('../../graphql/queries');
 const { SAVE_DAILY_TASK_ORDER } = await import('../../graphql/mutations');
+const { savedCopyFor, savedOrderKey } = await import('../../offline/savedCopy.js');
 
 const read = (dateKey, ids) => ({
   request: { query: GET_DAILY_TASK_ORDER, variables: { dateKey } },
@@ -78,5 +79,35 @@ describe('useDailyOrder', () => {
     rerender({ day: '2026-10-30' });
     await waitFor(() => expect(result.current.loaded).toBe(true));
     expect(result.current.ids).toEqual([]);
+  });
+
+  // DOCS/OFFLINE_PLAN.md A3: Today keeps its order when the server can't be reached.
+  describe('the order kept on this device', () => {
+    const readFails = (dateKey) => ({
+      request: { query: GET_DAILY_TASK_ORDER, variables: { dateKey } },
+      error: new TypeError('Failed to fetch'),
+    });
+
+    it('an answered order is written to the device', async () => {
+      const copy = savedCopyFor('chef-order-1');
+      const { result } = mount([read('2026-10-29', ['b', 'a'])]);
+      await waitFor(() => expect(result.current.ids).toEqual(['b', 'a']));
+      await waitFor(async () => expect((await copy.get(savedOrderKey('2026-10-29')))?.value).toEqual(['b', 'a']));
+    });
+
+    it('server down: the day opens in the order the device kept', async () => {
+      const copy = savedCopyFor('chef-order-2');
+      await copy.put(savedOrderKey('2026-10-29'), ['c', 'a', 'b']);
+      const { result } = mount([readFails('2026-10-29')]);
+      await waitFor(() => expect(result.current.ids).toEqual(['c', 'a', 'b']));
+    });
+
+    it('another day\'s kept order is not used', async () => {
+      const copy = savedCopyFor('chef-order-3');
+      await copy.put(savedOrderKey('2026-10-28'), ['c', 'a', 'b']);
+      const { result } = mount([readFails('2026-10-29')]);
+      await waitFor(() => expect(result.current.loaded).toBe(true));
+      expect(result.current.ids).toEqual([]);
+    });
   });
 });
