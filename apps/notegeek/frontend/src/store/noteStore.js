@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import { getDeviceLibrary } from '../offline/deviceLibrary.js';
+import { localNotes } from '../offline/noteLibrary.js';
 // Import all needed API functions
 import {
     getNotesApi,
@@ -22,6 +24,8 @@ const useNoteStore = create((set, get) => {
         notes: [],         // List of notes (metadata mainly)
         isLoadingList: false,
         listError: null,
+        // When the rows on Home are the device's copy: the time it was read (ms). Null when they are the server's.
+        listFromDevice: null,
         // The last create/delete failure, read by the toasts that report it.
         selectedError: null,
         searchResults: [],
@@ -54,12 +58,20 @@ const useNoteStore = create((set, get) => {
                 // Handle new paginated response format
                 const data = response.data;
                 if (data.notes && data.pagination) {
-                    set({ notes: data.notes, isLoadingList: false });
+                    set({ notes: data.notes, isLoadingList: false, listFromDevice: null });
                 } else {
                     // Fallback for old response format
-                    set({ notes: Array.isArray(data) ? data : [], isLoadingList: false });
+                    set({ notes: Array.isArray(data) ? data : [], isLoadingList: false, listFromDevice: null });
                 }
             } catch (error) {
+                // The server can't be reached: the rows this device kept are
+                // the list (DOCS/OFFLINE_PLAN.md A5). `listFromDevice` is
+                // when they were read, for the line that says so.
+                const device = getDeviceLibrary();
+                if (device?.rows) {
+                    set({ notes: localNotes(device.rows, filters), isLoadingList: false, listFromDevice: device.readAt ?? null });
+                    return;
+                }
                 const errorMessage = error.response?.data?.message || 'Failed to fetch notes';
                 set({ listError: errorMessage, isLoadingList: false });
             }

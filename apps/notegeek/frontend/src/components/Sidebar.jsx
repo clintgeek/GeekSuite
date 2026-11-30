@@ -16,6 +16,7 @@ import {
     alpha,
 } from '@mui/material';
 import { GeekEmptyState, GeekErrorState } from '@geeksuite/ui';
+import { useDeviceLibrary } from '../offline/useDeviceLibrary.js';
 // Deep-import (see MarkdownEditor.jsx for why) instead of the
 // '@mui/icons-material' barrel.
 import SearchIcon from '@mui/icons-material/Search';
@@ -395,9 +396,13 @@ export function TagsPanel({ onNavigate, stickyBg = 'background.paper' }) {
     const { data, loading: tagsLoading, error: tagsError, refetch: refetchTags } = useQuery(GET_TAGS, {
         fetchPolicy: 'cache-and-network',
     });
-    const tags = useMemo(() => data?.noteTags || [], [data]);
+    // Until the server answers (and when it can't be reached), the tags and
+    // their counts come from the library this device kept (OFFLINE_PLAN A5).
+    const device = useDeviceLibrary();
+    const tags = useMemo(() => data?.noteTags || device?.tags || [], [data, device]);
+    const haveTags = Boolean(data?.noteTags || device?.tags);
     const { data: countData } = useQuery(GET_TAG_COUNTS, { fetchPolicy: 'cache-and-network' });
-    const countNotes = countData?.notes || null;
+    const countNotes = countData?.notes || device?.rows || null;
 
     const [collapsed, setCollapsed] = useState(readCollapsed);
     const toggleTag = useCallback((path) => {
@@ -573,12 +578,12 @@ export function TagsPanel({ onNavigate, stickyBg = 'background.paper' }) {
                 </List>
 
                 {/* Tag tree */}
-                {tagsLoading && (
+                {tagsLoading && !haveTags && (
                     <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}>
                         <CircularProgress size={16} sx={{ color: 'text.secondary' }} />
                     </Box>
                 )}
-                {tagsError && (
+                {tagsError && !haveTags && (
                     <GeekErrorState
                         compact
                         sx={{ mx: 1.5, my: 1 }}
@@ -586,7 +591,7 @@ export function TagsPanel({ onNavigate, stickyBg = 'background.paper' }) {
                         onRetry={() => refetchTags()}
                     />
                 )}
-                {!tagsLoading && !tagsError && tagTree.length === 0 && (
+                {(haveTags || (!tagsLoading && !tagsError)) && tagTree.length === 0 && (
                     <GeekEmptyState
                         compact
                         icon={<TagIcon sx={{ fontSize: 24 }} />}
@@ -596,7 +601,7 @@ export function TagsPanel({ onNavigate, stickyBg = 'background.paper' }) {
                         descriptionSx={{ typography: 'caption' }}
                     />
                 )}
-                {!tagsLoading && !tagsError && filteredTree.length > 0 && (
+                {(haveTags || (!tagsLoading && !tagsError)) && filteredTree.length > 0 && (
                     <TagTree
                         nodes={filteredTree}
                         activePath={activePath}

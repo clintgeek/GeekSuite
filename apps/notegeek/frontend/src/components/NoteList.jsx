@@ -15,9 +15,11 @@ import {
 import LocalOfferOutlined from '@mui/icons-material/LocalOfferOutlined';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import Check from '@mui/icons-material/Check';
-import { GeekEmptyState, GeekErrorState, GeekSheet, geekTarget } from '@geeksuite/ui';
+import { GeekEmptyState, GeekErrorState, GeekSheet, GeekSyncStatus, geekTarget } from '@geeksuite/ui';
 import { getApolloContext, useQuery } from '@apollo/client';
 import { GET_NOTES_PAGE } from '../graphql/queries';
+import { useDeviceLibrary } from '../offline/useDeviceLibrary.js';
+import { localNotes } from '../offline/noteLibrary.js';
 import NoteRow from './notes/NoteRow';
 import { graphiteTokens, layout, tapTarget44 } from '../theme/tokens';
 import { NOTE_TYPE_ORDER, noteTypeMeta } from './notes/noteTypeMeta';
@@ -249,7 +251,17 @@ function NoteList({ tag, prefix, under, notUnder, defaultSort = 'updated', typeF
     const apollo = useContext(getApolloContext())?.client || null;
     const [more, setMore] = useState({ key: null, notes: [], cursor: null, hasMore: false, loading: false, error: null });
     const listKey = JSON.stringify(variables);
-    const firstPage = data?.notesPage;
+    // Until the server answers (and when it can't be reached), the list is
+    // worked out from the rows this device kept: the same filter and order
+    // the gateway applies (DOCS/OFFLINE_PLAN.md A5). Every row is there, so
+    // there is nothing to page.
+    const device = useDeviceLibrary();
+    const devicePage = React.useMemo(
+        () => (device?.rows ? { notes: localNotes(device.rows, JSON.parse(listKey)), nextCursor: null, hasMore: false } : null),
+        [device, listKey]
+    );
+    const fromDevice = !data && Boolean(devicePage);
+    const firstPage = data?.notesPage || devicePage || undefined;
     // A new filter, sort or a refreshed first page starts paging over.
     useEffect(() => {
         setMore({ key: listKey, notes: [], cursor: null, hasMore: false, loading: false, error: null });
@@ -305,7 +317,7 @@ function NoteList({ tag, prefix, under, notUnder, defaultSort = 'updated', typeF
         [unpinnedNotes, sortBy, dateField]
     );
 
-    if (isLoadingList && !data) {
+    if (isLoadingList && !firstPage) {
         return (
             <ListColumn sx={{ py: 2 }}>
                 {[1, 2, 3, 4, 5, 6].map((i) => (
@@ -315,7 +327,8 @@ function NoteList({ tag, prefix, under, notUnder, defaultSort = 'updated', typeF
         );
     }
 
-    if (error) {
+    // An error only replaces the list when there is no list to show.
+    if (error && !firstPage) {
         return (
             <GeekErrorState
                 sx={{ maxWidth: listWidth, mx: 'auto' }}
@@ -327,6 +340,17 @@ function NoteList({ tag, prefix, under, notUnder, defaultSort = 'updated', typeF
 
     return (
         <ListColumn sx={{ py: { xs: '8px', sm: '16px' }, px: { xs: '8px', sm: 0 } }}>
+            {/* The list could not be re-read: say it is a kept copy, and from when. */}
+            {error ? (
+                <GeekSyncStatus
+                    data-list-behind
+                    appName="NoteGeek"
+                    what="your notes"
+                    savedAt={fromDevice ? device?.readAt ?? undefined : undefined}
+                    onRetry={() => refetch()}
+                    sx={{ px: { xs: 1, sm: 0 } }}
+                />
+            ) : null}
             {/* ── Count, tags (phone), sort — or "N selected · Cancel" ── */}
             {selection.active ? <SelectingHeader selection={selection} /> : (
             <Box sx={{

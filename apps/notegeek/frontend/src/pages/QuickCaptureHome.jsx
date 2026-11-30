@@ -12,7 +12,7 @@ import {
   Typography,
   useTheme,
 } from '@mui/material';
-import { GeekEmptyState, GeekErrorState, GeekSheet, slashFocusProps, useToast } from '@geeksuite/ui';
+import { GeekEmptyState, GeekErrorState, GeekSheet, GeekSyncStatus, slashFocusProps, useToast } from '@geeksuite/ui';
 import ArrowForward from '@mui/icons-material/ArrowForward';
 import CallMerge from '@mui/icons-material/CallMerge';
 import FoldTargetPicker from '../components/foldin/FoldTargetPicker';
@@ -106,7 +106,7 @@ function QuickCaptureHome() {
   const listWidth = useListWidth();
   const theme = useTheme();
   const g = graphiteTokens(theme);
-  const { notes, fetchNotes, isLoadingList, listError, createNote } = useNoteStore();
+  const { notes, fetchNotes, isLoadingList, listError, listFromDevice, createNote } = useNoteStore();
   const [captureText, setCaptureText] = useState('');
   // One capture at a time (1.21): a double tap on Save made two notes.
   const [capturing, setCapturing] = useState(false);
@@ -240,6 +240,17 @@ function QuickCaptureHome() {
       <Box sx={{ width: '100%', maxWidth: listWidth, mx: 'auto', px: { xs: '8px', sm: '16px' }, pt: { xs: '12px', sm: '20px' }, pb: '24px' }}>
         {/* Skeletons only when there is nothing to show yet (3.5): the
             notes from the last visit stay on screen while they refresh. */}
+        {/* The server could not be asked: these rows are the copy this device kept. */}
+        {listFromDevice != null && notes.length > 0 ? (
+          <GeekSyncStatus
+            data-list-behind
+            appName="NoteGeek"
+            what="your notes"
+            savedAt={listFromDevice || undefined}
+            onRetry={() => fetchNotes({ limit: RECENT_COUNT })}
+            sx={{ px: '8px' }}
+          />
+        ) : null}
         {isLoadingList && notes.length === 0 ? (
           <Box sx={{ px: '8px' }}>
             {[1, 2, 3, 4, 5].map((i) => (

@@ -1291,6 +1291,9 @@ importers:
       '@geeksuite/ink':
         specifier: workspace:*
         version: link:../../../packages/ink
+      '@geeksuite/offline':
+        specifier: workspace:*
+        version: link:../../../packages/offline
       '@geeksuite/tags':
         specifier: workspace:*
         version: link:../../../packages/tags

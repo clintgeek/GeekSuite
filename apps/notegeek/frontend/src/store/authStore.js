@@ -3,6 +3,8 @@ import { persist } from 'zustand/middleware';
 import useNoteStore from './noteStore';
 import { getMe, loginRedirect, logout as logoutServer, onLogout as onLogoutBroadcast, startRefreshTimer, stopRefreshTimer, createSessionKeeper, clearCachedUser } from '@geeksuite/auth';
 import { reset as resetUserStore } from '../utils/resetUserStore';
+import { apolloClient } from '../apolloClient';
+import { closeDeviceLibrary, openDeviceLibrary, pauseDeviceLibrary } from '../offline/deviceLibrary.js';
 
 const useAuthStore = create(
     persist(
@@ -62,6 +64,8 @@ const useAuthStore = create(
 
                 logout: async () => {
                     get()._keeper?.stop();
+                    // Signing out leaves nothing of this person's on the device.
+                    closeDeviceLibrary();
                     stopRefreshTimer();
                     resetUserStore();
                     await logoutServer();
@@ -74,6 +78,7 @@ const useAuthStore = create(
                         unsubscribe = onLogoutBroadcast(() => {
                             get()._keeper?.stop();
                             clearCachedUser();
+                            closeDeviceLibrary();
                             stopRefreshTimer();
                             resetUserStore();
                             set({ user: null, isAuthenticated: false, error: null });
@@ -108,6 +113,9 @@ const useAuthStore = create(
                         const keeper = createSessionKeeper({
                             getMe,
                             onUser: (me) => {
+                                // Before the routes mount: the list and the
+                                // notes read this device's copy as they open.
+                                openDeviceLibrary(me, apolloClient);
                                 set({ user: me, isAuthenticated: true, error: null });
                                 loadNotes();
                                 if (!timerStarted) {
@@ -124,6 +132,9 @@ const useAuthStore = create(
                                     timerStarted = false;
                                     stopRefreshTimer();
                                 }
+                                // The session ended; the same person signing
+                                // back in finds their copy still here.
+                                pauseDeviceLibrary();
                                 set({ user: null, isAuthenticated: false });
                             },
                             onConnectionProblem: (problem) => {

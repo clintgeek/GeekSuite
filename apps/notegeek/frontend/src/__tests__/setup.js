@@ -33,3 +33,21 @@ if (!window.ResizeObserver) {
     disconnect() {}
   };
 }
+
+// The shared Apollo client reports whether the gateway answers, and the
+// editor's "online" follows it (hooks/useOnline.js). Under test there is no
+// gateway: any component that lets the real client make a request gets a
+// real failure, and the page would look offline part way through a test that
+// is about something else. So the client's reports are dropped here. A test
+// that is about reachability drives it on purpose with
+// `globalThis.reportReachability(true | false)`.
+import { beforeEach as resetReachabilityBeforeEach } from 'vitest';
+import { reachability } from '@geeksuite/offline';
+
+const reportReachability = reachability.report.bind(reachability);
+reachability.report = () => {};
+globalThis.reportReachability = reportReachability;
+
+resetReachabilityBeforeEach(() => {
+  reportReachability(true);
+});

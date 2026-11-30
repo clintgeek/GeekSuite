@@ -1069,3 +1069,33 @@ The flow and its limits: `HANDWRITING.md` §4. Facts for whoever touches it next
   quoted labels. (4) Mermaid's SVG text has no axe contrast check; harness `32a`/`32c` measure it themselves.
 - **Harness:** `32a-diagram-review`, `32b-diagram-repair`, `32c-diagram-note`, `32d-diagram-error`,
   `32e-diagram-print`; `DiagramSketch` stubbed in `fixtures.mjs`, real Mermaid in Chromium.
+
+## The library kept on the device (2026-11-30, DOCS/OFFLINE_PLAN.md A5)
+
+NoteGeek opens and reads when the server can't be reached. The device store is
+`@geeksuite/offline`'s saved copy (IndexedDB, one database per app, owned by
+the signed-in user; `src/offline/savedCopy.js`).
+
+| Record | What |
+|---|---|
+| `library` | `{ rows, tags, kept, readAt }`: every active note's list row plus `isLocked`/`isEncrypted`, the `noteTags` answer, and `kept[id] = { updatedAt, chars }` for each body on the device |
+| `note:<id>` | the note exactly as `GET_NOTE_BY_ID` selects it |
+| `opened` | `{ [id]: ms }`, when a note was last opened here |
+
+- **`offline/noteLibrary.js`** (pure, no React): `bodiesToKeep` (which bodies
+  belong here), `localNotes` (the list the gateway would answer: tag, prefix,
+  under, notUnder, type, sort, pinned first), `syncLibrary`, `rememberSaved`.
+- **`offline/deviceLibrary.js`**: the library live in the page and the sync
+  schedule. `authStore` opens it in the session keeper's `onUser`, pauses it
+  when a session ends, and removes it on sign-out. `cacheUpdates.js` asks for
+  a sync wherever it evicts the note lists.
+- **`offline/useDeviceLibrary.js`**: `useDeviceLibrary()` for the list and
+  the tags; `useDeviceNote(id)` writes a kept body into Apollo's cache with
+  `writeQuery` (so `cache.gc()` cannot drop it) before `NotePage` runs its
+  query.
+- **Never on the device:** the body of a locked or encrypted note. Their
+  bodies arrive from the gateway in plain text today; the flag is checked on
+  the row and again on the body answer.
+- **Tests:** the shared client's reachability reports are dropped in
+  `__tests__/setup.js` (there is no gateway under test); a test about
+  reachability calls `globalThis.reportReachability(false)`.

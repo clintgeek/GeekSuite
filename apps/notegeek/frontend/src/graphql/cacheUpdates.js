@@ -26,6 +26,8 @@
  * write down with it.
  */
 
+import { requestLibrarySync } from '../offline/deviceLibrary.js';
+
 /**
  * Root fields the gateway derives from notes. Evicting a ROOT_QUERY field
  * marks it missing, so the `cache-and-network` queries reading it fetch just
@@ -43,6 +45,8 @@ const evictNoteDerived = (cache) => {
     cache.evict({ id: 'ROOT_QUERY', fieldName });
   }
   cache.gc();
+  // The lists changed: so must the copy kept on this device (OFFLINE_PLAN A5).
+  requestLibrarySync();
 };
 
 /** A note was created: it joins lists the client cannot recompute. */

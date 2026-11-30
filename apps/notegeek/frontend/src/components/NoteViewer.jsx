@@ -150,7 +150,9 @@ function NoteViewer() {
         );
     }
 
-    if (error && !noteToView?.content) {
+    // An error only matters when there is no note to show; one with an empty
+    // body is still the note.
+    if (error && !noteToView) {
         return <GeekErrorState error={error} onRetry={() => refetch()} />;
     }
 

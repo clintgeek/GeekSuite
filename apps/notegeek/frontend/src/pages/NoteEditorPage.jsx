@@ -26,6 +26,9 @@ import useImportStore from '../store/importStore';
 import { SaveStatus, SaveAlert } from '../components/notes/SaveStatus';
 import { saveStampState } from '../utils/saveStamp';
 import useOnline from '../hooks/useOnline';
+import { currentSavedCopy } from '../offline/savedCopy.js';
+import { rememberSaved } from '../offline/noteLibrary.js';
+import { requestLibrarySync } from '../offline/deviceLibrary.js';
 import useEditorChrome from '../store/editorChromeStore';
 import { toDate } from '../utils/dateUtils';
 import { useDeleteNote } from '../hooks/useDeleteNote';
@@ -618,6 +621,16 @@ function NoteEditorPage({ editorKey } = {}) {
       }
 
       if (savedNote) {
+        // The device's copy of this note now matches what the server took
+        // (DOCS/OFFLINE_PLAN.md A5); a note it does not hold yet is picked up
+        // by the next library sync.
+        rememberSaved(currentSavedCopy(), {
+          id: savedNoteIdRef.current || currentId,
+          title: noteData.title,
+          content: noteData.content,
+          tags: savedNote.tags || noteData.tags,
+          updatedAt: savedNote.updatedAt || null,
+        }).then((kept) => { if (!kept) requestLibrarySync(); }).catch(() => {});
         if (savedNote.updatedAt) baseUpdatedAtRef.current = isoOf(savedNote.updatedAt);
         lastSavedTagsRef.current = savedNote.tags || noteData.tags;
         setSaveError(null);

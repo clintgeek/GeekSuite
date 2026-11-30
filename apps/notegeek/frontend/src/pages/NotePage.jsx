@@ -1,4 +1,6 @@
 import React from 'react';
+import { isUnreachable } from '@geeksuite/offline';
+import { useDeviceNote } from '../offline/useDeviceLibrary.js';
 import { useParams, useMatch, useNavigate } from 'react-router-dom';
 import { CircularProgress, Box, Button, Typography } from '@mui/material';
 import { GeekEmptyState, GeekErrorState } from '@geeksuite/ui';
@@ -16,12 +18,18 @@ function NotePage() {
 
     const isNewNote = id === 'new';
 
-    const { data, loading: isLoadingSelected, error: queryError, refetch } = useQuery(GET_NOTE_BY_ID, {
+    // The copy of this note kept on the device, if Apollo does not already
+    // have it, goes into the cache first: the note opens from it at once and
+    // is still there when the request fails (DOCS/OFFLINE_PLAN.md A5).
+    const deviceTried = useDeviceNote(isAuthenticated ? id : null);
+
+    const { data, loading: queryLoading, error: queryError, refetch } = useQuery(GET_NOTE_BY_ID, {
         variables: { id },
-        skip: isNewNote || id === 'undefined' || !isAuthenticated,
+        skip: isNewNote || id === 'undefined' || !isAuthenticated || !deviceTried,
         fetchPolicy: 'cache-and-network',
     });
 
+    const isLoadingSelected = queryLoading || !deviceTried;
     const noteToDisplay = data?.note;
 
     // Keyed by the note: going from one note straight to another
@@ -87,7 +95,9 @@ function NotePage() {
             <Box sx={{ maxWidth: 500, mx: 'auto', py: 8 }}>
                 <GeekErrorState
                     error={queryError}
-                    description="Could not load note."
+                    description={isUnreachable(queryError.networkError || queryError)
+                        ? 'This note isn’t on this device. It will open when NoteGeek can be reached.'
+                        : 'Could not load note.'}
                     onRetry={() => refetch()}
                     action={
                         <Button variant="text" onClick={() => navigate('/')}>

@@ -340,3 +340,44 @@ All eight accepted as recommended, 2026-11-30.
 - **Not done here:** unsaved ink still lives in memory and is lost on a reload
   (B4). The week page's thumbnails are not kept. Nothing was checked in a
   browser with the server off.
+
+**A5 — NoteGeek opens to the library it kept on the device (2026-11-30).**
+
+- `offline/noteLibrary.js` keeps every active note's list row, the tags, and
+  the bodies that belong on the device. `syncLibrary` reads the rows (no
+  bodies), fetches only bodies whose `updatedAt` changed, and removes bodies of
+  notes that are gone or no longer kept. It runs 3 s after sign-in, on return
+  to the app, every 10 minutes, and 8 s after any write.
+- **D2 as built:** typed notes always; a sketch or mind map when pinned, or
+  changed or opened here in the last 90 days, pinned first then newest, up to
+  300 million characters.
+- **D6 as built, and what was found:** a locked or encrypted note's body
+  arrives from the gateway in plain text, with no passcode and no decryption
+  anywhere; the "lock" is only a flag and a notice in the viewer. Their bodies
+  are never written to the device (checked on the row and again on the body
+  answer). They stay in the list and open only when the server answers.
+- The note list and the sidebar tags draw from the device rows until the
+  server answers, and keep them when it can't: the same filter and order the
+  gateway applies (`localNotes`). A list that could not be re-read shows the
+  status line. Home's recent rows fall back the same way.
+- Opening a note: `useDeviceNote` puts the kept body into Apollo's cache before
+  the page asks, so the viewer and the editor open from it and keep it when
+  the request fails. A note whose body is not kept says "This note isn't on
+  this device. It will open when NoteGeek can be reached."
+- A save the server accepts updates the device copy directly, so a sketch is
+  not downloaded again to learn what this device sent.
+- `useOnline` now also follows the reachability signal, so the editor says
+  "offline · not saved" when only the server is down (the item moved from A1).
+- Signing out removes the library; an expired session keeps it.
+- **Not built, though §1 lists it:** the plain word search over the notes on
+  the device. Search still needs the server.
+- **Not done here:** sketch thumbnails in the list are drawn only for bodies
+  already in memory; the reference pane, backlinks, Related notes, history
+  and the archive and Recently deleted lists still need the server. Nothing
+  was checked in a browser with the server off.
+- A new note or an edit made while the server is down still fails to save
+  and waits as a draft, as before (Milestone B).
+
+**Milestone A is built and committed on `offline-milestone-a`. Not pushed, so
+not deployed.** Before a push: a browser check of each app with `/graphql` and
+`/api` blocked (the harness scenes in §3.5 do not exist yet), and D7's drill.
