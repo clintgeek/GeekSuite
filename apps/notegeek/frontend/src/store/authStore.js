@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import useNoteStore from './noteStore';
-import { getMe, loginRedirect, logout as logoutServer, onLogout as onLogoutBroadcast, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
+import { getMe, loginRedirect, logout as logoutServer, onLogout as onLogoutBroadcast, startRefreshTimer, stopRefreshTimer, createSessionKeeper, clearCachedUser } from '@geeksuite/auth';
 import { reset as resetUserStore } from '../utils/resetUserStore';
 
 const useAuthStore = create(
@@ -29,8 +29,12 @@ const useAuthStore = create(
                 isAuthenticated: false,
                 isLoading: false,
                 error: null,
+                // True while /api/me can't be reached (server down, a 502 mid
+                // restart, no signal). The last known user stays signed in.
+                connectionProblem: false,
 
                 _logoutUnsubscribe: null,
+                _keeper: null,
 
                 clearError: () => set({ error: null }),
 
@@ -57,6 +61,7 @@ const useAuthStore = create(
                 },
 
                 logout: async () => {
+                    get()._keeper?.stop();
                     stopRefreshTimer();
                     resetUserStore();
                     await logoutServer();
@@ -67,6 +72,8 @@ const useAuthStore = create(
                     let unsubscribe = get()._logoutUnsubscribe;
                     if (!unsubscribe) {
                         unsubscribe = onLogoutBroadcast(() => {
+                            get()._keeper?.stop();
+                            clearCachedUser();
                             stopRefreshTimer();
                             resetUserStore();
                             set({ user: null, isAuthenticated: false, error: null });
@@ -80,21 +87,60 @@ const useAuthStore = create(
                         set({ _logoutUnsubscribe: unsubscribe });
                     }
 
+                    // The suite's session keeper (OFFLINE_PLAN A1): only a
+                    // 401 that survived a refresh signs out. An unreachable
+                    // server keeps the last known user, and a known user is
+                    // shown before the check answers.
+                    get()._keeper?.stop();
                     set({ isLoading: true, error: null });
-                    try {
-                        const success = await syncUserFromSession();
-                        if (success) {
-                            startRefreshTimer(() => {
-                                set({ user: null, isAuthenticated: false, error: null });
-                            });
-                        }
-                        return success;
-                    } catch (e) {
-                        set({ user: null, isAuthenticated: false, error: e?.message || 'Failed to fetch session' });
-                        return false;
-                    } finally {
-                        set({ isLoading: false });
-                    }
+                    return new Promise((resolve) => {
+                        let timerStarted = false;
+                        let notesWanted = true;
+                        const loadNotes = () => {
+                            if (!notesWanted) return;
+                            notesWanted = false;
+                            try {
+                                Promise.resolve(useNoteStore.getState().fetchNotes?.()).catch(() => {});
+                            } catch {
+                                // ignore downstream fetch errors
+                            }
+                        };
+                        const keeper = createSessionKeeper({
+                            getMe,
+                            onUser: (me) => {
+                                set({ user: me, isAuthenticated: true, error: null });
+                                loadNotes();
+                                if (!timerStarted) {
+                                    timerStarted = true;
+                                    startRefreshTimer(() => {
+                                        timerStarted = false;
+                                        clearCachedUser();
+                                        set({ user: null, isAuthenticated: false, error: null });
+                                    });
+                                }
+                            },
+                            onSignedOut: () => {
+                                if (timerStarted) {
+                                    timerStarted = false;
+                                    stopRefreshTimer();
+                                }
+                                set({ user: null, isAuthenticated: false });
+                            },
+                            onConnectionProblem: (problem) => {
+                                // The list load that went out with the cached
+                                // user failed with the server; ask again when
+                                // it answers.
+                                if (problem) notesWanted = true;
+                                set({ connectionProblem: problem });
+                            },
+                            onSettled: () => {
+                                set({ isLoading: false });
+                                resolve(get().isAuthenticated);
+                            },
+                        });
+                        set({ _keeper: keeper });
+                        keeper.start();
+                    });
                 },
             };
         },

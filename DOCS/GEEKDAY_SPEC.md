@@ -84,7 +84,10 @@ Chosen by Chef:
 
 - Designed phone and desktop layouts. Other sizes must not break, but only the
   portrait tablet is designed for.
-- Offline use. No offline outbox.
+- ~~Offline use. No offline outbox.~~ **Reversed by Chef 2026-11-30.** GeekDay
+  is to stay usable when the server can't be reached: it opens to the last
+  saved copy of the day, and changes made meanwhile are kept and sent later.
+  What that means and the order it is built in: `DOCS/OFFLINE_PLAN.md`.
 - Sharing and households. One user's own day only.
 - Calendar events. Tasks only; no Google or CalDAV calendars.
 
@@ -152,7 +155,8 @@ W10. Harness scenes at tablet portrait, light and dark, a11y enforced: the
     week with tasks, an empty week, a failed load, a move menu open.
 
 Unchanged from sections 3 and 4: no gateway changes, no calendar events, no
-offline, GeekDay never re-dates a task unless the user moves it.
+offline (reversed 2026-11-30, see section 3), GeekDay never re-dates a task
+unless the user moves it.
 
 ### A page that scrolls
 

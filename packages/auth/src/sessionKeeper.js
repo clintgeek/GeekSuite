@@ -13,6 +13,14 @@
  * the cached copy from authClient's readCachedUser) and tries again: after
  * RETRY_DELAYS_MS, then whenever the page comes back to the front or the
  * phone gets signal back.
+ *
+ * ## Known user first (2026-11-30, OFFLINE_PLAN D4)
+ *
+ * With a cached user, `start()` hands that user over and settles at once,
+ * then checks `/api/me` behind it. Before, the first paint waited for the
+ * check — up to ME_TIMEOUT_MS (15 s) against a server that hangs instead of
+ * refusing. The check's verdict still rules: a null answer signs out a moment
+ * later. `eager: false` restores wait-then-answer.
  */
 
 import { readCachedUser, writeCachedUser, clearCachedUser } from './authClient.js';
@@ -26,6 +34,7 @@ export const RETRY_DELAYS_MS = [2000, 5000, 15000];
  * @param {() => void} opts.onSignedOut                  – the session is over
  * @param {(problem: boolean) => void} opts.onConnectionProblem
  * @param {() => void} [opts.onSettled]                  – the first answer is in (either way)
+ * @param {boolean} [opts.eager]                      – hand over the cached user before the first check answers (default true)
  * @param {number[]} [opts.delays]
  * @param {Function} [opts.setTimer]
  * @param {Function} [opts.clearTimer]
@@ -36,6 +45,7 @@ export function createSessionKeeper({
   onSignedOut,
   onConnectionProblem,
   onSettled,
+  eager = true,
   delays = RETRY_DELAYS_MS,
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
@@ -47,6 +57,10 @@ export function createSessionKeeper({
   let problem = false;
   let settled = false;
   let removeListeners = null;
+  // True while the app already holds the cached user (handed over by an
+  // eager start, or by an earlier failed check), so a failure need not hand
+  // it over again.
+  let cachedHandedOver = false;
 
   function settle() {
     if (settled) return;
@@ -76,6 +90,7 @@ export function createSessionKeeper({
       if (stopped) return;
       attempt = 0;
       setProblem(false);
+      cachedHandedOver = false;
       if (me) {
         writeCachedUser(me);
         onUser(me);
@@ -86,8 +101,13 @@ export function createSessionKeeper({
     } catch {
       if (stopped) return;
       // Not a verdict on the session: keep whoever we knew.
-      const cached = readCachedUser();
-      if (cached) onUser(cached);
+      if (!cachedHandedOver) {
+        const cached = readCachedUser();
+        if (cached) {
+          cachedHandedOver = true;
+          onUser(cached);
+        }
+      }
       setProblem(true);
       if (attempt < delays.length) {
         const ms = delays[attempt];
@@ -144,6 +164,14 @@ export function createSessionKeeper({
   return {
     start() {
       removeListeners = addListeners();
+      if (eager) {
+        const cached = readCachedUser();
+        if (cached) {
+          cachedHandedOver = true;
+          onUser(cached);
+          settle();
+        }
+      }
       return check();
     },
     /** Ask again now (e.g. a "Try again" button). */

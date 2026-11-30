@@ -5,7 +5,7 @@ import { LoginSplash } from '@geeksuite/ui';
 
 function Login() {
     const navigate = useNavigate();
-    const { login, isAuthenticated, isLoading: authLoading } = useAuthStore();
+    const { login, isAuthenticated, isLoading: authLoading, connectionProblem } = useAuthStore();
 
     useEffect(() => {
         if (!authLoading && isAuthenticated) {
@@ -27,6 +27,8 @@ function Login() {
             features={['Markdown', 'Handwritten']}
             onLogin={handleLogin}
             loading={authLoading}
+            // Nobody is known on this device and the server can't be asked.
+            error={connectionProblem ? 'Can’t reach NoteGeek right now. Trying again.' : ''}
             // NoteGeek specific overrides to match original exactly
             logoColor="text.primary"
             logoSuffixColor="primary.main"

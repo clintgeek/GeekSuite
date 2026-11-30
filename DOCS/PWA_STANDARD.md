@@ -201,7 +201,7 @@ including the async ones nobody downloads on the first visit).
 
 #### A. VitePWA + Workbox (preferred for new apps)
 
-Used by: basegeek, TodoGeek, fitnessGeek, NoteGeek, GameGeek, ThingGeek, NewsGeek, GeekDay (`apps/geekday/frontend/pwa/runtimeCaching.js`: auth, then the rest of `/api` NetworkOnly, then guarded assets; not yet deployed)
+Used by: basegeek, TodoGeek, fitnessGeek, NoteGeek, GameGeek, ThingGeek, NewsGeek, GeekDay (`apps/geekday/frontend/pwa/runtimeCaching.js`: auth, then the rest of `/api` NetworkOnly, then guarded assets; deployed 2026-11-20)
 
 Config lives in `vite.config.js` under `VitePWA({ workbox: { runtimeCaching: [...] } })`.
 
@@ -300,6 +300,14 @@ runtime-covered, offline.html precached, the SW is registered, no `vite.svg`).
 CI runs it per app in the `pwa-audit` job after a build.
 
 ### 4. Offline Behavior (v1)
+
+> **Changed 2026-11-30 for TodoGeek, NoteGeek and GeekDay.** Chef decided those
+> three must stay usable when the server can't be reached; the design and
+> order are in `DOCS/OFFLINE_PLAN.md`. Two things in this standard do not
+> move: auth endpoints are never cached by a service worker, and the saved
+> copy of an app's data lives in IndexedDB written by the app, not in a
+> service-worker cache of `/graphql` or `/api`. The v1 rule below still
+> describes every other app.
 
 Do NOT attempt full offline support. v1 goal:
 

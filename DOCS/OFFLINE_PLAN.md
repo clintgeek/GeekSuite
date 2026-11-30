@@ -1,0 +1,324 @@
+# Server-down plan: TodoGeek, NoteGeek, GeekDay (2026-11-30)
+
+**Status: approved by Chef 2026-11-30, recommendations D1–D8 accepted as written.
+Milestone A is being built on branch `offline-milestone-a`; progress is in §8.**
+Written from a code survey of the three apps and the shared packages on 2026-11-30;
+nothing was run with the server off.
+FitnessGeek was surveyed too and is left out of this plan on purpose (see the end).
+
+This supersedes the one-paragraph "Phase 7 — Offline-first" in
+`SUITE_FORM_FACTOR_PLAN_2026-11.md` and "Tier 7.1" in
+`NOTEGEEK_TODOGEEK_REVIEW_2026-11.md`.
+
+---
+
+## 1. What "functional" means
+
+The server is unreachable: the box is off, the fleet is restarting after a push, or
+the device has no signal. For an app that has been opened at least once on that
+device while the server was up:
+
+| | Must work | Will not work until the server is back |
+|---|---|---|
+| **All three** | Opens without asking to sign in. Draws the last saved copy at once, with a line saying when it was saved and how many changes are waiting. Changes made while down survive a reload and a closed app, and send themselves when the server returns, once each. | First-ever open on a device. Signing in or out of a different account. |
+| **TodoGeek** | Today, Upcoming, Done, Search. Add, tick, edit, move, delete, reorder Today. | Reminders for tasks that have not been sent yet. `+note`. Push on/off. |
+| **NoteGeek** | List, tags, open any text note and the sketches kept on the device. Create and edit text notes and sketches. Pin, archive, delete. A plain word search over what is on the device. | Search by meaning, Related notes, handwriting transcription, Compose, Fold in, Diagram, version history, tag rename, purge. |
+| **GeekDay** | Today and this week: tasks and the ink page. Tick, add, move. Ink survives a reload. | Circle-ink-to-task (it needs the AI reading). Days never opened on this device. |
+
+A change that the server refuses when it is finally sent is never dropped quietly.
+It stays on the device, marked, until Chef deals with it.
+
+---
+
+## 2. Where the apps are today
+
+| | Cold open, server down | Kept on the device | Safe to send a write twice? |
+|---|---|---|---|
+| TodoGeek | Shell, then "Couldn't reach your list" | Nothing. The list lives in React state (`TaskContext.jsx:282`). | Creates yes (`clientId`, unique index). Edits are last-write-wins. |
+| NoteGeek | Sign-in splash | Unsaved editor drafts only (`utils/draftStore.js`, IndexedDB) | Edits yes (`baseUpdatedAt`, conflict dialog). A second `createNote` makes a second note. |
+| GeekDay | Sign-in splash | Nothing. Unsaved ink is queued in memory (`store/dayNoteStore.js`). | It writes TodoGeek tasks and NoteGeek notes, so it inherits both answers. |
+
+Facts the plan rests on:
+
+- **All three use one gateway and one Apollo factory** (`packages/api-client`,
+  `createApolloClient`). The cache is memory-only and the apps mostly read with
+  `no-cache` into their own state, so turning on Apollo cache persistence would
+  change nothing. The saved copy has to be written by the apps at their own load
+  points.
+- **Each app is its own origin**, so each has its own device storage. A task added
+  in TodoGeek while the server is down will not show in GeekDay until it has been
+  sent. This plan does not try to fix that.
+- **The shells already load.** All three precache their JS, CSS and fonts. What
+  fails is everything after the shell.
+- **TodoGeek and the auth package already survive an unreachable server** at
+  sign-in: `sessionKeeper.js` keeps the last known user. NoteGeek
+  (`store/authStore.js:11`) and GeekDay (`App.jsx:57`) call `getMe()` themselves
+  and treat a network failure as signed out. `SUITE_TODO.md` already lists this.
+- **"Server down" is not "offline".** `navigator.onLine` stays true when only the
+  server is down. NoteGeek's "offline" wording keys on it; everything in this plan
+  keys on whether requests succeed.
+- **The sketch editor (tldraw) loads its icons, fonts and translations from
+  `cdn.tldraw.com`** in both NoteGeek and GeekDay; no `assetUrls` is set anywhere.
+  Fine when only the server is down, unknown with no signal.
+
+---
+
+## 3. Design
+
+### 3.1 One shared package: `packages/offline`
+
+Three small parts, no React in the core, so they can be tested like
+`sessionKeeper.js` is.
+
+1. **Saved copy** — an IndexedDB store per app, one database per user id. An app
+   writes what it just loaded and reads it back before it asks the network. Every
+   record carries the time it was saved. Asks the browser to keep it
+   (`navigator.storage.persist()`), since an evicted store is a silent loss.
+2. **Outbox** — an ordered list of changes waiting to be sent.
+   - Each entry has a `clientId`, the operation, its variables, and the local id
+     of anything it depends on.
+   - Sent one at a time, in order, when the server is reachable again: on the
+     first request that succeeds, on `online`, on return to the app, and on a
+     backing-off timer.
+   - A network error, timeout or 5xx keeps the entry and tries later. A 401 waits
+     for the shared token refresh (the one in-flight refresh the suite already
+     uses, so a replay cannot trip refresh-reuse revocation).
+   - Any other refusal parks the entry as "needs attention". Parked entries never
+     block the ones behind them unless those depend on the parked one.
+   - When a create is answered, the server's id replaces the local id in every
+     later entry and in the saved copy.
+   - One sender at a time across tabs (Web Locks).
+3. **Reachability** — one yes/no fed by request outcomes and by the auth
+   package's `connectionProblem`.
+
+One component in `packages/ui`, `GeekSyncStatus`: "Can't reach the server. Showing
+your list from 14:02. 3 changes waiting." Styled through each app's theme.
+
+**Signing out with changes waiting** asks first. **A session that ended during a
+long outage** keeps the outbox and sends it after the same user signs back in. A
+different user never sees it.
+
+### 3.2 Phase 0 — get past sign-in (all three)
+
+- NoteGeek and GeekDay move onto `createSessionKeeper`.
+- With a cached user, draw at once and check `/api/me` behind it. Today the first
+  paint waits for that check, up to 15 s when the request hangs. This is a change
+  in `packages/auth`, so it reaches every app (decision D4).
+- Self-host tldraw's assets and precache them (NoteGeek, GeekDay).
+- Replace `navigator.onLine` wording in NoteGeek with the reachability signal.
+
+### 3.3 Phase 1 — show the saved copy (read-only)
+
+- **TodoGeek.** Save the `allTasks` answer and the Today order after every good
+  load; start `TaskContext` from the saved copy. All four views slice that one
+  list and search already runs on the device, so this is the whole job.
+  "Couldn't reach your list" remains only for a device with no saved copy.
+  *To check:* how far ahead the server expands repeating tasks, since that is as
+  far as Upcoming can show.
+- **GeekDay.** Save day tasks, week tasks and the day note per date as they load.
+  On each good open, also fetch the rest of this week so the days are there.
+- **NoteGeek.** The list carries previews, not bodies, so bodies have to be
+  fetched ahead of time.
+  - A background pass walks `notesPage` newest-changed first and fetches the body
+    of any note whose `updatedAt` differs from the saved copy. No "changed since"
+    query exists; the walk is enough for a library this size and also finds
+    deletions.
+  - All text notes are kept (100 k characters each at most). Sketches run up to
+    5 MB, so they need a rule (decision D2).
+  - The tag tree, counts and titles are worked out on the device from the saved
+    notes. A plain word search over saved titles and bodies stands in for the
+    real search, and says that is what it is.
+  - *To check before building:* how locked and encrypted notes are stored. Their
+    bodies stay off the device until that is known (decision D6).
+
+### 3.4 Phase 2 — queue the writes
+
+**Gateway first, in its own push, confirmed live before any UI that uses it**
+(the suite's rule for new fields):
+
+- `createNote` accepts `clientId`, with the same unique partial index
+  `createTask` has. This also closes review item 1.10 for notes.
+- GeekDay's day note is created with a fixed `clientId` built from the date, so
+  two devices can no longer both create the same day's page (a "known limit" in
+  `apps/geekday/DOCS/CONTEXT.md`).
+- *To check:* that ticking the same `virtual_` occurrence twice cannot make two
+  override rows (`Task.js` has an override index; confirm it covers this).
+
+**TodoGeek** — the four task mutations and the Today order, all through
+`TaskContext`:
+
+- Add shows the task at once under a local id, marked as waiting.
+- Tick, edit, move and delete apply to the saved copy at once and queue.
+- Repeating tasks: an occurrence's `virtual_…` id is already stable, so the tick
+  or move is queued as it is and the server makes the real row on replay; the
+  existing `aliases` map is saved alongside. A new repeating task made while down
+  shows as one waiting row and its occurrences appear after it is sent.
+- A delete answered "Task not found" on replay counts as done.
+- Conflicts: decision D3.
+
+**NoteGeek** — the editor is the one write path that matters
+(`NoteEditorPage.jsx`):
+
+- The draft store becomes the outbox's note entries: one pending save per note,
+  newest wins, as now. The difference is that they are sent on app start and when
+  the server returns, not only while that note is open.
+- A new note made while down gets a local id and its own route, and moves to the
+  real id when the create is answered.
+- A save the gateway answers with CONFLICT is parked. The note shows a mark in
+  the list, and opening it brings up the existing Keep mine / Use theirs / Keep
+  both dialog. Nothing is resolved automatically.
+- Pin, archive and delete queue. Everything in the right-hand column of §1 is
+  switched off with a one-line reason while the server is unreachable.
+- Handwritten journal tasks to TodoGeek already carry a fixed `clientId`; they
+  queue as they are.
+
+**GeekDay**:
+
+- Tasks use the same queued operations as TodoGeek, from one shared definition,
+  so the two apps cannot drift.
+- The ink queue in `dayNoteStore.js` is saved to the device. Its conflict flow
+  stays as it is.
+- Circle-ink-to-task is switched off while unreachable.
+
+### 3.5 Phase 3 — prove it
+
+- Unit tests for the outbox: order, id replacement, parked entries, send-once
+  after a lost answer, two tabs. Each test is shown red with the fix reverted.
+- Harness scenes per app with `/graphql` and `/api` blocked: cold open, make
+  changes, reload, unblock, confirm everything arrived once. These are the
+  "offline" state scenes the form-factor plan already asks for.
+- A real drill, on Chef's say-so: stop the gateway for ten minutes and use the
+  three apps on the phone and the tablet (decision D7).
+- Docs: amend `GEEKDAY_SPEC.md` §3 and §6 and `PWA_STANDARD.md` §4, both of
+  which rule this out today; update the three `CONTEXT.md` files.
+
+---
+
+## 4. Order and size
+
+Sizes are estimates at agent pace, not measured.
+
+| Step | What | Size |
+|---|---|---|
+| A1 | Phase 0, all three | ½ day |
+| A2 | `packages/offline`: saved copy + reachability + `GeekSyncStatus` | 1 day |
+| A3 | Saved copy: TodoGeek | ½ day |
+| A4 | Saved copy: GeekDay | 1 day |
+| A5 | Saved copy: NoteGeek (body sync, local tags and search) | 2 days |
+| **Milestone A** | **All three open and read with the server down** | **about 1 week** |
+| B1 | Outbox in `packages/offline` | 1–2 days |
+| B2 | Gateway: `clientId` on `createNote`, override check | ½–1 day |
+| B3 | TodoGeek writes | 2–3 days |
+| B4 | GeekDay tasks, then ink | 1–2 days |
+| B5 | NoteGeek writes | 3 days |
+| B6 | Phase 3: scenes, drill, docs | 1–2 days |
+| **Milestone B** | **All three accept changes with the server down** | **about 2 more weeks** |
+
+Milestone A needs no gateway change and is useful by itself: every push to main
+restarts the fleet, and after A that restart stops looking like an outage.
+
+TodoGeek goes first in B because it has the one choke point and the server
+support already exists; the outbox is proven there before NoteGeek's larger
+editor depends on it.
+
+Each step lands as its own commit. A change to `packages/auth`,
+`packages/api-client`, `packages/ui` or the new package runs every app's suite
+before the push, and a gateway change runs the full api suite.
+
+---
+
+## 5. Risks
+
+- **The browser evicts the store.** Asking for persistent storage lowers the
+  odds; an installed PWA is usually granted it. The outbox is the part that must
+  not be lost, so its size and age are shown in the status line.
+- **A long outage ends the session.** Covered in §3.1; needs its own test.
+- **Old tabs.** An open tab from before a deploy keeps running old outbox code.
+  Entries carry a format version, and a newer worker refuses to send what it
+  cannot read instead of guessing.
+- **Notes at rest on a phone.** Today note text lives on the server only. After
+  A5 a lost, unlocked phone holds the library. (The existing rule that note text
+  stays on the box is about not sending it to outside AI; this is a different
+  exposure, and Chef's call. Decision D6.)
+- **Two devices, both edited while down.** Notes: the conflict dialog. Tasks: D3.
+
+---
+
+## 6. Decisions for Chef
+
+All eight accepted as recommended, 2026-11-30.
+
+| | Question | Recommendation (accepted) |
+|---|---|---|
+| D1 | Is §1 the right definition of "functional"? | Yes as written. |
+| D2 | How many sketches does NoteGeek keep on a device? | Pinned, plus any opened or changed in the last 90 days, up to 300 MB; the rest show their preview and "not on this device". |
+| D3 | Two devices change the same task while down. | Last one sent wins, field by field. An edit to a task deleted elsewhere is dropped with a notice. Tasks are too small to deserve a dialog. |
+| D4 | Draw from the cached user before `/api/me` answers? | Yes. A signed-out user could see the saved copy for a moment before the check lands; the saved copy is theirs and is cleared on sign-out. |
+| D5 | Amend `GEEKDAY_SPEC.md` and `PWA_STANDARD.md` §4? | Yes, as part of A1, so the work is not built against a spec that forbids it. |
+| D6 | Locked and encrypted notes on the device? | Keep them off until their storage has been read; decide then. |
+| D7 | A real outage drill with the gateway stopped? | Yes, once, after Milestone A and again after B. |
+| D8 | Ship Milestone A alone first? | Yes. |
+
+---
+
+## 7. Left out
+
+- **FitnessGeek.** Surveyed 2026-11-30: no saved data, day totals come from the
+  server, and a replayed food log duplicates. The offline queue there was
+  deferred earlier and this plan does not reopen it. `packages/offline` is built
+  so it can be the fourth caller later.
+- **Sharing a saved copy between apps.** Separate origins; see §2.
+- **Background sync with the app closed.** Changes are sent the next time the
+  app is opened.
+
+---
+
+## 8. Progress
+
+**A1 — get past sign-in (2026-11-30, branch `offline-milestone-a`, not pushed).**
+
+- `packages/auth/src/sessionKeeper.js`: with a cached user, `start()` hands that
+  user over and settles at once, then checks `/api/me` behind it (D4). Every app
+  on `AuthProvider` gets this. `eager: false` restores the old wait.
+- NoteGeek (`store/authStore.js`) and GeekDay (`App.jsx`) now use
+  `createSessionKeeper`. An unreachable server keeps the last known user; a
+  device that knows nobody shows the splash with "Can't reach … right now".
+  NoteGeek's first list load no longer blocks the first paint.
+- `GEEKDAY_SPEC.md` §3 and `PWA_STANDARD.md` §4 amended (D5).
+- **Moved to A2:** replacing NoteGeek's `navigator.onLine` wording. The session
+  keeper only knows about `/api/me` at start, not about a server that goes down
+  mid-session, so the wording has to wait for the reachability signal.
+- **tldraw assets self-hosted (NoteGeek, GeekDay).** `src/tldrawAssets.js` in
+  each app passes `assetUrls` to every `<Tldraw>` mount; the four editor fonts
+  and the icon sprite are precached (notegeek 30 → 35 entries, 2.92 → 3.35 MB;
+  geekday 38 → 43, 2.33 → 2.75 MB). English needs no translation file; the
+  other 31 locales are not precached. Checked in a headless browser for
+  NoteGeek with `cdn.tldraw.com` blocked; not checked with the service worker
+  active and the network cut, and not checked in a browser for GeekDay.
+
+**A2 — the shared package (2026-11-30).**
+
+- New `packages/offline`: `createSavedCopy` (IndexedDB, one database per app,
+  owned by one user id; a different user empties it; no user id keeps
+  nothing), `forgetSavedCopy` for sign-out, `requestPersistence`, and
+  `reachability` with `isUnreachable`. The `outbox` store is created now so B1
+  needs no schema upgrade.
+- `packages/api-client`: `reachabilityLink`, outermost in the shared Apollo
+  chain, reports every GraphQL outcome. A refusal counts as reachable; no
+  answer, a timeout, or 502/503/504 does not.
+- `packages/ui`: `GeekSyncStatus` ("Can't reach TodoGeek. Showing your list
+  from 2:02 PM." with an optional "Try now" and a waiting count for B1).
+- CI runs `packages/offline`'s tests.
+
+**A3 — TodoGeek opens to its saved copy (2026-11-30).**
+
+- `TaskContext` writes each good `allTasks` read to the device with the time it
+  was read, opens to that copy, and re-saves 800 ms after local changes once a
+  fresh read has been applied. `useDailyOrder` keeps each day's order the same
+  way. Signing out removes the copy.
+- The page frame shows the status line while the list could not be re-read.
+  It replaces the "may be out of date" toast, which left while the list stayed
+  stale.
+- Writes are unchanged: with the server down they still fail and roll back
+  with a toast. That is Milestone B.
+- *Not yet checked:* how far ahead the server expands repeating tasks (§3.3).

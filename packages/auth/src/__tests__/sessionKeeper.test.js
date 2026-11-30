@@ -123,8 +123,60 @@ describe('createSessionKeeper', () => {
     await keeper.start();
 
     assert.equal(r.signedOut, 1);
-    assert.deepEqual(r.users, []);
+    // The cached user is shown first (D4), then the verdict signs them out.
+    assert.deepEqual(r.users, [{ id: 'heather' }]);
     assert.equal(readCachedUser(), null);
+    keeper.stop();
+  });
+
+  test('a known user is handed over before /api/me answers (OFFLINE_PLAN D4)', async () => {
+    localStorage.setItem(USER_CACHE_KEY, JSON.stringify({ id: 'heather' }));
+    const r = recorder();
+    let answer;
+    const hanging = () => new Promise((resolve) => { answer = resolve; });
+    const keeper = createSessionKeeper({ getMe: hanging, ...r.callbacks, ...makeTimers() });
+    const started = keeper.start();
+
+    assert.deepEqual(r.users, [{ id: 'heather' }], 'drawn from the cached user, no wait');
+    assert.equal(r.settled, 1, 'loading ends while the check is still out');
+    assert.deepEqual(r.problems, [], 'a check in flight is not a problem yet');
+
+    answer({ id: 'heather', name: 'Heather' });
+    await started;
+    assert.deepEqual(r.users, [{ id: 'heather' }, { id: 'heather', name: 'Heather' }]);
+    assert.equal(r.settled, 1);
+    keeper.stop();
+  });
+
+  test('nobody cached: nothing is handed over until /api/me answers', async () => {
+    const r = recorder();
+    let answer;
+    const hanging = () => new Promise((resolve) => { answer = resolve; });
+    const keeper = createSessionKeeper({ getMe: hanging, ...r.callbacks, ...makeTimers() });
+    const started = keeper.start();
+
+    assert.deepEqual(r.users, []);
+    assert.equal(r.settled, 0, 'still loading');
+    answer(null);
+    await started;
+    assert.equal(r.signedOut, 1);
+    assert.equal(r.settled, 1);
+    keeper.stop();
+  });
+
+  test('eager: false waits for the answer even with a cached user', async () => {
+    localStorage.setItem(USER_CACHE_KEY, JSON.stringify({ id: 'heather' }));
+    const r = recorder();
+    let answer;
+    const hanging = () => new Promise((resolve) => { answer = resolve; });
+    const keeper = createSessionKeeper({ getMe: hanging, eager: false, ...r.callbacks, ...makeTimers() });
+    const started = keeper.start();
+
+    assert.deepEqual(r.users, []);
+    assert.equal(r.settled, 0);
+    answer({ id: 'heather' });
+    await started;
+    assert.deepEqual(r.users, [{ id: 'heather' }]);
     keeper.stop();
   });
 

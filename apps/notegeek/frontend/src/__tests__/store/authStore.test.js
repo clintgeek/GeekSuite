@@ -1,7 +1,10 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
 // --- Mocks ---
-vi.mock('@geeksuite/auth', () => ({
+// The session keeper and the cached-user helpers are the real ones: what the
+// store does with a failed /api/me is the thing under test.
+vi.mock('@geeksuite/auth', async (importOriginal) => ({
+    ...(await importOriginal()),
     getMe: vi.fn(),
     loginRedirect: vi.fn(),
     logout: vi.fn(),
@@ -25,15 +28,16 @@ vi.mock('../../store/noteStore', () => ({
 
 import useAuthStore from '../../store/authStore';
 import useNoteStore from '../../store/noteStore';
-import { getMe, loginRedirect, logout, onLogout, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
+import { getMe, loginRedirect, logout, onLogout, startRefreshTimer, stopRefreshTimer, USER_CACHE_KEY } from '@geeksuite/auth';
 import { reset as resetUserStore } from '../../utils/resetUserStore';
 
 describe('useAuthStore', () => {
     const initialState = useAuthStore.getState();
 
     beforeEach(() => {
+        useAuthStore.getState()._keeper?.stop();
         useAuthStore.setState(initialState, true);
-        vi.clearAllMocks();
+        vi.resetAllMocks();
         // Since persist uses localStorage by default in jsdom, we can clear it
         localStorage.clear();
     });
@@ -141,8 +145,8 @@ describe('useAuthStore', () => {
             expect(startRefreshTimer).toHaveBeenCalled();
         });
 
-        it('should sets error on failure', async () => {
-            getMe.mockRejectedValueOnce(new Error('Fetch failed'));
+        it('server unreachable, nobody known on this device: not signed in, problem raised', async () => {
+            getMe.mockRejectedValue(new Error('Fetch failed'));
 
             const result = await useAuthStore.getState().hydrateUser();
 
@@ -150,8 +154,44 @@ describe('useAuthStore', () => {
             const state = useAuthStore.getState();
             expect(state.user).toBeNull();
             expect(state.isAuthenticated).toBe(false);
-            expect(state.error).toBe('Fetch failed');
+            expect(state.connectionProblem).toBe(true);
+            expect(state.isLoading).toBe(false);
             expect(startRefreshTimer).not.toHaveBeenCalled();
+            state._keeper.stop();
+        });
+
+        it('server unreachable, known user: stays signed in (OFFLINE_PLAN A1)', async () => {
+            const known = { id: 'chef', name: 'Chef' };
+            localStorage.setItem(USER_CACHE_KEY, JSON.stringify(known));
+            getMe.mockRejectedValue(Object.assign(new Error('Failed to load session'), { status: 502 }));
+
+            const result = await useAuthStore.getState().hydrateUser();
+
+            expect(result).toBe(true);
+            const state = useAuthStore.getState();
+            expect(state.user).toEqual(known);
+            expect(state.isAuthenticated).toBe(true);
+            await vi.waitFor(() => expect(useAuthStore.getState().connectionProblem).toBe(true));
+            state._keeper.stop();
+        });
+
+        it('known user is signed in before /api/me answers (D4)', async () => {
+            const known = { id: 'chef' };
+            localStorage.setItem(USER_CACHE_KEY, JSON.stringify(known));
+            let answer;
+            getMe.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+
+            const result = await useAuthStore.getState().hydrateUser();
+
+            expect(result).toBe(true);
+            expect(useAuthStore.getState().user).toEqual(known);
+            expect(useAuthStore.getState().connectionProblem).toBe(false);
+
+            // The check then says the session is over: signed out after all.
+            answer(null);
+            await vi.waitFor(() => expect(useAuthStore.getState().isAuthenticated).toBe(false));
+            expect(localStorage.getItem(USER_CACHE_KEY)).toBeNull();
+            useAuthStore.getState()._keeper.stop();
         });
 
         it('should subscribe to logout broadcast only once', async () => {
