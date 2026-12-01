@@ -165,6 +165,10 @@ const tagsSchema = z.array(z.string().trim().max(100)).max(50).transform(normali
  */
 const updateTagsSchema = z.array(z.string().trim().max(100)).max(50).transform(normalizeTags).pipe(normalizedTagList).optional();
 
+// Contract C1, same as TodoGeek's createTask: the client's own id for one
+// create (`ng:<32 hex>` from NoteGeek's offline queue). Any short opaque string.
+const clientIdSchema = z.string().trim().min(1).max(100).nullable().optional();
+
 export const createNoteArgsSchema = z
   .object({
     title: titleSchema,
@@ -176,6 +180,7 @@ export const createNoteArgsSchema = z
     // C6: a photo note's reviewed reading, stored with the note in the same
     // write so it is searchable even if no later save lands. Sketches only.
     transcriptText: z.string().max(DOC_CONTENT_MAX, 'That transcript is too long.').nullish(),
+    clientId: clientIdSchema,
   })
   .strict()
   .superRefine(checkContentCeiling())

@@ -377,7 +377,7 @@ the typeDefs. Only the module notes under the block are hand-maintained — put 
 
 | Field | Returns |
 |---|---|
-| `createNote(title: String, content: String!, type: String, tags: [String!], transcriptText: String)` | `Note!` |
+| `createNote(title: String, content: String!, type: String, tags: [String!], transcriptText: String, clientId: String)` | `Note!` |
 | `updateNote(id: ID!, title: String, content: String, type: String, tags: [String!], changeReason: String, baseUpdatedAt: String, transcriptText: String)` | `Note!` |
 | `restoreNoteVersion(versionId: ID!)` | `Note!` |
 | `composeNote(content: String!)` | `ComposedNote!` |

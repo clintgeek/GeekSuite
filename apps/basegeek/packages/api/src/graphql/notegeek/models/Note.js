@@ -83,6 +83,9 @@ const NoteSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    // The client's own id for the create that made this note (contract C1,
+    // same as Task.clientId). Set only by createNote; never selectable.
+    clientId: { type: String },
     // ── Meaning-based search index (indexer.js) ────────────────────────────
     // Bookkeeping only; never exposed on the GraphQL Note type. The vectors
     // themselves live in `noteChunks` (models/NoteChunk.js).
@@ -320,6 +323,13 @@ NoteSchema.index({ userId: 1, pinned: -1, updatedAt: -1, _id: -1 });
 NoteSchema.index({ userId: 1, archived: 1 });
 // Recently deleted, and the 30-day purge.
 NoteSchema.index({ userId: 1, deletedAt: -1 });
+// ONE NOTE PER CLIENT CREATE (contract C1, same as Task). Partial on
+// `$type: 'string'`: existing notes and notes made without a clientId have no
+// value and must not collide on a missing one.
+NoteSchema.index(
+  { userId: 1, clientId: 1 },
+  { unique: true, partialFilterExpression: { clientId: { $type: 'string' } } }
+);
 
 /**
  * The active-note filter. Spread into every read that lists, counts or finds

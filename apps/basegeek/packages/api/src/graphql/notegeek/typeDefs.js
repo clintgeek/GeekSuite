@@ -475,8 +475,14 @@ export const typeDefs = gql`
     """
     transcriptText (sketches only, C6): the reviewed reading of the pages,
     stored with the note so it is searchable from the first write.
+
+    clientId makes the create idempotent: a second createNote from the same
+    user with the same clientId returns the note the first one made, with no
+    error, no duplicate and no change to it (a retried request after a lost
+    answer, NoteGeek's offline queue). It is returned even if that note has
+    since been archived or deleted.
     """
-    createNote(title: String, content: String!, type: String, tags: [String!], transcriptText: String): Note!
+    createNote(title: String, content: String!, type: String, tags: [String!], transcriptText: String, clientId: String): Note!
     updateNote(
       id: ID!
       title: String

@@ -614,7 +614,15 @@ export const resolvers = {
       // before validation, so the strict schema never sees it — leaving the
       // session as the only source of ownership.
       const { userId: _payloadUserId, ...ownArgs } = rawArgs;
-      const { transcriptText, ...args } = validateCreateNote(ownArgs);
+      const { transcriptText, clientId, ...args } = validateCreateNote(ownArgs);
+      // Contract C1: one note per (user, clientId). A retry of a create that
+      // did land returns the note it made, untouched — archived or deleted
+      // included, as createTask does. The unique index is the real guard; the
+      // lookup first keeps the common retry off the error path.
+      if (clientId) {
+        const existing = await Note.findOne({ userId, clientId });
+        if (existing) return existing;
+      }
       // Only `markdown` and `handwritten` can be created (validation.js), and
       // neither is HTML, so `sanitizeNoteArgs` passes them through untouched;
       // it is kept because an update of a restored legacy `text` note still
@@ -633,8 +641,17 @@ export const resolvers = {
       const transcript = typeof transcriptText === 'string' && effectiveType === 'handwritten'
         ? { sketchTranscript: transcriptForCreate({ content: cleaned.content, text: transcriptText }) }
         : {};
-      const note = new Note({ ...cleaned, ...transcript, userId, links });
-      const saved = await note.save();
+      const note = new Note({ ...cleaned, ...transcript, userId, links, ...(clientId ? { clientId } : {}) });
+      let saved;
+      try {
+        saved = await note.save();
+      } catch (err) {
+        if (clientId && err?.code === 11000) {
+          const raced = await Note.findOne({ userId, clientId });
+          if (raced) return raced;
+        }
+        throw err;
+      }
       // Anyone's [[This title]] that was waiting for this note now finds it.
       if (saved.title) await resolvePendingLinks({ userId, noteId: saved._id, title: saved.title });
       return saved;
