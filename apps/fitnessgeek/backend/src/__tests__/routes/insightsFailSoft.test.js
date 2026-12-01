@@ -101,7 +101,10 @@ describe('a refusal is a 200 with the friendly sentence', () => {
     expect(res.body.data.ok).toBe(false);
     expect(res.body.data.message).toBe("The assistant isn't available right now.");
     // Nothing about a provider, a status code or a vendor reaches the user.
-    expect(JSON.stringify(res.body)).not.toMatch(/axios|429|upstream|groq/i);
+    // The timestamp is left out of the search: `generatedAt` ending in
+    // ".429Z" failed this on CI (2026-12-01), about one run in a few hundred.
+    const said = JSON.stringify(res.body, (key, value) => (key === 'generatedAt' ? undefined : value));
+    expect(said).not.toMatch(/axios|429|upstream|groq/i);
   });
 });
 
