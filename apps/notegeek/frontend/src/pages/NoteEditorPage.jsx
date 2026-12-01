@@ -30,6 +30,8 @@ import { currentSavedCopy } from '../offline/savedCopy.js';
 import { rememberSaved, NOTE_READ_TIMEOUT_MS, SEED_WAIT_MS } from '../offline/noteLibrary.js';
 import { requestLibrarySync } from '../offline/deviceLibrary.js';
 import { useDeviceNote } from '../offline/useDeviceLibrary.js';
+import { newNoteClientId, registerEditor } from '../offline/draftSender.js';
+import { reachability } from '@geeksuite/offline';
 import useEditorChrome from '../store/editorChromeStore';
 import { toDate } from '../utils/dateUtils';
 import { useDeleteNote } from '../hooks/useDeleteNote';
@@ -66,6 +68,11 @@ import useSketchFind from './noteEditor/useSketchFind';
  */
 /** A server `updatedAt` (ISO, millis or numeric string) as the ISO string C3 compares. */
 const isoOf = (value) => toDate(value)?.toISOString() || null;
+
+/** How long one save may hang (a sketch is megabytes on a slow link). */
+const SAVE_TIMEOUT_MS = 30000;
+/** How often a failed save is tried again while the note stays open. */
+const RETRY_SAVE_MS = 15000;
 
 /** The CONFLICT a guarded updateNote was refused with (C3), or null. */
 function conflictFrom(error) {
@@ -192,6 +199,12 @@ function NoteEditorPage({ editorKey } = {}) {
   const lastSavedTagsRef = useRef([]);
   // Where this note's draft lives on the device (utils/draftStore.js).
   const draftKeyRef = useRef(null);
+  // The id that makes a repeat of this note's create harmless (plan B5): made
+  // per new note, kept in its draft, and sent by whoever sends the create
+  // (this editor, or the background sender after the editor has closed).
+  const clientIdRef = useRef(null);
+  // While this editor is open its draft is its own to send.
+  useEffect(() => registerEditor(() => draftKeyRef.current), []);
   // The page is going away: an edit that arrives now (a sketch flushing its
   // last strokes on unmount) is saved at once instead of scheduled.
   const unmountedRef = useRef(false);
@@ -308,6 +321,24 @@ function NoteEditorPage({ editorKey } = {}) {
       initializedFor.current = identity;
       // The history key survives a reload of the same entry, so a new note
       // the OS killed before its first save is offered back here.
+      clientIdRef.current = newNoteClientId();
+      // `?draft=<key>` — a note written while the server couldn't be reached
+      // and not sent yet, opened from the list: it IS that draft, not an
+      // empty note with an offer.
+      const waitingKey = params.get('draft');
+      if (waitingKey) {
+        draftKeyRef.current = waitingKey;
+        getDraft(waitingKey).then((draft) => {
+          if (!draft || draftKeyRef.current !== waitingKey) return;
+          if (draft.clientId) clientIdRef.current = draft.clientId;
+          setTitle(draft.title || '');
+          setContent(draft.content || '');
+          if (Array.isArray(draft.tags)) setTags(draft.tags);
+          if (draft.type) setNoteType(normalizeNoteType(draft.type));
+          setDirty(true);
+        }).catch(() => {});
+        return;
+      }
       draftKeyRef.current = draftKeyFor(null, location.key);
       offerDraftIfAny(draftKeyRef.current, null);
       return;
@@ -367,6 +398,8 @@ function NoteEditorPage({ editorKey } = {}) {
     if (Array.isArray(draft.tags)) setTags(draft.tags);
     if (draft.type) setNoteType(normalizeNoteType(draft.type));
     if (draft.baseUpdatedAt) baseUpdatedAtRef.current = draft.baseUpdatedAt;
+    // The same create as the one that may already have been tried.
+    if (!draft.noteId && draft.clientId) clientIdRef.current = draft.clientId;
     setDirty(true);
   };
 
@@ -608,11 +641,14 @@ function NoteEditorPage({ editorKey } = {}) {
         const { data } = await updateNoteMutation({
           variables: { id: currentId, ...noteData, baseUpdatedAt: baseUpdatedAtRef.current || undefined },
           // 5.7: a save that did not change the tags leaves the tag index alone.
-          context: { tagsChanged: !sameTags(inline.tags, lastSavedTagsRef.current) },
+          // A limit, so a server that hangs ends in "not saved" + Retry
+          // rather than "saving…" for good.
+          context: { tagsChanged: !sameTags(inline.tags, lastSavedTagsRef.current), timeoutMs: SAVE_TIMEOUT_MS },
         });
         savedNote = data?.updateNote;
       } else {
-        const { data } = await createNoteMutation({ variables: noteData });
+        if (!clientIdRef.current) clientIdRef.current = newNoteClientId();
+        const { data } = await createNoteMutation({ variables: { ...noteData, clientId: clientIdRef.current }, context: { timeoutMs: SAVE_TIMEOUT_MS } });
         savedNote = data?.createNote;
         const newId = savedNote?.id || savedNote?._id;
         if (newId) {
@@ -837,6 +873,8 @@ function NoteEditorPage({ editorKey } = {}) {
       tags: tagsRef.current,
       type: noteTypeRef.current,
       baseUpdatedAt: baseUpdatedAtRef.current,
+      // A note with no id yet: the id its create is sent under.
+      clientId: savedNoteIdRef.current ? undefined : clientIdRef.current,
     });
   };
   const writeDraftNowRef = useRef(writeDraftNow);
@@ -895,7 +933,11 @@ function NoteEditorPage({ editorKey } = {}) {
     };
     const retry = () => {
       if (discardedRef.current || conflictRef.current) return;
-      if (dirtyRef.current) handleSaveRef.current();
+      // Not while a save is already out: two "the connection is back"
+      // signals arriving together (`online`, and the first answered request)
+      // used to queue a second, identical save behind the first. Anything
+      // typed meanwhile is still dirty and is saved by the autosave.
+      if (dirtyRef.current && !savingRef.current) handleSaveRef.current();
     };
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
@@ -908,7 +950,21 @@ function NoteEditorPage({ editorKey } = {}) {
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', flushNow);
     window.addEventListener('online', retry);
+    // The server answers again (it was down, not the network: no `online`
+    // event fires for that). The open editor sat on "offline · not saved"
+    // until Retry was pressed; the background sender leaves an open note to
+    // its editor, so nothing else would send it.
+    const offReach = reachability.subscribe((ok) => { if (ok) retry(); });
+    // And nothing else may be asking: with only the server down, the app can
+    // go two minutes without a request, so "is it back?" is never answered.
+    // While a save has failed, try it again every RETRY_SAVE_MS.
+    const again = setInterval(() => {
+      const down = reachability.get() === false || navigator.onLine === false;
+      if (down && saveErrorRef.current && dirtyRef.current && !savingRef.current) retry();
+    }, RETRY_SAVE_MS);
     return () => {
+      clearInterval(again);
+      offReach();
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', flushNow);
       window.removeEventListener('online', retry);

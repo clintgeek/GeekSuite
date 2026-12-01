@@ -11,6 +11,8 @@
  * signed-in user, which keeps tests and signed-out pages untouched.
  */
 import { requestPersistence } from '@geeksuite/offline';
+import { forgetDraftsOnSignOut, startDraftSender, stopDraftSender } from './draftSender.js';
+import { getDraftOwner } from '../utils/draftStore';
 import { currentSavedCopy, forgetNoteSavedCopy, savedCopyFor } from './savedCopy.js';
 import { LIBRARY_KEY, syncLibrary } from './noteLibrary.js';
 
@@ -88,6 +90,8 @@ export function openDeviceLibrary(user, apolloClient) {
     if (mine === generation && saved?.value && !library) publish(saved.value);
   }).catch(() => {});
   schedule(FIRST_SYNC_AFTER_MS);
+  // Unsaved work from an earlier visit goes out too (plan B5).
+  startDraftSender(apolloClient, userId);
   clearInterval(interval);
   interval = setInterval(() => schedule(0), SYNC_EVERY_MS);
   if (typeof document !== 'undefined') {
@@ -110,6 +114,7 @@ export function requestLibrarySync(ms = SYNC_AFTER_WRITE_MS) {
 export const syncDeviceLibraryNow = () => runSync();
 
 function stop() {
+  stopDraftSender();
   generation += 1;
   clearTimeout(timer);
   clearInterval(interval);
@@ -129,7 +134,11 @@ export function pauseDeviceLibrary() {
 
 /** A deliberate sign-out: stop, and remove everything from the device. */
 export function closeDeviceLibrary() {
+  // This person's unsent notes go too: left behind, the next person to sign
+  // in on this device would have sent them as their own.
+  const who = getDraftOwner();
   stop();
+  forgetDraftsOnSignOut(who).catch(() => {});
   publish(null);
   return forgetNoteSavedCopy().catch(() => false);
 }

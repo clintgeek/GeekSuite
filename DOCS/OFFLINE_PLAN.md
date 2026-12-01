@@ -650,4 +650,57 @@ fixes), after the mobile harness passed for the three apps with a11y enforced
   **These two fixes have not been back in a browser.** TodoGeek had fault 1
   too; its four write paths now use the same hold (unit-tested, not yet in a
   browser). Committed.
+- **B5, browser check** (stateful stub; tablet portrait, scenario 1 also on a
+  phone): every scenario kept the work and sent it exactly once: a new note
+  closed and reopened from its "not sent yet" row, a lost answer on create
+  (same `clientId`, one note), an edit, a sketch new and existing, airplane
+  mode, a refusal named, and the conflict flow with all three choices. Five
+  faults, fixed the same day (unit-tested; a browser re-check was running
+  when this was written):
+  1. **Sign-out left unsent notes on the device and the next person to sign
+     in sent them under their own account.** The draft database is one per
+     device and drafts had no owner; that was harmless until the background
+     sender existed. Every draft now records its owner; only the owner's are
+     sent, listed or offered; Sign out asks first when notes are unsent and
+     removes that person's drafts. **This was never pushed.**
+  2. An open editor did not send by itself when the server came back (no
+     `online` event fires for a server that was down); it now retries when
+     any request is answered.
+  3. Home and the list said nothing for 5 s after leaving the editor (35 s
+     behind a server that hangs); the line is refreshed as the editor closes.
+  4. Behind a server that hangs the editor said "saving…" for good; its
+     saves now give up after 30 s.
+  5. Quick capture on Home kept the text in the box, unsaved, and lost it on
+     a reload; it is now kept on the device and sent later.
+  - **Seen and left:** on a phone the first tap on Back does nothing while
+    the note body has focus (`Layout.jsx` moves the top bar on blur, mid-tap);
+    this is not an offline bug but offline use hits it every time. Pin and
+    archive show the raw "Failed to fetch"; delete, the Archived page and
+    Recently deleted need the server. "Keep both" creates without a
+    `clientId`. `/notes` flashes an error for two or three frames on a reload
+    while down. While an edit waits, the viewer and the list row show the old
+    text and nothing marks which note it is.
+- **B5, second and third browser checks.** The second confirmed the sign-out
+  and second-account fix in four variants (the question; an accepted
+  sign-out removes the drafts; another person signed in over them sends,
+  lists and is offered nothing; a draft from before drafts had owners is
+  never sent in the background), and found: the open editor still took 115 s
+  to send after a refused server returned (nothing in the app was making a
+  request to notice); two identical saves in airplane mode; a "not sent yet"
+  row that outlived its note by up to 36 s; quick capture stuck on "Saving…"
+  behind a server that hangs; and that two people could meet on one draft key
+  and remove each other's work. Fixed: a failed save is retried every 15 s
+  while the note is open; a "connection is back" retry is skipped while a
+  save is out; the lines are refreshed whenever any draft is written or
+  removed; quick capture's create gives up at 15 s; drafts are stored per
+  person. The third round passed all six with no regressions: editor sends
+  6–9 s after the server returns, one save 5 of 5 in airplane mode, row gone
+  150 ms after its draft, quick capture kept at 15.1 s and sent once.
+  Committed.
+  - **Known and left:** quick-capture text typed behind a server that hangs is
+    lost if the page reloads inside its 15 s. A toast "Could not reach the
+    server" can show for 4 s at the moment a note is in fact being sent (the
+    closed editor's own hung request failing). After a conflict caused by
+    another account on the same note, it is named for the person to choose,
+    as any conflict is.
 

@@ -40,6 +40,10 @@ export const createNoteApi = async (noteData) => {
         mutation: CREATE_NOTE,
         variables: noteData,
         update: onNoteCreated,
+        // Limited: Home's quick capture keeps the text on the device when
+        // the server can't be reached, and a server that hangs never got
+        // there (the button read "Saving…" for good).
+        context: { timeoutMs: 15000 },
     });
     return { data: data.createNote };
 };

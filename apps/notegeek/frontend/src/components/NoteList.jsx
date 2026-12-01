@@ -16,6 +16,7 @@ import LocalOfferOutlined from '@mui/icons-material/LocalOfferOutlined';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import Check from '@mui/icons-material/Check';
 import { GeekEmptyState, GeekErrorState, GeekSheet, GeekSyncStatus, geekTarget } from '@geeksuite/ui';
+import WaitingNotes from './notes/WaitingNotes';
 import { getApolloContext, useQuery } from '@apollo/client';
 import { GET_NOTES_PAGE } from '../graphql/queries';
 import { useDeviceLibrary } from '../offline/useDeviceLibrary.js';
@@ -343,6 +344,7 @@ function NoteList({ tag, prefix, under, notUnder, defaultSort = 'updated', typeF
 
     return (
         <ListColumn sx={{ py: { xs: '8px', sm: '16px' }, px: { xs: '8px', sm: 0 } }}>
+            <WaitingNotes sx={{ mb: 1 }} />
             {/* The list could not be re-read: say it is a kept copy, and from when. */}
             {error ? (
                 <GeekSyncStatus

@@ -106,6 +106,9 @@ describe('API Service', () => {
             mutation: CREATE_NOTE,
             variables: note,
             update: expect.any(Function),
+            // Limited, so quick capture reaches its keep-on-device branch
+            // when the server hangs.
+            context: { timeoutMs: 15000 },
         });
     });
 

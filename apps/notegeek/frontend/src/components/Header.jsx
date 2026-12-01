@@ -15,6 +15,7 @@ import { GeekTopBar } from '@geeksuite/ui';
 import { useThemeMode } from '../theme/ThemeModeProvider.jsx';
 import { graphiteTokens } from '../theme/tokens';
 import NewNoteMenu from './new/NewNoteMenu';
+import { countUnsentDrafts, signOutQuestion } from '../offline/draftSender.js';
 import useAuthStore from '../store/authStore';
 import useNoteStore from '../store/noteStore';
 import useTagStore from '../store/tagStore';
@@ -65,7 +66,11 @@ function Header() {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    // Signing out removes what is kept on this device, unsent notes
+    // included: ask first when there are any (DOCS/OFFLINE_PLAN.md §3.1).
+    const question = signOutQuestion(await countUnsentDrafts().catch(() => 0));
+    if (question && !window.confirm(question)) return;
     logout();
     clearNotes();
     clearTags();

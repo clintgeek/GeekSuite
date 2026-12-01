@@ -18,6 +18,10 @@ import CallMerge from '@mui/icons-material/CallMerge';
 import FoldTargetPicker from '../components/foldin/FoldTargetPicker';
 import FoldInSheet from '../components/foldin/FoldInSheet';
 import NoteRow from '../components/notes/NoteRow';
+import WaitingNotes from '../components/notes/WaitingNotes';
+import { reachability } from '@geeksuite/offline';
+import { newNoteClientId, refreshWaitingDrafts } from '../offline/draftSender.js';
+import { draftKeyFor, saveDraft } from '../utils/draftStore';
 import useNoteStore from '../store/noteStore';
 import { MEETING_ENTRY, ONE_ON_ONE_ENTRY, newNotePath, noteTypeMeta } from '../components/notes/noteTypeMeta';
 import { graphiteTokens, gridBackground, layout, tapTarget44 } from '../theme/tokens';
@@ -132,11 +136,21 @@ function QuickCaptureHome() {
     try {
       // Line breaks kept (1.21): the box is multi-line now, and only the
       // ends are trimmed — a list typed on a phone stays a list.
-      const created = await createNote({
-        title: '',
-        type: 'markdown',
-        content: captureText.replace(/^\s*\n|\s+$/g, ''),
-      });
+      const content = captureText.replace(/^\s*\n|\s+$/g, '');
+      // The id that makes a repeat of this create harmless: the same one is
+      // used if the note has to wait on the device and be sent later.
+      const clientId = newNoteClientId();
+      const created = await createNote({ title: '', type: 'markdown', content, clientId });
+      if (!created && (reachability.get() === false || navigator.onLine === false)) {
+        // The server can't be reached: the note is kept on this device and
+        // sent when it can be (DOCS/OFFLINE_PLAN.md B5). It used to stay in
+        // the box, unsaved, and was lost on a reload.
+        await saveDraft(draftKeyFor(null, `capture-${clientId}`), { noteId: null, title: '', content, tags: [], type: 'markdown', clientId });
+        await refreshWaitingDrafts().catch(() => {});
+        setCaptureText('');
+        notify('Kept on this device. It will be sent when NoteGeek can be reached.', { tone: 'info' });
+        return;
+      }
       if (created) {
         setCaptureText('');
         notify('Note saved', { tone: 'success' });
@@ -240,6 +254,7 @@ function QuickCaptureHome() {
       <Box sx={{ width: '100%', maxWidth: listWidth, mx: 'auto', px: { xs: '8px', sm: '16px' }, pt: { xs: '12px', sm: '20px' }, pb: '24px' }}>
         {/* Skeletons only when there is nothing to show yet (3.5): the
             notes from the last visit stay on screen while they refresh. */}
+        <WaitingNotes sx={{ mb: 1 }} />
         {/* The server could not be asked: these rows are the copy this device kept. */}
         {listFromDevice != null && notes.length > 0 ? (
           <GeekSyncStatus

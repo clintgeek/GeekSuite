@@ -16,8 +16,8 @@ const NOTE_WRITE_FIELDS = `
 `;
 
 export const CREATE_NOTE = gql`
-    mutation CreateNote($title: String, $content: String!, $type: String, $tags: [String!]) {
-        createNote(title: $title, content: $content, type: $type, tags: $tags) {
+    mutation CreateNote($title: String, $content: String!, $type: String, $tags: [String!], $clientId: String) {
+        createNote(title: $title, content: $content, type: $type, tags: $tags, clientId: $clientId) {
             ${NOTE_WRITE_FIELDS}
         }
     }
