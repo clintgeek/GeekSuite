@@ -67,6 +67,26 @@ describe('a failed load is not "Nothing due today" (1.12)', () => {
     expect(ref.current.loadError).toBeNull();
   });
 
+  it('a read applied by the write queue (not by refresh) leaves the list loaded and clears the line', async () => {
+    // Opened from the device's copy with the server down: restored, read failed.
+    const { ref, rerender } = mount({
+      tasks: [{ id: 't1', content: 'Call the vet', status: 'pending' }],
+      restored: true, listAsOf: 1000,
+      fetchTasks: vi.fn(() => Promise.resolve({ status: 'error', error: new Error('x') })),
+    });
+    await flush();
+    expect(ref.current.loaded).toBe(true);
+    expect(ref.current.behind).toBe(true);
+    // The queue went out and read the list itself: fresh, no longer "restored".
+    fake.restored = false;
+    fake.listAsOf = 2000;
+    const Probe = () => { ref.current = usePen(); return null; };
+    rerender(<PenProvider><Probe /></PenProvider>);
+    await flush();
+    expect(ref.current.loaded).toBe(true);
+    expect(ref.current.behind).toBe(false);
+  });
+
   // Guards PenContext's own rule: the stale-list toast is only for a list on
   // screen (it goes red if that check is dropped). TaskContext's old second
   // toast for the same failure is guarded in TaskContext.test.jsx.

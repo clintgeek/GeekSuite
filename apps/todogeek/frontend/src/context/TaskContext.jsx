@@ -3,11 +3,11 @@ import { useApolloClient } from '@apollo/client';
 import { localTimeZone } from '@geeksuite/task-grammar';
 import { GET_ALL_TASKS } from '../graphql/queries';
 import {
-  CREATE_TASK, UPDATE_TASK, DELETE_TASK, UPDATE_TASK_STATUS
+  CREATE_TASK, UPDATE_TASK, DELETE_TASK, UPDATE_TASK_STATUS, SAVE_DAILY_TASK_ORDER
 } from '../graphql/mutations';
 import { avoidUtcMidnight, dueFields, withExplicitTime } from '../utils/dueDate';
 import { newClientId } from '../utils/clientId.js';
-import { requestPersistence } from '@geeksuite/offline';
+import { createOutbox, isUnreachable, reachability, requestPersistence } from '@geeksuite/offline';
 import { savedCopyFor, SAVED_LIST_KEY } from '../offline/savedCopy.js';
 // Pure sort module — keeps the comparator testable without this file's deps.
 import { compareTasks, sortTasks } from '../utils/taskSort.js';
@@ -76,6 +76,57 @@ export const LoadingState = {
 // compareTasks/sortTasks now live in utils/taskSort.js (imported above).
 // Re-export for existing importers that pull compareTasks from this context.
 export { compareTasks };
+
+/* ---------- changes made while the server can't be reached (OFFLINE_PLAN B3) ---------- */
+
+/** A task made while down carries this id until its create is answered. */
+export const LOCAL_PREFIX = 'local_';
+export const isLocalId = (id) => String(id ?? '').startsWith(LOCAL_PREFIX);
+
+/**
+ * Did this write fail because the server could not be reached (so it should
+ * wait on the device), as opposed to being refused (so the person is told)?
+ */
+export function isQueueable(err) {
+  if (!err || (Array.isArray(err.graphQLErrors) && err.graphQLErrors.length > 0)) return false;
+  const net = err.networkError ?? ((err.name === 'TimeoutError' || err.timeout || err instanceof TypeError) ? err : null);
+  if (!net) return false;
+  if (net.statusCode === 401 || net.statusCode === 403) return false;
+  return isUnreachable(net);
+}
+
+/** State keeps dates as ISO instants; a date-only one is its UTC midnight. */
+const stateDate = (v) => (!v ? null
+  : (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00.000Z` : new Date(v).toISOString()));
+
+/** The row shown for a task whose create has not been sent yet. */
+function localTaskFrom(variables) {
+  const at = new Date().toISOString();
+  return withExplicitTime({
+    __typename: 'Task',
+    id: `${LOCAL_PREFIX}${variables.clientId}`,
+    content: variables.content ?? '',
+    signifier: variables.signifier ?? null,
+    status: variables.status || 'pending',
+    priority: variables.priority ?? null,
+    note: variables.note ?? null,
+    tags: variables.tags ?? [],
+    dueDate: stateDate(variables.dueDate),
+    hasDueTime: typeof variables.hasDueTime === 'boolean' ? variables.hasDueTime : null,
+    timeZone: variables.timeZone ?? null,
+    isBacklog: false,
+    recurrenceRule: variables.recurrenceRule ?? null,
+    collectionId: variables.collectionId ?? null,
+    private: variables.private ?? false,
+    completedAt: null,
+    cancelledAt: null,
+    parentTask: null,
+    subtasks: [],
+    createdAt: at,
+    updatedAt: at,
+    waiting: true,
+  });
+}
 
 const sameTask = (task, taskId) => String(task?.id ?? task?._id) === String(taskId);
 
@@ -238,6 +289,7 @@ const buildOptimisticStatus = (snapshot, taskId, status, completedAt, cancelledA
       // Every non-blocked status clears the parked fields server-side.
       blockedReason: null,
       blockedAt: null,
+      private: snapshot.private ?? false,
       taskType: snapshot.taskType ?? null,
       createdAt: snapshot.createdAt ?? null,
       updatedAt: new Date().toISOString(),
@@ -254,7 +306,89 @@ const buildOptimisticStatus = (snapshot, taskId, status, completedAt, cancelledA
   };
 };
 
+/**
+ * A list as the server (or the device's copy) gave it, with every change
+ * still waiting to be sent applied on top, in order. Safe to apply to a list
+ * that already has some of them: each step states an outcome.
+ */
+export function applyWaiting(list, entries) {
+  if (!Array.isArray(list) || !entries?.length) return list;
+  let next = list;
+  for (const entry of entries) {
+    const local = entry.local || {};
+    if (entry.op === 'createTask' && local.task) {
+      if (!findTaskInState(next, local.task.id)) next = [...next, { ...local.task, parked: entry.state === 'parked' }];
+    } else if (entry.op === 'updateTask' && local.patch) {
+      next = mapTasksState(next, (task) => (sameTask(task, local.id) || sameTask(task, local.rawId) ? { ...task, ...local.patch } : task));
+    } else if (entry.op === 'updateTaskStatus' && local.patch) {
+      next = mapTasksState(next, (task) => (sameTask(task, local.id) || sameTask(task, local.rawId) ? { ...task, ...local.patch } : task));
+    } else if (entry.op === 'deleteTask') {
+      next = removeTaskFromState(removeTaskFromState(next, local.id), local.rawId);
+    }
+  }
+  return next === list ? list : sortTasks(next);
+}
+
+const NOT_FOUND = /not found/i;
+
+/** Send one waiting change. Throws what the request threw; the outbox decides what that means. */
+async function sendEntry(apolloClient, entry) {
+  const context = WRITE_CONTEXT;
+  if (entry.op === 'createTask') {
+    const response = await apolloClient.mutate({ mutation: CREATE_TASK, variables: entry.vars, context });
+    const task = response.data?.createTask;
+    return { task, ids: task?.id && entry.creates ? { [entry.creates]: String(task.id) } : undefined };
+  }
+  if (entry.op === 'updateTask') {
+    const response = await apolloClient.mutate({ mutation: UPDATE_TASK, variables: entry.vars, context });
+    return { task: response.data?.updateTask };
+  }
+  if (entry.op === 'updateTaskStatus') {
+    const response = await apolloClient.mutate({ mutation: UPDATE_TASK_STATUS, variables: entry.vars, context });
+    const task = response.data?.updateTaskStatus;
+    const serverId = task?.id != null ? String(task.id) : '';
+    // A repeating task's occurrence gets its real id from its first answer.
+    return { task, ids: serverId && serverId !== String(entry.vars.id) ? { [String(entry.vars.id)]: serverId } : undefined };
+  }
+  if (entry.op === 'deleteTask') {
+    try {
+      await apolloClient.mutate({ mutation: DELETE_TASK, variables: entry.vars, context });
+    } catch (err) {
+      // Already gone (deleted on another device): that is what was wanted.
+      const messages = (err?.graphQLErrors || []).map((e) => e?.message || '');
+      if (!messages.some((m) => NOT_FOUND.test(m))) throw err;
+    }
+    return {};
+  }
+  if (entry.op === 'saveDailyOrder') {
+    // Tasks made while down are in the order under their local ids until
+    // their creates are answered; the outbox has replaced those by now.
+    await apolloClient.mutate({ mutation: SAVE_DAILY_TASK_ORDER, variables: entry.vars, context });
+    return {};
+  }
+  throw Object.assign(new Error(`Unknown change: ${entry.op}`), { graphQLErrors: [{ message: `Unknown change: ${entry.op}` }] });
+}
+
 const TaskContext = createContext();
+
+/** How many changes are waiting to be sent; 0 outside the provider (signed out). */
+export const useWaitingChanges = () => useContext(TaskContext)?.waiting ?? 0;
+
+/**
+ * The question asked before a sign-out that would lose unsent changes
+ * (signing out removes everything this person has on the device).
+ */
+export function signOutQuestion(waiting) {
+  if (!waiting) return '';
+  const n = waiting === 1 ? '1 change has' : `${waiting} changes have`;
+  return `${n} not been sent to TodoGeek yet. Signing out now loses ${waiting === 1 ? 'it' : 'them'}. Sign out anyway?`;
+}
+
+/** The queue's two doors for a write that lives outside this provider (Today's order). */
+export const useChangeQueue = () => {
+  const ctx = useContext(TaskContext);
+  return { mustQueue: ctx?.mustQueue, queueOrder: ctx?.queueOrder };
+};
 
 export const useTaskContext = () => {
   const context = useContext(TaskContext);
@@ -325,24 +459,96 @@ const TaskProvider = ({ children, userId = null, savedCopy = null }) => {
   const readAtRef = useRef(null);
   const freshApplied = useRef(false);
 
+  /* ---------- changes waiting to be sent (OFFLINE_PLAN B3) ---------- */
+
+  // The latest `fetchTasks`, for the outbox's callbacks (declared below).
+  const fetchRef = useRef(null);
+  const sentSinceRead = useRef(0);
+  const hadWaiting = useRef(false);
+  const [queue, setQueue] = useState({ waiting: 0, parked: [], needsSignIn: false });
+  // One queue per device store. The client is read through a ref so that a
+  // new client object (or a test's stand-in, new on every render) does not
+  // make a new queue: a queue that has not read the device yet knows of no
+  // waiting changes, and a read applied just then would undo them on screen.
+  const clientRef = useRef(apolloClient);
+  clientRef.current = apolloClient;
+  const outbox = useMemo(() => {
+    if (!copy?.outbox) return null;
+    return createOutbox({
+      store: copy.outbox,
+      name: 'todogeek',
+      send: (entry) => sendEntry(clientRef.current, entry),
+      onIds: (ids) => {
+        for (const [local, real] of Object.entries(ids)) aliases.current.set(String(local), real);
+        commit((prev) => mapTasksState(prev, (task) => {
+          const real = ids[String(task?.id)];
+          return real ? { ...task, id: real, waiting: false } : task;
+        }));
+      },
+      onSent: (entry, result) => {
+        sentSinceRead.current += 1;
+        const task = withExplicitTime(result?.task);
+        if (!task || task.isSeriesMaster) return;
+        commit((prev) => mapTasksState(prev, (row) => (sameTask(row, task.id) ? { ...row, ...task, waiting: false } : row)));
+      },
+    });
+  }, [copy, commit]);
+  const outboxRef = useRef(outbox);
+  outboxRef.current = outbox;
+
+  useEffect(() => {
+    if (!outbox) return undefined;
+    const onState = (state) => {
+      setQueue((prev) => {
+        const parked = state.entries.filter((e) => e.state === 'parked');
+        const same = prev.waiting === state.waiting && prev.needsSignIn === state.needsSignIn
+          && prev.parked.length === parked.length && prev.parked.every((e, i) => e.seq === parked[i].seq);
+        return same ? prev : { waiting: state.waiting, parked, needsSignIn: state.needsSignIn };
+      });
+      // Everything went: read the list once, for what only the server knows
+      // (a repeating task's occurrences, what another device changed).
+      // "Everything" includes what another tab sent for this one.
+      if (state.waiting > 0) hadWaiting.current = true;
+      if (!state.sending && state.waiting === 0 && (sentSinceRead.current > 0 || hadWaiting.current)) {
+        sentSinceRead.current = 0;
+        hadWaiting.current = false;
+        fetchRef.current?.();
+      }
+    };
+    const off = outbox.subscribe(onState);
+    outbox.ready().then(onState).catch(() => {});
+    outbox.start();
+    return () => { off(); outbox.stop(); };
+  }, [outbox]);
+
+  /** Should this write wait on the device instead of being tried now? */
+  const mustQueue = useCallback(() => {
+    const box = outboxRef.current;
+    if (!box) return false;
+    // Behind what is already waiting, so the order made is the order sent.
+    if (box.getState().waiting > 0) return true;
+    return reachability.get() === false || (typeof navigator !== 'undefined' && navigator.onLine === false);
+  }, []);
+  const waitingEntries = useCallback(() => outboxRef.current?.getState().entries || [], []);
+
   // Open to the saved copy. The server's answer replaces it when it comes;
   // if that already happened, or a list is already showing, leave it alone.
   useEffect(() => {
     if (!copy) return undefined;
     let cancelled = false;
     requestPersistence();
-    copy.get(SAVED_LIST_KEY).then((saved) => {
+    Promise.all([copy.get(SAVED_LIST_KEY), outbox?.ready()]).then(([saved]) => {
       if (cancelled || freshApplied.current || !saved) return;
       const list = saved.value?.tasks;
       if (!Array.isArray(list) || tasksRef.current.length > 0) return;
       const readAt = saved.value.readAt ?? saved.savedAt ?? null;
       readAtRef.current = readAt;
-      commit(ingest(list));
+      commit(applyWaiting(ingest(list), waitingEntries()));
       setListAsOf(readAt);
       setRestored(true);
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [copy, commit]);
+  }, [copy, commit, outbox, waitingEntries]);
 
   // Keep the copy current with what is on screen after local changes too, so
   // a task added a minute before the server went away is in it. Only once a
@@ -483,7 +689,7 @@ const TaskProvider = ({ children, userId = null, savedCopy = null }) => {
           doubtedEmpty = true;
           continue;
         }
-        commit(ingest(responseData));
+        commit(applyWaiting(ingest(responseData), waitingEntries()));
         freshApplied.current = true;
         readAtRef.current = Date.now();
         setListAsOf(readAtRef.current);
@@ -503,7 +709,8 @@ const TaskProvider = ({ children, userId = null, savedCopy = null }) => {
     } finally {
       if (mine === fetchSeq.current) setLoading(LoadingState.IDLE);
     }
-  }, [runQuery, writesSettled, commit, copy]);
+  }, [runQuery, writesSettled, commit, copy, waitingEntries]);
+  fetchRef.current = fetchTasks;
 
   /* ---------- writes ---------- */
 
@@ -524,6 +731,21 @@ const TaskProvider = ({ children, userId = null, savedCopy = null }) => {
     if (variables.recurrenceRule && !variables.timeZone) {
       const zone = localTimeZone();
       if (zone) variables.timeZone = zone;
+    }
+    // The server can't be reached: the task is shown at once under a local
+    // id, kept on the device, and sent when the server answers again.
+    const queueIt = async () => {
+      const task = localTaskFrom(variables);
+      commit((prev) => (Array.isArray(prev) && !findTaskInState(prev, task.id) ? sortTasks([...prev, task]) : prev));
+      await outboxRef.current.enqueue({
+        op: 'createTask', vars: variables, clientId: variables.clientId, creates: task.id,
+        label: variables.content, local: { task },
+      });
+      return task;
+    };
+    if (mustQueue()) {
+      setError(null);
+      return queueIt();
     }
     beginWrite();
     setLoading(LoadingState.CREATING);
@@ -547,6 +769,7 @@ const TaskProvider = ({ children, userId = null, savedCopy = null }) => {
       }
       return createdTask;
     } catch (err) {
+      if (outboxRef.current && isQueueable(err)) { reachability.report(false); return queueIt(); }
       handleApiError(err, 'Failed to create task');
       if (err && typeof err === 'object') err.clientId = variables.clientId;
       throw err;
@@ -554,7 +777,7 @@ const TaskProvider = ({ children, userId = null, savedCopy = null }) => {
       setLoading(LoadingState.IDLE);
       endWrite();
     }
-  }, [apolloClient, handleApiError, beginWrite, endWrite, commit]);
+  }, [apolloClient, handleApiError, beginWrite, endWrite, commit, mustQueue]);
 
   /**
    * Update a task. `options.optimistic` shows the change at once and puts the
@@ -566,6 +789,7 @@ const TaskProvider = ({ children, userId = null, savedCopy = null }) => {
     const snapshot = options.optimistic
       ? (findTaskInState(tasksRef.current, taskId) || findTaskInState(tasksRef.current, rawTaskId))
       : null;
+    let queueIt = null;
     beginWrite();
     try {
       setLoading(LoadingState.UPDATING);
@@ -593,18 +817,27 @@ const TaskProvider = ({ children, userId = null, savedCopy = null }) => {
         if (zone) cleanUpdates.timeZone = zone;
       }
 
-      if (snapshot) {
-        const patch = { ...cleanUpdates };
-        if ('dueDate' in patch) {
-          // State keeps dates as ISO instants; a date-only one is its UTC midnight.
-          const v = patch.dueDate;
-          patch.dueDate = !v ? null
-            : (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00.000Z` : new Date(v).toISOString());
-        }
-        commit(prev => mapTasksState(prev, task => (
-          (sameTask(task, taskId) || sameTask(task, rawTaskId)) ? { ...task, ...patch } : task
-        )));
-      }
+      const patch = { ...cleanUpdates };
+      if ('dueDate' in patch) patch.dueDate = stateDate(patch.dueDate);
+      const applyPatch = () => commit(prev => mapTasksState(prev, task => (
+        (sameTask(task, taskId) || sameTask(task, rawTaskId)) ? { ...task, ...patch } : task
+      )));
+      if (snapshot) applyPatch();
+
+      // The server can't be reached: the change shows at once, is kept on
+      // the device, and is sent in its turn.
+      queueIt = async () => {
+        applyPatch();
+        await outboxRef.current.enqueue({
+          op: 'updateTask', vars: { id: taskId, input: cleanUpdates, editScope },
+          dependsOn: isLocalId(taskId) ? [String(taskId)] : [],
+          label: findTaskInState(tasksRef.current, taskId)?.content || null,
+          local: { id: String(taskId), rawId: String(rawTaskId), patch },
+        });
+        setLoading(LoadingState.IDLE);
+        return findTaskInState(tasksRef.current, taskId) || findTaskInState(tasksRef.current, rawTaskId) || null;
+      };
+      if (mustQueue()) return await queueIt();
 
       const response = await apolloClient.mutate({
         mutation: UPDATE_TASK,
@@ -626,6 +859,7 @@ const TaskProvider = ({ children, userId = null, savedCopy = null }) => {
       setLoading(LoadingState.IDLE);
       return updatedTask;
     } catch (err) {
+      if (queueIt && outboxRef.current && isQueueable(err)) { reachability.report(false); return queueIt(); }
       if (snapshot) {
         commit(prev => mapTasksState(prev, task => (
           (sameTask(task, taskId) || sameTask(task, rawTaskId)) ? snapshot : task
@@ -637,7 +871,7 @@ const TaskProvider = ({ children, userId = null, savedCopy = null }) => {
     } finally {
       endWrite();
     }
-  }, [apolloClient, handleApiError, beginWrite, endWrite, commit, resolveId]);
+  }, [apolloClient, handleApiError, beginWrite, endWrite, commit, resolveId, mustQueue]);
 
   /**
    * Optimistic status toggle: flip the task in local state immediately so the
@@ -669,16 +903,35 @@ const TaskProvider = ({ children, userId = null, savedCopy = null }) => {
       const id = resolveId(taskId);
       const variables = { id, status: newStatus };
       if (options.editScope) variables.editScope = options.editScope;
-      const response = await apolloClient.mutate({
-        mutation: UPDATE_TASK_STATUS,
-        variables,
-        // Ticking a checkbox is this app's most-repeated gesture; it must not
-        // wait on a round trip. Apollo writes this layer immediately and rolls
-        // the whole thing back if the mutation rejects.
-        optimisticResponse: buildOptimisticStatus(snapshot, id, newStatus, completedAt, cancelledAt),
-        context: WRITE_CONTEXT,
-      });
-      return { id, serverTask: response.data?.updateTaskStatus };
+      // The server can't be reached: the tick stays as it shows, is kept on
+      // the device, and is sent in its turn. A later tick of the same task
+      // that is still waiting replaces it (the newest is what was meant).
+      const queueIt = async () => {
+        await outboxRef.current.enqueue({
+          op: 'updateTaskStatus', vars: variables,
+          dependsOn: isLocalId(id) ? [String(id)] : [],
+          mergeKey: `status:${id}`,
+          label: snapshot?.content || null,
+          local: { id: String(id), rawId: key, patch: { status: newStatus, completedAt, cancelledAt } },
+        });
+        return { id, serverTask: undefined };
+      };
+      if (mustQueue()) return queueIt();
+      try {
+        const response = await apolloClient.mutate({
+          mutation: UPDATE_TASK_STATUS,
+          variables,
+          // Ticking a checkbox is this app's most-repeated gesture; it must not
+          // wait on a round trip. Apollo writes this layer immediately and rolls
+          // the whole thing back if the mutation rejects.
+          optimisticResponse: buildOptimisticStatus(snapshot, id, newStatus, completedAt, cancelledAt),
+          context: WRITE_CONTEXT,
+        });
+        return { id, serverTask: response.data?.updateTaskStatus };
+      } catch (err) {
+        if (outboxRef.current && isQueueable(err)) { reachability.report(false); return queueIt(); }
+        throw err;
+      }
     });
     statusChains.current.set(key, run);
 
@@ -714,7 +967,7 @@ const TaskProvider = ({ children, userId = null, savedCopy = null }) => {
       if (statusChains.current.get(key) === run && isLatest()) statusChains.current.delete(key);
       endWrite();
     }
-  }, [apolloClient, handleApiError, beginWrite, endWrite, commit, resolveId]);
+  }, [apolloClient, handleApiError, beginWrite, endWrite, commit, resolveId, mustQueue]);
 
   /**
    * Delete a task. Returns TRUE only when the server confirmed it.
@@ -725,6 +978,23 @@ const TaskProvider = ({ children, userId = null, savedCopy = null }) => {
   const deleteTask = useCallback(async (rawTaskId, editScopeParam = null) => {
     const taskId = resolveId(rawTaskId);
     const editScope = editScopeParam || 'THIS_INSTANCE';
+    // The server can't be reached: the row goes at once and the delete waits
+    // on the device. (Deleting a task that was itself never sent waits behind
+    // its create, so the two cancel out on the server.)
+    const queueIt = async () => {
+      const label = findTaskInState(tasksRef.current, taskId)?.content || null;
+      commit(prev => removeTaskFromState(removeTaskFromState(prev, taskId), rawTaskId));
+      await outboxRef.current.enqueue({
+        op: 'deleteTask', vars: { id: taskId, editScope },
+        dependsOn: isLocalId(taskId) ? [String(taskId)] : [],
+        label, local: { id: String(taskId), rawId: String(rawTaskId) },
+      });
+      return true;
+    };
+    if (mustQueue()) {
+      setError(null);
+      return queueIt();
+    }
     beginWrite();
     try {
       setLoading(LoadingState.DELETING);
@@ -739,13 +1009,47 @@ const TaskProvider = ({ children, userId = null, savedCopy = null }) => {
       commit(prev => removeTaskFromState(removeTaskFromState(prev, taskId), rawTaskId));
       return true;
     } catch (error) {
+      if (outboxRef.current && isQueueable(error)) { reachability.report(false); return queueIt(); }
       handleApiError(error, 'Failed to delete task');
       return false;
     } finally {
       setLoading(LoadingState.IDLE);
       endWrite();
     }
-  }, [apolloClient, handleApiError, beginWrite, endWrite, commit, resolveId]);
+  }, [apolloClient, handleApiError, beginWrite, endWrite, commit, resolveId, mustQueue]);
+
+  /** Put the list back to what the device has, with what is still waiting on top. */
+  const rebuildFromCopy = useCallback(async () => {
+    const saved = await copy?.get(SAVED_LIST_KEY);
+    const list = saved?.value?.tasks;
+    if (Array.isArray(list)) commit(applyWaiting(ingest(list), waitingEntries()));
+  }, [copy, commit, waitingEntries]);
+
+  /**
+   * Today's order, changed while the server can't be reached: kept on the
+   * device and sent in its turn (the newest order for a day replaces one
+   * still waiting). Resolves false when there is no device store.
+   */
+  const queueOrder = useCallback(async (dateKey, orderedTaskIds) => {
+    if (!outboxRef.current) return false;
+    await outboxRef.current.enqueue({
+      op: 'saveDailyOrder', vars: { dateKey, orderedTaskIds },
+      dependsOn: orderedTaskIds.filter(isLocalId).map(String),
+      mergeKey: `order:${dateKey}`, label: 'the order of Today',
+    });
+    return true;
+  }, []);
+
+  /** A change the server refused: try it again. */
+  const retryChange = useCallback((seq) => outboxRef.current?.retry(seq), []);
+  /** A change the server refused: give it up. The list goes back to what the server has. */
+  const discardChange = useCallback(async (seq) => {
+    await outboxRef.current?.discard(seq);
+    const read = await fetchRef.current?.();
+    if (read?.status !== 'ok') await rebuildFromCopy();
+  }, [rebuildFromCopy]);
+  /** Send what is waiting now ("Try now"). */
+  const sendWaiting = useCallback(() => outboxRef.current?.flush(), []);
 
   /**
    * Drop the not-yet-materialised occurrences of a series that fall before
@@ -774,6 +1078,16 @@ const TaskProvider = ({ children, userId = null, savedCopy = null }) => {
     // whether what is showing is the device's copy.
     listAsOf,
     restored,
+    // Changes made while the server couldn't be reached: how many are
+    // waiting, and the ones it refused (`{ seq, op, label, error }`).
+    waiting: queue.waiting,
+    parked: queue.parked,
+    needsSignIn: queue.needsSignIn,
+    retryChange,
+    discardChange,
+    sendWaiting,
+    mustQueue,
+    queueOrder,
 
     // Error handling
     clearError,
@@ -795,6 +1109,12 @@ const TaskProvider = ({ children, userId = null, savedCopy = null }) => {
     error,
     listAsOf,
     restored,
+    queue,
+    retryChange,
+    discardChange,
+    sendWaiting,
+    mustQueue,
+    queueOrder,
     fetchTasks,
     createTask,
     updateTask,

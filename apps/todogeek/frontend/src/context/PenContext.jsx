@@ -114,11 +114,16 @@ export function usePen() {
   return ctx;
 }
 
+const NO_CHANGES = [];
+
 export function PenProvider({ children }) {
   const {
     tasks, fetchTasks, createTask, updateTask, updateTaskStatus, deleteTask,
     error: taskError, clearError, skipEarlierOccurrences,
     listAsOf = null, restored = false,
+    // Changes made while the server couldn't be reached (OFFLINE_PLAN B3).
+    waiting = 0, parked = NO_CHANGES, needsSignIn = false,
+    retryChange, discardChange, sendWaiting,
   } = useTaskContext();
   const { user } = useAuth();
   const { notify, dismiss } = useToast();
@@ -128,6 +133,18 @@ export function PenProvider({ children }) {
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const loadErrorRef = useRef(null);
+  // A read applied by someone other than `refresh` (the write queue reads
+  // the list once it has gone out) is just as much proof the list is
+  // current: the "Can't reach" line must not outlive it.
+  useEffect(() => {
+    if (restored || listAsOf == null) return;
+    loadErrorRef.current = null;
+    setLoadError(null);
+    // And it is a loaded list: `restored` has just gone false, and without
+    // this the page fell back to "Opening the list…" until the next poll
+    // (browser check 2026-12-01).
+    setLoaded(true);
+  }, [listAsOf, restored]);
   const corpusRef = useRef([]);
   // Read through a ref: `refresh` keys the sign-in effect, so it must not
   // change identity when the toast API does.
@@ -480,11 +497,21 @@ export function PenProvider({ children }) {
   }, [createTask, createNote, notify, offerUndo, deleteTask, pendingTag, tagFilter, refresh]);
 
   const value = useMemo(() => ({
-    loaded: loaded || restored,
+    // `listAsOf` is set by any read that was applied (the server's, or the
+    // device's copy), in the same commit as the list itself. Without it a
+    // read applied by the write queue showed "Opening the list…" for one
+    // frame, between `restored` going false and the effect above running.
+    loaded: loaded || restored || listAsOf != null,
     loadError,
     // The list on screen could not be re-read: it is the copy from `listAsOf`.
     behind: Boolean(loadError) && corpus.length > 0,
     listAsOf,
+    waiting,
+    parked,
+    needsSignIn,
+    retryChange,
+    discardChange,
+    sendWaiting,
     pendingTag,
     dismissPendingTag,
     restorePendingTag,
@@ -505,7 +532,7 @@ export function PenProvider({ children }) {
     save,
     add,
     offerUndo,
-  }), [loaded, restored, listAsOf, loadError, pendingTag, dismissPendingTag, restorePendingTag, now, corpus, visible, settling, tagFilter, helpOpen, refresh, toggleDone, moveTo, moveToTomorrow,
+  }), [loaded, restored, listAsOf, waiting, parked, needsSignIn, retryChange, discardChange, sendWaiting, loadError, pendingTag, dismissPendingTag, restorePendingTag, now, corpus, visible, settling, tagFilter, helpOpen, refresh, toggleDone, moveTo, moveToTomorrow,
     removeDates, remove, save, add, offerUndo]);
 
   return (

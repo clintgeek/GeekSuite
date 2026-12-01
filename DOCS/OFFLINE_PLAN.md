@@ -536,3 +536,79 @@ fixes), after the mobile harness passed for the three apps with a11y enforced
   can import. TodoGeek and GeekDay have no such readout: TodoGeek keeps its
   whole list by construction, GeekDay keeps this week.
 
+**Milestone B, begun 2026-12-01 (branch `offline-on-device`, nothing of B pushed yet).**
+
+- **B1 — the outbox** (`packages/offline/src/outbox.js`, committed). As §3.1
+  describes, with these choices: the app supplies `send(entry)`; a failure is
+  sorted into unreachable (keep, stop, back off 5 s / 15 s / 60 s / 5 min),
+  session ended (keep, stop, `needsSignIn`), or refusal (park with the
+  reason). A parked create holds back only what depends on it. `mergeKey`
+  lets the newest waiting save replace an older one, but never the one whose
+  request is in the air. Entries carry a format number; a build that does not
+  know it leaves the entry alone. Web Locks give one sender across tabs.
+- **B2 — gateway** (committed, **not pushed; it must go out and be confirmed
+  live before any UI sends `clientId` on `createNote`**): `createNote` accepts
+  `clientId`, unique partial index on `(userId, clientId)`, a retry returns
+  the first note. Full api suite: 198 suites, 3,890 tests. Not done: GeekDay's
+  day note with a `clientId` built from the date; the check that ticking one
+  `virtual_` occurrence twice cannot make two override rows.
+- **B3 — TodoGeek writes** (built, unit-tested, browser check running; not
+  committed until it is back). Add, tick, edit, delete and Today's order: a
+  write that cannot reach the server shows at once, is kept on the device and
+  survives a reload; once the server is known to be down nothing is even
+  tried; new writes queue behind what is waiting so the order made is the
+  order sent. A read that lands while changes wait has them re-applied on
+  top. A refusal on the way out is shown by name with Try again and Discard.
+  Sign-out asks first when changes are waiting. A delete answered "not found"
+  counts as done.
+  - Found by its own tests: the queue was rebuilt whenever the Apollo client
+    object changed, and a queue that has not yet read the device knows of no
+    waiting changes, so a read applied just then undid them on screen. One
+    queue per device store now.
+  - Limits: a repeating task made while down is one waiting row until it is
+    sent. An edit to a task deleted on another device is parked ("Task not
+    found") for the person to discard, not dropped with a notice (D3 said
+    dropped). Two devices editing the same task: last one sent wins, as D3.
+    Reminders for a task not yet sent do not exist (§1).
+- **B3, first browser check** (stateful stub server counting every mutation):
+  kept through a reload, sent once each and in order, `clientId` de-duplicated
+  a lost answer, local ids replaced, the refusal notice and the sign-out
+  question all worked. It found three faults, fixed, each with a test that
+  fails without the fix: (1) after a write found the server gone, nothing
+  scheduled another try, so the queue waited for the 5-minute poll; a try is
+  now always on the clock while anything waits. (2) A tab that lost the
+  cross-tab lock was left showing "1 change waiting"; it now tries again.
+  (3) Two tabs, one reloaded while down: the first tab's changes were sent
+  twice (harmless on the server, but not "once"); each pass now reads the
+  device again under the lock. Also: the "Can't reach" line could outlive a
+  reconnect by a minute, and a tick logged a missing-field error.
+  **Left:** with a server that hangs, the first add sits in the box for 15 s
+  before it is queued (later ones are instant).
+- **B4 — GeekDay** (built, unit-tested, not yet in a browser, not committed).
+  Tasks: tick, move, undo-move and add queue through one queue shared by the
+  day and week pages (`offline/taskQueue.js`), with the same operation names
+  and variables as TodoGeek; reads have waiting changes re-applied; the pages
+  say how many wait and name a refusal. Ink: what the server has not accepted
+  is written to the device 0.8 s after the last stroke and on leaving the
+  page, and is the page again after a reload; it is sent against the version
+  it was drawn on, so a page changed elsewhere still gets the existing
+  conflict choice. Days with unsent ink are picked up when the app opens.
+  Sign-out asks first.
+  - Not done: the two apps do not share the queue code, only the gateway
+    mutations and the outbox. GeekDay's day page is still created without a
+    `clientId` (a fixed one per date would hand back a deleted page, since a
+    retry returns the first note even if deleted), so the known two-device
+    limit stands. Circle-ink-to-task is not switched off while unreachable;
+    it fails as before.
+- **B3, second and third browser checks.** The second confirmed the queue
+  sends itself (5 s after a lost answer; on the next back-off step after an
+  outage), no duplicates with two tabs, and Today's order queued and sent
+  once. It found one regression from the fix before it (the whole list
+  replaced by "Opening the list…" until the 5-minute poll after the queue
+  sent itself) and that a tab which lost the lock could still wait 60 s. The
+  third, after fixes: two tabs 15 of 15, the losing tab clear in 1.7 s; the
+  blank list reduced to a single 30–85 ms frame, since removed by deriving
+  "loaded" from the read itself (**that last one-line change is unit-tested
+  but has not been back in a browser**). No regressions across the matrix.
+  Committed.
+

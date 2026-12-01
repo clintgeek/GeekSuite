@@ -17,6 +17,7 @@ import { useToast } from '@geeksuite/ui';
 import { GET_DAILY_TASK_ORDER } from '../graphql/queries';
 import { SAVE_DAILY_TASK_ORDER } from '../graphql/mutations';
 import { currentSavedCopy, savedOrderKey } from '../offline/savedCopy.js';
+import { isQueueable, useChangeQueue } from '../context/TaskContext.jsx';
 
 export const SAVE_FAILED = "Couldn't save the new order. Try again.";
 const NONE = [];
@@ -29,6 +30,7 @@ export default function useDailyOrder(dateKey) {
     fetchPolicy: 'cache-and-network',
   });
   const [mutate] = useMutation(SAVE_DAILY_TASK_ORDER);
+  const { mustQueue, queueOrder } = useChangeQueue();
   // The optimistic list, for the day it was made on.
   const [local, setLocal] = useState(null);
   const seq = useRef(0);
@@ -64,6 +66,14 @@ export default function useDailyOrder(dateKey) {
     const mine = ++seq.current;
     const previous = idsRef.current;
     setLocal({ dateKey, ids: nextIds });
+    // The server can't be reached: the order stays as dragged, is kept on
+    // the device (so a reload shows it), and is sent in its turn.
+    const queueIt = async () => {
+      if (!queueOrder || !(await queueOrder(dateKey, nextIds))) return false;
+      currentSavedCopy()?.put(savedOrderKey(dateKey), nextIds);
+      return true;
+    };
+    if (mustQueue?.() && await queueIt()) return true;
     try {
       await mutate({
         variables: { dateKey, orderedTaskIds: nextIds },
@@ -72,14 +82,15 @@ export default function useDailyOrder(dateKey) {
         },
       });
       return true;
-    } catch {
+    } catch (err) {
+      if (isQueueable(err) && await queueIt()) return true;
       if (mine === seq.current) {
         setLocal({ dateKey, ids: previous });
         notify(SAVE_FAILED, { tone: 'error' });
       }
       return false;
     }
-  }, [dateKey, mutate, notify]);
+  }, [dateKey, mutate, notify, mustQueue, queueOrder]);
 
   return { ids, loaded: !loading || Boolean(data), save };
 }

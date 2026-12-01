@@ -49,6 +49,8 @@ import { isUnreachable, reachability as sharedReachability } from './reachabilit
 /** The shape of an entry. A newer build may write a higher number; an older one must not guess at it. */
 export const OUTBOX_FORMAT = 1;
 export const RETRY_DELAYS_MS = [5_000, 15_000, 60_000, 5 * 60_000];
+/** Another tab was sending: look again this soon (it is nearly always done by then). */
+export const BUSY_RETRY_MS = 1_500;
 
 /** Does this failure mean the session is over (sign in again), not that the change is wrong? */
 export function isSessionEnded(error) {
@@ -150,11 +152,20 @@ export function createOutbox({
     if (timer != null) clearTimer(timer);
     timer = null;
   };
-  const scheduleRetry = () => {
+  const scheduleRetry = (soon = false) => {
     clearRetry();
-    const ms = delays[Math.min(attempt, delays.length - 1)];
-    attempt += 1;
+    // The back-off is for a server that is not answering. A tab that merely
+    // found another tab sending must not inherit it: it waited a minute
+    // showing a count that was no longer true.
+    const ms = soon ? BUSY_RETRY_MS : delays[Math.min(attempt, delays.length - 1)];
+    if (!soon) attempt += 1;
     timer = setTimer(() => { timer = null; flush(); }, ms);
+  };
+
+  /** With something waiting and no pass running, make sure a try is scheduled. */
+  const keepTrying = (soon = false) => {
+    if (!started || passing || timer != null) return;
+    if (entries.some((e) => e.state !== 'parked' && (e.v || 1) <= OUTBOX_FORMAT)) scheduleRetry(soon);
   };
 
   /** Local ids that will never be made (or not yet): their dependants wait. */
@@ -167,8 +178,18 @@ export function createOutbox({
     return blocked;
   };
 
-  async function pass() {
+  /** Read the list from the device again: another tab may have sent or added to it. */
+  const reload = async () => {
     await load();
+    try {
+      entries = ((await store.all()) || []).slice().sort((a, b) => a.seq - b.seq);
+    } catch { /* keep what is in memory */ }
+  };
+
+  async function pass() {
+    // Under the lock, from the device: a tab working from what it read at
+    // start would send again what another tab has already sent.
+    await reload();
     needsSignIn = false;
     const done = new Set();
     for (;;) {
@@ -244,17 +265,26 @@ export function createOutbox({
         sending = false;
         publish();
       }
-      if (outcome === 'unreachable') {
-        if (started && entries.some((e) => e.state !== 'parked')) scheduleRetry();
-      } else {
-        attempt = 0;
-      }
+      if (outcome === 'done') attempt = 0;
       return outcome;
     };
     const guarded = locks?.request
       ? locks.request(`geeksuite-outbox:${name}`, { ifAvailable: true }, (lock) => (lock ? run() : 'busy'))
       : run();
-    passing = Promise.resolve(guarded).catch(() => 'unreachable').finally(() => { passing = null; });
+    let wasBusy = false;
+    passing = Promise.resolve(guarded).catch(() => 'unreachable').then(async (outcome) => {
+      // Another tab was sending: see what it has left so far. It may be mid
+      // way, so this tab looks again shortly rather than trusting the count.
+      if (outcome === 'busy') { wasBusy = true; await reload(); publish(); }
+      return outcome;
+    }).finally(() => {
+      passing = null;
+      if (wasBusy) { keepTrying(true); return; }
+      // While anything waits, another try is always on the clock: whatever
+      // ended this pass (unreachable, another tab holding the lock, a session
+      // to renew), and however the entry got here.
+      keepTrying();
+    });
     return passing;
   }
 
@@ -282,7 +312,11 @@ export function createOutbox({
         entries = [...entries, entry].sort((a, b) => a.seq - b.seq);
       }
       publish();
+      // Known to be down: no request for it now, but a try stays scheduled.
+      // (A write that found the server gone used to wait for something else
+      // to notice it was back.)
       if (started && reachability.get?.() !== false) flush();
+      else keepTrying();
       return { ...entry };
     },
 

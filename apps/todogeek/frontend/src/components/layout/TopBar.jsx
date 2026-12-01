@@ -11,6 +11,7 @@ import { useLocation } from 'react-router-dom';
 import { GeekTopBar } from '@geeksuite/ui';
 import { useThemeMode } from '@geeksuite/user';
 import { useAuth } from '../../context/AuthContext';
+import { signOutQuestion, useWaitingChanges } from '../../context/TaskContext.jsx';
 import { displayNameFrom, initialsFrom, secondaryFrom } from '../../utils/userDisplay';
 import { penOf, PEN_FONT } from '../../theme/pen';
 import usePushReminders from '../../hooks/usePushReminders';
@@ -21,6 +22,14 @@ const TopBar = () => {
   const p = penOf(theme);
   const location = useLocation();
   const { user, isAuthenticated, logout } = useAuth();
+  // Signing out removes what is kept on this device, unsent changes included:
+  // ask first when there are any (DOCS/OFFLINE_PLAN.md §3.1).
+  const waiting = useWaitingChanges();
+  const signOut = () => {
+    const question = signOutQuestion(waiting);
+    if (question && !window.confirm(question)) return;
+    logout();
+  };
   const { theme: themeMode, toggleTheme } = useThemeMode();
   const phone = useMediaQuery(theme.breakpoints.down('md'));
   const reminders = usePushReminders();
@@ -49,7 +58,7 @@ const TopBar = () => {
               secondary: secondaryFrom(user),
               initials: initialsFrom(user),
               extraItems: remindersItem,
-              onSignOut: logout,
+              onSignOut: signOut,
             }
           : undefined
       }

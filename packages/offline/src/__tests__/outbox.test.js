@@ -275,13 +275,45 @@ describe('when it sends', () => {
     outbox.start();
     await outbox.enqueue({ op: 'edit', vars: { n: 1 } });
     assert.deepEqual(sent, [], 'known to be down: no request is made for it');
+    assert.equal(timers.at(-1)?.ms, 5000, 'but a try is on the clock, with nothing else to prompt it');
     assert.equal(await outbox.flush(), 'unreachable');
-    assert.equal(timers.at(-1).ms, 5000);
+    assert.equal(timers.at(-1).ms, 15000);
 
     up = true;
     reachability.report(true);
     await new Promise((resolve) => setTimeout(resolve, 10));
     assert.deepEqual(sent, [1]);
     outbox.stop();
+  });
+
+  test('another tab holds the lock: this one tries again later instead of being stranded', async () => {
+    const timers = [];
+    const locks = { request: (_n, _o, fn) => Promise.resolve(fn(null)) };
+    const { outbox } = make(async () => {}, { locks, setTimer: (fn, ms) => { timers.push(ms); return timers.length; }, clearTimer: () => {} });
+    outbox.start();
+    await outbox.enqueue({ op: 'edit', vars: {} });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(outbox.getState().waiting, 1);
+    assert.equal(timers.at(-1), 1500, 'soon, not on the back-off for a server that is down');
+    outbox.stop();
+  });
+});
+
+describe('two tabs on one device', () => {
+  test('what another tab already sent is not sent again by this one', async () => {
+    const factory = new IDBFactory();
+    const sentA = [];
+    const sentB = [];
+    const a = make(async (entry) => { sentA.push(entry.vars.n); }, { copy: device(factory) });
+    const b = make(async (entry) => { sentB.push(entry.vars.n); }, { copy: device(factory) });
+    await a.outbox.enqueue({ op: 'edit', vars: { n: 1 } });
+    // Tab B opened (or reloaded) while that was waiting, and adds its own.
+    await b.outbox.ready();
+    await b.outbox.enqueue({ op: 'edit', vars: { n: 2 } });
+    await b.outbox.flush();
+    await a.outbox.flush();
+    assert.deepEqual([...sentA, ...sentB].sort(), [1, 2], 'each change exactly once, whoever sent it');
+    assert.equal(a.outbox.getState().waiting, 0);
+    assert.equal(b.outbox.getState().waiting, 0);
   });
 });

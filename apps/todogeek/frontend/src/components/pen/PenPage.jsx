@@ -39,20 +39,62 @@ export default function PenPage({ children, dock = false, pen = null }) {
 /**
  * The list could not be re-read and what is showing is the copy kept on this
  * device: say so, and from when, for as long as it is true
- * (DOCS/OFFLINE_PLAN.md A3). Nothing when the list is current, or where the
- * frame is drawn without a pen (signed out, the loading fallback).
+ * (DOCS/OFFLINE_PLAN.md A3), with how many changes are waiting to be sent
+ * (B3). A change the server refused is named, with Try again and Discard.
+ * Nothing when the list is current and nothing waits, or where the frame is
+ * drawn without a pen (signed out, the loading fallback).
  */
 export function PenBehindLine({ pen }) {
-  if (!pen?.behind) return null;
+  if (!pen) return null;
+  const waiting = pen.waiting || 0;
+  const parked = pen.parked || [];
+  const retry = () => { pen.refresh?.(); pen.sendWaiting?.(); };
   return (
-    <GeekSyncStatus
-      data-list-behind
-      appName="TodoGeek"
-      what="your list"
-      savedAt={pen.listAsOf ?? undefined}
-      onRetry={pen.refresh}
-    />
+    <>
+      {pen.behind ? (
+        <GeekSyncStatus
+          data-list-behind
+          appName="TodoGeek"
+          what="your list"
+          savedAt={pen.listAsOf ?? undefined}
+          waiting={waiting}
+          onRetry={retry}
+        />
+      ) : waiting > 0 ? (
+        // The list is current as far as it goes, but changes made here have
+        // not been sent yet: said for as long as it is true.
+        <Box role="status" data-changes-waiting sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, py: 1, color: 'text.secondary', fontSize: '0.875rem' }}>
+          <span>{waitingWords(waiting, pen.needsSignIn)}</span>
+          {pen.needsSignIn ? null : <Button size="small" onClick={retry} sx={{ minHeight: 44 }}>Send now</Button>}
+        </Box>
+      ) : null}
+      {parked.map((change) => (
+        <Box key={change.seq} role="alert" data-change-refused sx={{ py: 1, fontSize: '0.875rem', borderLeft: '3px solid', borderColor: 'error.main', pl: 1.5, my: 0.5 }}>
+          <Box component="span" sx={{ color: 'text.primary' }}>{refusedWords(change)}</Box>
+          <Box sx={{ display: 'flex', gap: 1, mt: 0.5 }}>
+            <Button size="small" onClick={() => pen.retryChange?.(change.seq)} sx={{ minHeight: 44 }}>Try again</Button>
+            <Button size="small" color="inherit" onClick={() => pen.discardChange?.(change.seq)} sx={{ minHeight: 44 }}>Discard</Button>
+          </Box>
+        </Box>
+      ))}
+    </>
   );
+}
+
+/** "3 changes waiting to be sent." */
+export function waitingWords(waiting, needsSignIn = false) {
+  const n = waiting === 1 ? '1 change' : `${waiting} changes`;
+  return needsSignIn ? `Sign in again to send ${n}.` : `${n} waiting to be sent.`;
+}
+
+const CHANGE_NAMES = { createTask: 'add', updateTask: 'change', updateTaskStatus: 'tick', deleteTask: 'delete', saveDailyOrder: 'save' };
+
+/** "Couldn't delete “Call the vet”: Task is locked." A refused change is named, never dropped quietly. */
+export function refusedWords(change) {
+  const verb = CHANGE_NAMES[change?.op] || 'save a change to';
+  const what = change?.label ? `“${change.label}”` : 'a task';
+  const why = change?.error ? `: ${change.error}` : '.';
+  return `Couldn’t ${verb} ${what}${why}`;
 }
 
 /**
