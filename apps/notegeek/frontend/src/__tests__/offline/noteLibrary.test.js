@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSavedCopy } from '@geeksuite/offline';
 import {
-  LIBRARY_KEY, LIBRARY_ROWS, OPENED_KEY, SKETCH_BUDGET_CHARS, SKETCH_KEEP_DAYS,
+  LIBRARY_KEY, LIBRARY_ROWS, OPENED_KEY, SKETCH_BUDGET_CHARS, HELD_DAYS, deviceSummary, exportDevice,
   bodiesToKeep, localNotes, noteKey, rememberOpened, rememberSaved, syncLibrary,
 } from '../../offline/noteLibrary.js';
 import { GET_NOTE_BY_ID } from '../../graphql/queries';
@@ -30,16 +30,15 @@ describe('bodiesToKeep', () => {
     expect(bodiesToKeep({ rows, now: NOW })).toEqual(['a']);
   });
 
-  it(`a sketch is kept when pinned, or changed or opened within ${SKETCH_KEEP_DAYS} days (D2)`, () => {
+  it('every sketch is wanted: pinned first, then the most recently changed or opened (D2, D10)', () => {
     const rows = [
       row('recent', { type: 'handwritten', updatedAt: ago(10) }),
       row('old', { type: 'handwritten', updatedAt: ago(200) }),
       row('oldPinned', { type: 'handwritten', updatedAt: ago(200), pinned: true }),
       row('oldOpened', { type: 'handwritten', updatedAt: ago(200) }),
-      row('edge', { type: 'handwritten', updatedAt: ago(SKETCH_KEEP_DAYS + 1) }),
     ];
     const kept = bodiesToKeep({ rows, opened: { oldOpened: NOW - 5 * DAY }, now: NOW });
-    expect(kept).toEqual(['oldPinned', 'oldOpened', 'recent']);
+    expect(kept).toEqual(['oldPinned', 'oldOpened', 'recent', 'old']);
   });
 
   it('sketches fill the budget pinned first, then newest; what does not fit is left out', () => {
@@ -54,7 +53,8 @@ describe('bodiesToKeep', () => {
   });
 
   it('a mindmap is rationed like a sketch', () => {
-    expect(bodiesToKeep({ rows: [row('m', { type: 'mindmap', updatedAt: ago(200) })], now: NOW })).toEqual([]);
+    const big = { m: SKETCH_BUDGET_CHARS + 1 };
+    expect(bodiesToKeep({ rows: [row('m', { type: 'mindmap', updatedAt: ago(200) })], now: NOW, sizes: big })).toEqual([]);
   });
 });
 
@@ -172,15 +172,66 @@ describe('syncLibrary', () => {
     expect((await copy.get(noteKey('b'))).value.content).toBe('b, edited');
   });
 
-  it('a note that is gone, or was locked since, loses its body here', async () => {
+  it('a note locked since loses its body here at once (D6)', async () => {
     const copy = device();
-    await syncLibrary({ client: server([full('a'), full('b'), full('c')]), copy, now: () => NOW });
+    await syncLibrary({ client: server([full('a'), full('c')]), copy, now: () => NOW });
     const result = await syncLibrary({ client: server([full('a'), full('c', { isLocked: true })]), copy, now: () => NOW });
 
-    expect(result.removed).toBe(2);
-    expect(await copy.get(noteKey('b'))).toBeNull();
+    expect(result.removed).toBe(1);
     expect(await copy.get(noteKey('c'))).toBeNull();
     expect(Object.keys((await copy.get(LIBRARY_KEY)).value.kept)).toEqual(['a']);
+  });
+
+  it(`a note the server no longer lists is held for ${HELD_DAYS} days, not removed (D9)`, async () => {
+    const copy = device();
+    await syncLibrary({ client: server([full('a'), full('b', { title: 'Written after the backup' })]), copy, now: () => NOW });
+    // The server comes back without `b`: deleted, or restored from an older backup.
+    const result = await syncLibrary({ client: server([full('a')]), copy, now: () => NOW });
+
+    expect(result).toMatchObject({ removed: 0, held: 1 });
+    expect((await copy.get(noteKey('b'))).value.content).toBe('body of b');
+    const lib = (await copy.get(LIBRARY_KEY)).value;
+    expect(Object.keys(lib.kept)).toEqual(['a']);
+    expect(lib.held.b).toMatchObject({ since: NOW, row: { title: 'Written after the backup' } });
+
+    // Still held a week later; gone after the hold.
+    await syncLibrary({ client: server([full('a')]), copy, now: () => NOW + 7 * DAY });
+    expect(await copy.get(noteKey('b'))).not.toBeNull();
+    const late = await syncLibrary({ client: server([full('a')]), copy, now: () => NOW + (HELD_DAYS + 1) * DAY });
+    expect(late.removed).toBe(1);
+    expect(await copy.get(noteKey('b'))).toBeNull();
+    expect((await copy.get(LIBRARY_KEY)).value.held).toEqual({});
+  });
+
+  it('a held note the server lists again is an ordinary kept note again', async () => {
+    const copy = device();
+    await syncLibrary({ client: server([full('a'), full('b')]), copy, now: () => NOW });
+    await syncLibrary({ client: server([full('a')]), copy, now: () => NOW });
+    await syncLibrary({ client: server([full('a'), full('b')]), copy, now: () => NOW });
+    const lib = (await copy.get(LIBRARY_KEY)).value;
+    expect(lib.held).toEqual({});
+    expect(Object.keys(lib.kept).sort()).toEqual(['a', 'b']);
+  });
+
+  it('a body newer than the server\'s copy is not overwritten, and is marked ahead (D9)', async () => {
+    const copy = device();
+    await syncLibrary({ client: server([full('a', { updatedAt: ago(0), content: 'this morning' })]), copy, now: () => NOW });
+    // Restored from last night's backup: the same note, older.
+    const client = server([full('a', { updatedAt: ago(1), content: 'last night' })]);
+    await syncLibrary({ client, copy, now: () => NOW });
+
+    expect(client.calls).toEqual(['rows']);
+    expect((await copy.get(noteKey('a'))).value.content).toBe('this morning');
+    expect((await copy.get(LIBRARY_KEY)).value.ahead).toEqual({ a: { server: ago(1), device: ago(0) } });
+
+    // The file holds both kinds, each saying where it stands.
+    await syncLibrary({ client: server([full('a', { updatedAt: ago(1) }), full('b')]), copy, now: () => NOW });
+    await syncLibrary({ client: server([full('a', { updatedAt: ago(1) }), full('L', { isLocked: true })]), copy, now: () => NOW });
+    const lib = (await copy.get(LIBRARY_KEY)).value;
+    const file = await exportDevice(copy, lib, NOW);
+    expect(file.notes.map((n) => [n.id, n.status, n.content])).toEqual([['a', 'ahead', 'this morning'], ['b', 'held', 'body of b']]);
+    expect(file.notOnDevice).toEqual([{ id: 'L', title: 'Note L', type: 'markdown', why: 'locked' }]);
+    expect(deviceSummary(lib)).toMatchObject({ notes: 1, sketches: 0, sealed: 1, held: 1, ahead: 1, waiting: 0, sketchesNotKept: 0 });
   });
 
   it('the body answer is checked again: a note locked between the two reads is not kept', async () => {

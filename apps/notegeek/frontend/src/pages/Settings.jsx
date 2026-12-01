@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
     Box,
     Typography,
@@ -26,6 +26,12 @@ import OneOnOneIcon from '@mui/icons-material/ForumOutlined';
 import AccountIcon from '@mui/icons-material/PersonOutlined';
 import FontSizeIcon from '@mui/icons-material/TextFields';
 import SketchIcon from '@mui/icons-material/GestureOutlined';
+import DeviceIcon from '@mui/icons-material/TabletAndroidOutlined';
+import { useDeviceLibrary } from '../offline/useDeviceLibrary.js';
+import { syncDeviceLibraryNow } from '../offline/deviceLibrary.js';
+import { OPENED_KEY, deviceSummary, exportDevice } from '../offline/noteLibrary.js';
+import { currentSavedCopy } from '../offline/savedCopy.js';
+import { onDeviceHeadline, onDeviceLines, onDeviceWarning } from '../offline/onDeviceWords.js';
 import { useAppPreferences, useUser } from '@geeksuite/user';
 import { normalizeTag } from '@geeksuite/tags';
 import { DEFAULT_ONE_ON_ONE_TAG, oneOnOneRoot } from '../utils/oneOnOne';
@@ -97,6 +103,84 @@ function SettingsRow({ icon, primary, secondary, action, onClick, divider = true
             />
             {action}
         </ListItem>
+    );
+}
+
+/** Hand the browser a file to save. */
+function saveFile(name, text) {
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * What this device holds for when the server can't be reached
+ * (DOCS/OFFLINE_PLAN.md D9, D11): how much, read when, what is missing and
+ * why; "Read everything now" before a flight; and a file of all of it, which
+ * works with the server down.
+ */
+export function OnThisDevice() {
+    const theme = useTheme();
+    const library = useDeviceLibrary();
+    const [opened, setOpened] = useState({});
+    const [reading, setReading] = useState(false);
+    const [note, setNote] = useState('');
+    useEffect(() => {
+        let cancelled = false;
+        currentSavedCopy()?.get(OPENED_KEY).then((saved) => { if (!cancelled && saved?.value) setOpened(saved.value); }).catch(() => {});
+        return () => { cancelled = true; };
+    }, [library]);
+    const summary = deviceSummary(library, opened);
+    const warning = onDeviceWarning(summary);
+
+    const readNow = async () => {
+        setReading(true);
+        setNote('');
+        const result = await syncDeviceLibraryNow();
+        setReading(false);
+        setNote(result?.ok ? 'Everything is read.' : 'Can’t reach NoteGeek. What is here is unchanged.');
+    };
+    const saveCopy = async () => {
+        const data = await exportDevice(currentSavedCopy(), library);
+        saveFile(`notegeek-on-this-device-${data.exportedAt.slice(0, 10)}.json`, JSON.stringify(data, null, 2));
+        setNote(`Saved ${data.notes.length} ${data.notes.length === 1 ? 'note' : 'notes'} to a file.`);
+    };
+
+    return (
+        <SettingsSection title="On this device">
+            <ListItem data-on-device sx={{ px: 2.5, py: 1.75, display: 'block' }}>
+                <Box sx={{ display: 'flex', alignItems: 'flex-start' }}>
+                    <ListItemIcon sx={{ minWidth: 40, mt: 0.5 }}>
+                        <DeviceIcon sx={{ fontSize: 20, color: 'text.secondary' }} />
+                    </ListItemIcon>
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                        <Typography sx={{ fontWeight: 600, fontSize: '0.875rem' }}>{onDeviceHeadline(summary)}</Typography>
+                        {onDeviceLines(summary).map((line) => (
+                            <Typography key={line} sx={{ fontSize: '0.75rem', color: 'text.secondary', mt: 0.25 }}>{line}</Typography>
+                        ))}
+                        {warning ? (
+                            <Typography role="alert" sx={{ fontSize: '0.8125rem', color: 'text.primary', mt: 1, pl: 1, borderLeft: `3px solid ${theme.palette.warning.main}` }}>
+                                {warning}
+                            </Typography>
+                        ) : null}
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1.5 }}>
+                            <Button variant="outlined" size="small" onClick={readNow} disabled={reading || !currentSavedCopy()} sx={{ minHeight: 44 }}>
+                                {reading ? 'Reading…' : 'Read everything now'}
+                            </Button>
+                            <Button variant="outlined" size="small" onClick={saveCopy} disabled={!summary} sx={{ minHeight: 44 }}>
+                                Save a copy
+                            </Button>
+                        </Box>
+                        <Typography role="status" sx={{ fontSize: '0.75rem', color: 'text.secondary', mt: 1, minHeight: '1.2em' }}>{note}</Typography>
+                    </Box>
+                </Box>
+            </ListItem>
+        </SettingsSection>
     );
 }
 
@@ -209,6 +293,8 @@ function Settings() {
                     divider={false}
                 />
             </SettingsSection>
+
+            <OnThisDevice />
 
             {/* Sketches */}
             <SettingsSection title="Handwriting">

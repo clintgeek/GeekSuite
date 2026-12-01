@@ -49,7 +49,7 @@ What the long cases change:
    session and a closed app, and say how old it is. §5 already says so; it is
    now a requirement, not a risk.
 
-### New decisions for Chef
+### New decisions (all four accepted as recommended, 2026-12-01)
 
 | | Question | Recommendation |
 |---|---|---|
@@ -508,4 +508,31 @@ with `200 text/html`, by a 302 to a portal, and by nothing at all.
 - Not tested: a box that is truly powered off (the stand-in accepted the
   connection; a real one drops it, which fails sooner or later depending on
   the OS); a real phone; pressing sign-in after a portal.
+
+**Pushed 2026-12-01** (`224a4ef2`, Milestone A with the second check's
+fixes), after the mobile harness passed for the three apps with a11y enforced
+(NoteGeek 798 scenes, TodoGeek 212, GeekDay 10; 0 violations). CI passed.
+
+**D9, D10, D11 — NoteGeek (2026-12-01, branch `offline-on-device`).**
+
+- D10: the 90-day cut-off for sketches is gone. Every sketch is wanted,
+  pinned first, then the most recently changed or opened, until the 300 MB is
+  used.
+- D9: a kept note the server no longer lists is held for 30 days instead of
+  removed (`library.held`); a kept body newer than the server's row is not
+  overwritten and is recorded (`library.ahead`). A note that becomes locked
+  still loses its body at once (D6).
+- D9: Settings › On this device › "Save a copy" writes one JSON file of every
+  body on the device, each marked kept, ahead or held, and a list of what is
+  not on the device and why. It works with the server down.
+- D11: the same section says how much is here and when it was read ("412
+  notes and 38 sketches. Read from NoteGeek at 2:02 PM."), what is not kept
+  and why, and has "Read everything now".
+- **Limits:** a held note is in the file but not in the list, and cannot be
+  opened in the app. A note that is "ahead" still shows the server's older
+  text when opened with the server up; the newer text is on the device and
+  in the file. Putting either back on the server by hand is the only way
+  until Milestone B's queue exists. The file is JSON, not something NoteGeek
+  can import. TodoGeek and GeekDay have no such readout: TodoGeek keeps its
+  whole list by construction, GeekDay keeps this week.
 
