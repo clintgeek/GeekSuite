@@ -129,6 +129,10 @@ function claim(db, userId) {
 export function createSavedCopy({ app, userId, factory = defaultFactory(), now = () => Date.now() }) {
   const owner = userId ? String(userId) : '';
   const memory = new Map();
+  // Changes queued while the device store was unavailable. Their numbers
+  // start far above anything the store hands out, so the two never collide.
+  const memoryOutbox = new Map();
+  let memorySeq = 2 ** 40;
   let dbPromise = null;
 
   function db() {
@@ -203,6 +207,72 @@ export function createSavedCopy({ app, userId, factory = defaultFactory(), now =
     async clear() {
       memory.clear();
       return withStore('readwrite', (store) => settle(store.clear()), () => false);
+    },
+
+    /**
+     * The raw list of changes waiting to be sent, oldest first. `outbox.js`
+     * is the queue built on it; nothing else should write here. Each record
+     * is `{ seq, ...entry }`; `seq` is given by the store and orders them.
+     * Without a device store the list lasts as long as the page.
+     */
+    outbox: {
+      async add(entry) {
+        const fallback = () => {
+          memorySeq += 1;
+          memoryOutbox.set(memorySeq, { ...entry, seq: memorySeq });
+          return memorySeq;
+        };
+        const opened = await db();
+        if (!opened) return fallback();
+        try {
+          const tx = opened.transaction(OUTBOX, 'readwrite');
+          const done = txDone(tx);
+          const { seq: _ignored, ...rest } = entry;
+          const seq = await settle(tx.objectStore(OUTBOX).add(rest));
+          return (await done) && seq != null ? seq : fallback();
+        } catch {
+          return fallback();
+        }
+      },
+      async all() {
+        const fromMemory = () => [...memoryOutbox.values()].sort((x, y) => x.seq - y.seq);
+        const opened = await db();
+        if (!opened) return fromMemory();
+        try {
+          const tx = opened.transaction(OUTBOX, 'readonly');
+          const rows = await settle(tx.objectStore(OUTBOX).getAll(), []);
+          // Anything added while the device store was unavailable is still owed.
+          return [...(rows || []), ...fromMemory()].sort((x, y) => x.seq - y.seq);
+        } catch {
+          return fromMemory();
+        }
+      },
+      async put(record) {
+        if (memoryOutbox.has(record.seq)) { memoryOutbox.set(record.seq, record); return true; }
+        const opened = await db();
+        if (!opened) return false;
+        try {
+          const tx = opened.transaction(OUTBOX, 'readwrite');
+          const done = txDone(tx);
+          await settle(tx.objectStore(OUTBOX).put(record));
+          return done;
+        } catch {
+          return false;
+        }
+      },
+      async remove(seq) {
+        if (memoryOutbox.delete(seq)) return true;
+        const opened = await db();
+        if (!opened) return false;
+        try {
+          const tx = opened.transaction(OUTBOX, 'readwrite');
+          const done = txDone(tx);
+          await settle(tx.objectStore(OUTBOX).delete(seq));
+          return done;
+        } catch {
+          return false;
+        }
+      },
     },
 
     /** Let go of the connection (tests, sign-out). The next call reopens it. */
