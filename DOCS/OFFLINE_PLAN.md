@@ -611,4 +611,43 @@ fixes), after the mobile harness passed for the three apps with a11y enforced
   "loaded" from the read itself (**that last one-line change is unit-tested
   but has not been back in a browser**). No regressions across the matrix.
   Committed.
+- **Pushed 2026-12-01, second push** (`f4b2cc50`): D9–D11, the outbox
+  package, and the gateway's `clientId` on `createNote`. CI and the release
+  passed; the gateway was confirmed live with a validation-only query, and
+  NoteGeek confirmed serving the new build.
+- **B5 — NoteGeek, first part** (built, unit-tested, browser check running;
+  not committed). Not the outbox: NoteGeek already kept unsaved work in its
+  draft store, with the version it was made on, so that store is the queue.
+  What was missing was a sender: `offline/draftSender.js` sends every draft
+  no editor has open, at start, when the server answers again, on `online`,
+  on return, and every minute while any wait. A new note carries a
+  `clientId` kept in its draft (fixed before the first try), so a lost answer
+  cannot make a second note. An edit goes against the version it was made
+  on; "changed elsewhere" is not resolved in the background: the draft is
+  marked, named on Home and the list, and opening the note runs the existing
+  choice. Home and the list show how many notes wait and list new notes that
+  have no place in the library yet (`/notes/new?draft=<key>` opens one).
+  - **Not built:** pin, archive and delete while down; switching the
+    server-only features off with a reason; a sign-out question (and the
+    draft database is not cleared on sign-out, which predates this work);
+    a note made while down has no thumbnail or tags in the list until sent.
+- **B4, browser check** (stateful stub; phone, and scenario 1 on a tablet):
+  ten scenarios passed: tasks queued, kept through a reload, sent once each
+  and in order with real ids; the week page shares the queue; ink kept
+  through a reload and sent once (save, or create for a day with no page);
+  the ink conflict choice with both outcomes; airplane mode; a refusal named
+  with Try again and Discard; the sign-out question; two tabs. Per-frame
+  sampling showed the list never blank. Two faults, fixed, each with a test
+  that fails without it:
+  1. With a server that hangs, a change made in the first 15 s was only
+     written to the device after its request timed out, so a reload in that
+     window lost it. A request still unanswered after 1.5 s is now written
+     to the device, held, and released to the queue or removed when the
+     request ends (`hold` / `release` / `settle` in the outbox).
+  2. "Can't reach GeekDay" stayed up to 5 minutes after the server was back
+     when nothing was queued. The lists are re-read as soon as any request
+     is answered.
+  **These two fixes have not been back in a browser. TodoGeek still has
+  fault 1** (its four write paths do not use the hold yet).
+  Committed.
 

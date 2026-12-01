@@ -117,6 +117,11 @@ export function createOutbox({
   let needsSignIn = false;
   /** The entry whose request is in the air: it must not be changed under it. */
   let inFlight = null;
+  // Entries the app is sending itself right now (`hold`). They are on the
+  // device, so a reload mid-request does not lose them, but this queue does
+  // not send them until the app lets go (`release`) or says the server took
+  // it (`settle`). In memory only: after a reload nobody holds them.
+  const held = new Set();
 
   const snapshot = () => {
     const waiting = entries.filter((e) => e.state !== 'parked');
@@ -165,7 +170,7 @@ export function createOutbox({
   /** With something waiting and no pass running, make sure a try is scheduled. */
   const keepTrying = (soon = false) => {
     if (!started || passing || timer != null) return;
-    if (entries.some((e) => e.state !== 'parked' && (e.v || 1) <= OUTBOX_FORMAT)) scheduleRetry(soon);
+    if (entries.some((e) => e.state !== 'parked' && !held.has(e.seq) && (e.v || 1) <= OUTBOX_FORMAT)) scheduleRetry(soon);
   };
 
   /** Local ids that will never be made (or not yet): their dependants wait. */
@@ -196,6 +201,7 @@ export function createOutbox({
       const blocked = blockedIds();
       const next = entries.find((entry) => !done.has(entry.seq)
         && entry.state !== 'parked'
+        && !held.has(entry.seq)
         // Written by a newer build than this one: leave it for that build.
         && (entry.v || 1) <= OUTBOX_FORMAT
         && !(entry.dependsOn || []).some((id) => blocked.has(id)));
@@ -294,7 +300,7 @@ export function createOutbox({
      * replaced by this one (an editor's "one pending save per note, newest
      * wins") instead of a second being added. Resolves with the entry.
      */
-    async enqueue({ op, vars = {}, clientId = null, creates = null, dependsOn = [], mergeKey = null, label = null, local = null }) {
+    async enqueue({ op, vars = {}, clientId = null, creates = null, dependsOn = [], mergeKey = null, label = null, local = null, hold = false }) {
       await load();
       const base = { v: OUTBOX_FORMAT, op, vars, clientId, creates, dependsOn, mergeKey, label, local, state: 'waiting', addedAt: now() };
       // Not the one in the air: what was sent is what the server has, and
@@ -311,6 +317,11 @@ export function createOutbox({
         entry = { ...base, seq };
         entries = [...entries, entry].sort((a, b) => a.seq - b.seq);
       }
+      if (hold) {
+        held.add(entry.seq);
+        publish();
+        return { ...entry };
+      }
       publish();
       // Known to be down: no request for it now, but a try stays scheduled.
       // (A write that found the server gone used to wait for something else
@@ -321,6 +332,26 @@ export function createOutbox({
     },
 
     flush,
+
+    /**
+     * The app's own request for a held entry failed to reach the server: the
+     * entry is this queue's to send now.
+     */
+    release(seq) {
+      if (!held.delete(seq)) return;
+      if (started && reachability.get?.() !== false) flush();
+      else keepTrying();
+    },
+
+    /** The app's own request for a held entry was answered (accepted or refused): it is done with. */
+    async settle(seq) {
+      held.delete(seq);
+      await load();
+      if (!entries.some((e) => e.seq === seq)) return;
+      entries = entries.filter((e) => e.seq !== seq);
+      await store.remove(seq);
+      publish();
+    },
 
     /** Try a parked entry again (the person fixed what was wrong, or wants another go). */
     async retry(seq) {

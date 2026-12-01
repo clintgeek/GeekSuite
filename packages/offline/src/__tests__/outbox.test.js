@@ -317,3 +317,46 @@ describe('two tabs on one device', () => {
     assert.equal(b.outbox.getState().waiting, 0);
   });
 });
+
+describe('a change the app is sending itself (hold)', () => {
+  test('is on the device while the request is out, so a reload mid-request does not lose it', async () => {
+    const factory = new IDBFactory();
+    const sent = [];
+    const first = make(async (entry) => { sent.push(entry.vars.n); }, { copy: device(factory) });
+    const entry = await first.outbox.enqueue({ op: 'edit', vars: { n: 1 }, hold: true });
+    // Held: this queue does not send it while the app's own request is out.
+    assert.equal(await first.outbox.flush(), 'done');
+    assert.deepEqual(sent, []);
+    assert.equal(first.outbox.getState().waiting, 1);
+    assert.ok(entry.seq != null);
+    await first.copy.close();
+
+    // The page reloaded before the request was answered: nobody holds it now.
+    const second = make(async (e) => { sent.push(e.vars.n); }, { copy: device(factory) });
+    await second.outbox.flush();
+    assert.deepEqual(sent, [1]);
+  });
+
+  test('settle: the server answered the app directly; the entry goes without being sent again', async () => {
+    const sent = [];
+    const { outbox, copy } = make(async (entry) => { sent.push(entry.vars.n); });
+    const entry = await outbox.enqueue({ op: 'edit', vars: { n: 1 }, hold: true });
+    await outbox.settle(entry.seq);
+    await outbox.flush();
+    assert.deepEqual(sent, []);
+    assert.deepEqual(await copy.outbox.all(), []);
+  });
+
+  test('release: the app could not reach the server; the queue sends it in its turn', async () => {
+    const sent = [];
+    const { outbox } = make(async (entry) => { sent.push(entry.vars.n); });
+    const entry = await outbox.enqueue({ op: 'edit', vars: { n: 1 }, hold: true });
+    await outbox.enqueue({ op: 'edit', vars: { n: 2 } });
+    await outbox.flush();
+    assert.deepEqual(sent, [2]);
+    outbox.release(entry.seq);
+    await outbox.flush();
+    assert.deepEqual(sent, [2, 1]);
+  });
+});
+

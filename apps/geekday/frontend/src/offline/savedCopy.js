@@ -18,6 +18,9 @@ export const dayTasksKey = (dayKey) => `tasks:day:${dayKey}`;
 export const weekTasksKey = (monday) => `tasks:week:${monday}`;
 /** `{ noteId, content, updatedAt, readAt }` — the day's ink page; `noteId` null when the day has none. */
 export const dayNoteKey = (dayKey) => `note:day:${dayKey}`;
+/** Ink the server has not accepted yet, so it survives a reload (OFFLINE_PLAN B4). */
+export const INK_WAITING_PREFIX = 'ink:waiting:';
+export const dayInkWaitingKey = (dayKey) => `${INK_WAITING_PREFIX}${dayKey}`;
 
 let current = { userId: null, copy: null };
 

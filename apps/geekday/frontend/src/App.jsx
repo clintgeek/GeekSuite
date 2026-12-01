@@ -18,8 +18,9 @@ import { useUser } from '@geeksuite/user';
 import { GeekToastProvider, LoginSplash } from '@geeksuite/ui';
 import DayPage from './pages/DayPage.jsx';
 import WeekPage from './pages/WeekPage.jsx';
-import { resetDayNoteStores } from './store/dayNoteStore.js';
+import { resetDayNoteStores, unsavedDayNoteStores } from './store/dayNoteStore.js';
 import { forgetDaySavedCopy, savedCopyFor } from './offline/savedCopy.js';
+import { currentTaskQueue, signOutQuestion } from './offline/taskQueue.js';
 import { requestPersistence } from '@geeksuite/offline';
 import { DISPLAY_FONT } from './theme/theme.js';
 import BackgroundReader from './components/BackgroundReader.jsx';
@@ -123,6 +124,10 @@ export default function App() {
   useEffect(() => onLogout(endSession), [client, resetUserStore]);
 
   const handleSignOut = () => {
+    // Signing out removes what is kept on this device, unsent changes and
+    // ink included: ask first when there are any (OFFLINE_PLAN §3.1).
+    const question = signOutQuestion(currentTaskQueue()?.getState().waiting || 0, unsavedDayNoteStores().length);
+    if (question && !window.confirm(question)) return;
     logoutRequest();
     endSession();
   };

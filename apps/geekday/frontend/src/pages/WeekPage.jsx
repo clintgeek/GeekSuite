@@ -13,6 +13,7 @@ import { GeekLoadError, syncStatusWords, useToast } from '@geeksuite/ui';
 import MoveMenu from '../components/week/MoveMenu.jsx';
 import { DayCell, UNSCHEDULED_CELL, UnscheduledCell } from '../components/week/WeekCell.jsx';
 import WeekHeader from '../components/week/WeekHeader.jsx';
+import WaitingChanges, { useWaitingChanges } from '../components/WaitingChanges.jsx';
 import { useMinuteClock, useSwipe, useToday } from '../hooks/useDevice.js';
 import { useWeekDrag } from '../hooks/useWeekDrag.js';
 import { useWeekNotes } from '../hooks/useWeekNotes.js';
@@ -52,6 +53,7 @@ export default function WeekPage() {
 
   const week = useWeekTasks(monday, today);
   const { keys, groups, status, stale, asOf, retry } = week;
+  const { waiting } = useWaitingChanges();
   const ready = status === 'ready';
   const thumbs = useWeekNotes(keys, ready);
 
@@ -173,12 +175,14 @@ export default function WeekPage() {
             data-testid="week-stale"
             sx={{ mx: { xs: 1.5, sm: 2.5 }, mb: 0.5, display: 'flex', alignItems: 'center', gap: 0.5, color: 'text.secondary', fontSize: '0.8125rem' }}
           >
-            <Box sx={{ flex: 1 }}>{syncStatusWords({ appName: 'GeekDay', what: 'this week', savedAt: asOf ?? undefined })}</Box>
+            <Box sx={{ flex: 1 }}>{syncStatusWords({ appName: 'GeekDay', what: 'this week', savedAt: asOf ?? undefined, waiting })}</Box>
             <IconButton onClick={retry} aria-label="Refresh this week" sx={{ width: 44, height: 44 }}>
               <ReplayRounded sx={{ fontSize: 20 }} />
             </IconButton>
           </Box>
         ) : null}
+
+        <WaitingChanges stale={Boolean(stale)} onChanged={retry} sx={{ mx: { xs: 1.5, sm: 2.5 }, mb: 0.5 }} />
 
         {status === 'error' ? (
           // A failed load is said, with a way to try again: never drawn as seven empty days (W9).

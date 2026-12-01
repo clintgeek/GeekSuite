@@ -10,6 +10,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApolloClient } from '@apollo/client';
 import { useRefetchOnResume } from '@geeksuite/ui';
+import { reachability } from '@geeksuite/offline';
+import { applyWaiting, ensureTaskQueue, isLocalId, localTaskFrom, waitingEntries, writeOrQueue } from '../offline/taskQueue.js';
 import { CREATE_DAY_TASK, GET_DAY_TASKS, MOVE_DAY_TASK, SET_DAY_TASK_STATUS } from '../graphql/documents.js';
 import { tzOffsetFor } from '../lib/days.js';
 import { currentSavedCopy, dayTasksKey } from '../offline/savedCopy.js';
@@ -57,7 +59,7 @@ export function useDayTasks(dayKey, today) {
       failed.current = false;
       const list = data?.dailyTasks || [];
       const readAt = Date.now();
-      setTasks(list);
+      setTasks(applyWaiting(list, waitingEntries()));
       setStatus('ready');
       setStale(false);
       setAsOf(readAt);
@@ -93,7 +95,7 @@ export function useDayTasks(dayKey, today) {
       const list = saved?.value?.tasks;
       if (cancelled || fresh.current || !Array.isArray(list)) return;
       loaded.current = true;
-      setTasks(list);
+      setTasks(applyWaiting(list, waitingEntries()));
       setStatus('ready');
       setAsOf(saved.value.readAt ?? saved.savedAt ?? null);
       if (failed.current) setStale(true);
@@ -106,6 +108,26 @@ export function useDayTasks(dayKey, today) {
   }, [load, dayKey]);
 
   useRefetchOnResume(load, { pollMs: POLL_MS });
+
+  // The write queue: once everything waiting has gone out (from this page,
+  // the other page, or another tab), read again for what only the server
+  // knows. Until then a read has the waiting changes re-applied on top.
+  useEffect(() => {
+    const queue = ensureTaskQueue(client);
+    if (!queue) return undefined;
+    let had = queue.getState().waiting > 0;
+    const off = queue.subscribe((state) => {
+      if (state.waiting > 0) had = true;
+      else if (had && !state.sending) { had = false; load(); }
+    });
+    // The server answers again (any request, from anywhere in the app): a
+    // list that could not be read is read now. The "Can't reach GeekDay" line
+    // used to stay until the 5-minute poll.
+    const offReach = reachability.subscribe((ok) => { if (ok && failed.current) load(); });
+    // The queue may read the device after this page drew its copy.
+    queue.ready().then(() => setTasks((list) => applyWaiting(list, waitingEntries()))).catch(() => {});
+    return () => { off(); offReach(); };
+  }, [client, load]);
 
   const retry = useCallback(() => {
     if (!loaded.current) setStatus('loading');
@@ -128,11 +150,18 @@ export function useDayTasks(dayKey, today) {
       };
       patch(task.id, optimistic);
       try {
-        const { data } = await client.mutate({
-          mutation: SET_DAY_TASK_STATUS,
-          variables: { id: task.id, status: status_ },
-          context: { timeoutMs: WRITE_TIMEOUT_MS },
+        const variables = { id: task.id, status: status_ };
+        // With the server unreachable the tick stays as it shows and waits
+        // on the device (OFFLINE_PLAN B4); the newest tick of a task wins.
+        const { queued, data } = await writeOrQueue(client, {
+          send: () => client.mutate({ mutation: SET_DAY_TASK_STATUS, variables, context: { timeoutMs: WRITE_TIMEOUT_MS } }),
+          entry: {
+            op: 'updateTaskStatus', vars: variables, mergeKey: `status:${task.id}`,
+            dependsOn: isLocalId(task.id) ? [String(task.id)] : [],
+            label: task.content || null, local: { task: optimistic },
+          },
         });
+        if (queued) return optimistic;
         const saved = data?.updateTaskStatus;
         // Ticking one occurrence of a repeating task answers with a new, real id: adopt it.
         if (saved) patch(task.id, saved);
@@ -152,11 +181,16 @@ export function useDayTasks(dayKey, today) {
       const optimistic = { ...task, ...fields, dueDate: fields.hasDueTime ? fields.dueDate : `${fields.dueDate}T00:00:00.000Z` };
       patch(task.id, optimistic);
       try {
-        const { data } = await client.mutate({
-          mutation: MOVE_DAY_TASK,
-          variables: { id: task.id, input: fields },
-          context: { timeoutMs: WRITE_TIMEOUT_MS },
+        const variables = { id: task.id, input: fields };
+        const { queued, data } = await writeOrQueue(client, {
+          send: () => client.mutate({ mutation: MOVE_DAY_TASK, variables, context: { timeoutMs: WRITE_TIMEOUT_MS } }),
+          entry: {
+            op: 'updateTask', vars: variables,
+            dependsOn: isLocalId(task.id) ? [String(task.id)] : [],
+            label: task.content || null, local: { task: optimistic },
+          },
         });
+        if (queued) return optimistic;
         const saved = data?.updateTask;
         if (saved) patch(task.id, saved);
         return saved || optimistic;
@@ -172,13 +206,19 @@ export function useDayTasks(dayKey, today) {
   const restoreDue = useCallback(
     async (current, original) => {
       const input = { dueDate: original.dueDate || null, hasDueTime: hasDueTime(original) };
-      patch(current.id, { ...current, dueDate: original.dueDate || null, hasDueTime: input.hasDueTime });
+      const optimistic = { ...current, dueDate: original.dueDate || null, hasDueTime: input.hasDueTime };
+      patch(current.id, optimistic);
       try {
-        const { data } = await client.mutate({
-          mutation: MOVE_DAY_TASK,
-          variables: { id: current.id, input },
-          context: { timeoutMs: WRITE_TIMEOUT_MS },
+        const variables = { id: current.id, input };
+        const { queued, data } = await writeOrQueue(client, {
+          send: () => client.mutate({ mutation: MOVE_DAY_TASK, variables, context: { timeoutMs: WRITE_TIMEOUT_MS } }),
+          entry: {
+            op: 'updateTask', vars: variables,
+            dependsOn: isLocalId(current.id) ? [String(current.id)] : [],
+            label: current.content || null, local: { task: optimistic },
+          },
         });
+        if (queued) return;
         if (data?.updateTask) patch(current.id, data.updateTask);
       } catch (error) {
         patch(current.id, current);
@@ -191,11 +231,19 @@ export function useDayTasks(dayKey, today) {
   /** Create a task from `createTask` variables (lib/capture.js). `clientId` makes a retry a no-op. */
   const addTask = useCallback(
     async (input, clientId) => {
-      const { data } = await client.mutate({
-        mutation: CREATE_DAY_TASK,
-        variables: { ...input, clientId },
-        context: { timeoutMs: WRITE_TIMEOUT_MS },
+      const variables = { ...input, clientId };
+      // With the server unreachable the task shows at once under a local id
+      // and its create waits on the device (OFFLINE_PLAN B4).
+      const local = localTaskFrom(input, clientId);
+      const { queued, data } = await writeOrQueue(client, {
+        send: () => client.mutate({ mutation: CREATE_DAY_TASK, variables, context: { timeoutMs: WRITE_TIMEOUT_MS } }),
+        entry: { op: 'createTask', vars: variables, clientId, creates: local.id, label: input.content || null, local: { task: local } },
       });
+      if (queued) {
+        writes.current += 1;
+        setTasks((list) => (list.some((task) => task.id === local.id) ? list : [...list, local]));
+        return local;
+      }
       const created = data?.createTask;
       if (!created) throw new Error('createTask returned no task');
       if (created.isSeriesMaster) {

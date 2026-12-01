@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { createSavedCopy } from '@geeksuite/offline';
 import { DayNoteStore } from '../../store/dayNoteStore.js';
 import { CREATE_DAY_NOTE, FIND_DAY_NOTE, SAVE_DAY_NOTE } from '../../graphql/documents.js';
-import { dayNoteKey } from '../../offline/savedCopy.js';
+import { dayInkWaitingKey, dayNoteKey } from '../../offline/savedCopy.js';
 
 const DAY = '2026-11-20';
 const INK = (n) => `{"store":{"shape:${n}":{"typeName":"shape"}}}`;
@@ -130,3 +130,81 @@ describe('the ink page kept on the device', () => {
     expect((await copy.get(dayNoteKey(DAY))).value).toMatchObject({ content: INK(1), updatedAt: 'u1', readAt: 1_000 });
   });
 });
+
+/** Ink the server never accepted (DOCS/OFFLINE_PLAN.md B4). */
+describe('ink drawn while the server is down', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('is on the device after it is drawn, and is the page after a "reload", still unsent', async () => {
+    const copy = device();
+    const first = makeStore(client({ find: () => Promise.resolve({ data: { notes: [NOTE()] } }), save: down }), copy);
+    await first.load();
+    first.write(INK(2));
+    await settle();
+    await first.persistNow();
+    expect((await copy.get(dayInkWaitingKey(DAY))).value).toMatchObject({ content: INK(2), noteId: 'n1', baseUpdatedAt: 'u1' });
+
+    // The app again, the server still down.
+    const c = client({ find: down, save: down });
+    const second = makeStore(c, copy);
+    await second.load();
+    await settle();
+    expect(second.getState()).toMatchObject({ phase: 'ready', content: INK(2), noteId: 'n1' });
+    expect(second.hasUnsaved()).toBe(true);
+  });
+
+  it('is sent when the server is back, against the version it was drawn on, and then nothing waits', async () => {
+    const copy = device();
+    await copy.put(dayInkWaitingKey(DAY), { content: INK(2), noteId: 'n1', baseUpdatedAt: 'u1', at: 1 });
+    const c = client({
+      find: () => Promise.resolve({ data: { notes: [NOTE()] } }),
+      save: () => Promise.resolve({ data: { updateNote: { updatedAt: 'u2' } } }),
+    });
+    const store = makeStore(c, copy);
+    await store.load();
+    await settle();
+    await settle();
+
+    const saves = c.calls.filter((x) => x.op === 'save');
+    expect(saves.length).toBe(1);
+    expect(saves[0].variables).toMatchObject({ id: 'n1', content: INK(2), baseUpdatedAt: 'u1' });
+    expect(store.getState()).toMatchObject({ content: INK(2), save: 'saved' });
+    expect(store.hasUnsaved()).toBe(false);
+    expect(await copy.get(dayInkWaitingKey(DAY))).toBeNull();
+    // The server's older page did not replace it on the way.
+    expect((await copy.get(dayNoteKey(DAY))).value.content).toBe(INK(2));
+  });
+
+  it('first ink on a new day, made while down, creates the page when the server is back', async () => {
+    const copy = device();
+    await copy.put(dayInkWaitingKey(DAY), { content: INK(5), noteId: null, baseUpdatedAt: null, at: 1 });
+    const c = client({
+      find: () => Promise.resolve({ data: { notes: [] } }),
+      create: () => Promise.resolve({ data: { createNote: { id: 'n9', updatedAt: 'u1' } } }),
+    });
+    const store = makeStore(c, copy);
+    await store.load();
+    await settle();
+    await settle();
+    expect(c.calls.filter((x) => x.op === 'create').length).toBe(1);
+    expect(store.getState()).toMatchObject({ noteId: 'n9', content: INK(5), save: 'saved' });
+    expect(await copy.get(dayInkWaitingKey(DAY))).toBeNull();
+  });
+
+  it('the page changed elsewhere meanwhile: the conflict choice, and the ink stays on the device until it is made', async () => {
+    const copy = device();
+    await copy.put(dayInkWaitingKey(DAY), { content: INK(2), noteId: 'n1', baseUpdatedAt: 'u1', at: 1 });
+    const conflict = { graphQLErrors: [{ extensions: { code: 'CONFLICT', serverNote: { content: INK(7), updatedAt: 'u3' } } }] };
+    const store = makeStore(client({ find: down, save: () => Promise.reject(conflict) }), copy);
+    await store.load();
+    await settle();
+    await settle();
+    expect(store.getState().save).toBe('conflict');
+    expect(await copy.get(dayInkWaitingKey(DAY))).not.toBeNull();
+    store.resolveConflict('theirs');
+    await settle();
+    expect(await copy.get(dayInkWaitingKey(DAY))).toBeNull();
+    expect(store.getState().content).toBe(INK(7));
+  });
+});
+

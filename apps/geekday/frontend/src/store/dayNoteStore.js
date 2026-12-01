@@ -19,6 +19,11 @@
  *     another device, nothing is overwritten and the user chooses.
  *   - a failed save is kept and retried (backoff, and at once when the
  *     network returns). Ink is never dropped while the app stays open.
+ *   - ink the server has not accepted is also written to the device
+ *     (`ink:waiting:<day>`, DOCS/OFFLINE_PLAN.md B4), with the version it was
+ *     drawn on, so it survives a reload or a closed app with the server down.
+ *     It is picked up when the app next opens, saved against that version,
+ *     and so still meets the conflict check if the page changed elsewhere.
  *
  * Loading
  *   - a failed fetch is 'loadError', never an empty day: an empty day would
@@ -35,11 +40,13 @@ import { CREATE_DAY_NOTE, FIND_DAY_NOTE, SAVE_DAY_NOTE } from '../graphql/docume
 import { dayTagFor, noteTagsFor, noteTitleFor } from '../lib/days.js';
 
 /** The gateway's ceiling for a sketch body (notegeek validation SNAPSHOT_CONTENT_MAX). */
-import { currentSavedCopy, dayNoteKey } from '../offline/savedCopy.js';
+import { INK_WAITING_PREFIX, currentSavedCopy, dayInkWaitingKey, dayNoteKey } from '../offline/savedCopy.js';
 
 export const SKETCH_MAX_CHARS = 5_000_000;
 /** Waits between retries of a failed save; the last one repeats. */
 export const RETRY_DELAYS_MS = [3000, 10000, 30000, 60000];
+/** How long after the last stroke unsent ink is written to the device (a page is megabytes). */
+export const PERSIST_AFTER_MS = 800;
 /** A sketch save can be megabytes on a slow link. */
 const SAVE_TIMEOUT_MS = 30000;
 const LOAD_TIMEOUT_MS = 15000;
@@ -99,6 +106,7 @@ export class DayNoteStore {
     this.retryTimer = null;
     this.conflict = null; // { mine, server }
     this.loadSeq = 0;
+    this.persistTimer = null;
   }
 
   subscribe = (listener) => {
@@ -174,8 +182,29 @@ export class DayNoteStore {
       return;
     }
     this.restoring = copy
-      .get(dayNoteKey(this.dayKey))
+      .get(dayInkWaitingKey(this.dayKey))
+      .then((waiting) => {
+        // Ink drawn here that never reached the server is newer than the
+        // server's page and than the kept copy: it is the page, and it is
+        // sent again against the version it was drawn on.
+        const ink = waiting?.value;
+        if (!ink?.content || this.hasUnsaved()) return null;
+        this.updatedAt = ink.baseUpdatedAt || null;
+        this.pending = ink.content;
+        this.set({
+          phase: 'ready',
+          noteId: ink.noteId || null,
+          content: ink.content,
+          revision: this.state.revision + 1,
+          save: 'error',
+          fromDevice: true,
+        });
+        this.pump();
+        return true;
+      })
+      .then((adopted) => (adopted ? { adopted: true } : copy.get(dayNoteKey(this.dayKey))))
       .then((saved) => {
+        if (saved?.adopted) return true;
         const kept = saved?.value;
         if (!kept || seq !== this.loadSeq || this.state.phase === 'ready' || this.hasUnsaved()) return false;
         this.updatedAt = kept.updatedAt || null;
@@ -190,6 +219,37 @@ export class DayNoteStore {
         return true;
       })
       .catch(() => false);
+  }
+
+  /** Unsent ink goes to the device shortly after the last stroke. */
+  persistSoon() {
+    if (this.persistTimer !== null) return;
+    this.persistTimer = this.setTimer(() => {
+      this.persistTimer = null;
+      this.persistNow();
+    }, PERSIST_AFTER_MS);
+  }
+
+  /** Write the ink the server has not accepted to the device now (also on leaving the page). */
+  persistNow() {
+    const copy = this.getCopy?.();
+    if (!copy) return Promise.resolve(false);
+    if (!this.hasUnsaved()) return Promise.resolve(false);
+    const content = this.conflict ? (this.pending ?? this.conflict.mine) : this.state.content;
+    if (typeof content !== 'string' || !content) return Promise.resolve(false);
+    return copy.put(dayInkWaitingKey(this.dayKey), {
+      content,
+      noteId: this.state.noteId,
+      baseUpdatedAt: this.updatedAt,
+      at: Date.now(),
+    });
+  }
+
+  /** The server has it (or the ink was given up): nothing waits on the device. */
+  forgetPersisted() {
+    if (this.persistTimer !== null) this.clearTimer(this.persistTimer);
+    this.persistTimer = null;
+    return this.getCopy?.()?.remove(dayInkWaitingKey(this.dayKey));
   }
 
   /** Write the page as the server has it to the device. */
@@ -218,6 +278,7 @@ export class DayNoteStore {
     if (content === this.state.content && !this.hasUnsaved()) return;
     this.pending = content;
     this.state = { ...this.state, content }; // silent: the canvas already shows it
+    this.persistSoon();
     if (content.length > SKETCH_MAX_CHARS) {
       this.cancelRetry();
       this.set({ save: 'tooLarge' });
@@ -261,6 +322,7 @@ export class DayNoteStore {
       // The server now has this ink: so does the device's copy.
       const savedAt = Date.now();
       this.keep(content, savedAt);
+      if (this.pending === null) this.forgetPersisted();
       this.set({ save: this.pending === null ? 'saved' : 'saving', asOf: savedAt, fromDevice: false });
       this.pump();
     } catch (error) {
@@ -314,6 +376,7 @@ export class DayNoteStore {
     this.updatedAt = server.updatedAt || this.updatedAt;
     if (which === 'theirs') {
       this.pending = null;
+      this.forgetPersisted();
       this.set({ save: 'saved', content: server.content || null, revision: this.state.revision + 1 });
       return;
     }
@@ -324,6 +387,12 @@ export class DayNoteStore {
 
   dispose() {
     this.cancelRetry();
+    if (this.persistTimer !== null) {
+      // Leaving with ink not yet written to the device: write it now.
+      this.clearTimer(this.persistTimer);
+      this.persistTimer = null;
+      this.persistNow();
+    }
     this.listeners.clear();
     this.loadSeq += 1;
   }
@@ -332,7 +401,33 @@ export class DayNoteStore {
 /** One store per day, shared by every mount of that day and kept while it has unsaved ink. */
 const stores = new Map();
 
+let resumedFor = null;
+let leaveHooked = false;
+
+/**
+ * Days with ink that never reached the server (a reload or a closed app with
+ * the server down): open their stores, which picks the ink up and sends it.
+ * Once per client; also hooks "leaving the page" to write unsent ink now.
+ */
+function resumeWaitingInk(client) {
+  if (resumedFor === client) return;
+  resumedFor = client;
+  if (!leaveHooked && typeof window !== 'undefined') {
+    leaveHooked = true;
+    const flush = () => { stores.forEach((store) => { if (store.hasUnsaved()) store.persistNow(); }); };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+  }
+  currentSavedCopy()?.keys(INK_WAITING_PREFIX).then((keys) => {
+    for (const key of keys) {
+      const day = key.slice(INK_WAITING_PREFIX.length);
+      if (day && resumedFor === client) dayNoteStore(client, day);
+    }
+  }).catch(() => {});
+}
+
 export function dayNoteStore(client, dayKey) {
+  resumeWaitingInk(client);
   let store = stores.get(dayKey);
   if (!store || store.client !== client) {
     store?.dispose();
@@ -359,4 +454,5 @@ export const unsavedDayNoteStores = () => [...stores.values()].filter((store) =>
 export function resetDayNoteStores() {
   stores.forEach((store) => store.dispose());
   stores.clear();
+  resumedFor = null;
 }

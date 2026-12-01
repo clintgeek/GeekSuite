@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DayNoteStore, RETRY_DELAYS_MS } from '../../store/dayNoteStore.js';
+import { DayNoteStore, RETRY_DELAYS_MS, PERSIST_AFTER_MS } from '../../store/dayNoteStore.js';
 
 describe('DayNoteStore with the default timers', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -29,8 +29,9 @@ describe('DayNoteStore with the default timers', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(store.getState().save).toBe('error');
-    expect(scheduled.map((t) => t.ms)).toEqual([RETRY_DELAYS_MS[0]]);
-    scheduled[0].fn();
+    // Two timers: the unsent ink's write to the device, and the retry.
+    expect(scheduled.map((t) => t.ms)).toEqual([PERSIST_AFTER_MS, RETRY_DELAYS_MS[0]]);
+    scheduled[1].fn();
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();

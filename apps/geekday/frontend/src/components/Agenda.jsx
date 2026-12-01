@@ -15,6 +15,7 @@ import { keyToDate, relativeName, shortDay } from '../lib/days.js';
 import { describeRepeat } from '../lib/repeats.js';
 import { clockLabel, dueDayKey, isDone, isImportant, nextDayKey, openCount } from '../lib/tasks.js';
 import { DISPLAY_FONT } from '../theme/theme.js';
+import WaitingChanges, { useWaitingChanges } from './WaitingChanges.jsx';
 
 const TARGET = 44;
 
@@ -267,6 +268,7 @@ export function AddBox({ dayKey, onAdd, now }) {
 
 export default function Agenda({ dayKey, today, tasks, onToggle, onMove, onAdd, now }) {
   const { groups, status, stale, asOf, retry } = tasks;
+  const { waiting } = useWaitingChanges();
   const rowProps = { dayKey, onToggle, onMove, now };
   const open = openCount(groups);
   const empty = status === 'ready' && open === 0 && groups.done.length === 0;
@@ -317,12 +319,14 @@ export default function Agenda({ dayKey, today, tasks, onToggle, onMove, onAdd, 
             data-testid="agenda-stale"
             sx={{ mx: 1.5, mb: 1, display: 'flex', alignItems: 'center', gap: 0.5, color: 'text.secondary', fontSize: '0.8125rem' }}
           >
-            <Box sx={{ flex: 1 }}>{syncStatusWords({ appName: 'GeekDay', what: 'your tasks', savedAt: asOf ?? undefined })}</Box>
+            <Box sx={{ flex: 1 }}>{syncStatusWords({ appName: 'GeekDay', what: 'your tasks', savedAt: asOf ?? undefined, waiting })}</Box>
             <IconButton onClick={retry} aria-label="Refresh tasks" sx={{ width: TARGET, height: TARGET }}>
               <ReplayRounded sx={{ fontSize: 20 }} />
             </IconButton>
           </Box>
         ) : null}
+
+        <WaitingChanges stale={Boolean(stale)} onChanged={retry} sx={{ mx: 1.5, mb: 1 }} />
 
         {empty ? (
           <Box data-testid="agenda-empty" sx={{ px: 1.5, py: 3 }}>
