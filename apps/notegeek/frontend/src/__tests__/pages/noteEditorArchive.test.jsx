@@ -85,7 +85,7 @@ describe('the ⋯ menu', () => {
     await openMenu();
     const item = await screen.findByRole('menuitem', { name: 'Archive' });
     await act(async () => { item.click(); });
-    expect(archiveNotes).toHaveBeenCalledWith({ variables: { ids: ['note-1'] } });
+    expect(archiveNotes).toHaveBeenCalledWith(expect.objectContaining({ variables: { ids: ['note-1'] } }));
     expect(updateNote).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith('Archived 1 note', expect.objectContaining({ tone: 'success', action: expect.anything() }));
   });

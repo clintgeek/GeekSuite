@@ -51,6 +51,8 @@ export const deleteNoteApi = async (id) => {
     const { data } = await apolloClient.mutate({
         mutation: DELETE_NOTE,
         variables: { id },
+        // A limit: a server that hangs must end in "waiting on this device".
+        context: { timeoutMs: 8000 },
         // `deleteNote` returns a bare Boolean, so the id has to be closed over
         // here. Without the evict the row survived in every cached `notes(...)`
         // list and `/notes` rendered a ghost linking to a 404.

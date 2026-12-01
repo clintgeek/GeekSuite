@@ -257,10 +257,12 @@ export async function forgetDraftsOnSignOut(userId) {
 }
 
 /** The question asked before a sign-out that would lose unsent notes; '' when there are none. */
-export function signOutQuestion(count) {
-  if (!count) return '';
-  const n = count === 1 ? '1 note has changes that have' : `${count} notes have changes that have`;
-  return `${n} not been sent to NoteGeek yet. Signing out now loses them. Sign out anyway?`;
+export function signOutQuestion(count, otherChanges = 0) {
+  if (!count && !otherChanges) return '';
+  const parts = [];
+  if (count) parts.push(count === 1 ? '1 note has changes that have' : `${count} notes have changes that have`);
+  if (otherChanges) parts.push(otherChanges === 1 ? '1 other change has' : `${otherChanges} other changes have`);
+  return `${parts.join(', and ')} not been sent to NoteGeek yet. Signing out now loses them. Sign out anyway?`;
 }
 
 /** Every draft of this person's with words in it, open in an editor or not. */

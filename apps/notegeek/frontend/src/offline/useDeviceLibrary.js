@@ -4,6 +4,7 @@ import { GET_NOTE_BY_ID } from '../graphql/queries';
 import { getDeviceLibrary, subscribeDeviceLibrary } from './deviceLibrary.js';
 import { noteKey, rememberOpened } from './noteLibrary.js';
 import { currentSavedCopy } from './savedCopy.js';
+import { waitingPinFor } from './noteActions.js';
 
 /** The library kept on this device (`{ rows, tags, kept, readAt }`), or null. */
 export function useDeviceLibrary() {
@@ -44,7 +45,9 @@ export function useDeviceNote(id) {
       if (cancelled) return;
       if (kept?.value?.id === id) {
         try {
-          client.writeQuery({ query: GET_NOTE_BY_ID, variables: { id }, data: { note: kept.value } });
+          // With a pin still waiting to be sent applied: the note's own menu
+          // said "Pin" after a reload while the list showed it pinned.
+          client.writeQuery({ query: GET_NOTE_BY_ID, variables: { id }, data: { note: { ...kept.value, ...(waitingPinFor(id) || {}) } } });
         } catch {
           // A copy the cache will not take is the same as no copy.
         }

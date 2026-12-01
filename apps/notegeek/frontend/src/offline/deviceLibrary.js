@@ -12,6 +12,7 @@
  */
 import { requestPersistence } from '@geeksuite/offline';
 import { forgetDraftsOnSignOut, startDraftSender, stopDraftSender } from './draftSender.js';
+import { applyNoteActions, ensureNoteActions, noteActionEntries, onNoteActionsChanged } from './noteActions.js';
 import { getDraftOwner } from '../utils/draftStore';
 import { currentSavedCopy, forgetNoteSavedCopy, savedCopyFor } from './savedCopy.js';
 import { LIBRARY_KEY, syncLibrary } from './noteLibrary.js';
@@ -33,9 +34,27 @@ let generation = 0;
 // Settles once the device's library has been read for the signed-in user.
 let firstRead = Promise.resolve();
 
+// What the device holds, as read; `library` is that with every pin, archive
+// and delete still waiting to be sent applied on top (offline/noteActions.js).
+let raw = null;
 function publish(next) {
-  library = next;
+  raw = next;
+  library = next ? applyNoteActions(next, noteActionEntries()) : null;
   for (const listener of [...listeners]) listener();
+}
+let hadActions = false;
+let listeningToActions = false;
+/** Registered on first sign-in, not at import: the two modules import each other through cacheUpdates. */
+function listenToActions() {
+  if (listeningToActions) return;
+  listeningToActions = true;
+  onNoteActionsChanged(() => {
+    if (raw) publish(raw);
+    // Everything waiting has gone out: read the library for what the server now says.
+    const waiting = noteActionEntries().some((entry) => entry.state !== 'parked');
+    if (waiting) hadActions = true;
+    else if (hadActions) { hadActions = false; schedule(0); }
+  });
 }
 
 export const getDeviceLibrary = () => library;
@@ -92,6 +111,8 @@ export function openDeviceLibrary(user, apolloClient) {
   schedule(FIRST_SYNC_AFTER_MS);
   // Unsaved work from an earlier visit goes out too (plan B5).
   startDraftSender(apolloClient, userId);
+  listenToActions();
+  ensureNoteActions(apolloClient);
   clearInterval(interval);
   interval = setInterval(() => schedule(0), SYNC_EVERY_MS);
   if (typeof document !== 'undefined') {

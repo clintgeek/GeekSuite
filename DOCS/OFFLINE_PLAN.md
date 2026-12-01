@@ -703,4 +703,46 @@ fixes), after the mobile harness passed for the three apps with a11y enforced
     closed editor's own hung request failing). After a conflict caused by
     another account on the same note, it is named for the person to choose,
     as any conflict is.
+- **Pushed 2026-12-01, third push** (`094f2307`): B3, B4 and B5 (TodoGeek,
+  GeekDay and NoteGeek writes while the server can't be reached). All suites,
+  lint and the harness (a11y enforced) passed first. The release passed and
+  all three sites were confirmed serving the build. **CI on that commit went
+  red on one static check**, the GraphQL argument audit, which was not re-run
+  before this push (it had been before the second). It was a false finding:
+  the audit kept documents by const name alone, NoteGeek and TodoGeek each
+  export a `CREATE_NOTE`, and NoteGeek's call (which declares and passes
+  `clientId`) was judged against TodoGeek's document. The deployed code is
+  right. The audit now matches a call site to the document in its own app
+  (`dae659fc`, **committed, not pushed: main's CI stays red until it is**).
+- **B5, second part — pin, archive, delete** (built, unit-tested, browser
+  check running; not committed). Through the same outbox as TodoGeek and
+  GeekDay (`offline/noteActions.js`): the change shows at once in the library
+  kept on the device, waits there, survives a reload, and is sent in order,
+  once. The newest pin or unpin of a note replaces one still waiting. Undo in
+  the toast takes an unsent archive or delete back off the queue. A refusal
+  is named with Try again and Discard, and the list goes back to what the
+  server has. Sign-out counts them in its question.
+- **B5 second part, browser checks.** First round: each pin, archive and
+  delete was sent exactly once and in order in every mode; Undo took an
+  unsent one back; a refusal was named and the note returned to the list; a
+  delete of a note already gone was done silently; the sign-out question
+  counted them; with the server up nothing touched the queue. Three faults,
+  fixed: a Notes list that was already loaded did not show the waiting
+  changes (it drew the server's cached page) and stayed wrong 100 s after
+  they were sent; after a reload a note's own menu said "Pin" for a note
+  whose pin was waiting; and the first request behind a server that hangs
+  had no time limit (a disabled control for good, and with a request that
+  never errored the change was never sent). Second round passed all three:
+  the list is right while down and matches the server about 0.1–0.2 s after
+  the changes go out; the menus are right after a reload, both ways; the
+  first try gives up at 8 s and the change is sent 14–16 s after the server
+  returns, once, and a second arrival is harmless for all three. Committed.
+  - **Known and left:** for 8 s behind a server that hangs, archive and
+    delete show no sign of working. Home (not the Notes list) shows a pin
+    made behind a hung server only after its own read times out (~14 s).
+    While a pin waits, two pinned notes can sit in the other order until it
+    is sent. The list keeping sent changes applied until its re-read lands
+    is unit-tested by the suite passing but was added after the last browser
+    round. The phone editor's ⋯ menu could not be opened by the test runner
+    at 412 px in either round; it needs a look on a device.
 

@@ -4,6 +4,7 @@ import { useToast } from '@geeksuite/ui';
 import useNoteStore from '../store/noteStore';
 import { restoreNoteApi } from '../services/api';
 import UndoButton from '../components/notes/UndoButton';
+import { undoQueued } from '../offline/noteActions.js';
 
 /**
  * Put one note back from Recently deleted, refresh the lists, and say so —
@@ -56,6 +57,25 @@ export function useDeleteNote() {
     }
     onDeleted?.();
     navigate('/');
+    const queued = useNoteStore.getState().queuedDelete;
+    if (queued && String(queued.id) === String(noteId)) {
+      // Not sent yet: it waits on this device. Undo takes it back off the queue.
+      let waitingId = null;
+      waitingId = notify('Deleted on this device. It will be sent when NoteGeek can be reached.', {
+        tone: 'info',
+        duration: 10000,
+        action: (
+          <UndoButton
+            onClick={async () => {
+              if (waitingId != null) dismiss?.(waitingId);
+              if (await undoQueued(queued.seq)) useNoteStore.getState().refreshLists?.();
+              else restoreDeletedNote(noteId, notify, { failMessage: 'Could not restore it. It is in Recently deleted.' });
+            }}
+          />
+        ),
+      });
+      return true;
+    }
     // The toast outlives the page it was raised on, so Undo calls the API
     // directly rather than anything of the caller's.
     let toastId = null;

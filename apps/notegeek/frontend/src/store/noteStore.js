@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { deviceLibraryWhenRead } from '../offline/deviceLibrary.js';
 import { localNotes } from '../offline/noteLibrary.js';
 import { searchDevice } from '../offline/noteSearch.js';
+import { runOrQueue } from '../offline/noteActions.js';
 import { currentSavedCopy } from '../offline/savedCopy.js';
 import { reachability } from '@geeksuite/offline';
 // Import all needed API functions
@@ -34,6 +35,8 @@ const useNoteStore = create((set, get) => {
         listFromDevice: null,
         // The last create/delete failure, read by the toasts that report it.
         selectedError: null,
+        // The last delete, when it is waiting on the device rather than done: { id, seq }.
+        queuedDelete: null,
         searchResults: [],
         isSearching: false,
         searchError: null,
@@ -117,7 +120,16 @@ const useNoteStore = create((set, get) => {
         deleteNote: async (noteId) => {
             set({ selectedError: null });
             try {
-                await deleteNoteApi(noteId);
+                // With the server unreachable the delete waits on the device
+                // and is sent later (offline/noteActions.js); the row goes now.
+                const result = await runOrQueue(null, {
+                    send: () => deleteNoteApi(noteId),
+                    entry: {
+                        op: 'deleteNote', vars: { id: noteId },
+                        label: get().notes.find((n) => String(n.id || n._id) === String(noteId))?.title || null,
+                    },
+                });
+                set({ queuedDelete: result.queued ? { id: noteId, seq: result.seq } : null });
                 // Drop the row where it is shown. This used to call
                 // `fetchNotes()` with NO filters — an unbounded refetch of
                 // every note, bodies included, on every delete (3.5).

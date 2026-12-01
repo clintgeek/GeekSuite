@@ -118,6 +118,8 @@ describe('API Service', () => {
         expect(mockApollo.mutate).toHaveBeenCalledWith({
             mutation: DELETE_NOTE,
             variables: { id: '123' },
+            // Limited, so a server that hangs ends in "waiting on this device".
+            context: { timeoutMs: 8000 },
             update: expect.any(Function),
         });
     });

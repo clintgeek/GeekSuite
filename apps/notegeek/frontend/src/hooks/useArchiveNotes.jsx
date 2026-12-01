@@ -1,10 +1,11 @@
-import React, { useCallback, useRef } from 'react';
-import { useMutation } from '@apollo/client';
+import React, { useCallback, useContext, useRef } from 'react';
+import { getApolloContext, useMutation } from '@apollo/client';
 import { useToast } from '@geeksuite/ui';
 import { ARCHIVE_NOTES, RESTORE_NOTES } from '../graphql/archive';
 import { onNotesArchived } from '../graphql/cacheUpdates';
 import useNoteStore from '../store/noteStore';
 import UndoButton from '../components/notes/UndoButton';
+import { ACTION_TIMEOUT_MS, runOrQueue, undoQueued } from '../offline/noteActions.js';
 
 const plural = (n) => `${n} note${n === 1 ? '' : 's'}`;
 
@@ -32,6 +33,8 @@ export function useArchiveNotes() {
   // The Undo button outlives the component that archived (the toast stays
   // up while Compose opens the new note), so it calls through a ref.
   const restoreRef = useRef(null);
+  // Tolerant of a screen drawn without a provider (tests): the queue keeps the client it was given at sign-in.
+  const client = useContext(getApolloContext())?.client || null;
 
   const restore = useCallback(async (ids, { quiet = false } = {}) => {
     if (!ids?.length) return [];
@@ -51,8 +54,34 @@ export function useArchiveNotes() {
   const archive = useCallback(async (ids, { undo = true } = {}) => {
     if (!ids?.length) return [];
     try {
-      const { data } = await archiveMutation({ variables: { ids } });
-      const changed = data?.archiveNotes?.ids || [];
+      // With the server unreachable the archive waits on the device and is
+      // sent later (offline/noteActions.js); the rows go now.
+      const result = await runOrQueue(client, {
+        send: () => archiveMutation({ variables: { ids }, context: { timeoutMs: ACTION_TIMEOUT_MS } }),
+        entry: {
+          op: 'archiveNotes', vars: { ids },
+          label: ids.length === 1 ? (useNoteStore.getState().notes.find((n) => String(n.id || n._id) === String(ids[0]))?.title || null) : plural(ids.length),
+        },
+      });
+      if (result.queued) {
+        useNoteStore.getState().dropNotes?.(ids);
+        let waitingId = null;
+        waitingId = notify(`Archived ${plural(ids.length)} on this device. It will be sent when NoteGeek can be reached.`, {
+          tone: 'info',
+          duration: undo ? 10000 : undefined,
+          action: undo ? (
+            <UndoButton
+              onClick={async () => {
+                if (waitingId != null) dismiss?.(waitingId);
+                if (await undoQueued(result.seq)) useNoteStore.getState().refreshLists?.();
+                else restoreRef.current?.(ids);
+              }}
+            />
+          ) : undefined,
+        });
+        return ids;
+      }
+      const changed = result.data?.archiveNotes?.ids || [];
       useNoteStore.getState().dropNotes?.(changed);
       let toastId = null;
       toastId = notify(`Archived ${plural(changed.length)}`, {
@@ -72,7 +101,7 @@ export function useArchiveNotes() {
       notify(err?.message || 'Could not archive. Nothing changed.', { tone: 'error' });
       return null;
     }
-  }, [archiveMutation, notify, dismiss]);
+  }, [archiveMutation, notify, dismiss, client]);
 
   return { archive, restore, archiving, restoring, busy: archiving || restoring };
 }

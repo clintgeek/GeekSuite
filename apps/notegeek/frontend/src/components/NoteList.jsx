@@ -17,6 +17,7 @@ import ExpandMore from '@mui/icons-material/ExpandMore';
 import Check from '@mui/icons-material/Check';
 import { GeekEmptyState, GeekErrorState, GeekSheet, GeekSyncStatus, geekTarget } from '@geeksuite/ui';
 import WaitingNotes from './notes/WaitingNotes';
+import { applyNoteActionsToRows, noteActionEntries, onNoteActionsChanged } from '../offline/noteActions.js';
 import { getApolloContext, useQuery } from '@apollo/client';
 import { GET_NOTES_PAGE } from '../graphql/queries';
 import { useDeviceLibrary } from '../offline/useDeviceLibrary.js';
@@ -272,12 +273,33 @@ function NoteList({ tag, prefix, under, notUnder, defaultSort = 'updated', typeF
     }, [listKey, firstPage]);
 
     const paged = more.key === listKey && more.notes.length > 0;
+    // Pins, archives and deletes waiting to be sent (offline/noteActions.js).
+    // The device's rows already carry them; the server's cached page does not.
+    const waitingActions = React.useSyncExternalStore(onNoteActionsChanged, noteActionEntries, noteActionEntries);
+    const lastWaitingActions = React.useRef(null);
+    // While the list is re-read after they have gone out, the page in the
+    // cache is still the old one: keep showing them applied until the new
+    // page is in, or the sent notes flash back for a round trip.
+    const [settlingActions, setSettlingActions] = useState(null);
+    useEffect(() => {
+        const some = waitingActions.some((entry) => entry.state !== 'parked');
+        if (some) {
+            lastWaitingActions.current = waitingActions;
+        } else if (lastWaitingActions.current) {
+            // They have gone out (or were taken back): show what the server has now.
+            setSettlingActions(lastWaitingActions.current);
+            lastWaitingActions.current = null;
+            Promise.resolve(refetch()).catch(() => {}).finally(() => setSettlingActions(null));
+        }
+    }, [waitingActions, refetch]);
+    const actionsToShow = settlingActions || waitingActions;
     const notes = React.useMemo(() => {
         const first = firstPage?.notes || [];
-        if (!paged) return first;
-        const seen = new Set(first.map((n) => n.id));
-        return [...first, ...more.notes.filter((n) => !seen.has(n.id))];
-    }, [firstPage, more, paged]);
+        const all = paged
+            ? [...first, ...more.notes.filter((n) => !new Set(first.map((x) => x.id)).has(n.id))]
+            : first;
+        return fromDevice ? all : applyNoteActionsToRows(all, actionsToShow);
+    }, [firstPage, more, paged, fromDevice, actionsToShow]);
     const nextCursor = paged ? more.cursor : firstPage?.nextCursor;
     const hasMore = Boolean(apollo) && Boolean(nextCursor) && (paged ? more.hasMore : Boolean(firstPage?.hasMore));
 
