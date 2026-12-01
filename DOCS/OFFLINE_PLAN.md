@@ -647,7 +647,7 @@ fixes), after the mobile harness passed for the three apps with a11y enforced
   2. "Can't reach GeekDay" stayed up to 5 minutes after the server was back
      when nothing was queued. The lists are re-read as soon as any request
      is answered.
-  **These two fixes have not been back in a browser. TodoGeek still has
-  fault 1** (its four write paths do not use the hold yet).
-  Committed.
+  **These two fixes have not been back in a browser.** TodoGeek had fault 1
+  too; its four write paths now use the same hold (unit-tested, not yet in a
+  browser). Committed.
 

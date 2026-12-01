@@ -213,6 +213,37 @@ describe('when the server answers again', () => {
   });
 });
 
+describe('a server that hangs', () => {
+  it('a change whose request is still out is on the device within two seconds, so a reload does not lose it', async () => {
+    const store = await opened();
+    // A powered-off box: the request never answers.
+    mutate.mockImplementation(() => new Promise(() => {}));
+    act(() => { api.updateTaskStatus('t1', 'completed'); });
+    act(() => { api.createTask({ content: 'Buy stamps', clientId: 'c-1' }); });
+    expect((await store.outbox.all()).length).toBe(0);
+    await waitFor(async () => expect((await store.outbox.all()).map((e) => e.op).sort()).toEqual(['createTask', 'updateTaskStatus']), { timeout: 3000 });
+
+    // The page reloaded with both requests still out: both changes are on it.
+    reload(store);
+    await flush();
+    await waitFor(() => expect(rows()).toEqual(expect.arrayContaining([['t1', 'Call the vet', 'completed'], ['local_c-1', 'Buy stamps', 'pending']])));
+  });
+
+  it('answered after all: nothing is left on the device and nothing is sent twice', async () => {
+    const store = await opened();
+    let respond;
+    mutate.mockImplementation(() => new Promise((resolve) => { respond = resolve; }));
+    let ticking;
+    act(() => { ticking = api.updateTaskStatus('t1', 'completed'); });
+    await waitFor(async () => expect((await store.outbox.all()).length).toBe(1), { timeout: 3000 });
+    await act(async () => { respond({ data: { updateTaskStatus: { id: 't1', status: 'completed' } } }); await ticking; });
+    await waitFor(async () => expect((await store.outbox.all()).length).toBe(0));
+    await act(async () => { await api.sendWaiting(); });
+    expect(mutate).toHaveBeenCalledTimes(1);
+    expect(api.waiting).toBe(0);
+  });
+});
+
 describe("Today's order, changed while down", () => {
   it('waits on the device, the newest replaces the older, and a task made while down goes out under its real id', async () => {
     await opened();
