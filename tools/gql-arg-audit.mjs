@@ -505,8 +505,19 @@ const roots = await loadSchemaRootFields();
 /** @type {{level:string, rule:string, file:string, line:number, message:string}[]} */
 const findings = [];
 const advisories = [];
-/** documentConstName → { vars:Set, file, line } — for the call-site check. */
+/**
+ * `<tree>\0<documentConstName>` → { vars:Set, file } — for the call-site check.
+ *
+ * Keyed by tree as well as name (2026-12-01). It was keyed by name alone, and
+ * two apps each export a `CREATE_NOTE` (NoteGeek's own, and TodoGeek's
+ * `notegeekMutations.js` for "+note"): whichever was scanned last answered
+ * for both, so a NoteGeek call passing `clientId` was judged against
+ * TodoGeek's document, which has no such variable. An app only ever imports
+ * its own documents.
+ */
 const documentsByConst = new Map();
+const treeOf = (rel) => DOCUMENT_ROOTS.find((root) => rel === root || rel.startsWith(`${root}/`)) || '';
+const constKey = (rel, constName) => `${treeOf(rel)}\0${constName}`;
 
 let documentCount = 0;
 let operationCount = 0;
@@ -628,7 +639,7 @@ for (const file of allFiles) {
     }
 
     if (constName) {
-      documentsByConst.set(constName, { vars: declaredHere, file: rel });
+      documentsByConst.set(constKey(rel, constName), { vars: declaredHere, file: rel });
     }
   });
 
@@ -644,7 +655,7 @@ for (const file of allFiles) {
   const rel = path.relative(REPO_ROOT, file);
   const bindings = collectHookBindings(source);
   for (const site of collectCallSites(source, bindings)) {
-    const doc = documentsByConst.get(site.docName);
+    const doc = documentsByConst.get(constKey(rel, site.docName));
     if (!doc) continue; // document defined somewhere this scan cannot see
     for (const key of site.keys) {
       if (!doc.vars.has(key)) {
