@@ -128,3 +128,7 @@ Things to know after the push:
   in ten turns, each 429 handing the story to whoever answered next. Now the stand-in is
   not recorded: a stored pick is replaced only when it is gone from the live rows ranked
   for the need (`recordNeedSticky`), or failed hard on the walk (`stickyBlipped`).
+- **A 429 pauses the whole provider for 60 seconds, for every feature.** So an app's small
+  structured call can take its own conversation's model away for a minute (StoryGeek's
+  `ruling` did it to its `gm`, 2026-12-02; `apps/storygeek/DOCS/REVIEW_2026-12.md` §5c
+  item 6). The sticky pick survives it now; the turn in between does not.
