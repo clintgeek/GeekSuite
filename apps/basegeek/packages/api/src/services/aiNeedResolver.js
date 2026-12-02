@@ -78,6 +78,9 @@
  * `reasoning`, `prose` and `code` are recorded and do not filter — but the
  * golden set's per-class scores now give `reasoning` and `instruction` real
  * signal to RANK on, which is most of the value.
+ * `prose` gained a class of its own on 2026-12-01 (two narrations scored on
+ * obedience, not taste); a row that fails it is demoted below the rest for a
+ * `prose` need — see `rankNeed`. Still rank-only, alone and in a compound.
  *
  * ── Compound needs, 2026-09-17 ──────────────────────────────────────────────
  *
@@ -251,6 +254,22 @@ export function qualityFor(row, tasks, now = Date.now()) {
 }
 
 /** A row the probe proved can emit JSON. Measured, not claimed. */
+/** Below this on the prose check, a row sorts last for a `prose` need. */
+export const PROSE_FLOOR = 0.5;
+
+/** The row's fresh prose score, or null when it has none. */
+export function proseScoreOf(row, now = Date.now()) {
+  if (!qualityIsFresh(row?.quality, now)) return null;
+  const byClass = row.quality.byClass;
+  const value = byClass instanceof Map ? byClass.get('prose') : byClass?.prose;
+  return typeof value === 'number' ? value : null;
+}
+
+const proseFails = (row, now) => {
+  const score = proseScoreOf(row, now);
+  return score !== null && score < PROSE_FLOOR;
+};
+
 const isStructured = (row) => row?.fitness === 'structured';
 
 /**
@@ -349,7 +368,11 @@ function pickFor(row, parsed, now) {
       ? 'probe extracted JSON from this row'
       : task === 'vision'
         ? 'vendor listing declared this row accepts image input'
-        : `task "${task}" has no measured discriminator yet — not filtered`
+        : task === 'prose'
+          ? (proseScoreOf(row, now) === null
+            ? 'prose check not run against this row yet'
+            : `prose check ${proseScoreOf(row, now)}`)
+          : `task "${task}" has no measured discriminator yet — not filtered`
   ));
 
   const why = [
@@ -396,7 +419,18 @@ export function rankNeed(rows, need, { now = Date.now(), allowPaid = false } = {
     const v = Number(row.latency?.p50Ms);
     return Number.isFinite(v) && v > 0 ? v : Infinity;
   };
-  scored.sort((a, b) => (b.scored.score - a.scored.score)
+  // `prose` has a measurement since 2026-12-01 (aiGoldenSet's two narrations).
+  // A row that was asked and failed it sorts below every row that did not,
+  // whatever its other scores: a narrator that prints its outline or refuses
+  // the scene is not a slightly weaker answer, and its JSON score says nothing
+  // about that. It is still a demotion and not a filter — the header's rule
+  // stands, `prose` never empties a pool (a `vision+prose` need has two
+  // candidates on a good day) — and a row nobody has asked yet is not demoted,
+  // or a new model could never be picked and so never be measured.
+  const wantsProse = parsed.tasks.includes('prose');
+  const failsProse = (entry) => (wantsProse && proseFails(entry.row, now) ? 1 : 0);
+  scored.sort((a, b) => (failsProse(a) - failsProse(b))
+    || (b.scored.score - a.scored.score)
     || (Number(proven(b)) - Number(proven(a)))
     || (proven(a) && proven(b) ? p50(a.row) - p50(b.row) : 0)
     || (b.scored.lastSuccess - a.scored.lastSuccess));

@@ -843,10 +843,16 @@ const positiveIntOr = (value, fallback) => {
  * request:  { feature, messages?: [{role, content}], system?, user?,
  *             schema?: { name, description?, schema }, timeoutMs?,
  *             conversationId?, provider?, model?, need?, quotaKey?,
- *             maxTokens?, temperature?, maxCallsPerDay? }
+ *             maxTokens?, temperature?, maxCallsPerDay?, cache? }
  * response: 200 { ok: true,  data, provenance }
  *           200 { ok: false, reason, provenance }
  *              reason ∈ cap | unavailable | unparseable | empty | invalid
+ *
+ * `cache: false` asks for a fresh answer to words already answered (a
+ * regenerated turn); the default is the 30-minute response cache.
+ *
+ * `system` with `messages` is prepended as the first turn (it was dropped
+ * until 2026-12-01); `system` + `user` alone are the one-shot pair.
  *
  * `provider` + `model` are an explicit pin — StoryGeek's player picker, whose
  * options come from `GET /api/ai/models/alive`. Both or neither: a provider
@@ -938,6 +944,7 @@ router.post('/feature', async (req, res) => {
       model = null,
       need = null,
       quotaKey = null,
+      cache,
       temperature,
       maxTokens,
       maxCallsPerDay,
@@ -1106,6 +1113,7 @@ router.post('/feature', async (req, res) => {
       ...(schema ? { schema } : {}),
       ...(typeof conversationId === 'string' && conversationId ? { conversationId } : {}),
       ...(wantsPin ? { provider, model } : {}),
+      ...(cache === false ? { cache: false } : {}),
       ...(passNeed ? { need, ...(needsVision ? { requireNeed: true } : {}) } : {}),
       ...(Number.isFinite(Number(temperature)) ? { temperature: Number(temperature) } : {}),
       ...(maxTokens !== undefined ? { maxTokens: positiveIntOr(maxTokens, undefined) } : {}),

@@ -29,7 +29,7 @@
  */
 
 import { classifyFreeTierFailure, withLatencySample, qualityIsFresh, isRetirement } from '../models/AIFreeTier.js';
-import { GOLDEN_SET, GOLDEN_MAX_TOKENS, scoreAnswer, rollUp, isConclusive } from './aiGoldenSet.js';
+import { GOLDEN_SET, PROSE_SET, ALL_QUALITY_CLASSES, GOLDEN_MAX_TOKENS, scoreAnswer, rollUp, isConclusive } from './aiGoldenSet.js';
 import { PROVIDER_IDS } from '../config/aiProviders.js';
 import { isDenied, deny as DENY_PATTERNS, VISION_HEAD_PATTERN } from '../config/aiCatalogOverrides.js';
 // The one-door runner's JSON tolerances, imported rather than copied: a model
@@ -673,6 +673,14 @@ export const GOLDEN_ROWS_PER_RUN = 4;
  * @param {Array} rows   AIFreeTier-shaped rows
  * @param {{limit?: number, now?: number}} [options]
  */
+/** Does this quality block carry a score for every class the set now asks? */
+function hasEveryClass(quality) {
+  const byClass = quality?.byClass;
+  if (!byClass) return false;
+  const has = (name) => typeof (byClass instanceof Map ? byClass.get(name) : byClass[name]) === 'number';
+  return ALL_QUALITY_CLASSES.every(has);
+}
+
 export function selectGoldenCandidates(rows, { limit = GOLDEN_ROWS_PER_RUN, now = Date.now() } = {}) {
   const eligible = (rows || []).filter((row) =>
     row
@@ -696,8 +704,12 @@ export function selectGoldenCandidates(rows, { limit = GOLDEN_ROWS_PER_RUN, now 
     // A row nobody has asked sorts first: it is the one carrying no signal at
     // all, and an unmeasured row is what lets a bad model win a tie-break.
     .sort((a, b) => {
-      const aFresh = qualityIsFresh(a.quality, now) ? 1 : 0;
-      const bFresh = qualityIsFresh(b.quality, now) ? 1 : 0;
+      // A row scored before a class existed is missing that class, however
+      // recent its score — it counts as unasked until it has every class, or
+      // the prose check added 2026-12-01 would wait out a 14-day freshness
+      // window on every row already measured.
+      const aFresh = qualityIsFresh(a.quality, now) && hasEveryClass(a.quality) ? 1 : 0;
+      const bFresh = qualityIsFresh(b.quality, now) && hasEveryClass(b.quality) ? 1 : 0;
       return aFresh - bFresh || scoredAtOf(a) - scoredAtOf(b);
     })
     .slice(0, Math.max(0, limit));
@@ -784,6 +796,53 @@ export async function runGoldenSetFor(row, { callProvider, timeoutMs = DEFAULT_P
 }
 
 /**
+ * Ask one row the prose questions (`PROSE_SET`) and return its prose score.
+ *
+ * A separate pass from the six, run only after a conclusive six, with the
+ * same pacing and the same rule about a shut door: a rate limit ends the pass
+ * and the row keeps whatever prose score it had. `null` means "not measured
+ * this time", never "bad".
+ *
+ * @returns {Promise<number|null>} mean of the answers that came back, 0..1
+ */
+export async function runProseSetFor(row, { callProvider, timeoutMs = DEFAULT_PROBE_TIMEOUT_MS, sleep = defaultSleep }) {
+  const scores = [];
+  const gap = pacingFor(row);
+  for (const question of PROSE_SET) {
+    if (gap > 0) await sleep(gap);
+    let timer = null;
+    try {
+      const call = Promise.resolve(callProvider(row.provider, question.user, {
+        model: row.modelId,
+        messages: [
+          { role: 'system', content: question.system },
+          { role: 'user', content: question.user }
+        ],
+        maxTokens: question.maxTokens ?? GOLDEN_MAX_TOKENS,
+        // Not zero: a narrator is never called at zero, and the check is of
+        // what the model does when it is asked the way a story asks.
+        temperature: 0.7
+      }));
+      call.catch(() => {});
+      const guard = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`prose timeout after ${timeoutMs}ms`)), timeoutMs);
+      });
+      const result = await Promise.race([call, guard]);
+      scores.push(scoreAnswer(question, result?.content ?? '').score);
+    } catch (error) {
+      const { code } = classifyFreeTierFailure(error);
+      if (RATE_LIMIT_CODES.has(code)) break;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  // Both or nothing. Half a prose score would let one lucky narration stand in
+  // for the scene the check exists for.
+  if (scores.length < PROSE_SET.length) return null;
+  return Math.round((scores.reduce((sum, v) => sum + v, 0) / scores.length) * 100) / 100;
+}
+
+/**
  * Slowest we will pace ourselves to fit a stated per-minute ceiling, and the
  * longest the whole six-question set may therefore take.
  *
@@ -838,6 +897,21 @@ export async function runGoldenSet({ rows, callProvider, updateOne = null, optio
   for (const row of chosen) {
     const quality = await runGoldenSetFor(row, { callProvider, timeoutMs: timeout, ...(sleep ? { sleep } : {}) });
     const conclusive = isConclusive(quality);
+
+    // The prose pass, only behind a clean six: a provider that could not
+    // answer all six is not going to be asked for two narrations as well. A
+    // pass that does not finish leaves the row's last prose score standing —
+    // `byClass` is written whole below, so it is carried across by hand.
+    if (conclusive) {
+      const prose = quality.errored === 0
+        ? await runProseSetFor(row, { callProvider, timeoutMs: timeout, ...(sleep ? { sleep } : {}) })
+        : null;
+      const previous = row.quality?.byClass instanceof Map
+        ? row.quality.byClass.get('prose')
+        : row.quality?.byClass?.prose;
+      const kept = prose ?? (typeof previous === 'number' ? previous : null);
+      if (kept !== null) quality.byClass = { ...quality.byClass, prose: kept };
+    }
     results.push({ provider: row.provider, modelId: row.modelId, ...quality, conclusive });
 
     // An inconclusive run is a provider having a bad minute, not a verdict. It

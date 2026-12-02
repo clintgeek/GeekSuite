@@ -145,6 +145,24 @@ describe('runFeatureCore — the feature door over HTTP', () => {
     expect(cfg.conversationId).toBe('story-7');
   });
 
+  test('system sent with messages reaches the model as the first turn', async () => {
+    const ai = fakeAI(async () => 'hello');
+    const messages = [{ role: 'user', content: 'narrate it' }];
+    await runFeatureCore({ app: 'x', feature: 'sysmsg', system: 'at most 150 words', messages, ai });
+    const [prompt, cfg] = ai.callAI.mock.calls[0];
+    expect(cfg.messages).toEqual([{ role: 'system', content: 'at most 150 words' }, ...messages]);
+    // The prompt is still the last user turn, and the caller's array is not mutated.
+    expect(prompt).toBe('narrate it');
+    expect(messages).toHaveLength(1);
+  });
+
+  test('a blank system adds no empty turn to a conversation', async () => {
+    const ai = fakeAI(async () => 'hello');
+    const messages = [{ role: 'user', content: 'narrate it' }];
+    await runFeatureCore({ app: 'x', feature: 'sysblank', system: '   ', messages, ai });
+    expect(ai.callAI.mock.calls[0][1].messages).toEqual(messages);
+  });
+
   test('a fallback is not required — that is the whole point of the split', async () => {
     const ai = fakeAI(async () => 'text');
     await expect(runFeatureCore({ app: 'x', feature: 'y', system: 's', user: 'u', ai })).resolves.toMatchObject({ ok: true });

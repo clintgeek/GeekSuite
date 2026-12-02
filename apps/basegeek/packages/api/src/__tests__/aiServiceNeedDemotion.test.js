@@ -22,6 +22,7 @@ function fake() {
     noteNeedFailure: proto.noteNeedFailure,
     noteNeedSuccess: proto.noteNeedSuccess,
     resolveNeedCandidates: proto.resolveNeedCandidates,
+    orderLiveForNeed: proto.orderLiveForNeed,
   };
 }
 const order = async (svc, now) => (await svc.resolveNeedCandidates('prose:deep', { now })).map((p) => p.modelId);

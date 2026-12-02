@@ -47,6 +47,8 @@ describe('planAutoAttempts — paid-first', () => {
     selectFreeTierCandidates: async () => ({ live: FREE, cooling: [] }),
     planFreeTierAttempts: (chosen, limit) => chosen.slice(0, limit),
     selectPaidFallbackCandidates: async () => [],
+    recentNeedFailures: new Map(),
+    orderLiveForNeed: proto.orderLiveForNeed,
   });
   const route = (extra = {}) => ({ mode: 'auto', allowPaid: true, singleAttempt: false, sticky: null, paidFirst: { provider: 'openrouter', model: 'vendor/cheap-paid' }, paidOnly: false, hints: [], ...extra });
   let spy;

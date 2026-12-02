@@ -567,6 +567,12 @@ export async function runFeatureCore(opts) {
      * (`detail: 'need_unresolved'`), not an `auto` walk to a blind model.
      */
     requireNeed = false,
+    /**
+     * `false` asks for a fresh answer even when these exact words were
+     * answered a minute ago — a regenerated story turn. Anything else leaves
+     * the response cache as it was.
+     */
+    cache = undefined,
     maxCallsPerDay = DEFAULT_MAX_CALLS_PER_DAY,
     timeoutMs = DEFAULT_TIMEOUT_MS,
     temperature = 0.2,
@@ -609,6 +615,16 @@ export async function runFeatureCore(opts) {
   if (!explicitPin && typeof need === 'string' && need.trim()) {
     try {
       needPicks = await resolvePick(ai, need);
+      // A conversation that is already on a model that still meets the need
+      // stays on it — looked up per call, outside the need cache, because the
+      // cache is one answer per need and this is one answer per conversation.
+      if (conversationId && needPicks.length > 0) {
+        const kept = await ai.stickyNeedPick?.(need, { appId: app, conversationId });
+        if (kept?.provider && kept?.modelId) {
+          const same = (p) => p.provider === kept.provider && p.modelId === kept.modelId;
+          needPicks = [kept, ...needPicks.filter((p) => !same(p))].slice(0, Math.max(needPicks.length, 1));
+        }
+      }
       const pick = needPicks[0];
       if (pick?.provider && pick?.modelId) {
         needPin = { provider: pick.provider, model: pick.modelId };
@@ -643,8 +659,17 @@ export async function runFeatureCore(opts) {
   // Either the caller's own conversation or the one-shot system/user pair
   // every in-gateway feature sends. `prompt` stays the last user turn, which
   // is what the cache subject and the adapters that only read a string want.
-  const turns = Array.isArray(messages) && messages.length > 0
-    ? messages
+  //
+  // `system` sent alongside `messages` goes in as the first turn. It used to
+  // be dropped without a word: the door's contract lists both, a caller sent
+  // both, and the model saw the conversation with no instructions at all —
+  // found 2026-12-01 when a set of narrator rules changed nothing about the
+  // narration. A caller that already put a system turn in `messages` keeps it;
+  // every adapter joins system turns, so the two read as one preamble.
+  const haveTurns = Array.isArray(messages) && messages.length > 0;
+  const systemText = typeof system === 'string' && system.trim() ? system : null;
+  const turns = haveTurns
+    ? (systemText ? [{ role: 'system', content: systemText }, ...messages] : messages)
     : [
       { role: 'system', content: system },
       { role: 'user', content: user },
@@ -701,7 +726,10 @@ export async function runFeatureCore(opts) {
     const attemptPin = attemptPins[i];
     try {
       ({ content, info } = await callOnce(attemptPin));
-      if (needPin && attemptPin?.provider) ai.noteNeedSuccess?.(attemptPin.provider, attemptPin.model);
+      if (needPin && attemptPin?.provider) {
+        if (conversationId) ai.noteNeedSuccess?.(attemptPin.provider, attemptPin.model, { appId: caller.appId, conversationId });
+        else ai.noteNeedSuccess?.(attemptPin.provider, attemptPin.model);
+      }
       if (attemptPin?.paidOnly && needInfo) {
         needInfo = { ...needInfo, provider: paidFirst.provider, model: paidFirst.model, paidFirst: true, why: ['the app\'s paid-first model'] };
       } else if (i > 0 && needInfo) {
@@ -753,6 +781,7 @@ export async function runFeatureCore(opts) {
         temperature,
         maxTokens,
         ...(schema ? { responseFormat: { type: 'json_schema', json_schema: schema } } : {}),
+        ...(cache === false ? { cache: false } : {}),
         signal: callSignal,
       }),
       timeoutMs,

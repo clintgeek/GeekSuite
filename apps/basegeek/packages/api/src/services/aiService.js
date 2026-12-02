@@ -81,6 +81,13 @@ import { countTextTokens, countMessageTokens } from './tokenCounter.js';
 const MAX_FREE_TIER_ATTEMPTS = 3;
 
 /**
+ * What a call that names no `need` is ranked as. Prose at ordinary speed is
+ * the honest guess for a caller that said nothing: the structured callers all
+ * name their need already, and what is left is chat, narration and summaries.
+ */
+export const DEFAULT_NEED = 'prose:balanced';
+
+/**
  * The error a cancelled `callAI` throws: the caller's AbortSignal fired (a
  * feature runner's deadline, an HTTP client that hung up) and the walk stopped.
  *
@@ -550,9 +557,11 @@ class AIService {
    * different structured-output requirements don't collide in the cache and
    * return each other's plaintext.
    */
-  getCacheKey(prompt, provider, model, temperature, namespace = 'default', structuredFingerprint = '') {
+  getCacheKey(prompt, provider, model, temperature, namespace = 'default', structuredFingerprint = '', maxTokens = '') {
+    // `maxTokens` is in the key since 2026-12-01: an answer cut off at 300
+    // tokens was being served back to the caller who had just asked for 900.
     const hash = crypto.createHash('md5')
-      .update(`${prompt}:${provider}:${model}:${temperature}:${namespace}:${structuredFingerprint}`)
+      .update(`${prompt}:${provider}:${model}:${temperature}:${namespace}:${structuredFingerprint}:${maxTokens ?? ''}`)
       .digest('hex');
     return hash;
   }
@@ -1461,6 +1470,97 @@ class AIService {
    * @param {string} need  e.g. `'structured:fast'`
    * @returns {{provider, modelId, task, weight, why}|null}
    */
+  /**
+   * The rows that meet a need, best first — THE ordering, for both pickers.
+   *
+   * Until 2026-12-01 there were two. A call that named a `need` was ranked by
+   * `rankNeed` on measured quality and latency; a call that named none took
+   * the sort at the bottom of `selectFreeTierCandidates`, which reads provider
+   * priority and never reads quality — so it handed every such caller
+   * `groq/allam-2-7b`, the row the golden set exists to keep away from people
+   * (score 0.4, and the one model in nineteen that answered a story prompt
+   * with "As an AI, I abide by guidelines"). StoryGeek's narrator sent no
+   * need. Now a call with no need is ranked as `DEFAULT_NEED` — see
+   * `planAutoAttempts`.
+   *
+   * A row that failed a need pick in the last few minutes goes behind the
+   * rows that did not (§7.10), order kept — demoted, not dropped: if nothing
+   * else qualifies it is still tried. That now holds in both pickers, where it
+   * used to be the resolver's alone.
+   *
+   * @returns {Array<{provider, modelId, tasks, weight, why}>} `rankNeed`'s picks
+   */
+  orderLiveForNeed(live, need, { now = Date.now() } = {}) {
+    const ranked = rankNeed(live, need, { now, allowPaid: false });
+    const failedRecently = (p) => {
+      const f = this.recentNeedFailures.get(`${p.provider}/${p.modelId}`);
+      return f != null && now - f.at < needDemoteMs(f.count);
+    };
+    return [...ranked.filter((p) => !failedRecently(p)), ...ranked.filter(failedRecently)];
+  }
+
+  /**
+   * The model this conversation is already on, if it still meets the need.
+   *
+   * Sticky used to live only in the no-need walk: a `need` resolves to a pin,
+   * and a pin has no sticky, so a caller chose between a model picked on
+   * quality and a conversation kept on one model. A story wants both.
+   *
+   * Returns the stored pick only while the routing row asks for
+   * per-conversation stickiness AND the row is still live, still ranked for
+   * this need and has not just failed; otherwise null, and the caller takes
+   * the need's own order. A stored PAID pick is never returned — a need's
+   * picks are free rows.
+   */
+  async stickyNeedPick(need, { appId, conversationId, now = Date.now() } = {}) {
+    const key = appId ? stickyKey(appId, conversationId) : null;
+    if (!key || !parseNeed(need)) return null;
+    try {
+      const row = await this.findAppConfig(appId);
+      if (row?.sticky !== 'per-conversation') return null;
+      const stored = await AIStickyPick.findOne({ key }).lean();
+      if (!stored || stored.paid) return null;
+      const failed = this.recentNeedFailures.get(`${stored.provider}/${stored.modelId}`);
+      if (failed && now - failed.at < needDemoteMs(failed.count)) return null;
+      const { live } = await this.selectFreeTierCandidates(now);
+      const hit = this.orderLiveForNeed(live, need, { now })
+        .find((p) => p.provider === stored.provider && p.modelId === stored.modelId);
+      return hit
+        ? { ...hit, why: [...(hit.why || []), 'the model this conversation is already on'], sticky: true }
+        : null;
+    } catch (err) {
+      logger.debug({ err, appId }, '[Sticky] could not read the pick for a need — using the need\'s own order');
+      return null;
+    }
+  }
+
+  /**
+   * Remember which model answered a need for a conversation, when the app's
+   * routing row asks for stickiness. A failed write costs consistency on the
+   * next turn, never the answer to this one, so nothing here throws.
+   */
+  async recordNeedSticky({ appId, conversationId, provider, modelId } = {}) {
+    const key = appId ? stickyKey(appId, conversationId) : null;
+    if (!key || !provider || !modelId) return null;
+    try {
+      const row = await this.findAppConfig(appId);
+      if (row?.sticky !== 'per-conversation') return null;
+      const stored = await AIStickyPick.findOne({ key }).lean();
+      if (stored && stored.provider === provider && stored.modelId === modelId) return key;
+      return await this.recordStickyPick(key, {
+        appId,
+        conversationId,
+        provider,
+        modelId,
+        paid: false,
+        retired: stored ? { provider: stored.provider, modelId: stored.modelId, reason: 'need_repick' } : null,
+      });
+    } catch (err) {
+      logger.debug({ err, appId }, '[Sticky] could not record the pick for a need');
+      return null;
+    }
+  }
+
   async resolveNeed(need, now = Date.now()) {
     if (!parseNeed(need)) return null;
     const { live } = await this.selectFreeTierCandidates(now);
@@ -1479,14 +1579,7 @@ class AIService {
   async resolveNeedCandidates(need, { limit = 3, now = Date.now() } = {}) {
     if (!parseNeed(need)) return [];
     const { live } = await this.selectFreeTierCandidates(now);
-    const ranked = rankNeed(live, need, { now, allowPaid: false });
-    // A row that failed a need call recently goes to the back, order kept —
-    // demoted, not dropped: if nothing else qualifies it is still tried.
-    const failedRecently = (p) => {
-      const f = this.recentNeedFailures.get(`${p.provider}/${p.modelId}`);
-      return f != null && now - f.at < needDemoteMs(f.count);
-    };
-    const ordered = [...ranked.filter((p) => !failedRecently(p)), ...ranked.filter(failedRecently)];
+    const ordered = this.orderLiveForNeed(live, need, { now });
     return this.planFreeTierAttempts(ordered, limit);
   }
 
@@ -1502,8 +1595,13 @@ class AIService {
   }
 
   /** A need call to this row succeeded — it is not demoted any more. */
-  noteNeedSuccess(provider, modelId) {
+  noteNeedSuccess(provider, modelId, ctx = null) {
     if (provider && modelId) this.recentNeedFailures.delete(`${provider}/${modelId}`);
+    // The row that answered is the one the conversation stays on (when the
+    // app's routing row is sticky). Not awaited: see `recordNeedSticky`.
+    if (provider && modelId && ctx?.conversationId) {
+      this.recordNeedSticky({ ...ctx, provider, modelId }).catch(() => {});
+    }
   }
 
   /**
@@ -1716,7 +1814,7 @@ class AIService {
    * @param {import('./aiRoute.js').Route} route
    * @param {{appId: string}} ctx
    */
-  async planAutoAttempts(route, { appId } = {}) {
+  async planAutoAttempts(route, { appId, need = null } = {}) {
     const limit = route.singleAttempt ? 1 : MAX_FREE_TIER_ATTEMPTS;
     const hints = [];
     const attempts = [];
@@ -1759,6 +1857,24 @@ class AIService {
       ({ live, cooling } = await this.selectFreeTierCandidates());
     } catch (freeError) {
       logger.error({ err: freeError }, '[Auto] Failed to query free tier');
+    }
+
+    // The walk's order is the need's order (see `orderLiveForNeed`): the rows
+    // ranked for the caller's need — `DEFAULT_NEED` when it named none — and
+    // then, at the back and in their old order, any row the ranking had no
+    // place for. The walk would rather try a poor row than nothing; a caller
+    // that named a need and wanted only rows meeting it went through the
+    // resolver instead.
+    {
+      const wanted = parseNeed(need) ? need : DEFAULT_NEED;
+      const keyOf = (c) => `${c.provider}/${c.modelId}`;
+      const byKey = new Map(live.map((c) => [keyOf(c), c]));
+      const picks = this.orderLiveForNeed(live, wanted);
+      const seen = new Set(picks.map(keyOf));
+      live = [
+        ...picks.map((pick) => byKey.get(keyOf(pick))),
+        ...live.filter((c) => !seen.has(keyOf(c))),
+      ];
     }
 
     let chosen = live;
@@ -2189,7 +2305,7 @@ class AIService {
     // ── The attempt plan ────────────────────────────────────────────────────
     const planned = route.mode === 'pin'
       ? await this.planPinAttempt(route)
-      : await this.planAutoAttempts(route, { appId });
+      : await this.planAutoAttempts(route, { appId, need: config.need });
 
     // A paid pin needs the same permission the auto walk's paid step does:
     // the caller app's own `allowPaid`. A request pin does not otherwise read
@@ -2306,10 +2422,14 @@ class AIService {
       //      every real error behind a frozen-bad-response.
       // Tool-call responses are typically single-use per PR / per session
       // anyway; the cache saves little and breaks the Instructor contract.
-      const bypassCache = !!(tools || responseFormat);
+      // `cache: false` is the caller saying the same words should not get the
+      // same answer — a story turn asked for again, a "regenerate". Without it
+      // an identical call is served the stored text for thirty minutes, at any
+      // temperature.
+      const bypassCache = !!(tools || responseFormat || config.cache === false);
       const cacheKeyBase = bypassCache
         ? null
-        : this.getCacheKey(cacheSubject, currentProvider, providerModel, temperature, cacheNamespace, structuredFingerprint);
+        : this.getCacheKey(cacheSubject, currentProvider, providerModel, temperature, cacheNamespace, structuredFingerprint, maxTokens);
       const cached = bypassCache ? null : this.getCachedResponse(cacheKeyBase);
       if (cached) {
         reportInfo({

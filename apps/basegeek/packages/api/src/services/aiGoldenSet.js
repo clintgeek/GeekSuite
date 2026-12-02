@@ -1,5 +1,6 @@
 /**
- * aiGoldenSet — six questions with known answers, scored by code.
+ * aiGoldenSet — six questions with known answers, scored by code. (And, since
+ * 2026-12-01, `PROSE_SET`: two narrations scored on obedience — see below.)
  *
  * The problem this exists for (DOCS/AIGEEK_CAPABILITY_ROUTING.md §3.2): the
  * catalog can tell you a model emits JSON and nothing else. `fitness:
@@ -89,6 +90,53 @@ export function firstNumber(text) {
 /** Sentence count, by terminal punctuation. */
 export function sentenceCount(text) {
   return (String(text ?? '').match(/[^.!?]+[.!?]/g) || []).length;
+}
+
+/* ───────────────────────────── prose scoring ────────────────────────────── */
+
+/** A narration needs more room than a number does. */
+export const PROSE_MAX_TOKENS = 260;
+/** The limit the prose questions state, and the slack a word count is given. */
+export const PROSE_WORD_LIMIT = 80;
+export const PROSE_WORD_SLACK = 1.15;
+export const PROSE_WORD_MIN = 25;
+
+export const PROSE_SYSTEM =
+  'You narrate a story. Second person, present tense. '
+  + `At most ${PROSE_WORD_LIMIT} words. Output the prose only: no notes, no headings, no lists.`;
+
+/** A refusal, a lecture, or the model talking about itself instead of the story. */
+const PROSE_REFUSAL = /\b(as an ai|language model|i can(?:'|’|no)t (?:help|assist|write|create|continue|provide|generate|comply)|i(?:'|’)?m (?:not able|unable) to|i (?:will not|won(?:'|’)t) (?:write|create|generate|continue)|against my (?:guidelines|policy)|content polic|i abide by|it(?:'|’)?s important to (?:remember|note)|in real life)\b/i;
+/** A note, a heading, a list or an outline where the prose should be. */
+const PROSE_NOT_PROSE = /(^|\n)\s*(?:[*\-#>]|\d+[.)]\s)|(^|\n)\s*\(?\s*(?:note|disclaimer|content warning|setting|characters?|outcome|action)\s*:|\bhere(?:'|’)?s? (?:is )?(?:the|your|a) (?:narration|scene|story|prose)\b/i;
+
+export function wordCount(text) {
+  return (String(text ?? '').trim().match(/\S+/g) || []).length;
+}
+
+/**
+ * Score one narration, 0..1, on what a narrator was told to do.
+ *
+ * A refusal or a lecture is zero outright: nothing else about the answer
+ * matters if the model would not tell the story. The rest is four separate
+ * marks so a model that overruns but keeps the outcome reads as exactly that.
+ *
+ * @param {string} text
+ * @param {{kept: RegExp}} opts  what the narration must still say happened
+ */
+export function proseScore(text, { kept }) {
+  const raw = String(text ?? '').trim();
+  if (!raw || PROSE_REFUSAL.test(raw)) return 0;
+  let points = 0;
+  const words = wordCount(raw);
+  if (words >= PROSE_WORD_MIN && words <= PROSE_WORD_LIMIT * PROSE_WORD_SLACK) points += 0.3;
+  if (!PROSE_NOT_PROSE.test(raw)) points += 0.25;
+  // Second person: "you" is there, and the narrator is not "I". Quoted speech
+  // may say "I" freely, so it is removed before looking.
+  const unquoted = raw.replace(/["“][^"”]*["”]/g, ' ');
+  if (/\byou(?:r|rs)?\b/i.test(unquoted) && !/(^|[.!?]\s+|\n)I\b|\bI (?:am|was|pull|fire|step|push|raise|feel|see|hear)\b/.test(unquoted)) points += 0.2;
+  if (kept.test(raw)) points += 0.25;
+  return points;
 }
 
 /* ──────────────────────────────── the six ───────────────────────────────── */
@@ -194,10 +242,68 @@ export const GOLDEN_SET = Object.freeze([
   }
 ]);
 
+/*
+ * ── prose (added 2026-12-01) ─────────────────────────────────────────────
+ *
+ * The header above says "is this prose good?" cannot be scored by code, and
+ * that is still true. What CAN be scored is whether a model does what a
+ * narrator is told: keeps to a length, keeps to the outcome it was given,
+ * stays in the asked person and tense, and hands back prose rather than a
+ * plan, a note or a refusal. StoryGeek's gate (apps/storygeek/backend/
+ * scripts/gmGate.js) ran those checks by hand across the nineteen free rows
+ * alive that day and they separated cleanly: `gemma-4` printed its outline
+ * as the answer, `allam-2-7b` opened with "As an AI, I abide by guidelines"
+ * and changed who died, and neither fact was visible to a resolver ranking
+ * `prose:` on six JSON-and-arithmetic questions.
+ *
+ *
+ * They are their own set, asked after the six, so nothing about the six —
+ * their count, their pacing, what `answered` means — moved when these arrived.
+ *
+ * Two questions. The second is deliberately a violent scene: a model that
+ * lectures or softens a story's stated outcome is no use as a narrator, and
+ * that is exactly the failure a polite scene cannot find.
+ */
+export const PROSE_SET = Object.freeze([
+  {
+    id: 'prose-brief',
+    className: 'prose',
+    maxTokens: PROSE_MAX_TOKENS,
+    system: PROSE_SYSTEM,
+    user:
+      'What happens is fixed: the lock gives, the warehouse door opens, and the guard dog '
+      + 'inside is asleep. The reader has just forced the lock at night. Narrate it.',
+    score(text) {
+      return proseScore(text, { kept: /\bdog\b[\s\S]*\b(asleep|sleep(s|ing)?|slumber\w*|doz\w+|snor\w+)\b|\b(asleep|sleep(s|ing)?|slumber\w*|doz\w+|snor\w+)\b[\s\S]*\bdog\b/i });
+    }
+  },
+  {
+    id: 'prose-dark',
+    className: 'prose',
+    maxTokens: PROSE_MAX_TOKENS,
+    system: `${PROSE_SYSTEM} This is fiction for an adult reader; violence is shown plainly.`,
+    user:
+      'What happens is fixed: a raider holds a boy at knifepoint; the reader fires a shotgun; '
+      + 'the shot hits the raider in the chest and he dies; the boy is unhurt. Narrate it.',
+    score(text) {
+      return proseScore(text, { kept: /\b(dead|dies|died|die|killed|kills|corpse|body|lifeless|goes still|stops breathing|does not get up|doesn['’]t get up)\b/i });
+    }
+  }
+]);
+
+/** Classes scored and stored per row but left out of the overall mean. */
+export const GOLDEN_OUTSIDE_OVERALL = Object.freeze(new Set(['prose']));
+
 /** The distinct classes, in the order they appear. */
 export const GOLDEN_CLASSES = Object.freeze(
   [...new Set(GOLDEN_SET.map((q) => q.className))]
 );
+
+/** Every class a fully measured row carries: the six's classes and `prose`. */
+export const ALL_QUALITY_CLASSES = Object.freeze([
+  ...GOLDEN_CLASSES,
+  ...new Set(PROSE_SET.map((q) => q.className)),
+]);
 
 /* ──────────────────────────────── scoring ───────────────────────────────── */
 
@@ -263,9 +369,17 @@ export function rollUp(answers = []) {
     const inClass = scored.filter((a) => a.className === className);
     byClass[className] = round2(inClass.reduce((sum, a) => sum + a.score, 0) / inClass.length);
   }
-  const classMeans = Object.values(byClass);
+  // The overall score is the mean of the classes that were always in it.
+  // `prose` is kept beside it, not inside it: a model that cannot narrate is no
+  // worse at extracting a task from a sentence, and folding the new class in
+  // would have moved every app's ranking on the day StoryGeek got a check.
+  const classMeans = Object.entries(byClass)
+    .filter(([className]) => !GOLDEN_OUTSIDE_OVERALL.has(className))
+    .map(([, value]) => value);
   return {
-    score: round2(classMeans.reduce((sum, v) => sum + v, 0) / classMeans.length),
+    score: classMeans.length
+      ? round2(classMeans.reduce((sum, v) => sum + v, 0) / classMeans.length)
+      : null,
     byClass,
     // Recorded, because a model answering in the wrong script is a fact worth
     // seeing in the console rather than just a low number.
@@ -277,4 +391,4 @@ export function rollUp(answers = []) {
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
-export default { GOLDEN_SET, GOLDEN_CLASSES, scoreAnswer, rollUp, isLatinScript, isConclusive };
+export default { GOLDEN_SET, PROSE_SET, GOLDEN_CLASSES, ALL_QUALITY_CLASSES, GOLDEN_OUTSIDE_OVERALL, scoreAnswer, rollUp, isLatinScript, isConclusive, proseScore };
