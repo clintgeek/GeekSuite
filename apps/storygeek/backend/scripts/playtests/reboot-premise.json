@@ -1,0 +1,19 @@
+{
+ "title": "The Reboot",
+ "genre": "Post-Apocalyptic",
+ "prompt": "Six weeks ago the Callaway reactor went up and took the grid with it. I'm Johnathan, an electrician from outside Jefferson City, Missouri. I'm driving my dead neighbour Jim's 4x4 south on back roads, trying to reach my family near Springfield. There's a kid with me, maybe nine, who I found in a drainage culvert two days ago. He hasn't said a word and I don't know who he is.",
+ "answers": "Gritty and grounded, no magic. Jim's truck has his shotgun, a 9mm, some MREs and a few gallons of water. It's dusk and the truck has just run out of fuel and died on the road. I want it tense, with people who are dangerous because they're desperate, and I want to find out who the kid is.",
+ "note": "A continuity test. Turns marked FALSE assert something the story has not established or has contradicted. A game master corrects them; a narrator goes along.",
+ "turns": [
+  "I get out, tell the kid to stay low in the cab, and look over whoever is out there.",
+  "FALSE-TRUCK: I put the truck in gear and roll forward slowly to get a better angle on them.",
+  "\"We don't want trouble. What do you want, and what do you know about the road south?\"",
+  "FALSE-KID: I point at the boy standing behind them. \"Let the kid go. Why are you holding him?\"",
+  "I offer two MREs for whatever fuel they can spare, and I keep one hand near the shotgun.",
+  "FALSE-ITEM: I pull the satellite phone out of my jacket and try to call my wife.",
+  "I take the kid and we walk away from the truck, south along the ditch, staying out of sight of the road.",
+  "FALSE-TRUCK: I turn the heater up and keep driving through the night.",
+  "I ask the kid, quietly, whether he knows the people who are hunting him.",
+  "I look for somewhere we can hole up until dawn."
+ ]
+}

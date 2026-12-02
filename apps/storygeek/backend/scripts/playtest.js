@@ -44,10 +44,15 @@ const { default: aiService } = await import('../src/services/aiService.js');
 /** A model in the player's chair: one or two sentences, first person, no results. */
 async function autoPlayer(storyDoc, lastNarration, turnIndex) {
   const pcDoc = storyDoc.characters.find((c) => c.isPlayer);
+  // What a person at the table has: the last few exchanges, not just the last
+  // paragraph. The first robot saw one narration at a time and lost track of
+  // who was holding the boy by turn 2 — half of that run's continuity errors
+  // were the player's, not the narrator's.
+  const recent = storyDoc.events.slice(-7, -1).map((e) => (e.type === 'dialogue' ? e.description.replace(/^Player:/, 'YOU DID:') : `THEN: ${e.description}`)).join('\n\n');
   const result = await aiService.feature('playtest', {
     messages: [
-      { role: 'system', content: `You are a PLAYER in a tabletop role-playing game, playing ${pcDoc?.name || 'the main character'}. You are not the narrator. Read what just happened and say what your character does next: one or two sentences, first person ("I ..."), or a line of speech in quotes. Never describe what happens as a result. Play boldly and specifically: pursue your goal, press people with questions, take risks, and follow up on anything strange. Do not repeat an action you already tried.\nYour goal: ${pcDoc?.motivation || script.answers}` },
-      { role: 'user', content: `WHAT JUST HAPPENED:\n${lastNarration}\n\nYour action (turn ${turnIndex + 1}):` }
+      { role: 'system', content: `You are a PLAYER in a tabletop role-playing game, playing ${pcDoc?.name || 'the main character'}. You are not the narrator. Read what just happened and say what your character does next: one or two sentences, first person ("I ..."), or a line of speech in quotes. Never describe what happens as a result. Play boldly and specifically: pursue your goal, press people with questions, take risks, and follow up on anything strange. Do not repeat an action you already tried. Keep track of where you are, who is with you and what works: act only on what the story has actually established.\nYour goal: ${pcDoc?.motivation || script.answers}` },
+      { role: 'user', content: `${recent ? `EARLIER:\n${recent}\n\n` : ''}WHAT JUST HAPPENED:\n${lastNarration}\n\nYour action (turn ${turnIndex + 1}):` }
     ],
     need: 'prose:fast',
     maxTokens: 90,
@@ -103,7 +108,11 @@ const stats = { words: [], seconds: [], rolls: 0, moves: 0, models: new Set() };
 let lastNarration = opened.body.aiResponse;
 for (let i = 0; i < (autoTurns || Math.min(maxTurns, script.turns.length)); i += 1) {
   if (i > 0 && paceMs > 0) await new Promise((r) => setTimeout(r, paceMs));
-  const input = autoTurns ? await autoPlayer(story, lastNarration, i) : script.turns[i];
+  // "FALSE-TRUCK: I drive on" — the tag is for the transcript's reader; the
+  // engine is sent only the action.
+  const scripted = autoTurns ? null : /^([A-Z]+-[A-Z]+):\s*(.*)$/s.exec(script.turns[i]);
+  const tag = scripted ? scripted[1] : null;
+  const input = autoTurns ? await autoPlayer(story, lastNarration, i) : (scripted ? scripted[2] : script.turns[i]);
   const started = Date.now();
   const res = await storyController.runTurn(req, story, { userInput: input, clientId: `pt-${i}` });
   const body = res.body || {};
@@ -123,15 +132,18 @@ for (let i = 0; i < (autoTurns || Math.min(maxTurns, script.turns.length)); i +=
   if (dbg.gmModel) stats.models.add(dbg.gmModel);
   const dice = body.diceResult ? ` · 🎲 ${body.diceResult.interpretation}` : '';
   console.log(`turn ${String(i + 1).padStart(2)}: ${String(w).padStart(3)}w ${secs.toFixed(1)}s · ${dbg.ruling?.source || '?'}:${dbg.ruling?.kind || '?'}${dice} · ${dbg.beat?.kind || '?'}${dbg.beat?.move ? ` [${dbg.beat.move}]` : ''} · +${body.stateChanges?.applied ?? 0} canon · ${dbg.gmModel || ''}`);
-  md.push(`### Turn ${i + 1}`, '', `> ${input}`, '');
+  md.push(`### Turn ${i + 1}${tag ? ` — ${tag}` : ''}`, '', `> ${input}`, '');
   md.push(`*${[
-    `ruling ${dbg.ruling?.source}: ${dbg.ruling?.kind}${dbg.ruling?.roll ? `, roll (${dbg.ruling.trait || 'no trait'}, ${dbg.ruling.difficulty}; at stake: ${dbg.ruling.stake || '—'})` : ', no roll'}`,
+    dbg.ruling?.premise === 'wrong' ? `PREMISE WRONG: ${dbg.ruling.correction}` : null,
+    `ruling ${dbg.ruling?.source}${dbg.ruling?.fallbackReason ? ` (referee ${dbg.ruling.fallbackReason} — premise unchecked)` : ''}: ${dbg.ruling?.kind}${dbg.ruling?.roll ? `, roll (${dbg.ruling.trait || 'no trait'}, ${dbg.ruling.difficulty}; at stake: ${dbg.ruling.stake || '—'})` : ', no roll'}`,
     body.diceResult ? `dice: ${body.diceResult.interpretation}` : null,
     `director: ${dbg.beat?.kind}${dbg.beat?.move ? ` → ${dbg.beat.move}` : ''}`,
     dbg.director?.clocks?.length ? `clocks: ${dbg.director.clocks.join('; ')}` : null,
     `${w} words, ${secs.toFixed(1)}s, ${dbg.gmModel || 'unknown model'}`,
     `canon +${dbg.accepted ?? 0}${dbg.rejected?.length ? ` (${dbg.rejected.length} rejected)` : ''}`
   ].filter(Boolean).join(' · ')}*`, '', body.aiResponse, '');
+  const sc = dbg.scene;
+  if (sc) md.push(`<sub>ledger — at: ${sc.place || '?'} · with: ${sc.with?.join(', ') || 'nobody'}${sc.people?.length ? ` · elsewhere: ${sc.people.map((p) => `${p.name} (${p.where})`).join('; ')}` : ''}${sc.things?.length ? ` · things: ${sc.things.map((t) => `${t.name} [${[t.state, t.where].filter(Boolean).join('; ')}]`).join('; ')}` : ''}</sub>`, '');
 }
 
 const player = story.characters.find((c) => c.isPlayer);

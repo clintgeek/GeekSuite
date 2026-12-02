@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'crypto';
 import canonValidationService from './canonValidationService.js';
+import sceneLedgerService from './sceneLedgerService.js';
 
 const norm = (s) => (s || '').trim().toLowerCase();
 
@@ -226,6 +227,10 @@ class StateCommitService {
     }
 
     applied += this.applyPlayerState(story, proposal);
+
+    // Where everyone and everything now is. Applied after characterUpdates so
+    // someone who died this turn is not kept at the player's side.
+    applied += sceneLedgerService.apply(story, proposal.ledger, { turn });
 
     if (accepted.sceneUpdate) {
       const s = accepted.sceneUpdate;

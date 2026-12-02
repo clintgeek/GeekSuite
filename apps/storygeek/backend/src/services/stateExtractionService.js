@@ -9,6 +9,7 @@
  * back in `provenance` instead of being predicted here.
  */
 import aiService from './aiService.js';
+import sceneLedgerService from './sceneLedgerService.js';
 
 const EXTRACTION_INSTRUCTIONS = `You are the STATE SCRIBE for a role-playing game engine. You read one turn of game narration and record what OBJECTIVELY CHANGED in the game world. You are not a storyteller — you are a meticulous record keeper.
 
@@ -28,7 +29,8 @@ Respond with ONLY a JSON object (no markdown fences, no commentary) with this ex
   "sceneUpdate": { "locationName": "where the player now is", "situation": "one-sentence current situation", "mood": "dark|hopeful|tense|peaceful|mysterious|chaotic|neutral", "timeOfDay": "dawn|morning|afternoon|evening|night|midnight", "weather": "stormy|clear|foggy|windy|calm|rainy", "timeAdvance": "none|hours|halfday|day|days" },
   "playerCharacter": { "name": "", "description": "" },
   "inventoryChanges": [{ "name": "item, named as it is in CARRYING if it is there", "delta": 1, "note": "why" }],
-  "playerConditions": { "add": ["a lasting condition, 1-3 words"], "remove": ["one that ended"] }
+  "playerConditions": { "add": ["a lasting condition, 1-3 words"], "remove": ["one that ended"] },
+  "ledger": { "place": "exactly where the player's character is at the END of this turn, under 15 words", "with": ["every person physically at the player's side at the END of this turn"], "people": [{ "name": "", "where": "where this named person now is or was last seen, under 12 words" }], "things": [{ "name": "a vehicle or key object, named as in WHERE THINGS STAND when it is listed", "state": "its working condition now", "where": "where it is now" }] }
 }
 
 RULES:
@@ -37,6 +39,12 @@ RULES:
 - OPEN QUESTIONS: when the player wonders about something aloud or in their action ("who is this kid?", "where did they come from?") and no ACTIVE THREAD already covers it, record it as a newThread of type "secret". When the player states a goal ("I need to reach my family in the south"), record it as a newThread of type "quest".
 - inventoryChanges: ONLY for the player character, and only what this turn's narration shows — an item picked up, given, taken, broken, lost (delta -1 or more), or a consumable used: a shot fired is -1 ammunition, a meal eaten is -1 food, fuel burned on a long drive is -1 fuel. A weapon is never reduced by being fired — only its ammunition is, and only if ammunition is listed as its own item. Use the item's existing name from CARRYING when it has one. Never add an item the narration did not put in the player's hands.
 - playerConditions: lasting physical or mental states of the player character that will matter next scene ("wounded arm", "exhausted", "soaked"). Add when the narration inflicts one; remove when it is treated or passes. Not moods.
+- ledger: REQUIRED EVERY TURN. It is the engine's record of where everyone and everything is at the END of this turn, and the next turn is written from it.
+  - "place": where the player's character physically is now ("in the drainage ditch under the Moreau bridge"), not the region.
+  - "with": start from the WITH YOU line in WHERE THINGS STAND and change it only when this turn's narration shows someone joining the player, leaving, being taken, or being left behind. A companion who was at the player's side and is not shown leaving is still there even if this turn's narration never mentions them: keep them. Never list the player.
+  - "people": people who appeared, moved or left this turn, with where they now are ("walked into the brush north of the bridge"). When a companion leaves the player's side, they MUST appear here with where they went — that entry is what records the parting. Also correct any Elsewhere line this turn made out of date. Use the name already in WHERE THINGS STAND for someone listed there (do not add "Four armed men" beside "Three armed men": update the one entry). To drop someone who has left the story for good, give "where": "gone".
+  - "things": vehicles, weapons, devices and key objects whose condition or position CHANGED THROUGH AN EVENT in this turn — refuelled, started, switched off, broken, dropped, handed over, left behind — and any such thing mentioned for the first time. "state" is its working condition in plain words: "out of fuel, engine dead", "engine off, half a tank", "jammed", "lost in the river". A vehicle the player walks away from stays where it was left: say where.
+  - THE RECORD STANDS: if the narration or the player merely describes a person or thing differently from WHERE THINGS STAND and no event in this turn changed it (a truck recorded as out of fuel is suddenly "idling"), that is a mistake in the prose. Do NOT copy it into the ledger.
 - A fact is something durable and checkable ("The north gate of Millhaven was destroyed by the ogre"), not a mood or a vibe.
 - PROVENANCE: every newFact gets an "origin". "player" = the player's action established or asserted it ("I drive Jim's 4x4 up the trail" → the truck is a 4x4). "narrator" = the GM narration introduced it. When both touch it, the one that FIRST asserted the substance wins.
 - EMBELLISHMENT vs FACT: vivid sensory description (colors, smells, textures, lighting, weather flourishes) is NOT a fact — do not record it. Record a descriptive detail ONLY if (a) the player directly asked about or interacted with that specific detail this turn, or (b) it is plot-relevant (a wound, a missing item, a mark that identifies someone). "The headlights cast eerie shadows" is prose, not canon. "The truck is a 4x4" is canon.
@@ -68,7 +76,7 @@ class StateExtractionService {
     try {
       const prompt = this.buildExtractionPrompt(story, playerInput, narration, turnContext);
       const result = await aiService.callAuxAI(prompt, {
-        maxTokens: 1500,
+        maxTokens: 1800,
         temperature: 0.1, // extraction wants determinism, not creativity
         conversationId: story?._id,
         quotaKey: aiService.quotaKeyFor(story)
@@ -111,6 +119,9 @@ PLAYER CHARACTER: ${(story.characters || []).find(c => c.isPlayer)?.name || 'the
 CARRYING: ${((story.characters || []).find(c => c.isPlayer)?.inventory || []).filter(i => i.quantity > 0).map(i => `${i.name} x${i.quantity}`).join(', ') || '(nothing recorded)'}
 CONDITIONS: ${((story.characters || []).find(c => c.isPlayer)?.conditions || []).join(', ') || '(none)'}
 CURRENT LOCATION: ${story.worldState?.currentLocationName || 'unknown'}
+
+WHERE THINGS STAND (the engine's record BEFORE this turn):
+${sceneLedgerService.render(story) || '(nothing recorded yet — record it now)'}
 
 ESTABLISHED FACTS:
 ${liveFactsBlock || '(none yet)'}
@@ -188,7 +199,8 @@ JSON:`;
       inventoryChanges: arr(p.inventoryChanges),
       playerConditions: (p.playerConditions && typeof p.playerConditions === 'object' && !Array.isArray(p.playerConditions))
         ? { add: arr(p.playerConditions.add), remove: arr(p.playerConditions.remove) }
-        : null
+        : null,
+      ledger: (p.ledger && typeof p.ledger === 'object' && !Array.isArray(p.ledger)) ? p.ledger : null
     };
   }
 }

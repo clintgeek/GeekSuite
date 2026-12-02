@@ -2,6 +2,26 @@
 
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
+## 2026-12-02 — StoryGeek: where things stand (NOT pushed)
+
+`apps/storygeek/DOCS/CONTINUITY.md` ("Where things stand"), `REVIEW_2026-12.md` §5d.
+Built after Chef read the first playtest and found the boy changing hands and a dry truck
+driving. Local commit only; nothing deployed.
+
+- A scene ledger (`story.gm.scene`): where the player is, who is at their side, where
+  everyone else is, and the condition of vehicles and key objects. Shown to the narrator
+  every turn, not chosen by relevance.
+- The referee checks the player's action against it. A wrong premise is not rolled for
+  and the narrator is told to show the fact in the story.
+- A companion leaves the player's side only when the scribe says where they went.
+  Companions are named in the opening scene's prompt.
+- A mystery's answer reaches the narrator in the author's words once every clue is out,
+  and is then kept in front of it as established.
+- Quoted speech is no longer mistaken for a canon query. Hooks lifted whole from the
+  brief are no longer threads.
+- `scripts/playtests/reboot-premise.json` plants false premises on purpose; the robot
+  player now sees the last few exchanges, not one paragraph.
+
 ## 2026-12-01 — StoryGeek: a game master that drives
 
 `apps/storygeek/DOCS/CONTINUITY.md` ("Dice", "The game master"), `REVIEW_2026-12.md` §5c,

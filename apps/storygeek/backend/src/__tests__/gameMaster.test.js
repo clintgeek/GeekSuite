@@ -192,8 +192,10 @@ describe('the director', () => {
     assert.match(found().text, /flinches from anyone in tactical gear/);
     assert.match(found().text, /pressure valve/);
     assert.equal(directorService.clueFor(story, directorState(story)), null, 'three clues, then none');
-    // The clue is shown; its meaning is not.
-    assert.doesNotMatch(found().text, /inspector's son/);
+    // A clue is shown without its meaning; the answer waits until every clue
+    // is out, and then it is the author's sentence (sceneLedger.test.js).
+    assert.equal(directorState(story).revealed.length, 0, 'three clues given, nothing answered yet');
+    assert.match(found().text, /The answer is exactly this[^:]*: The inspector's son; he saw the sabotage\./);
   });
 
   test('two quiet turns and the world moves on the third', () => {

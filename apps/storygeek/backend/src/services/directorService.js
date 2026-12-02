@@ -63,6 +63,7 @@ export function directorState(story) {
   d.clues = d.clues || {};
   d.introduced = d.introduced || [];
   d.situationsUsed = d.situationsUsed || [];
+  d.revealed = d.revealed || [];
   d.log = d.log || [];
   return d;
 }
@@ -105,6 +106,13 @@ function dormantThreads(story, turn) {
     .sort((a, b) => (a.updatedTurn || a.openedTurn || 0) - (b.updatedTurn || b.openedTurn || 0));
 }
 
+/** Truths whose every clue has been given and whose answer has not come out. */
+function ripeTruths(story, d) {
+  return planOf(story).truths.filter((t) => (
+    t.answer && t.clues.length > 0 && (d.clues[t.id] || 0) >= t.clues.length && !(d.revealed || []).includes(t.id)
+  ));
+}
+
 class DirectorService {
   /**
    * Decide this turn's move and apply its bookkeeping to `story.gm.director`.
@@ -138,7 +146,7 @@ class DirectorService {
     const stake = ruling?.stake ? ` What was at risk: ${clip(ruling.stake, 160)}.` : '';
     switch (check.outcome) {
       case 'critical': {
-        const bonus = this.clueFor(story, d) || this.quietMove(story, d, { turn, rng, force: false });
+        const bonus = this.clueFor(story, d) || this.revealFor(story, d) || this.quietMove(story, d, { turn, rng, force: false });
         return {
           kind: 'critical',
           move: bonus?.move || null,
@@ -150,7 +158,7 @@ class DirectorService {
         // clue more often than not; and if the table has been quiet, the world
         // still moves once the player's win has landed.
         const searching = ruling?.kind === 'look';
-        const found = searching && rng() < CLUE_ON_SUCCESS_CHANCE ? this.clueFor(story, d) : null;
+        const found = searching && rng() < CLUE_ON_SUCCESS_CHANCE ? (this.clueFor(story, d) || this.revealFor(story, d)) : null;
         const after = found ? null : this.quietMove(story, d, { turn, rng, force: false });
         const extra = found
           ? ` And in doing it they find something: ${found.text}`
@@ -262,6 +270,25 @@ class DirectorService {
     };
   }
 
+  /**
+   * An answer, in the author's words. The narrator is never shown an answer
+   * before this — and until it had this, one that was pressed for an answer
+   * made its own (2026-12-01: a nine-year-old handed over a badge reading
+   * "Core Systems Architect, Level 5", against a plan that made him the lead
+   * engineer's son). An answer comes out once every clue to it has, and then
+   * it is stated to the narrator word for word and kept in front of it.
+   */
+  revealFor(story, d) {
+    const ripe = ripeTruths(story, d);
+    if (ripe.length === 0) return null;
+    const truth = ripe[0];
+    d.revealed.push(truth.id);
+    return {
+      move: `reveal:${truth.id}`,
+      text: `an answer comes out, beyond doubt, through something the player sees, finds or is told in this scene. The question was: "${clip(truth.question, 160)}" The answer is exactly this — state it plainly, add nothing to it and change nothing in it: ${clip(truth.answer, 300)}`
+    };
+  }
+
   /** Bring a cast member into the scene and into canon. */
   introduce(story, d, who, turn, how = 'They speak first and they press for what they want.') {
     d.introduced.push(who.name);
@@ -288,6 +315,7 @@ class DirectorService {
 
     const clues = openClues(story, d);
     if (clues.length > 0) candidates.push({ kind: 'clue', weight: 2, apply: () => this.clueFor(story, d) });
+    if (ripeTruths(story, d).length > 0) candidates.push({ kind: 'reveal', weight: 3, apply: () => this.revealFor(story, d) });
 
     const dormant = dormantThreads(story, turn);
     if (dormant.length > 0) {
@@ -416,6 +444,7 @@ class DirectorService {
       clocks: liveFronts(story, d).map((f) => `${f.name} ${d.clocks[f.name] || 0}/${f.steps.length}`),
       done: d.done,
       cluesGiven: Object.values(d.clues).reduce((n, v) => n + v, 0),
+      revealed: d.revealed || [],
       introduced: d.introduced
     };
   }

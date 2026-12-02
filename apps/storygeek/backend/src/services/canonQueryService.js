@@ -51,6 +51,11 @@ class CanonQueryService {
     // Player acting in-fiction ("I ask the guard what he knows…") — never
     // intercept an action; only direct questions to the engine.
     if (/^i\s/.test(text)) return false;
+    // A line that opens with a quotation mark is the character speaking.
+    // `"We don't want trouble. What do you know about the road south?"` was
+    // answered with a canon card on 2026-12-02 and the turn never reached the
+    // game master.
+    if (/^["“”'‘’]/.test(String(input).trim())) return false;
     return (
       // "(what|which of those|…) did/do we actually know/learn/establish" —
       // any wh-lead, not just "what" (a "Which of those did we actually
@@ -59,7 +64,8 @@ class CanonQueryService {
       /\bwhat('s| is| was| has| had)? (actually |really )?(been )?(established|known|in the record|canon)\b/.test(text) ||
       // "what does Marta know" — a question about the record of a character's
       // knowledge (the knowledge model), not an action.
-      /\bwhat (does|do|did) [\w' -]{2,30} (know|knows|known)\b/.test(text) ||
+      // ("what do YOU know" is said to someone in the scene, not to the engine.)
+      /\bwhat (does|do|did) (?!you\b)[\w' -]{2,30} (know|knows|known)\b/.test(text) ||
       /\bbefore (i|we) asked\b/.test(text) ||
       /\bremind me\b/.test(text) ||
       /^recap\b/.test(text)

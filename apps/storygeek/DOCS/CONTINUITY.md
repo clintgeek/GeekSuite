@@ -187,6 +187,51 @@ an answer says it.
 `stateCommitService.applyPlayerState` decides. A count never goes below zero, a new item
 needs a positive count, a gun is not its ammunition. Nothing wrote `inventory` before this.
 
+### Where things stand — added 2026-12-02
+
+`sceneLedgerService`, stored at `story.gm.scene`. Four fixed slots:
+
+| Slot | Holds | Changed by |
+|---|---|---|
+| `place` | exactly where the player's character is | replaced when the scribe gives one |
+| `with` | who is physically at the player's side | names are added freely; a name is removed only when the same proposal says where that person went (a `people` entry), or they are dead |
+| `people` | others, and where each is or was last seen | upsert by name; `where: "gone"` removes |
+| `things` | vehicles and key objects: working condition, and where | upsert by name; untouched entries keep their state |
+
+Why it exists: established facts reach the narrator by relevance to the player's
+words. "I press on" matches nothing about fuel, so a truck recorded as out of fuel
+drove, was switched off and idled within six turns, and the boy in the passenger seat
+was "hiding behind" a stranger by turn 2 (`PLAYTEST_2026-12-01.md`). These slots are
+not scored. They are shown every turn.
+
+Who reads it:
+
+- **The narrator** — `=== WHERE THINGS STAND ===`, directly above `PLAYER ACTION`.
+  Rule 3 names it: a person is where it says, a thing does what its condition allows.
+- **The referee** — the ruling call gets the ledger and `CARRYING` and returns
+  `premise: ok | wrong` with a `correction`. A wrong premise is not rolled for, and
+  the narrator's `THIS TURN` opens with the fact and an instruction to show it in the
+  story (the key turns and nothing happens). Measured alone on twelve labelled
+  actions: 11 right, no false alarms. When no referee model answers, the keyword
+  stand-in rules and **nothing checks the premise**; `ruling.fallbackReason` says so.
+- **The scribe** — sees the record before the turn and is told the record stands when
+  the prose merely contradicts it.
+- **Present characters** — anyone in `with` is in `CHARACTERS PRESENT`, whatever their
+  location string says.
+
+Setup: companions the author named go into `with` before the opening is written, and
+the opening prompt names them. (An opening told only about the stranger put her in the
+passenger seat and left the boy out; the scribe then recorded him as left behind.)
+
+**Answers come from the plan.** `MYSTERIES` now lists, under each question, the clues
+that have come out. When every clue to a truth has been given, the director's next
+clue slot is a `reveal:<id>` move that hands the narrator the author's answer word for
+word; from then on the question is shown as `ANSWERED`. Before this the narrator, asked
+"who are you?", invented its own.
+
+**Speech is not a canon query.** A line opening with a quotation mark, or asking what
+"you" know, goes to the game master.
+
 ### Checkpoints (checkpointService)
 
 Full state snapshots: events, worldState, characters (incl. knowledge),

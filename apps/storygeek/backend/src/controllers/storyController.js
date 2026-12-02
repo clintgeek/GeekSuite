@@ -7,6 +7,7 @@ import checkpointService from '../services/checkpointService.js';
 import canonQueryService from '../services/canonQueryService.js';
 import turnLockService from '../services/turnLockService.js';
 import storyTrashService from '../services/storyTrashService.js';
+import sceneLedgerService from '../services/sceneLedgerService.js';
 import authorService, { COMPANION } from '../services/authorService.js';
 import gameMasterService from '../services/gameMasterService.js';
 import directorService, { directorState } from '../services/directorService.js';
@@ -420,6 +421,11 @@ class StoryController {
               d.introduced.push(opener.name);
               directorService.addCastToCanon(story, opener, 1);
             }
+            // Whoever the player said they are travelling with is in the
+            // opening, by name. Told only about the stranger, the narrator
+            // wrote the stranger into the passenger seat and the boy out of
+            // the story (2026-12-02).
+            const companions = sceneLedgerService.companions(story);
             const openingUser = `=== STORY ===
 Title: ${story.title} (${story.genre})
 Premise: ${bible.premise || story.aiContext.lastPrompt}
@@ -430,9 +436,9 @@ ${story.aiContext.lastPrompt}
 
 === WHAT THEY ADDED ===
 ${userInput}
-${pc ? `\n=== PLAYER CHARACTER ("you") ===\n${pc.name}: ${pc.description}${pc.motivation ? `\nWants: ${pc.motivation}` : ''}${pc.inventory?.length ? `\nCarrying: ${pc.inventory.map((i) => `${i.name}${i.quantity > 1 ? ` x${i.quantity}` : ''}`).join(', ')}` : ''}\n` : ''}
+${companions.length ? `\n=== WITH YOU (at the player's side as the story opens — they are in this scene) ===\n${companions.join(', ')}\n` : ''}${pc ? `\n=== PLAYER CHARACTER ("you") ===\n${pc.name}: ${pc.description}${pc.motivation ? `\nWants: ${pc.motivation}` : ''}${pc.inventory?.length ? `\nCarrying: ${pc.inventory.map((i) => `${i.name}${i.quantity > 1 ? ` x${i.quantity}` : ''}`).join(', ')}` : ''}\n` : ''}
 === THIS TURN (decided by the engine — narrate exactly this) ===
-This is the OPENING SCENE. Put the player's character in a specific place at a specific moment, in the middle of something already happening${firstSituation ? ` — draw on this: ${firstSituation}` : ''}. Use what the player told you; contradict none of it. ${opener ? `One other person is in the scene: ${opener.name} (${opener.role}). They want: ${opener.want}. They talk like this: ${opener.voice || 'plainly'}. Use their name in the narration. They speak, and they press for it.` : 'Introduce at most one other person, and give them a name and something they want.'} For the opening only, you may run to 220 words. End on a concrete situation that demands the player's first decision.
+This is the OPENING SCENE. Put the player's character in a specific place at a specific moment, in the middle of something already happening${firstSituation ? ` — draw on this: ${firstSituation}` : ''}. Use what the player told you; contradict none of it. ${companions.length ? `${companions.join(' and ')} ${companions.length > 1 ? 'are' : 'is'} with the player, as the player described, and must be seen in this scene — beside them, not somewhere else. ` : ''}${opener ? `${companions.length ? 'Someone new' : 'One other person'} is in the scene: ${opener.name} (${opener.role}). They want: ${opener.want}. They talk like this: ${opener.voice || 'plainly'}. Use their name in the narration. They speak, and they press for it.` : 'Introduce at most one other person, and give them a name and something they want.'} For the opening only, you may run to 220 words. End on a concrete situation that demands the player's first decision.
 
 Narrate.`;
             let aiResponse;
@@ -640,7 +646,8 @@ Narrate.`;
           contextChars: prompt.length,
           // The game master's side. Debug only — it names the plan's fronts.
           ruling: prepared.ruling,
-          beat: prepared.beat ? { kind: prepared.beat.kind, move: prepared.beat.move } : null,
+          beat: prepared.beat ? { kind: prepared.beat.kind, move: prepared.beat.move, premise: prepared.beat.premise || null } : null,
+          scene: story.gm?.scene || null,
           director: directorService.describe(story),
           planSource: story.gm?.source || null
         };

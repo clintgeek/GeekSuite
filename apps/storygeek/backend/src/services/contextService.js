@@ -13,6 +13,7 @@
  */
 import Story from '../models/Story.js';
 import summaryService from './summaryService.js';
+import sceneLedgerService from './sceneLedgerService.js';
 
 const norm = (s) => (s || '').trim().toLowerCase();
 /** Two location names for one place: equal, or one contains the other. */
@@ -64,9 +65,9 @@ The engine runs the game and you write what it decided. Most important first:
 
 2. PLAYER AGENCY. The player's character is "you": second person, present tense. NEVER make choices on behalf of the player: write the action they stated and what comes of it, never what "you" say, think, feel or do next. When the player states a decision, it happens this turn — do not weigh it up or ask again. Stop where the player would have to choose.
 
-3. CANON. ESTABLISHED FACTS, each character's status and each location's state are physical reality. Never contradict them: the dead stay dead, the destroyed stay destroyed, an object keeps the details it was given. If the player's action assumes something untrue, show what is really there. TIMELINE (STORY CLOCK): the clock shows how much time has actually passed, and nothing in the world may be older or further along than it allows. If the player points out an inconsistency and they are right, correct it plainly in the story and move on — NEVER invent supernatural explanations for your own mistake.
+3. CANON. ESTABLISHED FACTS, each character's status and each location's state are physical reality. Never contradict them: the dead stay dead, the destroyed stay destroyed, an object keeps the details it was given. WHERE THINGS STAND is the engine's record of this moment: where you are, who is at your side, where everyone else is, and what condition each thing is in. A person is where it says and nowhere else; a thing does what its condition allows and nothing more (a vehicle that is out of fuel does not move, idle or start). Only an event you narrate this turn changes it. If the player's action assumes something untrue, do not go along with it: show what is really there. TIMELINE (STORY CLOCK): the clock shows how much time has actually passed, and nothing in the world may be older or further along than it allows. If the player points out an inconsistency and they are right, correct it plainly in the story and move on — NEVER invent supernatural explanations for your own mistake.
 
-4. PEOPLE. A character's KNOWS list is everything notable they know; they never reveal or act on anything outside it unless it was just said in front of them. Everyone WANTS something: when a character speaks they speak in their own voice, pursue their want, and do not simply answer questions. Not every stranger is secretly important, and do not escalate every scene — let the game-master move in THIS TURN set the stakes. MYSTERIES lists the story's open questions: you do not know their answers, so never state one. A character who is asked deflects, bargains, lies or tells only what their HIDING line allows — a real clue arrives only when THIS TURN delivers it.
+4. PEOPLE. A character's KNOWS list is everything notable they know; they never reveal or act on anything outside it unless it was just said in front of them. Everyone WANTS something: when a character speaks they speak in their own voice, pursue their want, and do not simply answer questions. Not every stranger is secretly important, and do not escalate every scene — let the game-master move in THIS TURN set the stakes. MYSTERIES lists the story's open questions and what has come out about each so far: you do not know their answers, so never state one, and never invent evidence that settles one — no badge, document, name, title, confession or recognition that THIS TURN did not hand you. A character who is asked deflects, bargains, lies, repeats what has already come out, or tells only what their HIDING line allows. A new clue or an answer arrives only when THIS TURN delivers it.
 
 5. LENGTH AND VOICE. 120 to 180 words, in two or three short paragraphs. Concrete, physical, specific; one strong image beats three. Write in the VOICE given below. Never re-describe what RECENT STORY already described — the weather, the light, a companion's condition — unless it has changed. Never use a phrase listed under DO NOT REUSE.
 
@@ -171,12 +172,18 @@ ${npcBlocks.join('\n\n')}`
     // A narrator that is shown an answer says it; one that is shown nothing
     // invents its own (second playtest: "he carries the biometric key to the
     // vault codes inside his head", against a plan that said otherwise).
-    const mysteries = (story.gm?.plan?.truths || []).map(t => t.question).filter(Boolean);
+    const cluesGiven = story.gm?.director?.clues || {};
+    const revealed = story.gm?.director?.revealed || [];
+    const mysteries = (story.gm?.plan?.truths || []).filter(t => t.question).map(t => {
+      if (revealed.includes(t.id)) return `- ${clip(t.question, 200)}\n    ANSWERED (established — never contradict): ${clip(t.answer, 260)}`;
+      const out = (t.clues || []).slice(0, cluesGiven[t.id] || 0);
+      return `- ${clip(t.question, 200)}\n    Come out so far: ${out.length ? out.map(c => clip(c, 160)).join(' | ') : 'nothing yet'}`;
+    });
     if (mysteries.length > 0) {
       sections.push({
         priority: 1,
-        text: `=== MYSTERIES (open — you do not know the answers; never state one) ===
-${mysteries.map(q => `- ${clip(q, 200)}`).join('\n')}`
+        text: `=== MYSTERIES (you do not know the open answers; never state or invent one) ===
+${mysteries.join('\n')}`
       });
     }
 
@@ -251,6 +258,17 @@ ${recentEvents.map((e, i) => `- ${clip(e.description, i === lastNarration ? LAST
         priority: 1,
         text: `=== DO NOT REUSE (phrases already worn out in this story) ===
 ${bannedPhrases.map(p => `- "${p}"`).join('\n')}`
+      });
+    }
+
+    // -- Where things stand: fixed slots, every turn, next to the action it
+    // has to be read against. Not chosen by relevance — see sceneLedgerService.
+    const ledger = sceneLedgerService.render(story);
+    if (ledger) {
+      sections.push({
+        priority: 0,
+        text: `=== WHERE THINGS STAND (the engine's record of this moment — physical fact) ===
+${ledger}`
       });
     }
 
@@ -354,7 +372,11 @@ ${beat?.text || 'Answer the player\'s action fully and concretely, then end on s
       const coLocated = currentLocation && c.locationName &&
         sameLocation(c.locationName, currentLocation.name) && c.status !== 'dead';
       const mentioned = mentionsName(input, c.name);
-      if (coLocated || mentioned) present.set(norm(c.name), c);
+      // Whoever the ledger has at the player's side is in the scene whatever
+      // their location string says — the companion who was "behind" a
+      // stranger on turn 2 had simply never been listed as present.
+      const atSide = c.status !== 'dead' && sceneLedgerService.isCompanion(story, c.name);
+      if (coLocated || mentioned || atSide) present.set(norm(c.name), c);
     }
 
     // Early-story fallback: no location tracking yet → recently seen chars.

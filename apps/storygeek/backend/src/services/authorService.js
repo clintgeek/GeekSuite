@@ -27,6 +27,7 @@
  * works from that.
  */
 import aiService from './aiService.js';
+import sceneLedgerService from './sceneLedgerService.js';
 
 /** A cast member who starts the story at the player's side. */
 export const COMPANION = /\b(companion|passenger|travell?ing with|sidekick|ward|the (?:boy|girl|kid|child))\b/i;
@@ -117,7 +118,7 @@ Reply with one JSON object and nothing else:
     "fronts": [{ "name": "a person, group or force", "agenda": "what it is trying to do, whether or not the player is watching", "steps": ["four to six things it does, in order, each visible in the fiction; the last one is what happens if nobody stops it"], "doom": "that last step, in one sentence" }],
     "cast": [{ "name": "", "role": "who they are", "want": "what they want from the player or the situation, right now", "voice": "how they talk, in a few words", "secret": "something they are hiding, or empty" }],
     "situations": ["five or six charged situations the player could walk into — each a place, a problem and someone in it. Not a sequence."],
-    "hooks": ["every open question or goal already in what the player wrote"]
+    "hooks": ["every open question or goal already in what the player wrote — each restated in under ten words ("Who is the kid?", "Reach my family near Springfield"), never a sentence copied from their text"]
   }
 }
 
@@ -214,6 +215,7 @@ JSON:`;
    * a premise and at least one thing that can happen.
    */
   sanitize(raw, input = {}) {
+    const briefText = `${input?.prompt || ''} ${input?.answers || ''}`.toLowerCase();
     if (!raw || typeof raw !== 'object') return null;
     const b = raw.bible || {};
     const p = raw.pc || {};
@@ -280,7 +282,13 @@ JSON:`;
       fronts,
       cast,
       situations: list(pl.situations).map((s) => str(s, 260)).filter(Boolean).slice(0, 6),
-      hooks: list(pl.hooks).map((h) => str(h, 200)).filter(Boolean).slice(0, 6)
+      // A hook is a question or a goal in a few words. One model handed
+      // back the player's brief a sentence at a time ("Six weeks ago the
+      // Callaway reactor went up and took the g…" became a quest), so: a long
+      // line lifted from the brief is not a hook.
+      hooks: list(pl.hooks).map((h) => str(h, 200)).filter(Boolean)
+        .filter((h) => !(h.length > 50 && briefText.includes(h.toLowerCase().slice(0, 40))))
+        .slice(0, 6)
     };
 
     if (!bible.premise) bible.premise = str(input.prompt, 500);
@@ -361,6 +369,7 @@ JSON:`;
     // Boy enters the scene", from the back seat he had been in all along).
     for (const member of plan.cast) {
       if (!COMPANION.test(`${member.role} ${member.name}`)) continue;
+      sceneLedgerService.addCompanion(story, member.name);
       if (story.characters.some((c) => c.name.toLowerCase() === member.name.toLowerCase())) continue;
       story.characters.push({
         name: member.name,
