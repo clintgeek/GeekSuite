@@ -1539,7 +1539,7 @@ class AIService {
    * routing row asks for stickiness. A failed write costs consistency on the
    * next turn, never the answer to this one, so nothing here throws.
    */
-  async recordNeedSticky({ appId, conversationId, provider, modelId } = {}) {
+  async recordNeedSticky({ appId, conversationId, provider, modelId, need = null, now = Date.now() } = {}) {
     const key = appId ? stickyKey(appId, conversationId) : null;
     if (!key || !provider || !modelId) return null;
     try {
@@ -1547,6 +1547,19 @@ class AIService {
       if (row?.sticky !== 'per-conversation') return null;
       const stored = await AIStickyPick.findOne({ key }).lean();
       if (stored && stored.provider === provider && stored.modelId === modelId) return key;
+      // A conversation that already has a model keeps it through a blip. The
+      // model that covered for one rate-limited turn is a stand-in, not the
+      // new narrator: the first StoryGeek playtest on this code went
+      // gemini → qwen → cohere inside ten turns, because each 429 handed the
+      // story to whoever answered next. The stored pick is replaced only when
+      // it is really gone — no longer among the live rows ranked for the need
+      // (retired, cooling, denied). A recent-failure demotion is not "gone".
+      if (stored && !stored.paid && parseNeed(need)) {
+        const { live } = await this.selectFreeTierCandidates(now);
+        const stillThere = rankNeed(live, need, { now, allowPaid: false })
+          .some((p) => p.provider === stored.provider && p.modelId === stored.modelId);
+        if (stillThere) return key;
+      }
       return await this.recordStickyPick(key, {
         appId,
         conversationId,
@@ -2372,6 +2385,10 @@ class AIService {
     // The pick that just stopped working, carried out of the loop so a
     // successful re-pick can file it in `AIStickyPick.previous`.
     let retiredSticky = null;
+    // The sticky row was tried and failed in a way that says nothing about
+    // tomorrow (a 429, a 5xx). Whoever answers instead is a stand-in for this
+    // turn; the conversation's model is not replaced. See `recordNeedSticky`.
+    let stickyBlipped = false;
 
     for (const attempt of attemptPlan) {
       // A cancelled call starts no new attempt — above all no paid one. Checked
@@ -2708,7 +2725,7 @@ class AIService {
         // the health writes: the next turn may arrive before a fire-and-forget
         // upsert lands (the full suite showed exactly that race), and a repin
         // nobody can read is not sticky. recordStickyPick never rejects.
-        if (route.sticky && route.mode === 'auto' && (!attempt.sticky || retiredSticky)) {
+        if (route.sticky && route.mode === 'auto' && (!attempt.sticky || retiredSticky) && !(stickyBlipped && !retiredSticky)) {
           await this.recordStickyPick(route.sticky.key, {
             appId,
             conversationId,
@@ -2786,6 +2803,8 @@ class AIService {
             if (attempt.sticky) {
               retiredSticky = { provider: currentProvider, modelId: providerModel, reason: classification.code };
             }
+          } else if (attempt.sticky) {
+            stickyBlipped = true;
           }
         }
 

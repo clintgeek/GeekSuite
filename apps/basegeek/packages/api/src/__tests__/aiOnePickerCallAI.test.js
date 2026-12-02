@@ -93,6 +93,30 @@ describe('a call that names no need', () => {
   });
 });
 
+describe('a sticky conversation on the walk', () => {
+  const ask = () => aiService.callAI('narrate the scene', { appName: 'storygeek', feature: 'gm', conversationId: 'story-9', cache: false });
+
+  beforeEach(async () => {
+    await AIAppConfig.create({ appName: 'storygeek', tier: 'auto', sticky: 'per-conversation' });
+  });
+
+  it('keeps its model through one bad turn — the stand-in is not recorded', async () => {
+    fakeProviders();
+    await ask();
+    expect((await AIStickyPick.findOne({ key: 'storygeek:story-9' }).lean()).modelId).toBe('flash-lite');
+
+    calls = [];
+    patch(aiService, 'callProvider', async (provider, _prompt, config = {}) => {
+      calls.push(`${provider}/${config.model}`);
+      if (provider === 'gemini') throw Object.assign(new Error('upstream 503'), { status: 503 });
+      return { content: 'an answer', inputTokens: 5, outputTokens: 5, finishReason: 'stop', headers: {}, costUsd: 0 };
+    });
+    await ask();
+    expect(calls).toEqual(['gemini/flash-lite', 'groq/allam-2-7b']);
+    expect((await AIStickyPick.findOne({ key: 'storygeek:story-9' }).lean()).modelId).toBe('flash-lite');
+  });
+});
+
 describe('the response cache', () => {
   const ask = (extra = {}) => aiService.callAI('narrate the scene', { appName: 'storygeek', feature: 'gm', temperature: 0.9, maxTokens: 300, ...extra });
 

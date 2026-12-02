@@ -727,7 +727,7 @@ export async function runFeatureCore(opts) {
     try {
       ({ content, info } = await callOnce(attemptPin));
       if (needPin && attemptPin?.provider) {
-        if (conversationId) ai.noteNeedSuccess?.(attemptPin.provider, attemptPin.model, { appId: caller.appId, conversationId });
+        if (conversationId) ai.noteNeedSuccess?.(attemptPin.provider, attemptPin.model, { appId: caller.appId, conversationId, need });
         else ai.noteNeedSuccess?.(attemptPin.provider, attemptPin.model);
       }
       if (attemptPin?.paidOnly && needInfo) {

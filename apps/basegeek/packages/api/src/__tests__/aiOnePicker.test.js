@@ -269,6 +269,24 @@ describe('stickyNeedPick / recordNeedSticky', () => {
     expect(await proto.stickyNeedPick.call(svc(), 'prose:balanced', ctx)).toBeNull();
   });
 
+  test('a stand-in does not take the conversation: the stored model is kept while it is still live for the need', async () => {
+    // gemini 429s one turn, groq answers. The story is still gemini's.
+    stored({ provider: 'gemini', modelId: 'flash-lite', paid: false });
+    const s = svc();
+    await proto.recordNeedSticky.call(s, { appId: 'storygeek', conversationId: 'story-7', provider: 'groq', modelId: 'qwen', need: 'prose:balanced', now: NOW });
+    expect(s.recordStickyPick).not.toHaveBeenCalled();
+  });
+
+  test('a stored model that is gone from the live rows IS replaced', async () => {
+    stored({ provider: 'openrouter', modelId: 'retired:free', paid: false });
+    const s = svc();
+    await proto.recordNeedSticky.call(s, { appId: 'storygeek', conversationId: 'story-7', provider: 'groq', modelId: 'qwen', need: 'prose:balanced', now: NOW });
+    expect(s.recordStickyPick).toHaveBeenCalledWith('storygeek:story-7', expect.objectContaining({
+      provider: 'groq', modelId: 'qwen',
+      retired: { provider: 'openrouter', modelId: 'retired:free', reason: 'need_repick' },
+    }));
+  });
+
   test('recording writes a new model and notes the one it replaced', async () => {
     stored({ provider: 'gemini', modelId: 'flash-lite', paid: false });
     const s = svc();
@@ -332,7 +350,7 @@ describe('runFeatureCore — a need inside a conversation', () => {
   test('the model that answers is noted with the conversation, so it can be kept', async () => {
     const ai = fakeAI(null);
     await run(ai);
-    expect(ai.noteNeedSuccess).toHaveBeenCalledWith('gemini', 'flash-lite', { appId: 'storygeek', conversationId: 'story-7' });
+    expect(ai.noteNeedSuccess).toHaveBeenCalledWith('gemini', 'flash-lite', { appId: 'storygeek', conversationId: 'story-7', need: 'prose:balanced' });
   });
 
   test('when the kept model fails, the need\'s own picks follow and none is tried twice', async () => {

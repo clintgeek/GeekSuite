@@ -123,6 +123,8 @@ Things to know after the push:
   so the alive free pool should be covered in about five days. Until a row is measured it
   ranks on its other scores, as before.
 - **The need path still has no paid fallback** (paid-first, yes). Unchanged.
-- **A transient failure moves a conversation's sticky model**, in both paths: the model
-  that answers is the one recorded. A story on Gemini that hits one 429 continues on the
-  next pick. Consistent with the walk; arguably wrong for a story. Not changed.
+- ~~A transient failure moves a conversation's sticky model.~~ **Fixed the same night**,
+  second push. The first StoryGeek playtest on the new code went gemini → qwen → cohere
+  in ten turns, each 429 handing the story to whoever answered next. Now the stand-in is
+  not recorded: a stored pick is replaced only when it is gone from the live rows ranked
+  for the need (`recordNeedSticky`), or failed hard on the walk (`stickyBlipped`).
