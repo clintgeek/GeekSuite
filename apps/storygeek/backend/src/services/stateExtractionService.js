@@ -10,7 +10,7 @@
  */
 import aiService from './aiService.js';
 
-const EXTRACTION_INSTRUCTIONS = `You are the STATE SCRIBE for a fantasy RPG engine. You read one turn of game narration and record what OBJECTIVELY CHANGED in the game world. You are not a storyteller — you are a meticulous record keeper.
+const EXTRACTION_INSTRUCTIONS = `You are the STATE SCRIBE for a role-playing game engine. You read one turn of game narration and record what OBJECTIVELY CHANGED in the game world. You are not a storyteller — you are a meticulous record keeper.
 
 Respond with ONLY a JSON object (no markdown fences, no commentary) with this exact shape. Omit empty arrays. Use empty object {} if nothing changed:
 
@@ -26,11 +26,17 @@ Respond with ONLY a JSON object (no markdown fences, no commentary) with this ex
   "knowledgeGrants": [{ "characterName": "", "factId": "existing id OR omit", "factText": "text if fact is new this turn", "learnedVia": "witnessed|told|inference", "learnedFrom": "who told them (if told)" }],
   "relationshipUpdates": [{ "name": "", "otherName": "", "relationshipType": "friend|enemy|lover|family|mentor|student|rival|neutral", "description": "" }],
   "sceneUpdate": { "locationName": "where the player now is", "situation": "one-sentence current situation", "mood": "dark|hopeful|tense|peaceful|mysterious|chaotic|neutral", "timeOfDay": "dawn|morning|afternoon|evening|night|midnight", "weather": "stormy|clear|foggy|windy|calm|rainy", "timeAdvance": "none|hours|halfday|day|days" },
-  "playerCharacter": { "name": "", "description": "" }
+  "playerCharacter": { "name": "", "description": "" },
+  "inventoryChanges": [{ "name": "item, named as it is in CARRYING if it is there", "delta": 1, "note": "why" }],
+  "playerConditions": { "add": ["a lasting condition, 1-3 words"], "remove": ["one that ended"] }
 }
 
 RULES:
 - Record only what ACTUALLY HAPPENED in this turn's narration. Never invent.
+- WHAT MATTERS MOST, in this order: what someone WANTS or has PROMISED; who now trusts, owes or hates whom; anything learned that answers or deepens a mystery; what the player gained, lost or used up; who is hurt, dead or somewhere new. A turn in which a person stated a goal and you recorded the colour of their coat is a failed record.
+- OPEN QUESTIONS: when the player wonders about something aloud or in their action ("who is this kid?", "where did they come from?") and no ACTIVE THREAD already covers it, record it as a newThread of type "secret". When the player states a goal ("I need to reach my family in the south"), record it as a newThread of type "quest".
+- inventoryChanges: ONLY for the player character, and only what this turn's narration shows — an item picked up, given, taken, broken, lost (delta -1 or more), or a consumable used: a shot fired is -1 ammunition, a meal eaten is -1 food, fuel burned on a long drive is -1 fuel. A weapon is never reduced by being fired — only its ammunition is, and only if ammunition is listed as its own item. Use the item's existing name from CARRYING when it has one. Never add an item the narration did not put in the player's hands.
+- playerConditions: lasting physical or mental states of the player character that will matter next scene ("wounded arm", "exhausted", "soaked"). Add when the narration inflicts one; remove when it is treated or passes. Not moods.
 - A fact is something durable and checkable ("The north gate of Millhaven was destroyed by the ogre"), not a mood or a vibe.
 - PROVENANCE: every newFact gets an "origin". "player" = the player's action established or asserted it ("I drive Jim's 4x4 up the trail" → the truck is a 4x4). "narrator" = the GM narration introduced it. When both touch it, the one that FIRST asserted the substance wins.
 - EMBELLISHMENT vs FACT: vivid sensory description (colors, smells, textures, lighting, weather flourishes) is NOT a fact — do not record it. Record a descriptive detail ONLY if (a) the player directly asked about or interacted with that specific detail this turn, or (b) it is plot-relevant (a wound, a missing item, a mark that identifies someone). "The headlights cast eerie shadows" is prose, not canon. "The truck is a 4x4" is canon.
@@ -102,6 +108,8 @@ class StateExtractionService {
 === CURRENT CANON (for reference — ids are stable) ===
 CHARACTERS PRESENT IN SCENE: ${presentCharacterNames.join(', ') || 'unknown'}
 PLAYER CHARACTER: ${(story.characters || []).find(c => c.isPlayer)?.name || 'the player'}
+CARRYING: ${((story.characters || []).find(c => c.isPlayer)?.inventory || []).filter(i => i.quantity > 0).map(i => `${i.name} x${i.quantity}`).join(', ') || '(nothing recorded)'}
+CONDITIONS: ${((story.characters || []).find(c => c.isPlayer)?.conditions || []).join(', ') || '(none)'}
 CURRENT LOCATION: ${story.worldState?.currentLocationName || 'unknown'}
 
 ESTABLISHED FACTS:
@@ -176,6 +184,10 @@ JSON:`;
         : null,
       playerCharacter: (p.playerCharacter && typeof p.playerCharacter === 'object' && p.playerCharacter.name)
         ? p.playerCharacter
+        : null,
+      inventoryChanges: arr(p.inventoryChanges),
+      playerConditions: (p.playerConditions && typeof p.playerConditions === 'object' && !Array.isArray(p.playerConditions))
+        ? { add: arr(p.playerConditions.add), remove: arr(p.playerConditions.remove) }
         : null
     };
   }

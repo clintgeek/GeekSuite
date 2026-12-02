@@ -54,7 +54,9 @@ The application owns truth. The model narrates.
 Sections in priority order (lowest-value trimmed first under a ~24k-char
 budget — the answer to long stories is better *selection*, not bigger dumps):
 
-1. GM system rules (agency, canon, knowledge boundaries, scale, dice protocol)
+1. The narrator's contract, as a system turn (`NARRATOR_RULES`, ~3,000 chars: the outcome
+   is given, agency, canon, people, length and voice, form) plus the story's voice.
+   It replaced a 7,300-char rule sheet on 2026-12-01; turns are 120–180 words now.
 2. Story header, current scene (location + canonical state), player sheet
 3. **Present characters** — co-located + mentioned NPCs, each with
    personality, motivation, relationship to player, and their **KNOWS list**
@@ -66,7 +68,12 @@ budget — the answer to long stories is better *selection*, not bigger dumps):
    course-corrections.
 6. Relevant established facts — scored by subject overlap with the scene and
    the player's input; capped.
-7. Recent events (last 6, clipped), latest summaries, dice result, player action.
+7. Mysteries (questions only), latest summaries, recent story (last 5; the previous
+   narration whole), phrases worn out in this story (`gameMasterService.bannedPhrases`),
+   the player's action, and THIS TURN — the engine's outcome and move — last.
+
+Budget ~16k chars; a typical turn is under 9k. The package is built BEFORE the player's
+line joins `story.events`, so the last event is the previous narration.
 
 ### Validation invariants (deterministic — the engine knows, not the model)
 
@@ -119,12 +126,66 @@ The GM context tags facts with provenance (`[you, T3]` / `[narrator, T5]`)
 and the GM contract forbids presenting just-invented details as things the
 player already knew.
 
-### Dice
+### Dice — changed 2026-12-01
 
-Unchanged and deterministic: `diceService` rolls, never the model. The model
-requests at most one roll per turn via the `ROLL: d20 | situation=… | reason=…`
-protocol; the engine rolls; a second GM call narrates the outcome **with the
-pre-roll draft included** so narrative intent survives the round-trip.
+Still deterministic, still the engine's: `diceService` rolls, never the model. What
+changed is the ORDER. The model used to narrate first and ask for a roll with a `ROLL:`
+line, and a second full narration call rewrote the draft around the result. Now the
+engine decides before the narrator is called, and the narrator is called once:
+
+1. **Ruling** (`gameMasterService.rule`) — one small structured call (`structured:fast`):
+   is the outcome uncertain, which of the character's traits applies, how hard is it,
+   what is at stake. Fail-soft: a keyword read of the action stands in.
+2. **Check** (`diceService.check`) — d20 + trait (0–3) against a difficulty (easy 9,
+   normal 12, hard 15, desperate 18). Five outcomes: critical (natural 20), success,
+   **success at a cost** (within 6 under), failure, disaster (natural 1).
+3. **Direction** (`directorService.direct`) — see "The game master" below.
+4. **Narration** — told the outcome and the move in a THIS TURN section, last in the package.
+
+The `ROLL:` protocol is gone from the narrator's rules. `generateStoryResponse` still
+honours it for the single-string prompts that remain (setup questions, `/reset-scene`).
+
+### The game master — added 2026-12-01
+
+The continuity engine remembered what was true and had no idea what the story was. The
+one story played on it, *The Reboot*, spent seventeen turns at a gas station
+(`REVIEW_2026-12.md` §5a). Three things were added, and none of them touches canon's rules.
+
+**The author pass** (`authorService`, once, at setup). From the player's prompt and their
+answers, one call writes:
+
+- the **bible** — premise, tone, a sample of the voice, setting, tech level, up to three
+  world rules. The narrator reads it every turn; the sample is what holds the voice.
+- the **sheet** — the player character's traits (the dice use them), gear with counts
+  (the engine tracks them), a goal.
+- the **plan**, hidden — *truths* (a mystery, its real answer, a ladder of three clues),
+  *fronts* (a person or force with an agenda and four to six steps, the last being what
+  happens if nobody stops it), a *cast* who each want something and may be hiding
+  something, *situations*, and the player's own open questions as threads from turn one.
+
+Fail-soft: a story no model will plan starts on a plan made of the player's own words.
+
+**The director** (`directorService`, every turn, no model). It makes the game master's move:
+
+- A failed roll is never "nothing happens": it picks a hard move (a front takes a step,
+  the player is put in a spot, something is lost, someone arrives at the worst moment).
+  A near miss succeeds at a cost. A clean success at searching turns up the next clue.
+- Two turns with no move and it makes a soft one unasked: a cast member walks in wanting
+  something, a front shows its next step, a clue surfaces, a dropped thread returns.
+- Fronts are clocks. One step per `FRONT_COOLDOWN_TURNS` across all fronts; a full clock
+  is the doom, which happens and leaves a consequence thread.
+
+**Hidden state** — `story.gm` (`bible`, `plan`, `director`). The schema's `toJSON` drops
+it, and drops it from checkpoints, so no response built from a story document can carry
+the answers. A `.lean()` read must project it out itself (there is one, in
+`storyTrashService`, and it selects fields). Checkpoints snapshot and restore it, so
+clocks rewind with the story. The narrator is shown the mysteries' QUESTIONS and each
+cast member's HIDING line, never a truth's answer or a front's agenda: a narrator shown
+an answer says it.
+
+**The sheet in play** — the scribe proposes `inventoryChanges` and `playerConditions`;
+`stateCommitService.applyPlayerState` decides. A count never goes below zero, a new item
+needs a positive count, a gun is not its ammunition. Nothing wrote `inventory` before this.
 
 ### Checkpoints (checkpointService)
 
@@ -175,7 +236,7 @@ which swallowed every cause this service ever had, is gone.
 
 ## Testing
 
-- `npm test` — 36 offline tests, no DB, no network, no AI:
+- `npm test` — offline tests, no DB, no network, no AI (177 node + 124 jest on 2026-12-01):
   - `canonValidation.test.js` — every invariant, including same-turn chains.
   - `contextBuilder.test.js` — knowledge boundaries in the rendered prompt,
     presence selection, dormant flagging, canon alerts, token budget.
@@ -184,6 +245,13 @@ which swallowed every cause this service ever had, is gone.
     gate-repair contradiction, an NPC knowledge leak, a thread reopen — all
     must bounce; a secret told to one NPC at turn 4 verified unleaked at turn
     61; checkpoint at turn 20 restored at turn ~63 and play continued.
+- `gameMaster.test.js` — 55 cases for the 2026-12-01 work: the check, the ruling and its
+  fallback, the director's moves and clocks, the author's plan and its secrecy, the
+  narrator's package, the sheet. Each was reverted and seen to fail.
+- `scripts/playtest.js` — plays a story through the REAL pipeline with real inference and
+  no database (the document is never saved), with the game master's side printed. `--auto N`
+  puts a model in the player's chair. `scripts/gmGate.js` — the "will it play" gate across
+  every alive free model. Neither is part of `npm test`.
 - `scripts/liveCampaign.js` — env-gated live playtest against a running
   backend with real inference; plays a drift-hunting script, dumps canonical
   state, then runs an AI evaluator over transcript+canon as a lead-generator
@@ -191,7 +259,7 @@ which swallowed every cause this service ever had, is gone.
 
 ## What deliberately did NOT change
 
-Dice mechanics, slash commands (`/checkpoint /back /char /info /end`), the
-setup flow, the frontend chat UI, the master prompt's player-agency and
+Slash commands (`/checkpoint /back /char /info /end`), the frontend chat UI, the master prompt's player-agency and
 no-moralizing rules (strengthened, not weakened), baseGeek/aiGeek as the only
-inference path, and the free-tier-first cost posture.
+inference path, and the free-tier-first cost posture. (Dice order and the setup flow
+DID change on 2026-12-01 — see "Dice" and "The game master" above.)

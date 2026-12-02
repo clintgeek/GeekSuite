@@ -28,7 +28,8 @@ class CheckpointService {
       storyState: snap(story.storyState || {}),
       storySummaries: snap(story.storySummaries || []),
       diceResults: snap(story.diceResults || []),
-      stats: snap(story.stats)
+      stats: snap(story.stats),
+      gm: snap(story.gm)
     };
   }
 
@@ -47,6 +48,10 @@ class CheckpointService {
     if (checkpoint.storyState) story.storyState = snap(checkpoint.storyState);
     if (checkpoint.storySummaries) story.storySummaries = snap(checkpoint.storySummaries);
     if (checkpoint.diceResults) story.diceResults = snap(checkpoint.diceResults);
+    if (checkpoint.gm) {
+      story.gm = snap(checkpoint.gm);
+      story.markModified?.('gm');
+    }
     if (checkpoint.stats) story.stats = { ...snap(checkpoint.stats), lastActive: new Date() };
     else if (story.stats) story.stats.lastActive = new Date();
 

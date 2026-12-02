@@ -7,6 +7,9 @@ import checkpointService from '../services/checkpointService.js';
 import canonQueryService from '../services/canonQueryService.js';
 import turnLockService from '../services/turnLockService.js';
 import storyTrashService from '../services/storyTrashService.js';
+import authorService, { COMPANION } from '../services/authorService.js';
+import gameMasterService from '../services/gameMasterService.js';
+import directorService, { directorState } from '../services/directorService.js';
 
 const getAuthenticatedUserId = (req) => {
   if (!req.user || !req.user._id) return null;
@@ -183,7 +186,11 @@ class StoryController {
         genre: genre || 'Fantasy',
         description: description || '',
         worldState: { setting: 'To be determined', currentSituation: 'Story setup in progress', mood: 'neutral', weather: 'clear', timeOfDay: 'morning' },
-        aiContext: { lastPrompt: prompt, worldRules: '', storyTone: 'adventure', magicSystem: '', technologyLevel: 'medieval' },
+        // Tone and technology are the author pass's to set once the player has
+        // answered (authorService.applyToStory). 'modern' is only the least
+        // wrong placeholder: the old 'medieval' reached the narrator on a
+        // post-apocalyptic road story for all seventeen of its turns.
+        aiContext: { lastPrompt: prompt, worldRules: '', storyTone: genre || 'adventure', magicSystem: '', technologyLevel: 'modern' },
         status: 'setup',
         stats: { totalInteractions: 0, totalDiceRolls: 0, lastActive: new Date() },
         events: [{ type: 'narrative', description: `Story Setup: ${prompt}\n\nClarifying Questions:\n${questionsResponse.content}`, characters: [], locations: [], diceResults: [], playerChoices: [], timestamp: new Date() }]
@@ -390,28 +397,55 @@ class StoryController {
         try {
           const isFirstResponse = story.events.length === 1;
           if (isFirstResponse) {
-            const openingPrompt = `
-              Based on the original prompt and the user's answers to the clarifying questions,
-              create an engaging opening scene for the story.
-              Original Prompt: ${story.aiContext.lastPrompt}
-              User's Answers: ${userInput}
-              Write a compelling opening paragraph that:
-              1. Establishes the setting and atmosphere
-              2. Introduces the main character or situation
-              3. Creates intrigue and hooks the reader
-              4. Sets up the initial conflict or situation
-              5. Uses descriptive language appropriate for the genre
-              Make it feel like the beginning of an exciting adventure. Be descriptive and immersive.
-              End with a natural stopping point that invites the player to continue the story.
-            `;
             const authHeader = req.headers['authorization'];
             const userToken = authHeader && authHeader.split(' ')[1];
+
+            // The author pass: the story bible, the character sheet and the
+            // hidden plan, written once from the player's own words. Fail-soft
+            // — a story no model would plan starts on a plan made of those
+            // words, and the director works from that.
+            const brief = { prompt: story.aiContext.lastPrompt, answers: userInput, title: story.title, genre: story.genre };
+            const written = await authorService.writePlan(brief, story, userToken);
+            authorService.applyToStory(story, written, brief);
+
+            const bible = story.gm?.bible || {};
+            const pc = (story.characters || []).find((c) => c.isPlayer) || null;
+            const firstSituation = story.gm?.plan?.situations?.[0] || '';
+            // The one other person in the opening is the author's, not the
+            // narrator's to invent: they come with a want and a voice, and they
+            // go into canon now so every later turn sees the same person.
+            const opener = (story.gm?.plan?.cast || []).find((c) => !COMPANION.test(`${c.role} ${c.name}`)) || null;
+            if (opener) {
+              const d = directorState(story);
+              d.introduced.push(opener.name);
+              directorService.addCastToCanon(story, opener, 1);
+            }
+            const openingUser = `=== STORY ===
+Title: ${story.title} (${story.genre})
+Premise: ${bible.premise || story.aiContext.lastPrompt}
+Setting: ${bible.setting || 'as the player described'}
+
+=== WHAT THE PLAYER ASKED FOR ===
+${story.aiContext.lastPrompt}
+
+=== WHAT THEY ADDED ===
+${userInput}
+${pc ? `\n=== PLAYER CHARACTER ("you") ===\n${pc.name}: ${pc.description}${pc.motivation ? `\nWants: ${pc.motivation}` : ''}${pc.inventory?.length ? `\nCarrying: ${pc.inventory.map((i) => `${i.name}${i.quantity > 1 ? ` x${i.quantity}` : ''}`).join(', ')}` : ''}\n` : ''}
+=== THIS TURN (decided by the engine — narrate exactly this) ===
+This is the OPENING SCENE. Put the player's character in a specific place at a specific moment, in the middle of something already happening${firstSituation ? ` — draw on this: ${firstSituation}` : ''}. Use what the player told you; contradict none of it. ${opener ? `One other person is in the scene: ${opener.name} (${opener.role}). They want: ${opener.want}. They talk like this: ${opener.voice || 'plainly'}. Use their name in the narration. They speak, and they press for it.` : 'Introduce at most one other person, and give them a name and something they want.'} For the opening only, you may run to 220 words. End on a concrete situation that demands the player's first decision.
+
+Narrate.`;
             let aiResponse;
             try {
-              aiResponse = await aiService.generateStoryResponse(story, openingPrompt, null, userToken, { provider: req.body.provider, model: req.body.model });
+              aiResponse = await aiService.generateStoryResponse(
+                story, userInput, null, userToken,
+                { provider: req.body.provider, model: req.body.model, maxTokens: 700 },
+                { system: contextService.buildSystem(story), user: openingUser }
+              );
             } catch (aiError) {
               // The story stays in `setup` with its questions intact, so the
-              // player answers again rather than losing the story.
+              // player answers again rather than losing the story. Nothing was
+              // saved: the plan written above is discarded with this request.
               if (isAIUnavailable(aiError)) return aiUnavailableResult(aiError);
               throw aiError;
             }
@@ -468,28 +502,57 @@ class StoryController {
 
       const turn = (story.worldState.turnNumber || 0) + 1;
       story.worldState.turnNumber = turn;
-      story.events.push({ type: 'dialogue', description: `Player: ${userInput}`, turn, timestamp: new Date(), diceResults: [] });
 
       // Canon alerts from the previous turn's conflicts, if any (then cleared).
       const canonAlerts = story.storyState?.canonAlerts || [];
 
-      const { prompt, turnContext } = await contextService.buildTurnContext(story, userInput, {
-        canonAlerts, userToken
+      // The engine decides first (gameMasterService): is the outcome
+      // uncertain, what did the dice say, and what does the game master do
+      // about it. The narrator is then called ONCE, told all three. Fail-soft
+      // throughout: with no referee model the keyword read rules, and the
+      // director needs no model at all.
+      let prepared = { ruling: null, check: null, beat: null, diceResult: null, diceMeta: null };
+      try {
+        prepared = await gameMasterService.prepareTurn(story, userInput, { userToken, turn });
+      } catch (gmError) {
+        console.error('Turn preparation failed (narrating without a ruling):', gmError.message);
+      }
+
+      // Built BEFORE the player's line joins the record, so the last event is
+      // still the previous narration — see buildTurnContext.
+      const context = await contextService.buildTurnContext(story, userInput, {
+        canonAlerts,
+        userToken,
+        beat: prepared.beat,
+        check: prepared.check,
+        bannedPhrases: gameMasterService.bannedPhrases(story.events)
       });
+      const { prompt, turnContext } = context;
+
+      story.events.push({ type: 'dialogue', description: `Player: ${userInput}`, turn, timestamp: new Date(), diceResults: [] });
 
       let aiResponse;
       try {
         aiResponse = await aiService.generateStoryResponse(
-          story, userInput, null, userToken,
+          story, userInput, prepared.check, userToken,
           { provider: req.body.provider, model: req.body.model },
-          prompt
+          // A context that carries no system/user split (a test double, an
+          // older build) is passed through as the single prompt it is.
+          context.system && context.user ? { system: context.system, user: context.user } : prompt
         );
       } catch (error) {
-        // The player's event and the turn increment were pushed onto the
-        // in-memory document above but `story.save()` has not run, so nothing
-        // is persisted — returning here leaves the record exactly as it was.
+        // The player's event, the turn increment and the director's move were
+        // made on the in-memory document but `story.save()` has not run, so
+        // nothing is persisted — returning here leaves the record exactly as
+        // it was, clocks included.
         if (isAIUnavailable(error)) return aiUnavailableResult(error);
         throw error;
+      }
+      // The engine's check is this turn's roll. (A legacy single-prompt call
+      // may still return one of its own; the engine's wins.)
+      if (prepared.check) {
+        aiResponse.diceResult = prepared.diceResult;
+        aiResponse.diceMeta = prepared.diceMeta;
       }
 
       if (aiResponse.diceResult) {
@@ -574,7 +637,12 @@ class StoryController {
           factSources: (story.storyState?.establishedFacts || []).filter(f => !f.isRetired)
             .reduce((acc, f) => { const k = f.source || 'other'; acc[k] = (acc[k] || 0) + 1; return acc; }, {}),
           presentNPCs: turnContext.presentCharacterNames,
-          contextChars: prompt.length
+          contextChars: prompt.length,
+          // The game master's side. Debug only — it names the plan's fronts.
+          ruling: prepared.ruling,
+          beat: prepared.beat ? { kind: prepared.beat.kind, move: prepared.beat.move } : null,
+          director: directorService.describe(story),
+          planSource: story.gm?.source || null
         };
       }
 

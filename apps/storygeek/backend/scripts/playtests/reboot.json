@@ -1,0 +1,20 @@
+{
+ "title": "The Reboot",
+ "genre": "Post-Apocalyptic",
+ "prompt": "Six weeks ago the Callaway reactor went up and took the grid with it. I'm Johnathan, an electrician from outside Jefferson City, Missouri. I'm driving my dead neighbour Jim's 4x4 south on back roads, trying to reach my family near Springfield. There's a kid with me, maybe nine, who I found in a drainage culvert two days ago. He hasn't said a word and I don't know who he is.",
+ "answers": "Gritty and grounded, no magic. Jim's truck has his shotgun, a 9mm, some MREs and a few gallons of water. It's dusk and I'm low on fuel. I want it tense, with people who are dangerous because they're desperate, and I want to find out who the kid is.",
+ "turns": [
+  "I pull into the first gas station I see, kill the lights and look the place over before I get out.",
+  "I check whether the pumps can be made to work off the truck's battery. I'm an electrician, I should be able to rig something.",
+  "I ask the kid, gently, if he recognises anything around here. I show him the road atlas.",
+  "I look around the station office for anything useful. Keys, a ledger, a radio.",
+  "I wait and listen.",
+  "I take the shotgun and go see who that is, keeping the truck between me and them.",
+  "\"Easy. We're just passing through. Who are you people?\"",
+  "I tell them the truth about where I'm headed and ask what they know about the road south.",
+  "I try to talk them into trading fuel for the 9mm.",
+  "I get the kid into the truck and get us moving, lights off, as fast as I dare.",
+  "Once we're clear I stop and look hard at the kid. Who is he? I check his pockets, his shoes, anything with a name on it.",
+  "I drive on toward Springfield."
+ ]
+}

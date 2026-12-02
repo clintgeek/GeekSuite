@@ -1,3 +1,21 @@
+/** What a check must reach, by how hard the thing is. */
+// With no bonus a normal check succeeds 45%, succeeds at a cost 30% and fails
+// 25%; a +2 trait makes that 55 / 30 / 15, and a hard check with no bonus is
+// 30 / 30 / 40. Two earlier sets were played live on 2026-12-01 and both were
+// wrong in the telling: 12 and 15 with a band of 4 failed seven rolls in
+// fourteen turns, and 10 and 13 with a band of 5 succeeded six in seven. The
+// middle result is the one that makes a scene, so it gets a third of the die.
+export const CHECK_DIFFICULTY = Object.freeze({ easy: 9, normal: 12, hard: 15, desperate: 18 });
+/** How far under the difficulty still succeeds, at a cost. */
+export const CHECK_MIXED_BAND = 6;
+export const CHECK_OUTCOME_LABEL = Object.freeze({
+  critical: 'Critical success',
+  success: 'Success',
+  mixed: 'Success at a cost',
+  failure: 'Failure',
+  disaster: 'Disaster'
+});
+
 class DiceService {
   constructor() {
     this.diceTypes = {
@@ -149,6 +167,51 @@ class DiceService {
     }
     const result = this.storyDice[type]();
     return { diceType: `story_${type}`, result, interpretation: `Story ${type}: ${result}`, timestamp: new Date() };
+  }
+
+  /**
+   * A skill check: d20 + modifier against a difficulty, decided by the engine
+   * BEFORE the narrator is called (2026-12-01).
+   *
+   * Three ordinary outcomes instead of two, because "you fail, nothing
+   * happens" is where a scene goes to die: a near miss succeeds at a cost,
+   * and a clean failure hands the game master a move.
+   *
+   *   natural 20        critical   — succeeds, with something extra
+   *   total >= DC       success
+   *   total >= DC - 4   mixed      — succeeds, at a cost
+   *   otherwise         failure    — fails, and something gets worse
+   *   natural 1         disaster   — fails badly, whatever the modifier
+   *
+   * @param {object} opts
+   * @param {number} [opts.modifier]   the trait's bonus (0..3)
+   * @param {string} [opts.difficulty] easy | normal | hard | desperate
+   * @param {string} [opts.trait]      the trait's name, for the read-out
+   * @param {Function} [opts.rng]      () => 0..1, injectable for tests
+   */
+  check({ modifier = 0, difficulty = 'normal', trait = null, rng = Math.random } = {}) {
+    const dc = CHECK_DIFFICULTY[difficulty] ?? CHECK_DIFFICULTY.normal;
+    const mod = Math.max(0, Math.min(3, Math.round(Number(modifier) || 0)));
+    const natural = Math.floor(rng() * 20) + 1;
+    const total = natural + mod;
+    let outcome;
+    if (natural === 20) outcome = 'critical';
+    else if (natural === 1) outcome = 'disaster';
+    else if (total >= dc) outcome = 'success';
+    else if (total >= dc - CHECK_MIXED_BAND) outcome = 'mixed';
+    else outcome = 'failure';
+    const sum = mod > 0 ? `${natural} + ${mod}${trait ? ` ${trait}` : ''} = ${total}` : `${natural}`;
+    return {
+      diceType: 'd20',
+      result: natural,
+      modifier: mod,
+      total,
+      dc,
+      difficulty: CHECK_DIFFICULTY[difficulty] ? difficulty : 'normal',
+      outcome,
+      interpretation: `${CHECK_OUTCOME_LABEL[outcome]} (${sum} against ${dc})`,
+      timestamp: new Date()
+    };
   }
 
   rollForSituation(situation) {

@@ -40,6 +40,9 @@ const characterSchema = new mongoose.Schema({
     description: { type: String, default: '' }
   }],
   currentState: { type: String, default: '' },
+  // Lasting conditions the engine tracks for the player character ("wounded
+  // arm", "exhausted"). Short strings; the scribe adds and removes them.
+  conditions: [{ type: String }],
   isActive: { type: Boolean, default: true },
   createdAt: { type: Date, default: Date.now }
 });
@@ -73,6 +76,13 @@ const diceResultSchema = new mongoose.Schema({
   result: { type: Number, required: true },
   interpretation: { type: String, required: true },
   context: { type: String, default: '' },
+  // An engine skill check (diceService.check): what was added, what it had
+  // to reach, and how it came out. Absent on rolls from before 2026-12.
+  modifier: { type: Number },
+  total: { type: Number },
+  dc: { type: Number },
+  outcome: { type: String },
+  trait: { type: String },
   timestamp: { type: Date, default: Date.now }
 });
 
@@ -174,10 +184,27 @@ const storySchema = new mongoose.Schema({
     storyState: { type: mongoose.Schema.Types.Mixed, default: {} },
     storySummaries: { type: mongoose.Schema.Types.Mixed, default: [] },
     diceResults: { type: mongoose.Schema.Types.Mixed, default: [] },
-    stats: { type: mongoose.Schema.Types.Mixed, default: {} }
+    stats: { type: mongoose.Schema.Types.Mixed, default: {} },
+    // The game master's hidden state at the checkpoint, so clocks and
+    // reveals rewind with the story they belong to.
+    gm: { type: mongoose.Schema.Types.Mixed }
   }],
 
   // AI context management
+  /**
+   * The game master's side of the screen (2026-12-01): the story bible, the
+   * hidden plan and the director's running state. `services/authorService.js`
+   * writes `bible` and `plan` once at setup; `services/directorService.js`
+   * owns `director`.
+   *
+   * HIDDEN FROM THE PLAYER. The plan holds the answers to the story's
+   * mysteries, and a mystery whose answer is in the network tab is not one.
+   * The schema's `toJSON` drops this field, so no response built from a story
+   * document can carry it; a `.lean()` read must project it out itself.
+   *
+   * Mixed, so every write needs `story.markModified('gm')`.
+   */
+  gm: { type: mongoose.Schema.Types.Mixed, default: undefined },
   aiContext: {
     lastPrompt: { type: String, default: '' },
     worldRules: { type: String, default: '' },
@@ -270,6 +297,16 @@ const storySchema = new mongoose.Schema({
 });
 
 // Update the updatedAt field on save
+storySchema.set('toJSON', {
+  transform(_doc, ret) {
+    delete ret.gm;
+    if (Array.isArray(ret.checkpoints)) {
+      for (const cp of ret.checkpoints) if (cp && typeof cp === 'object') delete cp.gm;
+    }
+    return ret;
+  }
+});
+
 storySchema.pre('save', function(next) {
   this.updatedAt = new Date();
   next();

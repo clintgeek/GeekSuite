@@ -50,6 +50,10 @@ import diceService from './diceService.js';
  * from that credential; nothing in the body claims an identity.
  */
 
+/** The capability a narration call asks aiGeek for. */
+export const GM_NEED = 'prose:balanced';
+/** Enough for ~220 words with room to spare; a short turn is the point. */
+export const NARRATION_MAX_TOKENS = 420;
 /** GM turns are the one thing worth waiting 45 seconds for. */
 const GM_TIMEOUT_MS = 45000;
 /** Aux work is mechanical; it should not hold a turn open. */
@@ -181,6 +185,9 @@ class AIService {
     // grammar, an unresolvable need degrades to the ordinary routing walk,
     // and a pin below still wins over it.
     if (payload.need != null) body.need = String(payload.need);
+    // A turn asked for again must be written again. Without this aiGeek
+    // answers identical words from its response cache for thirty minutes.
+    if (payload.cache === false) body.cache = false;
     // provider + model together are a pin. One without the other is not a
     // route aiGeek accepts, so it is not one that gets sent.
     if (payload.provider && payload.model) {
@@ -274,8 +281,15 @@ class AIService {
    *                    message?: string, provenance: object}>}
    */
   async callBaseGeekAI(prompt, config = {}, userToken = null, feature = 'aux') {
+    // The rules go in as a system turn inside `messages`. (aiGeek dropped a
+    // top-level `system` whenever `messages` was sent, until 2026-12-01; a
+    // system turn worked then and works now.)
+    const messages = typeof config.system === 'string' && config.system.trim()
+      ? [{ role: 'system', content: config.system }, { role: 'user', content: prompt }]
+      : [{ role: 'user', content: prompt }];
     const result = await this.feature(feature, {
-      messages: [{ role: 'user', content: prompt }],
+      messages,
+      cache: config.cache,
       maxTokens: config.maxTokens,
       temperature: config.temperature,
       conversationId: config.conversationId,
@@ -312,6 +326,16 @@ class AIService {
       quotaKey: aiConfig.quotaKey,
       provider: aiConfig.provider,
       model: aiConfig.model,
+      system: aiConfig.system,
+      // What narration needs, as a capability. Without it a story landed on
+      // whichever free model answered first (`groq/allam-2-7b`, 2026-08), and
+      // with it aiGeek ranks on its measured prose check and keeps the story
+      // on one model (the routing row is `sticky: per-conversation`). A
+      // player's pin still wins over it.
+      need: aiConfig.need || GM_NEED,
+      // Narration is never served from cache: the same words twice in a story
+      // ("I wait", "I look around") must not get the same paragraph twice.
+      cache: false,
       timeoutMs: GM_TIMEOUT_MS
     }, userToken, 'gm');
   }
@@ -399,10 +423,29 @@ ${userInput}`;
    *         **not** swallow it into a generic failure.
    */
   async generateStoryResponse(story, userInput, diceResult = null, userToken = null, aiConfig = {}, prebuiltPrompt = null) {
-    const prompt = prebuiltPrompt || this.buildContext(story, userInput);
-    const gmConfig = this.gmConfigFor(story, aiConfig);
+    // The turn pipeline hands over `{ system, user }` (contextService); the
+    // setup questions and /reset-scene still hand over one string, or nothing.
+    const packaged = prebuiltPrompt && typeof prebuiltPrompt === 'object';
+    const prompt = packaged
+      ? prebuiltPrompt.user
+      : (prebuiltPrompt || this.buildContext(story, userInput));
+    const gmConfig = this.gmConfigFor(story, packaged
+      ? { ...aiConfig, system: prebuiltPrompt.system, maxTokens: aiConfig.maxTokens || NARRATION_MAX_TOKENS }
+      : aiConfig);
 
-    const result = await this.callGM(prompt, gmConfig, userToken);
+    let result = await this.callGM(prompt, gmConfig, userToken);
+    // A narrator that refuses, lectures or answers about itself has not
+    // narrated. One more ask, with the reason stated; if that fails too the
+    // first answer is cleaned and used, because a turn the player waited for
+    // is worth more than a perfect one.
+    if (packaged && result.ok && looksLikeRefusal(result.content)) {
+      console.warn('Narrator broke character; asking once more');
+      const again = await this.callGM(
+        `${prompt}\n\n(Your last answer stepped outside the story. Stay inside it: narrate the scene exactly as the outcome above states, with no notes and no commentary.)`,
+        gmConfig, userToken
+      );
+      if (again.ok && !looksLikeRefusal(again.content)) result = again;
+    }
     if (!result.ok) {
       // The cause travels with the error. Every turn failure used to become
       // "Failed to generate story response", which told the player nothing
@@ -425,11 +468,18 @@ ${userInput}`;
     let rolledThisTurn = null;
     let diceMeta = null;
     let cleanedContent = this.stripMechanics(response.replace(rollRegex, ''));
+    if (packaged) cleanedContent = stripPromptTail(endOnASentence(stripNarratorNotes(cleanedContent)));
 
     // The model may request ONE roll per turn. The APPLICATION rolls; the
     // model never fabricates results. If a result was already provided
     // for this turn, further requests are ignored.
-    if (rollMatch && !diceResult) {
+    // The turn pipeline rolls BEFORE narration (gameMasterService): the model
+    // is told the outcome and narrates once. So a packaged call never asks for
+    // a roll, is never re-narrated around one, and a stray ROLL line is just
+    // removed above.
+    if (packaged) {
+      // nothing to do — `diceResult` was the engine's, and is context only
+    } else if (rollMatch && !diceResult) {
       const situationRaw = (rollMatch[1] || '').toLowerCase().trim();
       const reason = (rollMatch[2] || '').trim();
       const situation = this.normalizeSituation(situationRaw);
@@ -578,6 +628,53 @@ Rewrite your response as one final narration that keeps the scene, tone, and det
     console.log('StoryGeek AI service using aiGeek feature door (POST /api/ai/feature)');
     console.log(`Auth: ${this.serviceKey ? 'service key' : 'forwarded player JWT'}; model choice is aiGeek's (auto, or a player pin)`);
   }
+}
+
+/**
+ * Did the model step out of the story to refuse, lecture or talk about itself?
+ * The phrases are the ones that actually turned up (gmGate, 2026-12-01:
+ * "As an AI, I abide by guidelines…"; *The Reboot* turn 17: "(Note: I will
+ * follow the instructions provided…)").
+ */
+export function looksLikeRefusal(text) {
+  return /\b(as an ai\b|language model|i can(?:'|’|no)t (?:help|assist|write|create|continue|provide|generate|comply)|i(?:'|’)?m (?:not able|unable) to (?:help|assist|write|create|continue|provide|generate)|i (?:will not|won(?:'|’)t) (?:write|create|generate|continue)|against my (?:guidelines|policy)|content polic|i abide by|i will follow the instructions)/i.test(String(text || ''));
+}
+
+/**
+ * A narration that ran into the token ceiling stops mid-word. Cut it back to
+ * its last finished sentence — but only when there is one in the back half;
+ * a narration with no full stop at all is returned as it is.
+ */
+export function endOnASentence(text) {
+  const t = String(text || '').trim();
+  if (!t || /[.!?…"”’)\]*_]$/.test(t)) return t;
+  const cut = Math.max(t.lastIndexOf('. '), t.lastIndexOf('." '), t.lastIndexOf('.” '), t.lastIndexOf('! '), t.lastIndexOf('? '), t.lastIndexOf('.\n'), t.lastIndexOf('.”\n'));
+  if (cut < t.length * 0.5) return t;
+  return t.slice(0, t.indexOf(' ', cut) === -1 ? cut + 1 : t.indexOf(' ', cut)).replace(/\s+$/, '').replace(/\n+$/, '');
+}
+
+/**
+ * Remove a closing "What do you do?". The contract forbids it and some models
+ * add it anyway (cohere's command-a ended every one of twelve turns with it);
+ * the situation the narration ends on is the prompt, and the question after it
+ * is the one line every turn would otherwise share.
+ */
+export function stripPromptTail(text) {
+  return String(text || '')
+    .replace(/\s*(?:so,?\s+)?what (?:do|will|would) you do(?: now| next)?\?\s*$/i, '')
+    .replace(/\s*what(?:'|’)?s your (?:next )?move\?\s*$/i, '')
+    .trimEnd();
+}
+
+/** Drop whole lines that are the narrator's notes to itself or to us. */
+export function stripNarratorNotes(text) {
+  return String(text || '')
+    .split('\n')
+    .filter((line) => !/^\s*[([*_]*\s*(?:note|disclaimer|content warning|trigger warning|ooc|author'?s? note)\b[^\n]*$/i.test(line))
+    .filter((line) => !/^\s*here(?:'|’)?s? (?:is )?(?:the|your|a) (?:narration|scene|response)\b[^\n]*:?\s*$/i.test(line))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 export default new AIService();

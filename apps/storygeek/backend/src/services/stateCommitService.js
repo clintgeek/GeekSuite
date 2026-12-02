@@ -8,6 +8,27 @@ import canonValidationService from './canonValidationService.js';
 
 const norm = (s) => (s || '').trim().toLowerCase();
 
+export const MAX_NEW_THREADS_PER_TURN = 2;
+export const MAX_ACTIVE_THREADS = 10;
+
+const THREAD_NOISE = new Set(['the', 'and', 'for', 'with', 'from', 'that', 'this', 'will', 'can', 'who', 'what', 'where', 'why', 'how', 'his', 'her', 'their', 'them', 'they', 'into', 'about', 'before', 'after', 'find', 'identify', 'discover', 'learn', 'make', 'keep', 'get']);
+const threadWords = (text) => new Set(
+  String(text || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/)
+    .filter(w => w.length > 2 && !THREAD_NOISE.has(w))
+);
+/**
+ * Does a proposed thread say what an existing one already says? True when
+ * most of the significant words in its NAME already appear in the other
+ * thread's name or description.
+ */
+export function restatesThread(proposed, existing) {
+  const mine = [...threadWords(proposed?.name)];
+  if (mine.length === 0) return true;
+  const theirs = threadWords(`${existing?.name} ${existing?.description}`);
+  const shared = mine.filter(w => theirs.has(w)).length;
+  return shared / mine.length >= 0.5;
+}
+
 class StateCommitService {
   /**
    * Validate + commit a proposal in one step.
@@ -110,7 +131,17 @@ class StateCommitService {
     }
 
     if (!story.storyThreads) story.storyThreads = [];
+    let threadsOpened = 0;
     for (const t of accepted.newThreads) {
+      // One open question, one thread. The first live playtest opened "Who is
+      // the boy?", "Identify the boy" and "Can Johnathan keep the boy safe?"
+      // inside six turns; a list like that stops being read. So: a thread
+      // that restates an active one is dropped, at most two open per turn,
+      // and the list has a ceiling.
+      const active = story.storyThreads.filter(x => x.status === 'active');
+      if (threadsOpened >= MAX_NEW_THREADS_PER_TURN || active.length >= MAX_ACTIVE_THREADS) continue;
+      if (active.some(x => restatesThread(t, x))) continue;
+      threadsOpened++;
       story.storyThreads.push({
         name: String(t.name).slice(0, 120),
         description: String(t.description).slice(0, 500),
@@ -194,6 +225,8 @@ class StateCommitService {
       applied++;
     }
 
+    applied += this.applyPlayerState(story, proposal);
+
     if (accepted.sceneUpdate) {
       const s = accepted.sceneUpdate;
       if (s.locationName) {
@@ -228,6 +261,66 @@ class StateCommitService {
     }
 
     return { applied, rejected, conflicts };
+  }
+
+  /**
+   * The player's sheet: what they carry and what condition they are in.
+   *
+   * Until 2026-12 nothing wrote `inventory` at all — the play screen drew a
+   * list that no part of the engine could add to, so Jim's shotgun, the MREs
+   * and the water in *The Reboot* existed only in prose. The scribe proposes;
+   * these rules decide:
+   *
+   *   - only the player character's sheet is touched;
+   *   - a count never goes below zero, and an item at zero stays on the sheet
+   *     at zero (spent ammunition is a fact about the story);
+   *   - a NEW item can only arrive with a positive count — the scribe cannot
+   *     conjure something by "using" it;
+   *   - a match is by name, loosely ("shotgun" finds "Jim's shotgun"), so the
+   *     same thing is not carried twice under two spellings.
+   *
+   * @returns {number} how many changes were applied
+   */
+  applyPlayerState(story, proposal) {
+    const player = (story.characters || []).find(c => c.isPlayer);
+    if (!player || !proposal) return 0;
+    let applied = 0;
+
+    const changes = Array.isArray(proposal.inventoryChanges) ? proposal.inventoryChanges.slice(0, 8) : [];
+    if (changes.length > 0 && !Array.isArray(player.inventory)) player.inventory = [];
+    for (const change of changes) {
+      const name = String(change?.name || '').trim().slice(0, 80);
+      const delta = Math.round(Number(change?.delta));
+      if (!name || !Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 999) continue;
+      const key = norm(name);
+      const item = player.inventory.find(i => norm(i.name) === key)
+        || player.inventory.find(i => norm(i.name).includes(key) || key.includes(norm(i.name)));
+      if (item) {
+        item.quantity = Math.max(0, (Number(item.quantity) || 0) + delta);
+        applied++;
+      } else if (delta > 0) {
+        player.inventory.push({ name, description: String(change?.note || '').slice(0, 200), quantity: delta, isEquipped: false });
+        applied++;
+      }
+    }
+
+    const cond = proposal.playerConditions;
+    if (cond) {
+      if (!Array.isArray(player.conditions)) player.conditions = [];
+      const clean = (v) => String(v || '').trim().slice(0, 60);
+      for (const gone of (cond.remove || []).map(clean).filter(Boolean)) {
+        const before = player.conditions.length;
+        player.conditions = player.conditions.filter(c => norm(c) !== norm(gone));
+        if (player.conditions.length !== before) applied++;
+      }
+      for (const added of (cond.add || []).map(clean).filter(Boolean)) {
+        if (player.conditions.length >= 6) break;
+        if (player.conditions.some(c => norm(c) === norm(added))) continue;
+        player.conditions.push(added);
+        applied++;
+      }
+    }
+    return applied;
   }
 }
 

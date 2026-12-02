@@ -159,14 +159,19 @@ describe('canon alerts', () => {
 });
 
 describe('system rules', () => {
-  test('the GM contract carries the critical guardrails', () => {
+  test('the narrator contract carries the critical guardrails', () => {
     assert.ok(GM_SYSTEM_RULES.includes('fictional'), 'fictional game framing');
     assert.ok(GM_SYSTEM_RULES.includes('never moralize'), 'no moralizing');
     assert.ok(GM_SYSTEM_RULES.includes('NEVER make choices on behalf of the player'), 'agency');
     assert.ok(GM_SYSTEM_RULES.includes('KNOWS list'), 'knowledge boundary');
-    assert.ok(GM_SYSTEM_RULES.includes('ROLL: d20'), 'dice protocol');
     assert.ok(GM_SYSTEM_RULES.includes('do not escalate every scene'), 'scale guidance');
     assert.ok(GM_SYSTEM_RULES.includes('never invent dice results'), 'engine-owned dice');
+    // The dice protocol changed on 2026-12-01: the engine rolls BEFORE the
+    // narration and states the outcome, so the model is no longer taught a
+    // `ROLL:` line to ask with — and must be told the outcome is not its call.
+    assert.ok(!GM_SYSTEM_RULES.includes('ROLL: d20'), 'the model no longer requests rolls');
+    assert.ok(GM_SYSTEM_RULES.includes('THE OUTCOME IS GIVEN'), 'outcome fidelity');
+    assert.ok(/120 to 180 words/.test(GM_SYSTEM_RULES), 'short turns');
   });
 
   test('prompt stays within budget even with a bloated story', async () => {
