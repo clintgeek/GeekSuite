@@ -6,7 +6,7 @@ import {
 } from '@tldraw/tldraw';
 import {
     attachPenButton, attachPenKey, attachTwoFingerTap, fineStrokeHandler, isEmptySketchBody, parseSketchBody,
-    findInkLines, inkBoxesOf,
+    findInkLines, inkBoxesOf, lassoSelection, unionBounds, LASSO_MIN_SHORT_EDGE, TAP_TOLERANCE,
 } from '@geeksuite/ink';
 import { tldrawAssetUrls } from '../../tldrawAssets';
 import { findInSketch } from '../../utils/sketchFind';
@@ -36,10 +36,23 @@ import '@tldraw/tldraw/tldraw.css';
 import EditorErrorBoundary from './EditorErrorBoundary';
 import { surfaces } from '../../theme/tokens';
 import DrawingToolbar from './DrawingToolbar';
+import LassoLayer, { LASSO_TAP_SLOP_PX, lassoSamples, layerToPage } from './LassoLayer';
 import { PaperBackground, PaperSync } from './Paper';
 import UnreadableSketch from '../notes/UnreadableSketch';
 
 const SAVE_DEBOUNCE_MS = 400;
+
+// "Circle to make a task" (LassoLayer.jsx): what the writer is told.
+export const LASSO_PROMPT = 'Circle some writing to make a task';
+export const LASSO_EMPTY_HINT = 'Nothing was circled. Draw a loop around the writing, or tap a stroke.';
+export const LASSO_TOO_LONG = 'That is too much writing to read at once. Circle a smaller part.';
+export const LASSO_EXPORT_FAILED = 'The circled writing could not be turned into an image. Try again.';
+const LASSO_EXPORT_MESSAGES = {
+    empty: 'There is no writing to read here.',
+    tooLarge: (mb) => `That is too much writing to send at once (${mb} MB as an image; the limit is 6 MB). Circle a smaller part.`,
+};
+/** The lasso layer sits over the canvas and counts as the page for a two-finger tap. */
+const TAP_SURFACE = '.tl-canvas, [data-ink-surface]';
 /** How long the camera must rest before it is remembered for this sketch. */
 const CAMERA_SAVE_MS = 600;
 /** Our own recent saves, recognised when they come back as `content`. */
@@ -180,8 +193,16 @@ function PenModeSync({ fingerDraws }) {
  * the words highlighted and a find bar, instead of its usual first view. A
  * find never touches the document, never saves and never moves the
  * remembered camera.
+ *
+ * `onLasso` (optional): turns on "Circle to make a task". The toolbar gets a
+ * lasso; a loop round some writing (or a tap on a stroke) calls
+ * `onLasso({ shapeIds, image: { base64, mediaType } })` with a picture of
+ * just that writing, and the circled writing stays marked until the page
+ * calls `sketchApiRef.current.clearLasso()`. `onLassoError(message)` is told,
+ * in words for the writer, when the picture could not be made. Circling
+ * never changes the document and never saves.
  */
-const HandwrittenEditor = ({ content, setContent, readOnly = false, sketchApiRef = null, onInkEdit = null, noteId = null, startSheet = null, autoFocus = true, onLoadError = null, find = null }) => {
+const HandwrittenEditor = ({ content, setContent, readOnly = false, sketchApiRef = null, onInkEdit = null, noteId = null, startSheet = null, autoFocus = true, onLoadError = null, find = null, onLasso = null, onLassoError = null }) => {
     // `autoFocus={false}`: a sketch drawn off-screen to be read (BackgroundReader) must never take the keyboard.
     // The sheet a brand-new sketch starts on (a 1:1, DOCS/ONE_ON_ONE_SPEC.md req 2).
     const startSheetRef = useRef(startSheet);
@@ -233,6 +254,19 @@ const HandwrittenEditor = ({ content, setContent, readOnly = false, sketchApiRef
     const [barPosition, setBarPositionState] = useState(() => readBarPosition());
     const [notice, setNotice] = useState(null);
     const theme = useTheme();
+    // Circle to make a task: is the lasso on, and what is marked as circled.
+    const onLassoRef = useRef(onLasso);
+    onLassoRef.current = onLasso;
+    const onLassoErrorRef = useRef(onLassoError);
+    onLassoErrorRef.current = onLassoError;
+    const [lassoOn, setLassoOn] = useState(false);
+    const [lassoMark, setLassoMark] = useState(null); // { ids, bounds } in page units
+    /** Bumped whenever a lasso result must no longer be delivered. */
+    const lassoRunRef = useRef(0);
+    const clearLasso = useCallback(() => {
+        lassoRunRef.current += 1;
+        setLassoMark(null);
+    }, []);
     // A search hit (`find`): { status: 'placed' | 'unplaced', hits, index } or null.
     const [findState, setFindStateRaw] = useState(null);
     const findStateRef = useRef(null);
@@ -376,6 +410,8 @@ const HandwrittenEditor = ({ content, setContent, readOnly = false, sketchApiRef
                 // Ink, not a template sheet alone: there is nothing to read on a blank form.
                 hasShapes: () => pageHasInk(editor),
                 flush,
+                // Circle to make a task: take the mark off the circled writing.
+                clearLasso,
             };
         }
 
@@ -482,7 +518,7 @@ const HandwrittenEditor = ({ content, setContent, readOnly = false, sketchApiRef
             }, CAMERA_SAVE_MS);
         }, { scope: 'session' });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- content intentionally excluded; initial load only
-    }, [loadSnapshot, readOnly, scheduleSave, flush, sketchApiRef]);
+    }, [loadSnapshot, readOnly, scheduleSave, flush, sketchApiRef, clearLasso]);
 
     // Hold the S Pen's side button to erase; an eraser end erases
     // (DOCS/HANDWRITING.md §1). A capture-phase listener on the container, so
@@ -503,7 +539,7 @@ const HandwrittenEditor = ({ content, setContent, readOnly = false, sketchApiRef
         };
         container.addEventListener('pointerdown', onPenDown, { capture: true });
         const detachPen = attachPenButton(container, () => editorRef.current, { getPointerInfo });
-        const detachTap = attachTwoFingerTap(container, () => editorRef.current?.undo());
+        const detachTap = attachTwoFingerTap(container, () => editorRef.current?.undo(), { surface: TAP_SURFACE });
         // The Lenovo pen's button, double-clicked, arrives as a key: undo
         // (penKey.js in @geeksuite/ink).
         const detachKey = attachPenKey(container.ownerDocument?.defaultView, () => editorRef.current);
@@ -706,7 +742,85 @@ const HandwrittenEditor = ({ content, setContent, readOnly = false, sketchApiRef
 
     // Pickers and tooltips portal into the container (visible in fullscreen).
     const portal = useMemo(() => ({ container: () => containerRef.current, position: barPosition }), [barPosition]);
-    const disarm = useCallback(() => { armOnPenRef.current = false; }, []);
+    // Any tool chosen by hand: the sketch is armed no longer, and the lasso is put down.
+    const disarm = useCallback(() => {
+        armOnPenRef.current = false;
+        setLassoOn(false);
+    }, []);
+
+    // ── Circle to make a task ───────────────────────────────────────────────
+    const lassoOffered = Boolean(onLasso) && !readOnly && !loadFailed;
+    const toggleLasso = useCallback(() => {
+        const editor = editorRef.current;
+        if (!editor) return;
+        try { editor.complete?.(); } catch { /* nothing in progress */ }
+        clearLasso();
+        setNotice(null);
+        // tldraw's own tool stays what it was: the layer above has the pointer.
+        setLassoOn((on) => !on);
+    }, [clearLasso]);
+
+    const finishLasso = useCallback(async (points) => {
+        const editor = editorRef.current;
+        if (!editor || editor.isDisposed) return;
+        // Layer px to page units with the camera as it is now: the page may be
+        // panned and zoomed. (The layer fills the container, as the canvas does.)
+        const camera = editor.getCamera();
+        const z = camera?.z || 1;
+        const samples = lassoSamples(editor);
+        const ids = lassoSelection(samples, layerToPage(points, camera), {
+            tapSlop: LASSO_TAP_SLOP_PX / z,
+            tapTolerance: Math.max(TAP_TOLERANCE, 16 / z),
+        });
+        if (!ids.length) {
+            setNotice(LASSO_EMPTY_HINT);
+            return; // still on the lasso: try again
+        }
+        const chosen = new Set(ids);
+        const shapes = (editor.getCurrentPageShapesSorted?.() || []).filter((s) => chosen.has(s.id));
+        const bounds = unionBounds(shapes.map((s) => editor.getShapePageBounds?.(s)).filter(Boolean));
+        lassoRunRef.current += 1;
+        const run = lassoRunRef.current;
+        setNotice(null);
+        setLassoMark({ ids, bounds });
+        setLassoOn(false);
+        const fail = (message) => {
+            setLassoMark(null);
+            if (onLassoErrorRef.current) onLassoErrorRef.current(message);
+            else setNotice(message);
+        };
+        try {
+            const out = await exportSketchPng(editor, { exportToBlob, ids, minShortEdge: LASSO_MIN_SHORT_EDGE, messages: LASSO_EXPORT_MESSAGES });
+            if (run !== lassoRunRef.current) return; // cleared while exporting
+            if (out.tooLong || !out.base64) {
+                fail(out.tooLong ? LASSO_TOO_LONG : LASSO_EXPORT_FAILED);
+                return;
+            }
+            onLassoRef.current?.({ shapeIds: ids, image: { base64: out.base64, mediaType: 'image/png' } });
+        } catch (error) {
+            if (run !== lassoRunRef.current) return;
+            fail(error?.name === 'SketchExportError' && error.message ? error.message : LASSO_EXPORT_FAILED);
+        }
+    }, []);
+
+    // Esc puts the lasso down (not while a dialog is open over the page).
+    useEffect(() => {
+        if (!lassoOn) return undefined;
+        const onKey = (e) => {
+            if (e.key !== 'Escape' || e.defaultPrevented) return;
+            if (e.target?.closest?.('[role="dialog"]') || document.querySelector('.MuiDialog-root')) return;
+            setLassoOn(false);
+        };
+        window.addEventListener('keydown', onKey, true);
+        return () => window.removeEventListener('keydown', onKey, true);
+    }, [lassoOn]);
+
+    // The page became read-only or unreadable: nothing stays circled.
+    useEffect(() => {
+        if (lassoOffered) return;
+        setLassoOn(false);
+        clearLasso();
+    }, [lassoOffered, clearLasso]);
     const onFullscreenChange = useCallback(() => {
         // Update tldraw bounds after fullscreen change
         setTimeout(() => {
@@ -786,7 +900,44 @@ const HandwrittenEditor = ({ content, setContent, readOnly = false, sketchApiRef
                             onToolPicked={disarm}
                             onShareImage={shareImage}
                             onFullscreenChange={onFullscreenChange}
+                            lasso={lassoOffered ? { active: lassoOn, onToggle: toggleLasso } : null}
                         />
+                    )}
+                    {lassoOffered && !isLoading && (
+                        <>
+                            <LassoLayer active={lassoOn} highlight={lassoMark} onStart={clearLasso} onFinish={finishLasso} />
+                            {lassoOn ? (
+                                <Box
+                                    role="status"
+                                    data-testid="sketch-lasso-prompt"
+                                    sx={{
+                                        position: 'absolute',
+                                        left: '50%',
+                                        transform: 'translateX(-50%)',
+                                        // Away from the toolbar, whichever edge it is on.
+                                        ...(barPosition === 'top'
+                                            ? { bottom: 'calc(16px + env(safe-area-inset-bottom, 0px))' }
+                                            : { top: 'calc(12px + env(safe-area-inset-top, 0px))' }),
+                                        zIndex: 60,
+                                        pointerEvents: 'none',
+                                        maxWidth: 'calc(100% - 32px)',
+                                        px: 3,
+                                        py: 1.5,
+                                        borderRadius: 2,
+                                        bgcolor: 'background.paper',
+                                        color: 'text.primary',
+                                        border: '1px solid',
+                                        borderColor: 'divider',
+                                        boxShadow: '0 2px 10px rgba(0,0,0,0.12)',
+                                        fontSize: '0.875rem',
+                                        lineHeight: 1.4,
+                                        textAlign: 'center',
+                                    }}
+                                >
+                                    {LASSO_PROMPT}
+                                </Box>
+                            ) : null}
+                        </>
                     )}
                     </Tldraw>
                     </FindHighlightContext.Provider>

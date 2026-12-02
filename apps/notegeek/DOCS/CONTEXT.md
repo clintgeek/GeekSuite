@@ -126,6 +126,7 @@ NoteGeek provides multiple view and editor modes in `apps/notegeek/frontend/src/
   keep their own taps). Its head is Back (to where the note was opened from, else `/notes`), a labelled Edit,
   and the editor's ⋯ menu (`NoteActions`). See `OVERNIGHT_2026-11-29.md`.
 - **Handwritten / Canvas**: Mobile-optimized touch sketch canvas (`HandwrittenEditor.jsx` with viewport-fit handling).
+  Its lasso ("Circle to make a task") is §28.
 
 The rich-text (TipTap), code and mind map (React Flow) editors were removed on 2026-11-25 (§24).
 
@@ -1069,6 +1070,59 @@ The flow and its limits: `HANDWRITING.md` §4. Facts for whoever touches it next
   quoted labels. (4) Mermaid's SVG text has no axe contrast check; harness `32a`/`32c` measure it themselves.
 - **Harness:** `32a-diagram-review`, `32b-diagram-repair`, `32c-diagram-note`, `32d-diagram-error`,
   `32e-diagram-print`; `DiagramSketch` stubbed in `fixtures.mjs`, real Mermaid in Chromium.
+
+## 28. Circle to make a task (client only, 2026-12-02, not yet on a device)
+
+The lasso GeekDay's day page has, on a handwritten note: circle some writing (or tap one stroke),
+confirm the reading, and it is one task in TodoGeek. No gateway change.
+
+- **The tool.** `DrawingToolbar` gets `lasso = { active, onToggle }` from `HandwrittenEditor`, which
+  offers it only when the page passes `onLasso` (so not in `BackgroundReader`, not read-only, not an
+  unreadable note). Label "Circle to make a task", `data-testid="sketch-tool-lasso"`. Where it sits
+  depends on room along the bar. On the full bar it is always on the bar, after the eraser; in a
+  pane under 824px (the tablet in portrait is 800) the full bar goes **snug** (`fullBarIsSnug`: the
+  short bar's chrome, no gaps, 768px, buttons still 44px) so that every tool stays. On the short
+  bar it is on the bar when there is room for a ninth button (`lassoFitsShortBar`, about 432px: a
+  tablet pane beside the list), otherwise in More. That means **on a phone it is in More**, and
+  More is lit while the lasso is on. A prompt ("Circle some writing to make a task",
+  `sketch-lasso-prompt`) shows on the edge away from the bar while it is on.
+- **The layer.** `components/editors/LassoLayer.jsx`, a copy of the layer in GeekDay's
+  `InkCanvas.jsx` (two copies; GeekDay's was not moved, to leave that app untouched). It sits above
+  tldraw's canvas and takes the pointer while the lasso is on, so the loop is never a shape, never an
+  undo step and never saved, and tldraw's own tool stays whatever it was. **The page does not pan
+  while the lasso is on.** A finger draws the loop unless tldraw is in pen mode. Any tool picked from
+  the bar, or Esc, puts the lasso down; a successful circle puts it down too.
+- **What is circled.** `lassoSamples` + `@geeksuite/ink`'s `lassoSelection`, in page units with the
+  camera as it is (the sketch pans and zooms freely here, unlike GeekDay's locked page). A stroke
+  counts when half its points are inside the loop; anything else (a shape, typed text, a photographed
+  page) by the centre of its box. **The template sheet is never circled**, tapped or sent. A loop
+  round nothing says so and keeps the lasso.
+- **The picture.** `exportSketchPng(editor, { ids, minShortEdge: LASSO_MIN_SHORT_EDGE })`: only the
+  circled shapes, on white. The editor calls `onLasso({ shapeIds, image })` and keeps the circled
+  writing marked until the page calls `sketchApiRef.current.clearLasso()`.
+- **The reading.** `pages/noteEditor/useCircleTask.js` sends the crop to `transcribeSketch` **without
+  a `noteId`** (with one the gateway would store the crop's reading as the whole page's transcript)
+  and with `timeoutMs` 50 s. It counts against the same 40 readings a day as Convert and Send tasks.
+- **One circle, one task.** `utils/circleTask.js` `circledReading`: every circled line joined into
+  one line of words, a leading journal or list mark dropped, the mark's kind ignored (a circled
+  "× call Bob" is an open task). Handwriting wraps; "Send tasks" is the way to send several lines.
+- **The confirm step.** `components/editors/CircleTaskDialog.jsx`: the crop, the words (editable),
+  and `summarize()` under them. On a touch screen the words are not focused when it opens (the
+  keyboard would cover the dialog every time; a tap edits them); with a keyboard they are, and
+  Enter adds. Nothing is created before "Add to TodoGeek". The task is built by
+  `taskInputFor`, exactly as Send tasks builds one: TodoGeek's grammar, no date written means today,
+  the "From handwritten note: …" line, and a 1:1's person tag. A new note is saved first so that
+  line has an id.
+- **Not made twice.** One random `clientId` per circled crop (`ng:circle:<uuid>`), reused on every
+  retry of that crop. It is random on purpose: the same words circled again are a second task.
+  (Send tasks' ids are derived from the line, so a line sent there and then circled makes two.)
+- **Remembered on the sketch.** After the task is created, `recordSketchTasksSent` gets
+  `circleSentKeys`: the words as sent (loose key) and, when the circle was exactly one journal line,
+  that line's exact key. Send tasks then shows the line as "Already sent" or "Probably already
+  sent", unticked. If recording fails the task still stands.
+- **Tests:** `HandwrittenEditor.test.jsx` ("circle to make a task"), `CircleTaskDialog.test.jsx`,
+  `useCircleTask.test.jsx`, `noteEditorCircleTask.test.jsx`, `utils/circleTask.test.js`; harness
+  scenes `12e-sketch-lasso` and `12f-sketch-circle-task` (a real loop and a real tldraw export).
 
 ## The library kept on the device (2026-11-30, DOCS/OFFLINE_PLAN.md A5)
 

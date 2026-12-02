@@ -98,6 +98,41 @@ async function openSketchToTranscribe(page, h) {
   return sent;
 }
 
+/** A saved sketch, with a reading stubbed for whatever gets circled on it. Returns the transcribeSketch calls. */
+async function openSketchToCircle(page, h) {
+  await bootstrapChef(page);
+  const sent = [];
+  await graphqlRoute(page, {
+    ...OPS,
+    GetNoteById: { note: NOTE_SKETCH },
+    UpdateNote: { updateNote: NOTE_SKETCH },
+    TranscribeSketch: (vars) => {
+      sent.push(vars);
+      return { transcribeSketch: { text: '• ask Heather about the unclear step friday', provenance: { source: 'model', reason: null, model: 'openai/gpt-4.1-mini', provider: 'openrouter', cached: false, callsToday: 1, cap: 40 } } };
+    },
+  });
+  await page.goto(h.base + '/notes/n3/edit', { waitUntil: 'networkidle' });
+  await h.settle(1800);
+  return sent;
+}
+
+/** Take up the lasso: on the bar where it fits, in More where it does not. */
+async function pickLasso(page, h) {
+  const bar = page.getByRole('toolbar', { name: 'Drawing tools' });
+  const onBar = bar.getByRole('button', { name: 'Circle to make a task' });
+  if (await onBar.count()) {
+    await onBar.click();
+  } else {
+    await bar.getByRole('button', { name: 'More' }).click();
+    const inMore = page.getByRole('dialog', { name: 'More' }).getByRole('button', { name: 'Circle to make a task' });
+    if (!(await inMore.count())) throw new Error('no "Circle to make a task" on the bar or in More');
+    await inMore.click();
+    await h.settle(400);
+    if (await bar.getByRole('button', { name: 'More' }).getAttribute('aria-pressed') !== 'true') throw new Error('More is not lit while the lasso is on');
+  }
+  await h.settle(300);
+}
+
 async function openTranscribeMenu(page, h) {
   await page.getByRole('button', { name: /more note actions/i }).first().click();
   await h.settle(400);
@@ -1281,6 +1316,56 @@ export const scenes = [
       if (!(await row.isChecked())) throw new Error('an open task line is not ticked by default');
       if (!(await page.getByText('Check the [?]').count())) throw new Error('the unreadable word is not flagged');
       if (!(await page.getByRole('button', { name: 'Send 1 to TodoGeek' }).count())) throw new Error('no Send button for the ticked line');
+      await h.settle(500);
+    },
+    teardown: (page, h) => h.esc(400),
+  },
+  {
+    // "Circle to make a task" (2026-12-02), the lasso in the hand: its button
+    // (on the bar where there is room, in More on a phone), the prompt, and
+    // the layer that takes the pointer. Real tldraw, so this is where a
+    // layer that failed to cover the canvas would show.
+    name: '12e-sketch-lasso',
+    async setup(page, h) {
+      await openSketchToCircle(page, h);
+      await pickLasso(page, h);
+      if (await page.locator('[data-testid="sketch-lasso-layer"]').getAttribute('data-active') !== 'true') throw new Error('the lasso layer did not take the pointer');
+      const prompt = page.locator('[data-testid="sketch-lasso-prompt"]');
+      if (!(await prompt.count())) throw new Error('no "Circle some writing" prompt while the lasso is on');
+      // The prompt must not sit on the toolbar.
+      const [a, b] = await Promise.all([prompt.boundingBox(), page.getByRole('toolbar', { name: 'Drawing tools' }).boundingBox()]);
+      if (a && b && a.y < b.y + b.height && a.y + a.height > b.y && a.x < b.x + b.width && a.x + a.width > b.x) throw new Error('the lasso prompt overlaps the drawing toolbar');
+    },
+    teardown: (page, h) => h.esc(400),
+  },
+  {
+    // The confirm step. A real loop round the page's shapes, a real tldraw
+    // export of just those, and the reading (stubbed) shown for correction.
+    // The crop must go WITHOUT a noteId: with one the gateway would keep the
+    // crop's reading as the whole page's transcript.
+    name: '12f-sketch-circle-task',
+    async setup(page, h) {
+      const sent = await openSketchToCircle(page, h);
+      await pickLasso(page, h);
+      const box = await page.locator('[data-testid="sketch-lasso-layer"]').boundingBox();
+      // Round the middle half of the page: the sketch opens with its shapes centred.
+      const [l, r, t, b] = [box.x + 8, box.x + box.width - 8, box.y + box.height * 0.2, box.y + box.height * 0.8];
+      const corners = [[l, t], [r, t], [r, b], [l, b], [l, t]];
+      await page.mouse.move(l, t);
+      await page.mouse.down();
+      for (let i = 1; i < corners.length; i += 1) await page.mouse.move(corners[i][0], corners[i][1], { steps: 12 });
+      await page.mouse.up();
+      const dialog = page.getByRole('dialog', { name: /Make this a task\?/ });
+      await dialog.waitFor({ timeout: 20000 });
+      const words = dialog.locator('[data-testid="circle-task-text"]');
+      await words.waitFor({ timeout: 20000 });
+      if ((await words.inputValue()) !== 'ask Heather about the unclear step friday') throw new Error(`the reading was shown as "${await words.inputValue()}"`);
+      if (sent.length !== 1) throw new Error(`expected one transcribeSketch call, saw ${sent.length}`);
+      if ('noteId' in sent[0] && sent[0].noteId != null) throw new Error('the circled crop was sent WITH a noteId');
+      if (!(sent[0].image || '').startsWith('iVBORw0KGgo')) throw new Error('the circled crop is not a bare base64 PNG');
+      if (!(await dialog.getByRole('img', { name: 'The handwriting you circled' }).count())) throw new Error('the crop is not shown beside the reading');
+      if (!(await page.locator('[data-testid="sketch-lasso-highlight"]').count())) throw new Error('the circled writing is not marked on the page');
+      if (!(await dialog.getByRole('button', { name: 'Add to TodoGeek' }).isEnabled())) throw new Error('"Add to TodoGeek" is disabled on a good reading');
       await h.settle(500);
     },
     teardown: (page, h) => h.esc(400),

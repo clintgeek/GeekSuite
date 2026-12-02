@@ -81,6 +81,14 @@ const EraserIcon = (props) => (
         <path d="M690-240h190v80H610l80-80Zm-500 80-85-85q-23-23-23.5-57t22.5-58l440-456q23-24 56.5-24t56.5 23l199 199q23 23 23 57t-23 57L520-160H190Zm296-80 314-322-198-198-442 456 64 64h262Zm-6-240Z" />
     </SvgIcon>
 );
+// A dashed loop with a tail: the lasso (the same drawing as GeekDay's). MUI has none.
+const LassoIcon = (props) => (
+    <SvgIcon viewBox="0 0 24 24" {...props}>
+        <ellipse cx="12" cy="9.5" rx="8.5" ry="6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeDasharray="3.2 2.2" strokeLinecap="round" />
+        <path d="M7.6 14.9c-1.5 1.7-1.6 3.9.4 5.9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </SvgIcon>
+);
+export const LASSO_LABEL = 'Circle to make a task';
 const DiamondIcon = (props) => <CropSquareIcon {...props} sx={{ transform: 'rotate(45deg) scale(0.85)' }} />;
 
 // Pen styles for the drawing toolbar. tldraw's own style panel is hidden (it
@@ -347,6 +355,34 @@ export const barMode = (room, fullMin) => {
     return 'short';
 };
 
+/**
+ * Is there room for the lasso ON the short bar? It is a ninth button: on a
+ * phone the short bar is already the width of the screen, so there the lasso
+ * is in More; a tablet whose pane is under the full bar's 800px has the room.
+ * 0 (not measured) is no.
+ */
+export const lassoFitsShortBar = (room, button = 44) => room >= shortBarWidth(button) + button + BAR_EDGE_MARGIN;
+/**
+ * The full bar: sixteen buttons and two dividers, 762px with its roomy chrome
+ * (FULL_BAR_MIN is that plus the edge margin and a little air). The lasso is
+ * a seventeenth: 808px, which a pane of exactly 800 (the tablet, portrait)
+ * cannot hold. There the full bar is SNUG: the short bar's chrome, no gaps,
+ * 768px, every button still 44px and every tool still on the bar.
+ */
+export const FULL_BAR_BUTTONS = 16;
+export const FULL_BAR_DIVIDERS = 2;
+export const fullBarWidth = ({ lasso = false, snug = false, button = 44 } = {}) => {
+    const { gap, pad } = barChrome(!snug);
+    const buttons = FULL_BAR_BUTTONS + (lasso ? 1 : 0);
+    return buttons * button
+        + FULL_BAR_DIVIDERS * (1 + 2 * DIVIDER_MARGIN)
+        + (buttons + FULL_BAR_DIVIDERS - 1) * gap
+        + 2 * pad
+        + 2; // the 1px border
+};
+/** Does the full bar need the snug chrome in a container this long? 0 = not measured: no. */
+export const fullBarIsSnug = (room, lasso) => Boolean(lasso) && room > 0 && room < fullBarWidth({ lasso: true }) + BAR_EDGE_MARGIN;
+
 /** A button that opens a small grid of more buttons, away from the bar. */
 function ToolMenu({ label, active, icon, children, columns = 5 }) {
     const [anchor, setAnchor] = useState(null);
@@ -403,22 +439,29 @@ function useBarRoom(containerRef, vertical) {
         return () => ro.disconnect();
     }, [containerRef, vertical]);
     // Not laid out yet (or jsdom): the viewport's answer until it is.
-    if (room <= 0) return fallbackFull ? 'full' : 'short';
-    return barMode(room, FULL_BAR_MIN);
+    if (room <= 0) return { mode: fallbackFull ? 'full' : 'short', room: 0 };
+    return { mode: barMode(room, FULL_BAR_MIN), room };
 }
 
 export default function DrawingToolbar({
     containerRef, onFullscreenChange, fine, onFineChange,
     position = 'bottom', onPositionChange, fingerDraws = false, onFingerDrawsChange,
     onToolPicked, onShareImage,
+    // "Circle to make a task": `{ active, onToggle }`, or null where it is not offered.
+    lasso = null,
 }) {
     const editor = useEditor();
     const tools = useTools();
     const vertical = position === 'left' || position === 'right';
-    const mode = useBarRoom(containerRef, vertical);
+    const { mode, room } = useBarRoom(containerRef, vertical);
     const full = mode === 'full';
     const tight = mode === 'tight';
-    const currentTool = useValue('current tool', () => editor.getCurrentToolId(), [editor]);
+    const tldrawTool = useValue('current tool', () => editor.getCurrentToolId(), [editor]);
+    // Under the lasso tldraw's own tool is still set, but it is not the one in the hand.
+    const lassoActive = Boolean(lasso?.active);
+    const currentTool = lassoActive ? 'lasso' : tldrawTool;
+    const lassoOnBar = Boolean(lasso) && (full || (mode === 'short' && lassoFitsShortBar(room)));
+    const lassoInMore = Boolean(lasso) && !lassoOnBar;
     const geo = useValue('geo style', () => editor.getStyleForNextShape(GeoShapeGeoStyle), [editor]);
     const canUndo = useValue('can undo', () => editor.getCanUndo(), [editor]);
     const canRedo = useValue('can redo', () => editor.getCanRedo(), [editor]);
@@ -504,11 +547,17 @@ export default function DrawingToolbar({
     );
 
     const moreMenu = (
-        <ToolMenu label="More" icon={<MoreHorizIcon fontSize="small" />}>
+        // Lit while the lasso is on and its own button is in here: the bar still says which tool is in the hand.
+        <ToolMenu label="More" active={lassoActive && lassoInMore} icon={<MoreHorizIcon fontSize="small" />}>
             {(close) => (
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 5 * 44 + 4 * 4 }}>
                     {!full ? (
                         <Box role="group" aria-label="More tools" sx={grid(5)}>
+                            {lassoInMore ? (
+                                <ToolButton label={LASSO_LABEL} active={lassoActive} onClick={() => { lasso.onToggle(); close(); }} sx={menuItemSx} data-testid="sketch-tool-lasso">
+                                    <LassoIcon fontSize="small" />
+                                </ToolButton>
+                            ) : null}
                             <ToolButton label="Select" active={currentTool === 'select'} onClick={() => { select('select'); close(); }} sx={menuItemSx}>
                                 <NearMeOutlinedIcon fontSize="small" sx={{ transform: 'scaleX(-1)' }} />
                             </ToolButton>
@@ -597,7 +646,8 @@ export default function DrawingToolbar({
         left: { left: safe('left'), top: '50%', transform: 'translateY(-50%)' },
         right: { right: safe('right'), top: '50%', transform: 'translateY(-50%)' },
     }[position] || {};
-    const chrome = barChrome(full);
+    const snug = full && fullBarIsSnug(room, lasso);
+    const chrome = barChrome(full && !snug);
 
     return (
         <Box
@@ -607,6 +657,7 @@ export default function DrawingToolbar({
             data-bar-position={position}
             data-bar-full={full ? 'true' : 'false'}
             data-bar-tight={tight ? 'true' : 'false'}
+            data-bar-snug={snug ? 'true' : 'false'}
             onPointerDownCapture={onPointerDownCapture}
             onClickCapture={onClickCapture}
             sx={{
@@ -655,6 +706,11 @@ export default function DrawingToolbar({
             <ToolButton label="Eraser" active={currentTool === 'eraser'} onClick={() => select('eraser')}>
                 <EraserIcon fontSize="small" />
             </ToolButton>
+            {lassoOnBar ? (
+                <ToolButton label={LASSO_LABEL} active={lassoActive} onClick={lasso.onToggle} data-testid="sketch-tool-lasso">
+                    <LassoIcon fontSize="small" />
+                </ToolButton>
+            ) : null}
             {full && (
                 <>
                     {shapesMenu}

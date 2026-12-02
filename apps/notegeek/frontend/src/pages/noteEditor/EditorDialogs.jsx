@@ -1,6 +1,7 @@
 import React from 'react';
 import ConflictDialog from '../../components/notes/ConflictDialog';
 import SendTasksDialog from '../../components/editors/SendTasksDialog';
+import CircleTaskDialog from '../../components/editors/CircleTaskDialog';
 import ComposeDialog from '../../components/editors/ComposeDialog';
 import TranscribeDialog from '../../components/editors/TranscribeDialog';
 import DiagramDialog from '../../components/editors/DiagramDialog';
@@ -19,6 +20,7 @@ export default function EditorDialogs({
   handleTranscriptCompose, handleTranscriptKeepPlain,
   sketchDiagram = null,
   sendTasks, setSendTasks, handleSendTasks, closeSendTasks, openSendTasks, handleSendCorrections,
+  circleTask = null,
   conflict, conflictBusy, handleKeepMine, handleUseTheirs, handleKeepBoth,
 }) {
   return (
@@ -144,6 +146,16 @@ export default function EditorDialogs({
           onRetry={openSendTasks}
           writtenAt={sendTasks.writtenAt}
           onCorrections={handleSendCorrections}
+        />
+      ) : null}
+
+      {circleTask?.circle ? (
+        <CircleTaskDialog
+          circle={circleTask.circle}
+          onTextChange={circleTask.setCircleText}
+          onCreate={circleTask.createCircleTask}
+          onClose={circleTask.closeCircleTask}
+          onRetry={circleTask.retryCircleTask}
         />
       ) : null}
 

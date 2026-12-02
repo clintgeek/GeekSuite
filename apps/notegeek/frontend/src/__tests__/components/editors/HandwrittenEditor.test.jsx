@@ -1638,3 +1638,253 @@ describe('HandwrittenEditor: a search hit on the page', () => {
         expect(container.querySelector('[data-find-rect]')).toBeNull();
     });
 });
+
+describe('HandwrittenEditor: circle to make a task (the lasso)', () => {
+    // One stroke at page (300..350, 300) and another well away from it.
+    const stroke = (id, x, y, index) => ({
+        id, typeName: 'shape', type: 'draw', index, x, y,
+        props: { segments: [{ type: 'free', points: [{ x: 0, y: 0, z: 0.5 }, { x: 25, y: 0, z: 0.5 }, { x: 50, y: 0, z: 0.5 }] }], w: 50, h: 1 },
+    });
+    const page = (...shapes) => JSON.stringify({ store: Object.fromEntries(shapes.map((r) => [r.id, r])), schema: {} });
+    const TWO = page(stroke('shape:a', 300, 300, 'a1'), stroke('shape:far', 700, 600, 'a2'));
+    const LOOP = [[250, 250], [400, 250], [400, 350], [250, 350]]; // round shape:a only
+
+    const pointer = (el, type, init = {}) => {
+        const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, ...init });
+        Object.defineProperties(event, {
+            pointerId: { value: init.pointerId ?? 1 },
+            pointerType: { value: init.pointerType ?? 'pen' },
+        });
+        act(() => { el.dispatchEvent(event); });
+    };
+    const drag = (el, points, init = {}) => {
+        pointer(el, 'pointerdown', { clientX: points[0][0], clientY: points[0][1], ...init });
+        points.slice(1).forEach(([x, y]) => pointer(el, 'pointermove', { clientX: x, clientY: y, ...init }));
+        const end = points[points.length - 1];
+        pointer(el, 'pointerup', { clientX: end[0], clientY: end[1], ...init });
+    };
+    const settle = () => act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
+
+    let setContent;
+    let rect;
+    let realGetContext;
+    let realToBlob;
+    const size = (width) => rect.mockReturnValue({ left: 0, top: 0, right: width, bottom: 900, width, height: 900, x: 0, y: 0, toJSON: () => ({}) });
+    const mount = async (props = {}) => {
+        const api = { current: null };
+        const onLasso = vi.fn();
+        const onLassoError = vi.fn();
+        const utils = render(
+            <HandwrittenEditor content={TWO} setContent={setContent} noteId="n1" sketchApiRef={api} onLasso={onLasso} onLassoError={onLassoError} {...props} />,
+            { wrapper: AllProviders },
+        );
+        await screen.findByTestId('tldraw-mock');
+        return { ...utils, api, onLasso, onLassoError, editor: tl.editors.at(-1) };
+    };
+    const lassoButton = () => screen.getByTestId('sketch-tool-lasso');
+    const layer = () => screen.getByTestId('sketch-lasso-layer');
+
+    beforeEach(() => {
+        setContent = vi.fn();
+        tl.renders.length = 0;
+        tl.editors.length = 0;
+        tl.loads.length = 0;
+        tl.exportToBlob.mockClear();
+        localStorage.clear();
+        observers.length = 0;
+        setViewport(false);
+        rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect');
+        size(1000);
+        // jsdom has no canvas or createImageBitmap: stand in for the browser's.
+        realGetContext = HTMLCanvasElement.prototype.getContext;
+        realToBlob = HTMLCanvasElement.prototype.toBlob;
+        HTMLCanvasElement.prototype.getContext = function getContext() { return { fillRect() {}, drawImage() {} }; };
+        HTMLCanvasElement.prototype.toBlob = function toBlob(cb, type) { cb(new Blob(['circled-png'], { type })); };
+        global.createImageBitmap = vi.fn(async () => ({ width: 600, height: 300, close: vi.fn() }));
+    });
+    afterEach(() => {
+        rect.mockRestore();
+        HTMLCanvasElement.prototype.getContext = realGetContext;
+        HTMLCanvasElement.prototype.toBlob = realToBlob;
+        delete global.createImageBitmap;
+        tl.exportToBlob.mockImplementation(async ({ ids }) => {
+            if (!ids?.length) throw new Error('Could not construct SVG.');
+            return new Blob(['raw-png'], { type: 'image/png' });
+        });
+    });
+
+    it('is not offered unless the page asks for it, and never on a read-only note', async () => {
+        const { unmount } = render(<HandwrittenEditor content={TWO} setContent={setContent} />, { wrapper: AllProviders });
+        await screen.findByRole('button', { name: 'Write' });
+        expect(screen.queryByTestId('sketch-tool-lasso')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('sketch-lasso-layer')).not.toBeInTheDocument();
+        unmount();
+        await mount({ readOnly: true });
+        expect(screen.queryByTestId('sketch-tool-lasso')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('sketch-lasso-layer')).not.toBeInTheDocument();
+    });
+
+    it('the lasso is a tool on the bar: picking it takes the pointer and says what to do; any other tool, or Esc, puts it down', async () => {
+        const user = userEvent.setup();
+        const { editor } = await mount();
+        const bar = screen.getByRole('toolbar', { name: 'Drawing tools' });
+        expect(within(bar).getByRole('button', { name: 'Circle to make a task' })).toBe(lassoButton());
+        expect(lassoButton()).not.toHaveAttribute('aria-pressed');
+        expect(layer()).toHaveAttribute('data-active', 'false');
+        expect(screen.queryByTestId('sketch-lasso-prompt')).not.toBeInTheDocument();
+
+        const toolBefore = editor.getCurrentToolId();
+        await user.click(lassoButton());
+        expect(lassoButton()).toHaveAttribute('aria-pressed', 'true');
+        expect(layer()).toHaveAttribute('data-active', 'true');
+        expect(screen.getByTestId('sketch-lasso-prompt')).toHaveTextContent('Circle some writing to make a task');
+        // tldraw's own tool is untouched, and no longer shown as the one in the hand.
+        expect(editor.getCurrentToolId()).toBe(toolBefore);
+        expect(within(bar).getByRole('button', { name: 'Move' })).not.toHaveAttribute('aria-pressed');
+
+        await user.click(within(bar).getByRole('button', { name: 'Write' }));
+        expect(lassoButton()).not.toHaveAttribute('aria-pressed');
+        expect(layer()).toHaveAttribute('data-active', 'false');
+        expect(within(bar).getByRole('button', { name: 'Write' })).toHaveAttribute('aria-pressed', 'true');
+
+        await user.click(lassoButton());
+        expect(layer()).toHaveAttribute('data-active', 'true');
+        await user.keyboard('{Escape}');
+        expect(layer()).toHaveAttribute('data-active', 'false');
+    });
+
+    it('a loop round some writing sends a picture of just that writing, marks it, and puts the lasso down; nothing is drawn or saved', async () => {
+        const user = userEvent.setup();
+        const { editor, onLasso, api } = await mount();
+        await user.click(lassoButton());
+        drag(layer(), LOOP);
+        await waitFor(() => expect(onLasso).toHaveBeenCalledTimes(1));
+
+        expect(tl.exportToBlob).toHaveBeenCalledTimes(1);
+        expect(tl.exportToBlob.mock.calls[0][0].ids).toEqual(['shape:a']);
+        expect(onLasso).toHaveBeenCalledTimes(1);
+        const crop = onLasso.mock.calls[0][0];
+        expect(crop.shapeIds).toEqual(['shape:a']);
+        expect(crop.image.mediaType).toBe('image/png');
+        expect(atob(crop.image.base64)).toBe('circled-png');
+
+        const mark = screen.getByTestId('sketch-lasso-highlight');
+        // The stroke's box (300, 300, 50 x 1), 6px clear all round.
+        expect(mark).toHaveAttribute('x', '294');
+        expect(mark).toHaveAttribute('y', '294');
+        expect(mark).toHaveAttribute('width', '62');
+        expect(layer()).toHaveAttribute('data-active', 'false');
+
+        act(() => { api.current.clearLasso(); });
+        expect(screen.queryByTestId('sketch-lasso-highlight')).not.toBeInTheDocument();
+
+        // The loop is never ink: tldraw saw no pointer, and nothing was saved.
+        expect(editor.dispatch).not.toHaveBeenCalled();
+        await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+        expect(setContent).not.toHaveBeenCalled();
+    });
+
+    it('a loop round nothing says so and keeps the lasso; a tap on a stroke picks that stroke', async () => {
+        const user = userEvent.setup();
+        const { onLasso } = await mount();
+        await user.click(lassoButton());
+        drag(layer(), [[100, 500], [200, 500], [200, 600], [100, 600]]);
+        await settle();
+        expect(await screen.findByText(/Nothing was circled/)).toBeInTheDocument();
+        expect(layer()).toHaveAttribute('data-active', 'true');
+        expect(tl.exportToBlob).not.toHaveBeenCalled();
+
+        drag(layer(), [[725, 603]]); // on shape:far
+        await waitFor(() => expect(onLasso).toHaveBeenCalledTimes(1));
+        expect(onLasso.mock.calls[0][0].shapeIds).toEqual(['shape:far']);
+    });
+
+    it('the loop is read in page units: a panned, zoomed page circles what is under the pen', async () => {
+        const user = userEvent.setup();
+        const { editor, onLasso } = await mount();
+        // Zoom 2, panned so page (300, 300) is at layer (100, 100).
+        editor.getCamera.mockReturnValue({ x: -250, y: -250, z: 2 });
+        await user.click(lassoButton());
+        drag(layer(), [[60, 60], [260, 60], [260, 160], [60, 160]]); // page (280..380, 280..330)
+        await waitFor(() => expect(onLasso).toHaveBeenCalledTimes(1));
+        expect(onLasso.mock.calls[0][0].shapeIds).toEqual(['shape:a']);
+    });
+
+    it('a template sheet is paper, not writing: it is never circled', async () => {
+        const user = userEvent.setup();
+        const sheet = { id: 'shape:paper-template', typeName: 'shape', type: 'image', index: 'a0', x: 0, y: 0, isLocked: true, meta: { paperTemplate: 'meeting' }, props: { w: 1000, h: 1400 } };
+        const { onLasso } = await mount({ content: page(sheet, stroke('shape:a', 300, 300, 'a1')) });
+        await user.click(lassoButton());
+        drag(layer(), [[10, 10], [990, 10], [990, 890], [10, 890]]); // round the sheet's centre too
+        await waitFor(() => expect(onLasso).toHaveBeenCalledTimes(1));
+        expect(onLasso.mock.calls[0][0].shapeIds).toEqual(['shape:a']);
+    });
+
+    it('in pen mode a finger does not circle; an export that fails is said in plain words and nothing stays marked', async () => {
+        const user = userEvent.setup();
+        const { editor, onLasso, onLassoError } = await mount();
+        act(() => { editor.updateInstanceState({ isPenMode: true }); });
+        await user.click(lassoButton());
+        drag(layer(), LOOP, { pointerType: 'touch' });
+        await settle();
+        expect(tl.exportToBlob).not.toHaveBeenCalled();
+        expect(layer()).toHaveAttribute('data-active', 'true');
+
+        tl.exportToBlob.mockImplementation(async () => { throw new Error('no svg'); });
+        drag(layer(), LOOP, { pointerType: 'pen' });
+        await waitFor(() => expect(onLassoError).toHaveBeenCalledTimes(1));
+        expect(onLassoError).toHaveBeenCalledWith(expect.stringMatching(/Could not turn the sketch into an image/));
+        expect(onLasso).not.toHaveBeenCalled();
+        expect(screen.queryByTestId('sketch-lasso-highlight')).not.toBeInTheDocument();
+    });
+
+    describe('where the button is', () => {
+        const openMore = async (user) => {
+            await user.click(within(screen.getByRole('toolbar', { name: 'Drawing tools' })).getByRole('button', { name: 'More' }));
+            return screen.findByRole('dialog', { name: 'More' });
+        };
+
+        it('on a phone it is in More, and More is lit while the lasso is on', async () => {
+            setViewport(true);
+            size(390);
+            const user = userEvent.setup();
+            await mount();
+            const bar = screen.getByRole('toolbar', { name: 'Drawing tools' });
+            expect(within(bar).queryByRole('button', { name: 'Circle to make a task' })).not.toBeInTheDocument();
+            const more = await openMore(user);
+            await user.click(within(more).getByRole('button', { name: 'Circle to make a task' }));
+            await waitFor(() => expect(screen.queryByRole('dialog', { name: 'More' })).not.toBeInTheDocument());
+            expect(layer()).toHaveAttribute('data-active', 'true');
+            expect(within(bar).getByRole('button', { name: 'More' })).toHaveAttribute('aria-pressed', 'true');
+            expect(screen.getByTestId('sketch-lasso-prompt')).toBeInTheDocument();
+        });
+
+        it('a tablet pane too narrow for the full bar has it on the short bar', async () => {
+            setViewport(true);
+            size(600);
+            await mount();
+            const bar = screen.getByRole('toolbar', { name: 'Drawing tools' });
+            expect(bar).toHaveAttribute('data-bar-full', 'false');
+            expect(within(bar).getByRole('button', { name: 'Circle to make a task' })).toBeInTheDocument();
+        });
+
+        it('the tablet in portrait (800px): the full bar keeps every tool and carries the lasso, snug', async () => {
+            size(800);
+            await mount();
+            const bar = screen.getByRole('toolbar', { name: 'Drawing tools' });
+            expect(bar).toHaveAttribute('data-bar-full', 'true');
+            expect(bar).toHaveAttribute('data-bar-snug', 'true');
+            for (const name of ['Select', 'Highlighter', 'Sticky note', 'Insert image', 'Redo', 'Circle to make a task']) {
+                expect(within(bar).getByRole('button', { name })).toBeInTheDocument();
+            }
+        });
+
+        it('a wider pane keeps the full bar its air', async () => {
+            size(1000);
+            await mount();
+            const bar = screen.getByRole('toolbar', { name: 'Drawing tools' });
+            expect(bar).toHaveAttribute('data-bar-snug', 'false');
+            expect(within(bar).getByRole('button', { name: 'Circle to make a task' })).toBeInTheDocument();
+        });
+    });
+});

@@ -460,7 +460,8 @@ the app was down over its due time, should it arrive late or be skipped?
     and the NoteGeek half of 4.3; 5.11 lazy routes; most Tier 6 NoteGeek polish; Tier 7.
   - *Sketch:* banded reading of long sketches (needs a gateway change: several images per
     call; today it only warns "page too long to read well"); chrome above the canvas still
-    takes ~35 % of a phone screen; lasso, scribble-to-erase, pages, pressure toggle;
+    takes ~35 % of a phone screen; ~~lasso~~ (built 2026-12-02, NoteGeek CONTEXT §28; not yet on
+    a device), scribble-to-erase, pages, pressure toggle;
     ~~search-hit location~~ (built 2026-11-26, HANDWRITING.md §5; not yet on a device);
     typo matching in search (5.4).
   - *Harness:* NoteGeek fixtures lack stubs for `SketchTranscript` and
@@ -724,7 +725,7 @@ From `ARCHIVE/SUITE_UX_REVIEW_2026-11.md`; the overnight build did the rest (wor
 - **TodoGeek** — Phase 2 (make a task repeat after adding it; per-task reminders); may the add box appear outside Today; may the date numeral shrink on the phone (Today still shows ~3.5 rows); which states earn red; how Done is drawn.
 - **GameGeek** — is Couch co-op a status or a list; is per-game Progress used at all.
 - **StoryGeek** — which "new tale" form survives; which column gives way on desktop; may play hide the shell top bar on the phone.
-- **NoteGeek** — bring the lasso to NoteGeek (the geometry is shared in `@geeksuite/ink`; it needs the overlay layer, a toolbar tool and a target for the circled ink); per-user choice of what New offers, for a second (student) user; viewer versus editor (the one-surface bet); ~~the word for a text note~~ (settled 2026-11-25: Typed); pen palette; ~~mind-map chrome~~ (mind map removed 2026-11-25).
+- **NoteGeek** — ~~bring the lasso to NoteGeek~~ (built 2026-12-02: circle to make a TodoGeek task, NoteGeek CONTEXT §28; still to decide once it has been used on the tablet: whether the page should pan under the lasso, and whether the two copies of the lasso layer, here and in GeekDay, become one); per-user choice of what New offers, for a second (student) user; viewer versus editor (the one-surface bet); ~~the word for a text note~~ (settled 2026-11-25: Typed); pen palette; ~~mind-map chrome~~ (mind map removed 2026-11-25).
 - **FitnessGeek** — Weight page restructure (today's reading is five screens down; "behind" said four times); three things called "Your goal"; Food log opening on the add box; Medications' two forms.
 - **ThingGeek** — may the Where level header and its murals shrink on the phone.
 - **BookGeek** — is "owned" worth a tick on every card; Unread versus Want to read wording.

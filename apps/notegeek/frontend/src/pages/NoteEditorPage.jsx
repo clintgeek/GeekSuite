@@ -46,6 +46,7 @@ import { useNoteCompose } from './noteEditor/useNoteCompose';
 import { useSketchConvert } from './noteEditor/useSketchConvert';
 import { useSketchDiagram } from './noteEditor/useSketchDiagram';
 import { useSendTasks } from './noteEditor/useSendTasks';
+import { useCircleTask } from './noteEditor/useCircleTask';
 import { useSketchPrint } from './noteEditor/useSketchPrint';
 import EditorDialogs from './noteEditor/EditorDialogs';
 import { NoteLoading, NoteLoadError } from './noteEditor/EditorLoadStates';
@@ -544,6 +545,12 @@ function NoteEditorPage({ editorKey } = {}) {
     title, savedNoteIdRef, tagsRef, oneOnOneTagRef, sketchApiRef, settleSave,
     freshTranscriptState, transcribeSketchMutation, transcribeErrorMessage,
     saveTranscriptEdit, setTranscriptView, notify,
+  });
+
+  // Circle to make a task: one circled piece of handwriting, one TodoGeek task.
+  const circleTask = useCircleTask({
+    title, savedNoteIdRef, tagsRef, oneOnOneTagRef, sketchApiRef, settleSave,
+    transcribeSketchMutation, transcribeErrorMessage, setTranscriptView, notify,
   });
 
   // Handle save — allow if either title or content has text
@@ -1272,7 +1279,7 @@ function NoteEditorPage({ editorKey } = {}) {
           onChange={handleContentChange}
           readOnly={readOnlyMeta}
           isLoading={isLoadingSelected}
-          {...(isHandwritten ? { sketchApiRef, onInkEdit, noteId: savedNoteId, startSheet: isNewNote ? startSheet : null, onLoadError: () => markUnreadable(true), find: sketchFind || (findQuery ? { query: findQuery, loading: true } : null) } : {
+          {...(isHandwritten ? { sketchApiRef, onInkEdit, noteId: savedNoteId, startSheet: isNewNote ? startSheet : null, onLoadError: () => markUnreadable(true), onLasso: circleTask.openCircleTask, onLassoError: circleTask.handleLassoError, find: sketchFind || (findQuery ? { query: findQuery, loading: true } : null) } : {
             // Where the caret starts (overnight 2026-11-29): in the body of a
             // new typed note, or where the viewer was tapped (state.caret).
             autoFocus: isNewNote,
@@ -1317,6 +1324,7 @@ function NoteEditorPage({ editorKey } = {}) {
         sendTasks={sendTasks} setSendTasks={setSendTasks} handleSendTasks={handleSendTasks}
         closeSendTasks={closeSendTasks} openSendTasks={openSendTasks}
         handleSendCorrections={handleSendCorrections}
+        circleTask={circleTask}
         conflict={conflict} conflictBusy={conflictBusy} handleKeepMine={handleKeepMine}
         handleUseTheirs={handleUseTheirs} handleKeepBoth={handleKeepBoth}
       />

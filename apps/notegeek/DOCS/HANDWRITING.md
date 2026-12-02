@@ -538,7 +538,8 @@ they differ (open position, listener, phone bar).
 - **Cheap wins (2.12).** Share as image (More): `navigator.share({files})` when available,
   else a PNG download at print resolution; two-finger-tap undo (`packages/ink/src/twoFingerTap.js`,
   listen-only); a "Recent pens" strip (last 3, per device) in the pen picker.
-- **Not done:** lasso, scribble-to-erase, pages or a page boundary, a pressure toggle; folding or
+- **Not done:** scribble-to-erase (the lasso was built 2026-12-02 as "Circle to make a task":
+  `CONTEXT.md` §28), pages or a page boundary, a pressure toggle; folding or
   tucking the chrome above the canvas (page layout); the
   text-tool top-bar shift (could not be reproduced from the code).
 - **Tests:** `HandwrittenEditor.test.jsx`'s tldraw mock now honours listen filters,
