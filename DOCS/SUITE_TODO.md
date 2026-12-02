@@ -287,6 +287,13 @@ The eraser button and handwriting-to-Markdown are built (`apps/notegeek/DOCS/HAN
 - **A handwritten daily page in TodoGeek.** Waits until TodoGeek has been torn apart and
   rebuilt.
 
+### GeekDay — hide the Android status bar on the docked tablet, parked (Chef, 2026-11-26: "look at it later")
+
+GeekDay on the Lenovo keeps Android's top bar because `apps/geekday/frontend/public/manifest.json`
+says `"display": "standalone"`. `"fullscreen"` would hide it. That is a deliberate exception to
+`PWA_STANDARD.md` (record it there), and the installed app must be reinstalled to pick it up
+quickly. Unverified: that the bar Chef means is the status bar and not a browser address bar.
+
 ### TodoGeek — subtasks, parked (Chef, 2026-09-29: "leave it out for now")
 
 Red Pen removed subtasks from the UI (1 in 378 tasks ever had one). If they come back, the
@@ -365,7 +372,8 @@ so ChatGPT / Claude clients can read suite data through curated, read-only tools
   - *Not covered:* TodoGeek harness scenes for login, empty/loading/error states, repeats;
     the "carried over" header highlight was not reproduced (inside focus ring added,
     unverified).
-  - *Tier 7:* offline-first outbox (keyed on `clientId`), capture from anywhere, handwritten
+  - *Tier 7:* offline-first outbox (keyed on `clientId`; **planned 2026-11-30 in
+    `DOCS/OFFLINE_PLAN.md`**, Todo + Note + GeekDay, awaiting decisions D1–D8), capture from anywhere, handwritten
     add field (the grammar and `clientId` plumbing now exist).
   - Tablet CI shard for TodoGeek is advisory (one finding: the sidebar brand link in
     landscape); drop `--tablet-advisory` when clear.
