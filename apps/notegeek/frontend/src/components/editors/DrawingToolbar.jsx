@@ -444,7 +444,7 @@ function useBarRoom(containerRef, vertical) {
 }
 
 export default function DrawingToolbar({
-    containerRef, onFullscreenChange, fine, onFineChange,
+    containerRef, fullscreen, fine, onFineChange,
     position = 'bottom', onPositionChange, fingerDraws = false, onFingerDrawsChange,
     onToolPicked, onShareImage,
     // "Circle to make a task": `{ active, onToggle }`, or null where it is not offered.
@@ -467,17 +467,8 @@ export default function DrawingToolbar({
     const canRedo = useValue('can redo', () => editor.getCanRedo(), [editor]);
     const zoom = useValue('zoom', () => editor.getZoomLevel(), [editor]);
     const penMode = useValue('pen mode', () => Boolean(editor.getInstanceState?.()?.isPenMode), [editor]);
-    const [isFullscreen, setIsFullscreen] = useState(false);
-
-    useEffect(() => {
-        const handleFullscreenChange = () => {
-            const isNowFullscreen = !!document.fullscreenElement;
-            setIsFullscreen(isNowFullscreen);
-            if (onFullscreenChange) onFullscreenChange(isNowFullscreen);
-        };
-        document.addEventListener('fullscreenchange', handleFullscreenChange);
-        return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
-    }, [onFullscreenChange]);
+    // Full screen is the editor's own mode (hooks/useStickyFullscreen.js): `{ on, onToggle }`.
+    const isFullscreen = Boolean(fullscreen?.on);
 
     // A pen near the screen (hovering or writing) means a touch on the bar is
     // the hand resting to write.
@@ -505,17 +496,7 @@ export default function DrawingToolbar({
         e.stopPropagation();
     }, []);
 
-    const toggleFullscreen = async () => {
-        try {
-            if (!document.fullscreenElement && containerRef?.current) {
-                await containerRef.current.requestFullscreen();
-            } else if (document.exitFullscreen) {
-                await document.exitFullscreen();
-            }
-        } catch (err) {
-            console.warn('Fullscreen not supported:', err);
-        }
-    };
+    const toggleFullscreen = () => fullscreen?.onToggle?.();
 
     // tldraw's own tool actions (they set styles, open the image picker, …);
     // a plain setCurrentTool if the id is missing.
@@ -591,7 +572,7 @@ export default function DrawingToolbar({
                                     <Box sx={{ display: 'contents', '& .MuiIconButton-root': menuItemSx }}>
                                         <PaperPicker />
                                     </Box>
-                                    <ToolButton label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'} onClick={() => { close(); toggleFullscreen(); }} sx={menuItemSx}>
+                                    <ToolButton data-fullscreen-toggle="" label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'} onClick={() => { close(); toggleFullscreen(); }} sx={menuItemSx}>
                                         {isFullscreen ? <FullscreenExitIcon fontSize="small" /> : <FullscreenIcon fontSize="small" />}
                                     </ToolButton>
                                 </>
@@ -768,7 +749,7 @@ export default function DrawingToolbar({
             {moreMenu}
 
             {!tight && (
-                <ToolButton label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'} onClick={toggleFullscreen}>
+                <ToolButton data-fullscreen-toggle="" label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'} onClick={toggleFullscreen}>
                     {isFullscreen ? <FullscreenExitIcon fontSize="small" /> : <FullscreenIcon fontSize="small" />}
                 </ToolButton>
             )}

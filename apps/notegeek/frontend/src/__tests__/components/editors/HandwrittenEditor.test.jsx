@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, act, within, waitFor } from '@testing-library/react';
+import { render, screen, act, within, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import ThemeModeProvider from '../../../theme/ThemeModeProvider';
 import HandwrittenEditor from '../../../components/editors/HandwrittenEditor';
@@ -308,6 +308,23 @@ describe('HandwrittenEditor', () => {
         render(<HandwrittenEditor content="" setContent={setContent} />, { wrapper: AllProviders });
         expect(await screen.findByTestId('tldraw-mock')).toBeInTheDocument();
         expect(screen.queryByText(/failed to load/i)).not.toBeInTheDocument();
+    });
+
+    it('full screen is the editor\'s own mode: the sketch covers the viewport, and the browser dropping its fullscreen does not end it', async () => {
+        // A tablet drops browser fullscreen on rotation, sleep, the clock (hooks/useStickyFullscreen.js).
+        render(<HandwrittenEditor content="" setContent={setContent} />, { wrapper: AllProviders });
+        fireEvent.click(await screen.findByRole('button', { name: 'Fullscreen' }));
+        const exit = await screen.findByRole('button', { name: 'Exit fullscreen' });
+        const container = exit.closest('[data-fullscreen]');
+        expect(container).toHaveAttribute('data-fullscreen', 'true');
+        expect(getComputedStyle(container).position).toBe('fixed');
+        act(() => { document.dispatchEvent(new Event('fullscreenchange')); });
+        expect(screen.getByRole('button', { name: 'Exit fullscreen' })).toBeInTheDocument();
+        expect(container).toHaveAttribute('data-fullscreen', 'true');
+        fireEvent.click(screen.getByRole('button', { name: 'Exit fullscreen' }));
+        expect(await screen.findByRole('button', { name: 'Fullscreen' })).toBeInTheDocument();
+        expect(container).toHaveAttribute('data-fullscreen', 'false');
+        expect(getComputedStyle(container).position).toBe('absolute');
     });
 
     it.each([['a phone', true], ['a tablet or desktop', false]])('on %s, renders our drawing toolbar inside <Tldraw> (it calls useEditor) and hides tldraw\'s own', async (_, phone) => {

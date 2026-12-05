@@ -2,6 +2,25 @@
 
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
+## 2026-12-03 — NoteGeek: full screen stays on
+
+`apps/notegeek/DOCS/HANDWRITING.md` ("Fullscreen (2.2)"). Client only. Not yet on a device.
+
+- Chef: full screen on a sketch fell back to the normal page every time the tablet was put
+  down (rotation, the screen sleeping, the clock). It was the browser's own fullscreen, and
+  the browser drops that whenever it likes.
+- Now full screen is the editor's own mode (`hooks/useStickyFullscreen.js`): the sketch is
+  laid over the whole viewport with CSS and stays there until the bar's button turns it
+  off. The browser's fullscreen (which hides the system bars) is asked for on top; when the
+  browser drops it, nothing moves, and the next touch or pen stroke asks for it again.
+- The whole document goes fullscreen now, not the sketch's container. Before, a dialog MUI
+  portals to `<body>` was invisible in fullscreen: that included yesterday's "Make this a
+  task?" confirm. Circling in full screen now shows it.
+- Off: the button; Back twice on a tablet (first leaves the browser's, second ours); Escape
+  on a desktop. An iPhone, which has no element fullscreen, now gets the mode too.
+- Harness scene `22c-sketch-fullscreen-sticks` takes the browser's fullscreen away and
+  checks the sketch still covers the viewport.
+
 ## 2026-12-02 — NoteGeek: circle to make a task
 
 `apps/notegeek/DOCS/CONTEXT.md` §28. GeekDay's lasso, on a handwritten note. Client only.

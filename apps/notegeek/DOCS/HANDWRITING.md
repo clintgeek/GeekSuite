@@ -509,6 +509,15 @@ they differ (open position, listener, phone bar).
   shrinks the shape, not the bytes.)
 - **Fullscreen (2.2).** `components/editors/sketchPortal.js` is a context; every Popover gets
   `container` and every Tooltip `slotProps.popper.container` pointing at the sketch container.
+  **Since 2026-12-03 full screen is the editor's own mode, not the browser's**
+  (`hooks/useStickyFullscreen.js`). The container becomes `position: fixed; inset: 0` at
+  `zIndex.modal - 50` (over the app's bars and rail, under dialogs and toasts) and stays so
+  until the bar's button turns it off. The browser's fullscreen is asked for on
+  `document.documentElement` (not the container, so `<body>` portals stay visible) and is
+  only a nicety: a tablet drops it on rotation, sleep and the clock, and then nothing moves;
+  the next `pointerup` or key asks again (a browser grants it only from a user's action).
+  A visible exit on a desktop (`(hover: hover) and (pointer: fine)`) is Escape and leaves.
+  Do not go back to reading `document.fullscreenElement` as "are we full screen".
 - **Pen mode at mount (2.3).** `utils/penPrefs.js` (a binding over `@geeksuite/ink`'s `createPenPrefs`; keys unchanged): a pen press sets
   `notegeek:sketchPenSeen`. Mount and `PenModeSync` turn `isPenMode` on from the first touch
   on a device that has seen a pen. A "Finger draws" switch in More (per device) keeps it off.

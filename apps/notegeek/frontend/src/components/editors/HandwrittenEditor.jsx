@@ -36,6 +36,7 @@ import '@tldraw/tldraw/tldraw.css';
 import EditorErrorBoundary from './EditorErrorBoundary';
 import { surfaces } from '../../theme/tokens';
 import DrawingToolbar from './DrawingToolbar';
+import { useStickyFullscreen } from '../../hooks/useStickyFullscreen';
 import LassoLayer, { LASSO_TAP_SLOP_PX, lassoSamples, layerToPage } from './LassoLayer';
 import { PaperBackground, PaperSync } from './Paper';
 import UnreadableSketch from '../notes/UnreadableSketch';
@@ -821,23 +822,43 @@ const HandwrittenEditor = ({ content, setContent, readOnly = false, sketchApiRef
         setLassoOn(false);
         clearLasso();
     }, [lassoOffered, clearLasso]);
-    const onFullscreenChange = useCallback(() => {
-        // Update tldraw bounds after fullscreen change
-        setTimeout(() => {
+    // Full screen is ours, not the browser's: it stays on through a rotation,
+    // the screen sleeping, the clock (hooks/useStickyFullscreen.js).
+    const fullscreen = useStickyFullscreen();
+    const fullscreenOn = fullscreen.on;
+    useEffect(() => {
+        // The container changed size (ours, or the system bars came or went): tell tldraw.
+        const sync = () => {
             if (editorRef.current && containerRef.current) {
                 editorRef.current.updateViewportScreenBounds(screenBoundsOf(containerRef.current));
             }
-        }, 100);
-    }, []);
+        };
+        let timer = setTimeout(sync, 100);
+        const later = () => { clearTimeout(timer); timer = setTimeout(sync, 100); };
+        document.addEventListener('fullscreenchange', later);
+        return () => {
+            clearTimeout(timer);
+            document.removeEventListener('fullscreenchange', later);
+        };
+    }, [fullscreenOn]);
+    const fullscreenBar = useMemo(() => ({ on: fullscreenOn, onToggle: fullscreen.toggle }), [fullscreenOn, fullscreen.toggle]);
 
     return (
         <EditorErrorBoundary title="Drawing canvas failed to load" message="The handwritten editor encountered an error.">
             {/* Container uses absolute positioning within the flex layout */}
             <Box
                 ref={containerRef}
+                data-fullscreen={fullscreenOn ? 'true' : 'false'}
                 sx={{
                     position: 'absolute',
                     inset: 0,
+                    // Full screen: over the whole viewport, above the app's bars
+                    // and rail, below dialogs and toasts (which must still show).
+                    ...(fullscreenOn ? {
+                        position: 'fixed',
+                        zIndex: theme.zIndex.modal - 50,
+                        bgcolor: 'background.default',
+                    } : null),
                     '& .tl-container': {
                         // Ensure tldraw fills container
                         position: 'absolute !important',
@@ -899,7 +920,7 @@ const HandwrittenEditor = ({ content, setContent, readOnly = false, sketchApiRef
                             onFingerDrawsChange={setFingerDraws}
                             onToolPicked={disarm}
                             onShareImage={shareImage}
-                            onFullscreenChange={onFullscreenChange}
+                            fullscreen={fullscreenBar}
                             lasso={lassoOffered ? { active: lassoOn, onToggle: toggleLasso } : null}
                         />
                     )}

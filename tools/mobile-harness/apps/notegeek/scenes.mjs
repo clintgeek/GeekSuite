@@ -2468,6 +2468,68 @@ export const scenes = [
       await h.settle(400);
     },
   },
+  {
+    // Full screen stays on (2026-12-03). It is the editor's own mode: the
+    // sketch is laid over the whole viewport, and the browser's fullscreen is
+    // only asked for on top. A tablet drops the browser's on rotation, sleep
+    // and the clock; the sketch used to fall back to the normal page each
+    // time. Here the browser's fullscreen is taken away from under it: on a
+    // touch device the mode must hold (and the bar's own button must end it);
+    // on a desktop that is Escape, and it must leave.
+    name: '22c-sketch-fullscreen-sticks',
+    goto: '/notes/new?type=handwritten',
+    wait: 2500,
+    async setup(page, h) {
+      await h.settle(800);
+      const bar = page.getByRole('toolbar', { name: 'Drawing tools' });
+      const covers = () => page.evaluate(() => {
+        const el = document.querySelector('[data-fullscreen="true"]');
+        if (!el) return 'no sketch is marked full screen';
+        const r = el.getBoundingClientRect();
+        const ok = Math.abs(r.left) < 1 && Math.abs(r.top) < 1
+          && Math.abs(r.width - window.innerWidth) < 1 && Math.abs(r.height - window.innerHeight) < 1;
+        return ok ? '' : `the sketch is ${Math.round(r.width)}x${Math.round(r.height)} at ${Math.round(r.left)},${Math.round(r.top)} in a ${window.innerWidth}x${window.innerHeight} viewport`;
+      });
+      await bar.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+      await h.settle(900);
+      let problem = await covers();
+      if (problem) throw new Error(`full screen does not cover the viewport: ${problem}`);
+      // Nothing of the app's own chrome may sit over the sketch.
+      const onTop = await page.evaluate(() => {
+        const el = document.querySelector('[data-fullscreen="true"]');
+        const hit = document.elementFromPoint(window.innerWidth / 2, 4);
+        return el.contains(hit) ? '' : (hit?.tagName || 'nothing');
+      });
+      if (onTop) throw new Error(`in full screen something else is on top of the sketch at the top edge: ${onTop}`);
+
+      const hadNative = await page.evaluate(() => Boolean(document.fullscreenElement));
+      const desktop = await page.evaluate(() => window.matchMedia('(hover: hover) and (pointer: fine)').matches);
+      if (hadNative) {
+        await page.evaluate(() => document.exitFullscreen());
+        await h.settle(700);
+        if (desktop) {
+          if (!(await bar.getByRole('button', { name: 'Fullscreen', exact: true }).count())) throw new Error('on a desktop, leaving the browser\'s fullscreen (Escape) did not leave full screen');
+          return undefined;
+        }
+      } else {
+        h.log('the browser refused its own fullscreen: checking the mode without it');
+      }
+      if (!(await bar.getByRole('button', { name: 'Exit fullscreen', exact: true }).count())) throw new Error('the browser dropped its fullscreen and the sketch fell out of full screen');
+      problem = await covers();
+      if (problem) throw new Error(`after the browser dropped its fullscreen: ${problem}`);
+      return undefined;
+    },
+    teardown: async (page, h) => {
+      const exit = page.getByRole('toolbar', { name: 'Drawing tools' }).getByRole('button', { name: 'Exit fullscreen', exact: true });
+      if (await exit.count()) {
+        await exit.click();
+        await h.settle(500);
+        if (await page.locator('[data-fullscreen="true"]').count()) throw new Error('"Exit fullscreen" did not end full screen');
+      }
+      await page.evaluate(() => (document.fullscreenElement ? document.exitFullscreen() : null)).catch(() => {});
+      await h.settle(300);
+    },
+  },
 
   // ── Templates (DOCS/TEMPLATES_SPEC.md) ─────────────────────────────────
   {
