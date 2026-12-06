@@ -2,6 +2,19 @@
 
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
+## 2026-12-06 — basegeek: calendar push hardened on review
+
+A reviewer session read the push and found five real holes. Fixed before any real push:
+
+- A push wrote after it removed, so a failed write could wipe the window. It now writes
+  first and removes after. A failed push does not count as the source having spoken.
+- Two pushes at once could let the older one win. Pushes for a source now run one at a
+  time, and only a push at least as new as the last may start (decided in the database).
+- A `sentAt` in the future froze the calendar while it read as fresh. Refused beyond 5 minutes.
+- Times must be ISO 8601 with a zone. A meeting wholly outside its window is refused.
+- `meetingsNow` reads one source (the freshest) and says which occurrences are `detached`.
+- Spec: `DOCS/CALENDAR_PUSH_SPEC.md` requirements 5, 11, 12 and §8.
+
 ## 2026-12-06 — basegeek: the gateway can say what meeting is on
 
 - New query `meetingsNow(at, limit)`: what is on now, the next few, and what ended in the

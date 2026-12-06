@@ -6,14 +6,14 @@
  * replaces its window: a repeat changes nothing, a missing meeting is gone,
  * a missed push costs nothing, and a bad push changes nothing at all.
  */
-import { describe, it, expect, beforeAll, afterAll, afterEach } from '@jest/globals';
+import { describe, it, expect, beforeAll, afterAll, afterEach, jest } from '@jest/globals';
 import request from 'supertest';
 import express from 'express';
 
 const { default: APIKey, DEFAULT_KEY_PERMISSIONS } = await import('../models/APIKey.js');
 const { CalendarEvent, CalendarFeed } = await import('../models/Calendar.js');
 const { default: calendarRoutes, CALENDAR_PUSH_PERMISSION } = await import('../routes/calendar.js');
-const { readPush, MAX_ATTENDEES, RETAIN_DAYS, applyPush } = await import('../services/calendarPush.js');
+const { readPush, MAX_ATTENDEES, RETAIN_DAYS, MAX_CLOCK_SKEW_MS, applyPush } = await import('../services/calendarPush.js');
 const { connectAIGeekDB, getAIGeekConnection } = await import('../config/database.js');
 const { VALID_PERMISSIONS, DEFAULT_PERMISSIONS } = await import('../../scripts/mint-api-key.js');
 
@@ -35,7 +35,8 @@ async function keyFor(owner, permissions = [CALENDAR_PUSH_PERMISSION]) {
   return apiKey;
 }
 
-const at = (day, hour, min = 0) => new Date(Date.UTC(2026, 11, day, hour, min)).toISOString();
+// A month already past: a push may not say it was sent in the future.
+const at = (day, hour, min = 0) => new Date(Date.UTC(2026, 10, day, hour, min)).toISOString();
 const WINDOW = { from: at(7, 6), to: at(10, 6) };
 
 const event = (over = {}) => ({
@@ -225,7 +226,13 @@ describe('a bad push changes nothing', () => {
     ['a window that ends before it starts', (b) => { b.window = { from: at(9, 6), to: at(7, 6) }; }, /window\.to must be after/],
     ['a window months wide', (b) => { b.window = { from: at(1, 6), to: new Date(Date.UTC(2027, 5, 1)).toISOString() }; }, /wider than/],
     ['an event with no id', (b) => { delete b.events[1].id; }, /events\[1\]\.id is required/],
-    ['an event with a start that is not a date', (b) => { b.events[1].start = 'tomorrow'; }, /events\[1\]\.start is not a date/],
+    ['an event with a start that is not a date', (b) => { b.events[1].start = 'tomorrow'; }, /events\[1\]\.start must be an ISO 8601 time/],
+    ['a date with no time', (b) => { b.events[1].start = '2026-11-08'; }, /events\[1\]\.start must be an ISO 8601 time/],
+    ['a time with no zone', (b) => { b.sentAt = '2026-11-07T15:00:00'; }, /sentAt must be an ISO 8601 time/],
+    ['a date in words', (b) => { b.window.from = 'Nov 7, 2026'; }, /window\.from must be an ISO 8601 time/],
+    ['a meeting after the window', (b) => { b.events[1].start = at(12, 15); b.events[1].end = at(12, 16); }, /events\[1\] is outside the window/],
+    ['a meeting before the window', (b) => { b.events[0].start = at(5, 15); b.events[0].end = at(5, 16); }, /events\[0\] is outside the window/],
+    ['a sentAt in the future', (b) => { b.sentAt = new Date(Date.now() + MAX_CLOCK_SKEW_MS + 60000).toISOString(); }, /sentAt is in the future/],
     ['an event that ends before it starts', (b) => { b.events[0].end = at(7, 16); }, /events\[0\]\.end is before/],
     ['the same id twice', (b) => { b.events[1].id = b.events[0].id; }, /in this push twice/],
     ['events that is not a list', (b) => { b.events = 'none'; }, /events must be a list/],
@@ -240,6 +247,88 @@ describe('a bad push changes nothing', () => {
     expect(res.body.error.code).toBe('INVALID_PUSH');
     expect(res.body.error.message).toMatch(message);
     expect((await stored()).map((r) => r.title)).toEqual(['Platform sync', 'Kin / Owner 1:1']);
+  });
+});
+
+describe('review 2026-12-06: order, races and clocks', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('a meeting that straddles the edge of the window, or touches it, is let in', () => {
+    const read = readPush(push([
+      event({ id: 'late', start: at(10, 5), end: at(10, 7) }),
+      event({ id: 'touch', start: at(10, 6), end: at(10, 7) }),
+      event({ id: 'early', start: at(7, 5), end: at(7, 6) }),
+    ]));
+    expect(read.ok).toBe(true);
+  });
+
+  it('a clock a little ahead is fine; one far ahead is refused, so it cannot outrank every later push', () => {
+    const now = new Date(at(7, 14));
+    expect(readPush(push([], { sentAt: at(7, 14, 4) }), { now }).ok).toBe(true);
+    expect(readPush(push([], { sentAt: at(7, 14, 6) }), { now })).toEqual({ ok: false, error: expect.stringMatching(/future/) });
+  });
+
+  it('a time with an offset is the same instant as its Z form', () => {
+    const read = readPush(push([event({ start: '2026-11-07T11:00:00-06:00', end: '2026-11-07T11:30:00.500-06:00' })]));
+    expect(read.ok).toBe(true);
+    expect(read.push.events[0].start.toISOString()).toBe(at(7, 17));
+  });
+
+  it('a write that fails removes nothing: the window is never wiped', async () => {
+    const key = await keyFor(OWNER);
+    await send(key, push([event(), ONE_ON_ONE]));
+    jest.spyOn(CalendarEvent, 'bulkWrite').mockRejectedValueOnce(new Error('disk'));
+    const res = await send(key, push([event({ id: 'NEW', title: 'New one' })], { sentAt: at(7, 15) }));
+    expect(res.status).toBe(500);
+    expect((await stored()).map((r) => r.title)).toEqual(['Platform sync', 'Kin / Owner 1:1']);
+    // It did not count as a push: the feed still says the earlier one.
+    const feed = await request(app).get('/api/calendar/feed').set('Authorization', `Bearer ${key}`);
+    expect(feed.body.feeds[0].sentAt).toBe(at(7, 14));
+    // And the same push, sent again, goes through.
+    const again = await send(key, push([event({ id: 'NEW', title: 'New one' })], { sentAt: at(7, 15) }));
+    expect(again.body).toEqual({ ok: true, received: 1, removed: 2 });
+  });
+
+  it('two pushes at once, the older one arriving second: the newer one wins', async () => {
+    const key = await keyFor(OWNER);
+    const newer = push([event({ title: 'Newer' })], { sentAt: at(7, 16) });
+    const older = push([event({ title: 'Older' }), ONE_ON_ONE], { sentAt: at(7, 15) });
+    const [a, b] = await Promise.all([send(key, newer), send(key, older)]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect((await stored()).map((r) => r.title)).toEqual(['Newer']);
+    const feed = await CalendarFeed.findOne({ owner: OWNER }).lean();
+    expect(feed.sentAt.toISOString()).toBe(at(7, 16));
+  });
+
+  it('two pushes at once, the older one arriving first: still the newer one', async () => {
+    const key = await keyFor(OWNER);
+    const newer = push([event({ title: 'Newer' })], { sentAt: at(7, 16) });
+    const older = push([event({ title: 'Older' }), ONE_ON_ONE], { sentAt: at(7, 15) });
+    await Promise.all([send(key, older), send(key, newer)]);
+    expect((await stored()).map((r) => r.title)).toEqual(['Newer']);
+    expect((await CalendarFeed.findOne({ owner: OWNER }).lean()).sentAt.toISOString()).toBe(at(7, 16));
+  });
+
+  it('a newer push that claimed the feed from another process stops this one removing anything', async () => {
+    await applyPush(OWNER, readPush(push([event(), ONE_ON_ONE])).push);
+    // Another process claims the feed for a newer push while this one writes.
+    const real = CalendarEvent.bulkWrite.bind(CalendarEvent);
+    jest.spyOn(CalendarEvent, 'bulkWrite').mockImplementationOnce(async (...args) => {
+      const out = await real(...args);
+      await CalendarFeed.updateOne({ owner: OWNER, source: 'hammerspoon' }, { $set: { claimed: new Date(at(7, 18)) } });
+      return out;
+    });
+    const result = await applyPush(OWNER, readPush(push([event()], { sentAt: at(7, 15) })).push);
+    expect(result.applied).toBe(false);
+    expect((await stored()).map((r) => r.title)).toEqual(['Platform sync', 'Kin / Owner 1:1']);
+    // And a push older than that claim is refused outright.
+    expect((await applyPush(OWNER, readPush(push([], { sentAt: at(7, 17) })).push)).applied).toBe(false);
+  });
+
+  it('there is only ever one feed per source, however the pushes arrive', async () => {
+    const key = await keyFor(OWNER);
+    await Promise.all([15, 16, 17, 18].map((h) => send(key, push([event()], { sentAt: at(7, h) }))));
+    expect(await CalendarFeed.countDocuments({ owner: OWNER })).toBe(1);
   });
 });
 

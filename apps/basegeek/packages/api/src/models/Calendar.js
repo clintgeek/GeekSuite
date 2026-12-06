@@ -62,11 +62,14 @@ calendarEventSchema.index({ owner: 1, seriesKey: 1, occurrence: 1 });
 const calendarFeedSchema = new mongoose.Schema({
   owner: { type: String, required: true },
   source: { type: String, required: true },
-  sentAt: { type: Date, required: true },
-  receivedAt: { type: Date, required: true },
+  // The newest `sentAt` to have started applying; `sentAt` itself is set
+  // only once a push is fully applied (services/calendarPush.js).
+  claimed: { type: Date, default: null },
+  sentAt: { type: Date, default: null },
+  receivedAt: { type: Date, default: null },
   timeZone: { type: String, default: null },
-  windowFrom: { type: Date, required: true },
-  windowTo: { type: Date, required: true },
+  windowFrom: { type: Date, default: null },
+  windowTo: { type: Date, default: null },
   eventCount: { type: Number, default: 0 },
 }, { timestamps: true });
 

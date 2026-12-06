@@ -31,6 +31,9 @@ The Mac already has the calendar. It pushes it to the suite.
    naming the first problem); nothing is partly applied. *(Sage: because of 2, applying
    nineteen good meetings and skipping a bad one would delete a meeting.)*
 5. A push older than the one already stored (by `sentAt`) is answered `200` and ignored.
+   This holds when two pushes arrive at the same moment: pushes for one source are applied
+   one at a time, and only a push at least as new as the last may start.
+   *(Added on review, 2026-12-06.)*
 6. The server records when each source last pushed, its window and its time zone, so a
    reader can tell a current calendar from a laptop that has been away.
 7. Only a basegeek API key carrying `calendar:push` may push. That permission is not in the
@@ -41,6 +44,16 @@ The Mac already has the calendar. It pushes it to the suite.
 9. `GET /api/calendar/feed` (same key) returns when each source last pushed and how many
    meetings it sent. It returns no meeting content.
 10. Meeting titles, people and links are never written to a log. The route logs counts.
+11. *(Added on review, 2026-12-06.)* **A push that fails part-way removes nothing.** The
+    pushed meetings are written first; stale ones are removed only after that succeeds. A
+    failed push is answered `500`, is not recorded as the source having spoken, and the
+    same push sent again repairs it.
+12. *(Added on review, 2026-12-06.)* A push refused for any of these changes nothing:
+    - a `sentAt` more than 5 minutes ahead of the server's clock (it would outrank every
+      later honest push while still reading as fresh);
+    - a time that is not ISO 8601 with a zone (`2026-12-07T17:00:00Z` or `…-06:00`);
+    - a meeting wholly outside the push's window (a later push could never remove it). A
+      meeting that straddles or touches an edge of the window is accepted.
 
 ## 3. Out of scope
 
@@ -149,7 +162,9 @@ The gateway query the apps ask: "what meeting is on, what is next".
 
     meetingsNow(at: Date, limit: Int = 3): MeetingsNow!
 
-- Signed-in user only; it reads that user's own events, every source together.
+- Signed-in user only; it reads that user's own events, from ONE source: the one that
+  pushed most recently. Two sources would list a meeting twice, and `stale` must describe
+  the meetings shown. *(Changed on review, 2026-12-06; there is one source today.)*
 - `now`: started and not yet ended at `at` (default: the server's clock). A meeting is on
   from the moment it starts and over the moment it ends.
 - `next`: the next `limit` to start (at most 10). `recent`: ended within the last hour, newest
@@ -159,5 +174,8 @@ The gateway query the apps ask: "what meeting is on, what is next".
   is older than 15 minutes by the real clock. A stale answer still lists what was stored: the
   caller decides whether to show it.
 - Each meeting carries what a note needs: title, start, end, people (`me` marks the owner),
-  `seriesKey` and `occurrence` (§4), `recurring`, `joinURL`.
+  `seriesKey` and `occurrence` (§4), `recurring`, `detached`, `joinURL`. A detached
+  occurrence's `id` is its own: group by `seriesKey`, never by `id`.
+- `meetingsNow` does not group or split series. Nothing reads `seriesKey` yet; the §4 guard
+  belongs to whatever first groups by it.
 - Code: `src/graphql/calendar/`. Tests: `src/__tests__/meetingsNow.test.js`.

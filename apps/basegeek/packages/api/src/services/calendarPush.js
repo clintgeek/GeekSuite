@@ -7,13 +7,16 @@
  * REPLACES its window, so applying nineteen good events and dropping a bad
  * twentieth would silently delete a meeting.
  *
- * `applyPush(owner, push)` then:
- *   1. ignores a push older than the one already stored (two pushes can
- *      arrive out of order);
- *   2. removes the stored events that overlap the window and are not in the
- *      push — a cancelled or declined meeting needs no message of its own;
- *   3. upserts the pushed events by id, so repeating a push changes nothing;
- *   4. records when the source spoke;
+ * `applyPush(owner, push)` then, one push at a time per (owner, source):
+ *   1. claims the feed, which only a push at least as new as the last one
+ *      can do (two pushes can arrive out of order, or at once);
+ *   2. upserts the pushed events by id, so repeating a push changes nothing;
+ *   3. only then removes the stored events that overlap the window and are
+ *      not in the push — a cancelled or declined meeting needs no message of
+ *      its own. Writing before removing means a failure part-way leaves
+ *      extra meetings, never a wiped window;
+ *   4. records when the source spoke (`sentAt`): only a push that was fully
+ *      applied counts as fresh;
  *   5. drops events that ended more than RETAIN_DAYS ago.
  *
  * Fields the server does not know are ignored, so the source can send more
@@ -28,6 +31,15 @@ export const MAX_WINDOW_DAYS = 62;
 /** How long a past meeting is kept: a year of a series' history, and a little. */
 export const RETAIN_DAYS = 400;
 export const DEFAULT_SOURCE = 'hammerspoon';
+/**
+ * How far ahead of the server's clock a push may say it was sent. A `sentAt`
+ * in the future would outrank every honest push after it and freeze the
+ * calendar while still reading as fresh.
+ */
+export const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+/** A full timestamp with its zone: `2026-12-07T17:00:00Z`, `2026-12-07T11:00:00.250-06:00`. */
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RESPONSES = ['accepted', 'tentative', 'unknown'];
@@ -43,7 +55,10 @@ function dateOf(value, what, { optional = false } = {}) {
     if (optional) return null;
     refuse(`${what} is required`);
   }
-  if (typeof value !== 'string') refuse(`${what} must be an ISO date string`);
+  // `new Date()` alone reads "May 1" and "2026-12-07" (in whose zone?).
+  if (typeof value !== 'string' || !ISO_INSTANT.test(value)) {
+    refuse(`${what} must be an ISO 8601 time with a zone, like 2026-12-07T17:00:00Z`);
+  }
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) refuse(`${what} is not a date`);
   return d;
@@ -110,10 +125,11 @@ function readEvent(raw, i) {
 /**
  * @returns {{ ok: true, push: object } | { ok: false, error: string }}
  */
-export function readPush(body) {
+export function readPush(body, { now = new Date() } = {}) {
   try {
     if (!isObject(body)) refuse('the body must be a JSON object');
     const sentAt = dateOf(body.sentAt, 'sentAt');
+    if (sentAt.getTime() > now.getTime() + MAX_CLOCK_SKEW_MS) refuse('sentAt is in the future: check the clock of the machine that sent this');
     if (!isObject(body.window)) refuse('window is required');
     const from = dateOf(body.window.from, 'window.from');
     const to = dateOf(body.window.to, 'window.to');
@@ -128,6 +144,10 @@ export function readPush(body) {
     events.forEach((e, i) => {
       if (seen.has(e.eventId)) refuse(`events[${i}].id is in this push twice`);
       seen.add(e.eventId);
+      // A push replaces its window and nothing else. A meeting outside it
+      // could be stored but never removed by a later push. One that only
+      // touches an edge of the window is let in.
+      if (e.start > to || e.end < from) refuse(`events[${i}] is outside the window`);
     });
     return {
       ok: true,
@@ -139,54 +159,91 @@ export function readPush(body) {
   }
 }
 
+/** One push at a time per (owner, source) in this process: the rest wait their turn. */
+const queues = new Map();
+function inTurn(key, work) {
+  const before = queues.get(key) || Promise.resolve();
+  const mine = before.catch(() => {}).then(work);
+  const tail = mine.catch(() => {});
+  queues.set(key, tail);
+  tail.then(() => { if (queues.get(key) === tail) queues.delete(key); });
+  return mine;
+}
+
+/**
+ * Take the feed for this push. Only a push at least as new as the last one
+ * to claim it can: the filter and the unique (owner, source) index decide,
+ * in the database, so two processes cannot both win.
+ */
+async function claim(scope, push) {
+  // The unique index is what refuses a second feed: be sure it is built.
+  await CalendarFeed.init();
+  try {
+    const res = await CalendarFeed.updateOne(
+      { ...scope, $or: [{ claimed: { $lte: push.sentAt } }, { claimed: null, sentAt: { $lte: push.sentAt } }] },
+      { $set: { claimed: push.sentAt } },
+      { upsert: true },
+    );
+    return res.matchedCount > 0 || res.upsertedCount > 0;
+  } catch (err) {
+    // The feed exists and is newer: the upsert tried to make a second one.
+    if (err?.code === 11000) return false;
+    throw err;
+  }
+}
+
 /**
  * Make the stored calendar for (owner, push.source) match the push.
  * @returns {Promise<{ applied: boolean, received: number, removed: number }>}
  */
-export async function applyPush(owner, push, { now = new Date() } = {}) {
+export function applyPush(owner, push, { now = new Date() } = {}) {
   const scope = { owner: String(owner), source: push.source };
-  const feed = await CalendarFeed.findOne(scope).lean();
-  if (feed && feed.sentAt > push.sentAt) {
-    return { applied: false, received: push.events.length, removed: 0 };
-  }
+  return inTurn(`${scope.owner}\n${scope.source}`, async () => {
+    const skipped = { applied: false, received: push.events.length, removed: 0 };
+    if (!(await claim(scope, push))) return skipped;
 
-  const ids = push.events.map((e) => e.eventId);
-  const gone = await CalendarEvent.deleteMany({
-    ...scope,
-    start: { $lt: push.window.to },
-    end: { $gt: push.window.from },
-    eventId: { $nin: ids },
-  });
+    if (push.events.length) {
+      await CalendarEvent.bulkWrite(push.events.map((e) => ({
+        updateOne: {
+          filter: { ...scope, eventId: e.eventId },
+          update: { $set: { ...e, pushedAt: now } },
+          upsert: true,
+        },
+      })), { ordered: false });
+    }
 
-  if (push.events.length) {
-    await CalendarEvent.bulkWrite(push.events.map((e) => ({
-      updateOne: {
-        filter: { ...scope, eventId: e.eventId },
-        update: { $set: { ...e, pushedAt: now } },
-        upsert: true,
+    // A newer push (another process) may have claimed the feed while this
+    // one wrote. Its window is the truth now: remove nothing on its behalf.
+    const mine = await CalendarFeed.findOne({ ...scope, claimed: push.sentAt }).select('_id').lean();
+    if (!mine) return skipped;
+
+    const gone = await CalendarEvent.deleteMany({
+      ...scope,
+      start: { $lt: push.window.to },
+      end: { $gt: push.window.from },
+      eventId: { $nin: push.events.map((e) => e.eventId) },
+    });
+
+    await CalendarFeed.updateOne({ ...scope, claimed: push.sentAt }, {
+      $set: {
+        sentAt: push.sentAt,
+        receivedAt: now,
+        timeZone: push.timeZone,
+        windowFrom: push.window.from,
+        windowTo: push.window.to,
+        eventCount: push.events.length,
       },
-    })), { ordered: false });
-  }
+    });
 
-  await CalendarFeed.updateOne(scope, {
-    $set: {
-      sentAt: push.sentAt,
-      receivedAt: now,
-      timeZone: push.timeZone,
-      windowFrom: push.window.from,
-      windowTo: push.window.to,
-      eventCount: push.events.length,
-    },
-  }, { upsert: true });
+    await CalendarEvent.deleteMany({ ...scope, end: { $lt: new Date(now.getTime() - RETAIN_DAYS * DAY_MS) } });
 
-  await CalendarEvent.deleteMany({ ...scope, end: { $lt: new Date(now.getTime() - RETAIN_DAYS * DAY_MS) } });
-
-  return { applied: true, received: push.events.length, removed: gone.deletedCount || 0 };
+    return { applied: true, received: push.events.length, removed: gone.deletedCount || 0 };
+  });
 }
 
 /** When each of the owner's sources last spoke. No event content. */
 export async function feedStatus(owner) {
-  const rows = await CalendarFeed.find({ owner: String(owner) }).sort({ source: 1 }).lean();
+  const rows = await CalendarFeed.find({ owner: String(owner), sentAt: { $ne: null } }).sort({ source: 1 }).lean();
   return rows.map((f) => ({
     source: f.source,
     sentAt: f.sentAt,

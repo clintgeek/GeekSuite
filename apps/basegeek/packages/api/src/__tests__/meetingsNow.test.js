@@ -21,7 +21,8 @@ const OTHER = '64b000000000000000000002';
 const ctx = (id) => ({ user: { id } });
 const { meetingsNow } = resolvers.Query;
 
-const at = (day, hour, min = 0) => new Date(Date.UTC(2026, 11, day, hour, min)).toISOString();
+// A month already past: a push may not say it was sent in the future.
+const at = (day, hour, min = 0) => new Date(Date.UTC(2026, 10, day, hour, min)).toISOString();
 const ev = (id, title, start, end, over = {}) => ({
   id, title, start, end, seriesId: 'S', seriesKey: `key-${id}`, occurrence: start, response: 'accepted',
   organizer: { name: 'Dana Reyes', email: 'dana@example.com' },
@@ -33,9 +34,9 @@ const ev = (id, title, start, end, over = {}) => ({
   ...over,
 });
 
-async function pushFor(owner, events, sentAt = new Date()) {
+async function pushFor(owner, events, sentAt = new Date(), source = 'hammerspoon') {
   const read = readPush({
-    source: 'hammerspoon', sentAt: sentAt.toISOString(), timeZone: 'America/Chicago',
+    source, sentAt: sentAt.toISOString(), timeZone: 'America/Chicago',
     window: { from: at(7, 6), to: at(10, 6) }, events,
   });
   if (!read.ok) throw new Error(read.error);
@@ -97,6 +98,21 @@ describe('meetingsNow', () => {
     expect((await meetingsNow(null, { at: at(7, 6), limit: 1 }, ctx(ME))).next).toHaveLength(1);
     expect((await meetingsNow(null, { at: at(7, 6), limit: 0 }, ctx(ME))).next).toEqual([]);
     expect((await meetingsNow(null, { at: at(7, 6), limit: 999 }, ctx(ME))).next).toHaveLength(5);
+  });
+
+  it('two sources: only the one that spoke last is listed, and it is its freshness that is told', async () => {
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    await pushFor(ME, [ev('old-copy', 'Platform sync (old source)', at(7, 17), at(7, 17, 30))], hourAgo, 'retired');
+    await pushFor(ME, [ev('sync', 'Platform sync', at(7, 17), at(7, 17, 30))]);
+    const res = await meetingsNow(null, { at: at(7, 17, 20) }, ctx(ME));
+    expect(res.now.map((m) => m.title)).toEqual(['Platform sync']);
+    expect(res.stale).toBe(false);
+  });
+
+  it('says which occurrences were moved or edited on their own', async () => {
+    await pushFor(ME, DAY);
+    const res = await meetingsNow(null, { at: at(7, 6), limit: 10 }, ctx(ME));
+    expect(Object.fromEntries(res.next.map((m) => [m.id, m.detached]))).toMatchObject({ kin: true, standup: false });
   });
 
   it('only the caller\'s own calendar', async () => {

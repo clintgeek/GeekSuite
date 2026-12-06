@@ -4,7 +4,9 @@
  *
  * Reads what POST /api/calendar/push stored, for the caller only: `owner` is
  * the userGeek id the pushing key was minted for, and that is the session's
- * user id. Every source the owner has is read together.
+ * user id. One source is read: the one that spoke most recently. Two sources
+ * would list the same meeting twice under different ids, and the freshness
+ * reported here must be that of the meetings shown.
  *
  * Meeting titles and people are the owner's private data: nothing here logs
  * them.
@@ -29,6 +31,7 @@ function meeting(e) {
     end: e.end,
     response: e.response || 'unknown',
     recurring: Boolean(e.seriesId) || e.detached === true,
+    detached: e.detached === true,
     seriesKey: e.seriesKey || null,
     occurrence: e.occurrence || null,
     organizer: person(e.organizer),
@@ -47,12 +50,12 @@ export const resolvers = {
       const when = Number.isNaN(moment.getTime()) ? new Date() : moment;
       const take = Math.min(Math.max(Number.isFinite(limit) ? Math.floor(limit) : 3, 0), MAX_LIMIT);
 
-      const feeds = await CalendarFeed.find({ owner }).lean();
+      const feeds = await CalendarFeed.find({ owner, sentAt: { $ne: null } }).lean();
       const newest = feeds.reduce((best, f) => (!best || f.sentAt > best.sentAt ? f : best), null);
       // Fresh against the real clock, not the asked moment: "is the Mac still talking?"
       const stale = !newest || Date.now() - new Date(newest.sentAt).getTime() > STALE_AFTER_MS;
 
-      const base = { owner, allDay: { $ne: true } };
+      const base = { owner, source: newest?.source ?? null, allDay: { $ne: true } };
       const [now, next, recent] = await Promise.all([
         CalendarEvent.find({ ...base, start: { $lte: when }, end: { $gt: when } }).sort({ start: 1, end: 1 }).lean(),
         take

@@ -25,6 +25,11 @@ export const typeDefs = gql`
     """True for an occurrence of a recurring meeting, moved or edited ones included."""
     recurring: Boolean!
     """
+    True for an occurrence that was moved or edited on its own. Its id is its
+    own and says nothing about the series: group by seriesKey, never by id.
+    """
+    detached: Boolean!
+    """
     Groups a recurring meeting across its occurrences, and survives one being
     moved or edited (the calendar's own series id does not). Null when the
     source did not send one.
@@ -47,6 +52,8 @@ export const typeDefs = gql`
     """
     True when there is no calendar, or the last push is more than 15 minutes
     old: the Mac is asleep or away, and what is listed may be out of date.
+    Meetings come from one source, the one that pushed most recently, and
+    this is that source's freshness.
     """
     stale: Boolean!
     """The calendar's own time zone (IANA), for showing times as the owner sees them."""
