@@ -25,6 +25,7 @@ import apiKeyRoutes from './routes/apiKeys.js';
 import appsRoutes from './routes/apps.js';
 import ambientRoutes from './routes/ambient.js';
 import backdropRoutes from './routes/backdrops.js';
+import calendarRoutes from './routes/calendar.js';
 import { connectAIGeekDB, getAIGeekConnection } from './config/database.js';
 import { userGeekConn } from './models/user.js';
 import { requireConnection } from './lib/requireConnection.js';
@@ -192,6 +193,10 @@ const aiBodyParser = express.json({ limit: process.env.AI_BODY_LIMIT || '8mb' })
 app.use('/openai/v1', aiBodyParser);
 app.use('/api/ai', aiBodyParser);
 
+// The calendar push is a few dozen meetings (DOCS/CALENDAR_PUSH_SPEC.md): its
+// own small cap, mounted first for the same reason.
+app.use('/api/calendar', express.json({ limit: '512kb' }));
+
 // Everything else — /graphql carries notegeek's 5 000 000-char mindmap
 // snapshots, which is what the large limit is actually for.
 app.use(express.json({ limit: '50mb' }));
@@ -246,6 +251,9 @@ app.use('/api/ambient', ambientRoutes);
 // Wallpapers for StartGeek and the login screen. Public, read-only; see
 // routes/backdrops.js and DOCS/BACKDROP_SERVICE_PLAN.md.
 app.use('/api/backdrops', backdropRoutes);
+// The owner's calendar, pushed in by an outside source with its own API key
+// (routes/calendar.js). The router carries its own gate.
+app.use('/api/calendar', calendarRoutes);
 // Infrastructure browsers — admin only. Each router applies `requireAdmin`
 // itself (a `router.use` at the top of the file) so the gate travels with the
 // router and cannot be lost by a re-mount here.

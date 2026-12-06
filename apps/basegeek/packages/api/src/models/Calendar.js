@@ -1,0 +1,77 @@
+/**
+ * Calendar — the owner's meetings, as an outside source pushes them
+ * (DOCS/CALENDAR_PUSH_SPEC.md).
+ *
+ * Two collections in basegeek's own database:
+ *
+ *   CalendarEvent — one meeting occurrence, keyed (owner, source, eventId).
+ *   CalendarFeed  — one row per (owner, source): when the source last spoke,
+ *                   for which window, and in which time zone. `sentAt` is how
+ *                   a reader tells a current calendar from a laptop that has
+ *                   been away.
+ *
+ * `owner` is the userGeek id of whoever minted the pushing key — the same id
+ * every other gateway module scopes by.
+ *
+ * What a meeting is called and who is in it is the owner's private data:
+ * nothing here is ever logged (routes/calendar.js logs counts only).
+ */
+import mongoose from 'mongoose';
+import { getAIGeekConnection } from '../config/database.js';
+
+const personSchema = new mongoose.Schema({
+  name: { type: String, default: '' },
+  email: { type: String, default: null },
+  // accepted | declined | tentative | pending, or null when the source did not say
+  status: { type: String, default: null },
+  me: { type: Boolean, default: false },
+}, { _id: false });
+
+const calendarEventSchema = new mongoose.Schema({
+  owner: { type: String, required: true },
+  source: { type: String, required: true },
+  eventId: { type: String, required: true },
+  // The source's id for the recurring meeting; null for a one-off AND for an
+  // occurrence that was edited or moved (the calendar gives those a new id).
+  seriesId: { type: String, default: null },
+  // Title + organiser, hashed by the source. Survives an edited occurrence,
+  // so it is what groups a recurring meeting's notes (spec §4).
+  seriesKey: { type: String, default: null },
+  detached: { type: Boolean, default: false },
+  // The slot this occurrence originally had. A moved meeting keeps it.
+  occurrence: { type: Date, default: null },
+  title: { type: String, default: '' },
+  start: { type: Date, required: true },
+  end: { type: Date, required: true },
+  allDay: { type: Boolean, default: false },
+  response: { type: String, default: 'unknown' },
+  calendar: { type: String, default: null },
+  location: { type: String, default: null },
+  joinURL: { type: String, default: null },
+  organizer: { type: personSchema, default: null },
+  attendees: { type: [personSchema], default: [] },
+  attendeesTruncated: { type: Boolean, default: false },
+  attendeeCount: { type: Number, default: 0 },
+  pushedAt: { type: Date, required: true },
+}, { timestamps: true });
+
+calendarEventSchema.index({ owner: 1, source: 1, eventId: 1 }, { unique: true });
+calendarEventSchema.index({ owner: 1, start: 1, end: 1 });
+calendarEventSchema.index({ owner: 1, seriesKey: 1, occurrence: 1 });
+
+const calendarFeedSchema = new mongoose.Schema({
+  owner: { type: String, required: true },
+  source: { type: String, required: true },
+  sentAt: { type: Date, required: true },
+  receivedAt: { type: Date, required: true },
+  timeZone: { type: String, default: null },
+  windowFrom: { type: Date, required: true },
+  windowTo: { type: Date, required: true },
+  eventCount: { type: Number, default: 0 },
+}, { timestamps: true });
+
+calendarFeedSchema.index({ owner: 1, source: 1 }, { unique: true });
+
+const conn = getAIGeekConnection();
+export const CalendarEvent = conn.models.CalendarEvent || conn.model('CalendarEvent', calendarEventSchema);
+export const CalendarFeed = conn.models.CalendarFeed || conn.model('CalendarFeed', calendarFeedSchema);

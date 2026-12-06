@@ -16,6 +16,7 @@ export const AVAILABLE_PERMISSIONS = [
   { value: 'ai:stats', label: 'Statistics', description: 'View AI usage statistics' },
   { value: 'ai:director', label: 'Director', description: 'Access AI Director features' },
   { value: 'ai:usage', label: 'Usage', description: 'View usage analytics' },
+  { value: 'calendar:push', label: 'Calendar push', description: 'Push your calendar in from outside (not an AI permission)' },
 ];
 
 /**

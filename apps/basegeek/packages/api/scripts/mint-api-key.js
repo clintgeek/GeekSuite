@@ -74,7 +74,8 @@ const FLAGS = new Set(['--replace', '--dry-run', '--help', '-h']);
 // `ai:stats` 2026-09-11 (a StartGeek glance card reads /api/ai/status).
 export const DEFAULT_PERMISSIONS = ['ai:call', 'ai:models', 'ai:providers', 'ai:usage', 'ai:stats'];
 export const VALID_PERMISSIONS = [
-  'ai:call', 'ai:models', 'ai:providers', 'ai:stats', 'ai:director', 'ai:usage'
+  'ai:call', 'ai:models', 'ai:providers', 'ai:stats', 'ai:director', 'ai:usage',
+  'calendar:push'
 ];
 
 /**

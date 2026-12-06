@@ -2,6 +2,24 @@
 
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
+## 2026-12-06 — The calendar push (gateway)
+
+`DOCS/CALENDAR_PUSH_SPEC.md`. basegeek only. Built and tested; not deployed, no key minted.
+
+- Chef wants the path from a meeting to organized data to have as little friction as
+  possible, and his Mac's Hammerspoon setup already has an accurate calendar. First piece:
+  an endpoint the Mac can push that calendar to.
+- `POST /api/calendar/push` takes a window of meetings and makes the stored calendar match
+  it: a repeat changes nothing, a missing meeting is gone, a bad push is refused whole.
+  `GET /api/calendar/feed` says when the source last spoke, with no meeting content.
+- A new key permission, `calendar:push`, outside the default set. A key with it alone can
+  push a calendar and nothing else.
+- The shape was worked out with the Claude session on Chef's Mac, which measured his
+  calendar: one meeting in five is an edited occurrence that loses its series id, so
+  meetings are grouped by a title-and-organiser key (spec §4).
+- Next: a gateway query for the apps, the "now" line on the tablet, a note started from a
+  meeting.
+
 ## 2026-12-05 — TodoGeek: filter by tag, or by a tag inside a tag
 
 `apps/todogeek/DOCS/CONTEXT.md` ("Tag filter"). Client only. Committed, not pushed.

@@ -74,7 +74,11 @@ const apiKeySchema = new mongoose.Schema({
           'ai:providers',
           'ai:stats',
           'ai:director',
-          'ai:usage'
+          'ai:usage',
+          // Not an AI permission, and never in the default set: a key with
+          // this alone may push the owner's calendar and do nothing else
+          // (routes/calendar.js, DOCS/CALENDAR_PUSH_SPEC.md).
+          'calendar:push'
         ];
         return permissions.every(perm => validPermissions.includes(perm));
       },
