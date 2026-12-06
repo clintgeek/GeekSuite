@@ -315,14 +315,6 @@ export const busiest = (nodes) => (nodes || [])
   .filter((n) => n.count > 0)
   .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 
-/**
- * The tags the editor offers to tap (2026-11-29, UX review §12): the most
- * used, `limit` in all, in the suite spelling.
- */
-export function tagSuggestions(tasks, limit = 8) {
-  return tagCounts(tasks).slice(0, limit);
-}
-
 /* ---------- words for the right-hand side of a row ---------- */
 
 /** A due time as a row says it: "9am", "2:30pm". Empty for a date-only due date. */

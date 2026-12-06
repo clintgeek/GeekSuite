@@ -74,8 +74,19 @@ are removed; nothing is managed. A tag now covers what is beneath it (`penViews.
 and Upcoming: with nothing chosen, the six busiest top-level tags (by open tasks) and "All tags…", which opens
 every tag as a tree with counts; with a tag chosen, "All", one chip per level of the path (the level that is on
 goes back up one), then the tags inside it. No tags at all, no row. The tree is `penViews.tagForest`
-(`@geeksuite/tags` `tagTree`). The editor's tag suggestions are the most used (`tagSuggestions(tasks)`). Where
-this file or `SIMPLE_PLAN.md` says "pinned", read this paragraph.
+(`@geeksuite/tags` `tagTree`). Where this file or `SIMPLE_PLAN.md` says "pinned", read this paragraph.
+
+Amended 2026-12-05: **Tags from the rest of the suite** (`context/SuiteTagsContext.jsx`, mounted inside
+`PenProvider` in `App.jsx`). Two gateway reads, `suiteTags` and `taggedAcross` (`graphql/suiteTagQueries.js`),
+both `errorPolicy: 'ignore'`: a failed read is an empty answer and no message, because the task list must not
+depend on either (server-down plan). (1) **Tags to offer when writing** (`useTagOptions`): this list's tags, most
+used first, then the suite's. The editor's tap-to-add chips are the first eight. The add box completes a tag as
+it is typed: `#` offers the top five, more letters narrow (`#ro` finds `house/roof`), a tap or Tab puts one in,
+Escape puts the offer away (`utils/tagComplete.js`). (2) **"Also tagged"** (`components/pen/AlsoTagged.jsx`):
+with a tag filter on, one line under the filter row, "Also tagged: 3 notes · 2 things", for NoteGeek and
+ThingGeek items under that tag or anything inside it; a tap opens the list and each line is a link to the note
+or the thing in its own app. Nothing found, no line. A component rendered without the provider (a page test)
+gets the same empty answer.
 
 Amended 2026-10-01: **Tags follow the suite standard** (`@geeksuite/tags`, `DOCS/TAG_STANDARD.md`) —
 lowercase kebab-case, `/` nests. The add box reads `#tags` with the suite's one reader

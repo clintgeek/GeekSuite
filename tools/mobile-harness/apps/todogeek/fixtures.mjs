@@ -127,11 +127,35 @@ export const TAGS = [
   { __typename: 'TagCount', tag: 'farm-life', count: 3 },
 ];
 
+// Tags across the suite: `recipes` and `house/garage` are not on any task,
+// so the add box offers a tag made in a note or on a thing.
+export const SUITE_TAGS = [
+  { __typename: 'SuiteTag', tag: 'work', total: 14 },
+  { __typename: 'SuiteTag', tag: 'recipes', total: 9 },
+  { __typename: 'SuiteTag', tag: 'house/roof', total: 4 },
+  { __typename: 'SuiteTag', tag: 'house/garage', total: 3 },
+];
+
+// What else is under #house, for the "Also tagged" line.
+const also = (app, id, title, snippet = null) => ({
+  __typename: 'SuiteTaggedItem', app, id, title, snippet,
+  url: app === 'notegeek' ? `https://notegeek.clintgeek.com/notes/${id}` : `https://thinggeek.clintgeek.com/thing/${id}`,
+});
+export const ALSO_HOUSE = [
+  also('notegeek', 'n1', 'Roof quotes', 'Three roofers called; two came out. The north valley is the problem.'),
+  also('notegeek', 'n2', 'Permit timeline', 'Surveyor’s letter, then the amendment, then the county.'),
+  also('notegeek', 'n3', 'Paint colours for the hall'),
+  also('thinggeek', 'th1', 'Extension ladder'),
+  also('thinggeek', 'th2', 'Roofing nailer'),
+];
+
 const byId = (id) => ALL.find((t) => t.id === id) || task({ id });
 
 export const OPS = {
   GetAllTasks: { allTasks: ALL },
   GetTaskTags: { taskTags: TAGS },
+  SuiteTags: { suiteTags: SUITE_TAGS },
+  TaggedAcross: ({ tag }) => ({ taggedAcross: tag === 'house' ? ALSO_HOUSE : [] }),
   GetPushVapidKey: { pushVapidKey: null },
   UpdateTaskStatus: ({ id, status }) => ({
     updateTaskStatus: {

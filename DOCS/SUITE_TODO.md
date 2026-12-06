@@ -320,8 +320,10 @@ It's parked because TodoGeek has no solid tag view to build on yet. What already
   - ThingGeek's tag-filtered library gets an "Also tagged" block;
   - tag suggestions in every app draw from `suiteTags`.
 - **Unparked 2026-12-05** (Chef: "Todogeek tags need to be finished. Let's prioritize that."). The
-  TodoGeek tag filter is built (nested, no pins: `apps/todogeek/DOCS/CONTEXT.md` "Tag filter"). Left:
-  `#` autocomplete in TodoGeek's add box, suggestions from `suiteTags`, the "Also tagged" line.
+  TodoGeek's side is built the same day (`apps/todogeek/DOCS/CONTEXT.md`, "Tag filter" and "Tags from the
+  rest of the suite"): nested filter with no pins, `#` completion in the add box, suggestions from
+  `suiteTags`, and the "Also tagged" line. **Left:** the "Also tagged" sections in NoteGeek and ThingGeek;
+  renaming or merging a tag in TodoGeek; a device check of where an "Also tagged" link opens.
 - **Prerequisite (met 2026-12-05):** a real TodoGeek tag view (a tag page or filter screen) before cross-app
   sections have a home there.
 

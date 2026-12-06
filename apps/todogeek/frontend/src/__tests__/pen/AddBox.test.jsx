@@ -172,3 +172,56 @@ describe('under a tag filter: one line under the box, not two (review 2026-11-18
     expect(onDismissTag).toHaveBeenCalled();
   });
 });
+
+describe('AddBox: completing a tag', () => {
+  const TAGS = ['work', 'house', 'house/roof', 'recipes'];
+  const offered = () => screen.queryAllByRole('button', { name: /^Use #/ }).map((b) => b.getAttribute('aria-label'));
+
+  it('offers nothing until a # is typed, then the tags, narrowing as you type', () => {
+    mount({ tagOptions: TAGS });
+    type('call the roofer');
+    expect(offered()).toEqual([]);
+    type('call the roofer #');
+    expect(offered()).toEqual(['Use #work', 'Use #house', 'Use #house/roof', 'Use #recipes']);
+    type('call the roofer #ro');
+    expect(offered()).toEqual(['Use #house/roof']);
+    type('call the roofer #zzz');
+    expect(offered()).toEqual([]);
+  });
+
+  it('a tap puts the tag in, with a space, and the offer goes', () => {
+    mount({ tagOptions: TAGS });
+    const box = type('call the roofer #ho');
+    fireEvent.click(screen.getByRole('button', { name: 'Use #house/roof' }));
+    expect(box).toHaveValue('call the roofer #house/roof ');
+    expect(offered()).toEqual([]);
+  });
+
+  it('Tab takes the first; Enter still adds what was typed', async () => {
+    const onAdd = vi.fn(() => Promise.resolve({ id: 'n1' }));
+    mount({ tagOptions: TAGS, onAdd });
+    const box = type('milk #rec');
+    fireEvent.keyDown(box, { key: 'Tab' });
+    expect(box).toHaveValue('milk #recipes ');
+    await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
+    expect(onAdd.mock.calls[0][0]).toMatchObject({ content: 'milk', tags: ['recipes'] });
+  });
+
+  it('Escape puts the offer away until the line changes', () => {
+    mount({ tagOptions: TAGS });
+    const box = type('milk #');
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(offered()).toEqual([]);
+    expect(box).toHaveValue('milk #');
+    type('milk #w');
+    expect(offered()).toEqual(['Use #work']);
+  });
+
+  it('with no tags to offer, Tab is left alone', () => {
+    mount();
+    const box = type('milk #w');
+    expect(fireEvent.keyDown(box, { key: 'Tab' })).toBe(true);
+    expect(box).toHaveValue('milk #w');
+  });
+});
+

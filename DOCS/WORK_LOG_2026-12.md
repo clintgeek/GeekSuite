@@ -16,8 +16,24 @@ Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
   level, and the tags inside it.
 - Harness scenes `07-tag-filter` and `08-all-tags-sheet` replace the two pin scenes; the
   fixtures have nested tags now.
-- Still to do for "TodoGeek tags finished": `#` autocomplete in the add box, suggestions
-  from `suiteTags`, and the "Also tagged" line across apps (`SUITE_TODO.md`).
+
+Second commit, same day (the rest of "TodoGeek tags finished"):
+
+- **The add box completes a tag.** Type `#` and the tags you use are offered under the box;
+  keep typing and they narrow (`#ro` finds `house/roof`). A tap puts one in and the phone's
+  keyboard stays up; on a desktop Tab takes the first, Escape puts the offer away.
+- **Tags from the rest of the suite are offered** in the add box and the editor, after this
+  list's own: a tag made in a note or on a thing no longer has to be typed from memory
+  (`suiteTags`, live on the gateway since 2026-10-01 and unused until now).
+- **"Also tagged: 3 notes · 2 things"** under the filter row when a tag is on. A tap lists
+  them; each line opens the note in NoteGeek or the thing in ThingGeek (`taggedAcross`,
+  `under: true`). This is the first of the cross-app sections proposed 2026-10-02.
+- Both reads fail quietly: with the server away there are no suggestions from other apps
+  and no line, and the task list is as it was.
+- Harness scenes `08b-also-tagged-sheet`, `08c-add-box-tag-offer`.
+- Not done: renaming or merging a tag in TodoGeek; "Also tagged" in NoteGeek and ThingGeek.
+- Not checked on a device: whether a tap on an "Also tagged" line opens the installed
+  NoteGeek / ThingGeek app or a browser tab.
 
 ## 2026-12-03 — NoteGeek: full screen stays on
 

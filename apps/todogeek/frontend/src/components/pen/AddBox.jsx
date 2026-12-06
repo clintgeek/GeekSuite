@@ -29,9 +29,16 @@
  * underline is not the only place to look.
  *
  * ## A tag filter (plan 1.15)
- * With a pinned tag on, the add box shows "Will be tagged #work ×": the new task
+ * With a tag filter on, the add box shows "Will be tagged #work ×": the new task
  * gets the tag (PenContext `pendingTag`) so it does not vanish from the filtered
  * list; × takes it off for the next add.
+ *
+ * ## Completing a tag (2026-12-05)
+ * Type `#` and the tags you use are offered under the box, the most used
+ * first; keep typing and they narrow (`#ro` finds `house/roof`). A tap puts
+ * one in — the keyboard stays up — and on a desktop Tab takes the first.
+ * Escape puts the offer away. `tagOptions` is the list (this list's tags,
+ * then the suite's); the matching is `utils/tagComplete.js`.
  *
  * ## While it saves (plan 1.14)
  * The box is cleared after the round trip only if the line is still the one
@@ -54,6 +61,7 @@ import { srOnly } from './penMarks';
 import { parseTaskInputDetailed } from '../../utils/parseTaskInput';
 import { describeParse, segmentLine, spokenDate, toCreateInput } from '../../utils/quickAdd';
 import { previewLine } from './addPreview';
+import { applyTag, completeTags, tagTokenAt } from '../../utils/tagComplete';
 import ReminderOffer, { useReminderOffer } from './ReminderOffer';
 import { localDateString } from '@geeksuite/utils';
 
@@ -62,7 +70,9 @@ const FONT = { fontSize: '1.125rem', lineHeight: '28px', fontWeight: 450, letter
 // The field is 44px tall with one line (8px above and below a 28px line).
 const PAD_Y = 8;
 
-export default function AddBox({ onAdd, onHelp, autoFocus = false, now, pendingTag = null, onDismissTag }) {
+const NO_TAGS = [];
+
+export default function AddBox({ onAdd, onHelp, autoFocus = false, now, pendingTag = null, onDismissTag, tagOptions = NO_TAGS }) {
   const theme = useTheme();
   const p = penOf(theme);
   const inputRef = useRef(null);
@@ -70,6 +80,11 @@ export default function AddBox({ onAdd, onHelp, autoFocus = false, now, pendingT
   const [value, setValue] = useState('');
   const [announce, setAnnounce] = useState('');
   const [busy, setBusy] = useState(false);
+  // Where the caret is, to know which `#tag` is being typed; `null` until the box is used.
+  const [caret, setCaret] = useState(null);
+  // Escape puts the offer away until the line changes.
+  const [offerOff, setOfferOff] = useState(false);
+  const caretNext = useRef(null);
   const describeId = useId();
   // 2026-11-29 (UX review §4): the first task added with a time, while this
   // device has reminders off, offers to turn them on — once (ReminderOffer).
@@ -90,6 +105,27 @@ export default function AddBox({ onAdd, onHelp, autoFocus = false, now, pendingT
     if (el && overlayRef.current) overlayRef.current.style.transform = `translateY(${-el.scrollTop}px)`;
   }, []);
   useEffect(() => { syncScroll(); }, [value, syncScroll]);
+
+  const token = useMemo(() => (caret == null ? null : tagTokenAt(value, caret)), [value, caret]);
+  const offered = useMemo(
+    () => (token && !offerOff ? completeTags(token.typed, tagOptions) : NO_TAGS),
+    [token, offerOff, tagOptions],
+  );
+  const takeTag = (tag) => {
+    if (!token) return;
+    const next = applyTag(value, token, tag);
+    caretNext.current = next.caret;
+    setValue(next.value);
+    setCaret(next.caret);
+    inputRef.current?.focus();
+  };
+  // After a tag is put in, the caret goes after it (React leaves it at the end).
+  useEffect(() => {
+    if (caretNext.current == null) return;
+    const at = caretNext.current;
+    caretNext.current = null;
+    inputRef.current?.setSelectionRange?.(at, at);
+  }, [value]);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -197,15 +233,22 @@ export default function AddBox({ onAdd, onHelp, autoFocus = false, now, pendingT
           multiline
           minRows={1}
           maxRows={2}
-          onChange={(e) => setValue(e.target.value.replace(/\s*\n+\s*/g, ' '))}
+          onChange={(e) => {
+            setValue(e.target.value.replace(/\s*\n+\s*/g, ' '));
+            setCaret(e.target.selectionStart);
+            setOfferOff(false);
+          }}
           onScroll={syncScroll}
           onKeyDown={(e) => {
+            // A tag is on offer: Tab takes the first, Escape puts the offer away.
+            if (offered.length && e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); takeTag(offered[0]); return; }
+            if (offered.length && e.key === 'Escape') { e.preventDefault(); setOfferOff(true); return; }
             // Enter adds (a task has no line breaks); Escape leaves the box,
             // so the list keys (j k x t d e) work.
             if (e.key === 'Enter' && !e.nativeEvent?.isComposing) { submit(e); return; }
             if (e.key === 'Escape' && !value) inputRef.current?.blur();
           }}
-          onSelect={syncScroll}
+          onSelect={(e) => { syncScroll(); setCaret(e.target.selectionStart); }}
           // Short on purpose: the long example wrapped and made the empty box two
           // lines tall on a phone (UX review 2026-11-29 §2). The examples are in Help.
           placeholder="Add a task"
@@ -247,7 +290,30 @@ export default function AddBox({ onAdd, onHelp, autoFocus = false, now, pendingT
     {/* One line under the box, not two (UX review 2026-11-18 #1): the tag a
         filter will add, as a 44px-tall target whose ink is a slim tag, with
         what was understood beside it. Without a tag, the preview as before. */}
-    {showPendingTag ? (
+    {offered.length > 0 ? (
+      <Box
+        data-tag-complete
+        role="group"
+        aria-label="Matching tags"
+        sx={{ display: 'flex', flexWrap: 'nowrap', overflowX: 'auto', columnGap: 1, scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}
+      >
+        {offered.map((tag) => (
+          <ButtonBase
+            key={tag}
+            // The box keeps focus, so a phone's keyboard stays up.
+            onPointerDown={(e) => e.preventDefault()}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => takeTag(tag)}
+            aria-label={`Use #${tag}`}
+            sx={{ minHeight: 44, px: 0.5, flexShrink: 0, borderRadius: '4px', '&.Mui-focusVisible': { outline: `2px solid ${p.ink}`, outlineOffset: -2 } }}
+          >
+            <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', height: 28, px: 2.5, borderRadius: '14px', border: `1px solid ${p.rule}`, color: p.grey, fontSize: '0.875rem', fontWeight: 500, whiteSpace: 'nowrap' }}>
+              #{tag}
+            </Box>
+          </ButtonBase>
+        ))}
+      </Box>
+    ) : showPendingTag ? (
       <Box data-add-tag-line sx={{ display: 'flex', alignItems: 'center', columnGap: 2, minHeight: 44, fontSize: '0.8125rem', color: p.grey }}>
         <span>Will be tagged</span>
         <ButtonBase
@@ -271,7 +337,7 @@ export default function AddBox({ onAdd, onHelp, autoFocus = false, now, pendingT
         {preview}
       </Box>
     )}
-    {timedAdded && !preview && <ReminderOffer offer={reminderOffer} sx={{ pl: 1 }} />}
+    {timedAdded && !preview && offered.length === 0 && <ReminderOffer offer={reminderOffer} sx={{ pl: 1 }} />}
     </Box>
   );
 }

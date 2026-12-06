@@ -39,8 +39,12 @@ import useTodoLayout from '../../hooks/useTodoLayout';
 import { usePen } from '../../context/PenContext';
 import { usePrivacy } from '../../context/PrivacyContext';
 import { useReminderStatus } from '../../hooks/reminderStatus';
-import { isDone, tagSuggestions, taskId } from '../../utils/penViews';
+import { isDone, taskId } from '../../utils/penViews';
+import { useTagOptions } from '../../context/SuiteTagsContext';
 import { isCheckable } from './penKinds';
+
+/** How many tags the editor offers to tap. */
+const TAG_PICKS = 8;
 
 export default function usePenRows(order, { onMove, onDragEnd, pane = false } = {}) {
   const pen = usePen();
@@ -54,8 +58,10 @@ export default function usePenRows(order, { onMove, onDragEnd, pane = false } = 
   const keyboard = useKeyboardInset();
   // This device's reminders: a timed row draws a bell when they are on.
   const remindOn = useReminderStatus().status === 'on';
-  // The editor's Tags field offers these to tap: the most used.
-  const suggestions = useMemo(() => tagSuggestions(pen.corpus), [pen.corpus]);
+  // The editor's Tags field offers these to tap: the most used here, then
+  // the suite's (a tag made in a note or on a thing).
+  const tagOptions = useTagOptions();
+  const suggestions = useMemo(() => tagOptions.slice(0, TAG_PICKS), [tagOptions]);
   const suggestionsRef = useRef(suggestions);
   suggestionsRef.current = suggestions;
 

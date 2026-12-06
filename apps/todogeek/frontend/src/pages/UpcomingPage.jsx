@@ -21,6 +21,8 @@ import { differenceInCalendarDays, format } from 'date-fns';
 import { usePen } from '../context/PenContext';
 import { penOf } from '../theme/pen';
 import TagFilter from '../components/pen/TagFilter';
+import AlsoTagged from '../components/pen/AlsoTagged';
+import { useTagOptions } from '../context/SuiteTagsContext';
 import AddBox from '../components/pen/AddBox';
 import AddDock from '../components/pen/AddDock';
 import PenPage, { PenLoadError, PenLoading } from '../components/pen/PenPage';
@@ -71,6 +73,7 @@ const UpcomingPage = () => {
   const theme = useTheme();
   const p = penOf(theme);
   const layout = useTodoLayout();
+  const tagOptions = useTagOptions();
   const groups = useMemo(() => upcomingGroups(pen.visible, pen.now), [pen.visible, pen.now]);
   const order = useMemo(
     () => [...groups.days.flatMap((d) => d.tasks), ...groups.later.flatMap((m) => m.tasks)],
@@ -85,13 +88,14 @@ const UpcomingPage = () => {
       now={pen.now}
       pendingTag={pen.pendingTag}
       onDismissTag={pen.dismissPendingTag}
+      tagOptions={tagOptions}
     />
   );
 
   return (
     <PenPage pen={pen} dock={layout.docked}>
       <PageTitle aside={pen.loaded ? `${total} coming up` : null}>Upcoming</PageTitle>
-      <Box sx={{ pb: 4 }}><TagFilter /></Box>
+      <Box sx={{ pb: 4 }}><TagFilter /><AlsoTagged /></Box>
       {!layout.docked && (
         <Box data-add-sticky sx={{ position: 'sticky', top: 0, zIndex: 2, backgroundColor: p.paper, pb: 5, pt: 1, mt: -1 }}>
           {addBox}

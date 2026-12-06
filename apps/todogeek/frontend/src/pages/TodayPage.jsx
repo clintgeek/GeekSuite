@@ -2,7 +2,8 @@
  * Today — the page TodoGeek opens on (DOCS/SIMPLE_PLAN.md § "Three views").
  *
  *   the date · "4 to do · 2 done" (one line on a phone)
- *   the tag filter (components/pen/TagFilter.jsx)
+ *   the tag filter (components/pen/TagFilter.jsx) and, with a tag on, what
+ *     else carries it in NoteGeek and ThingGeek (components/pen/AlsoTagged.jsx)
  *   the add box (in the page on desktop; docked above the nav on a phone)
  *   what is late — in place, in red, under "3 late" (with "Remove dates"
  *     when there are several)
@@ -50,6 +51,8 @@ import { usePen } from '../context/PenContext';
 import { penOf } from '../theme/pen';
 import AddBox from '../components/pen/AddBox';
 import TagFilter from '../components/pen/TagFilter';
+import AlsoTagged from '../components/pen/AlsoTagged';
+import { useTagOptions } from '../context/SuiteTagsContext';
 import PenPage, { PenLoadError, PenLoading } from '../components/pen/PenPage';
 import AddDock from '../components/pen/AddDock';
 import usePenRows from '../components/pen/usePenRows';
@@ -177,6 +180,7 @@ const TodayPage = () => {
   const theme = useTheme();
   const p = penOf(theme);
   const layout = useTodoLayout();
+  const tagOptions = useTagOptions();
   const isPhone = layout.phone;
   const docked = layout.docked;
   const [reorder, setReorder] = useState(false);
@@ -290,6 +294,7 @@ const TodayPage = () => {
       autoFocus={focusOnOpen.current === true}
       pendingTag={pen.pendingTag}
       onDismissTag={pen.dismissPendingTag}
+      tagOptions={tagOptions}
     />
   );
   const sortableCount = sections.today.length;
@@ -315,6 +320,7 @@ const TodayPage = () => {
             </Button>
           ) : null}
         />
+        <AlsoTagged />
       </Box>
 
       {/* Sticky on a desktop: the list scrolls under it, the box stays. */}

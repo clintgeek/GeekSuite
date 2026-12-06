@@ -10,7 +10,6 @@ import { createTodoTheme } from '../../theme/theme';
 import InlineEditor from '../../components/pen/InlineEditor';
 import { changedFields, formDueDate, initialForm, parseTagText } from '../../components/pen/editorForm';
 import PenRow from '../../components/pen/PenRow';
-import { tagSuggestions } from '../../utils/penViews';
 
 process.env.TZ = 'America/Chicago';
 
@@ -235,13 +234,6 @@ describe('InlineEditor', () => {
     expect(screen.queryByRole('button', { name: 'Add #home' })).toBeNull();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
     expect(onSave).toHaveBeenCalledWith({ tags: ['work', 'home'] }, 'THIS_INSTANCE');
-  });
-
-  it('tagSuggestions: by use, each once, at most eight', () => {
-    const tasks = [{ tags: ['fd', 'Work'] }, { tags: ['fd'] }, { tags: ['house'] }];
-    expect(tagSuggestions(tasks)).toEqual(['fd', 'house', 'work']);
-    const many = Array.from({ length: 12 }, (_, i) => ({ tags: [`t${i}`] }));
-    expect(tagSuggestions(many)).toHaveLength(8);
   });
 
   it('opens in place under its row — no dialog', () => {

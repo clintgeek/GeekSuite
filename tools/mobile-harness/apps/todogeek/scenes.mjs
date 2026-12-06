@@ -186,6 +186,38 @@ export const scenes = [
     },
     teardown: (page, h) => h.esc(),
   },
+  {
+    // With a tag on: "Also tagged: 3 notes · 2 things", opened.
+    name: '08b-also-tagged-sheet',
+    goto: '/today',
+    wait: 1400,
+    viewports: ['phone'],
+    async setup(page) {
+      const chip = page.getByRole('button', { name: /^#house$/ }).first();
+      if (!(await chip.count())) return false;
+      await chip.click();
+      const line = page.getByRole('button', { name: /^also tagged/i }).first();
+      await line.waitFor({ timeout: 3000 }).catch(() => {});
+      if (!(await line.count())) return false;
+      await line.click();
+      await page.waitForTimeout(600);
+    },
+    teardown: (page, h) => h.esc(),
+  },
+  {
+    // Typing a tag in the add box: the matching tags under it.
+    name: '08c-add-box-tag-offer',
+    goto: '/today',
+    wait: 1400,
+    async setup(page) {
+      const box = page.getByRole('textbox', { name: 'New task' }).first();
+      if (!(await box.count())) return false;
+      await box.click();
+      await box.pressSequentially('Call the roofer #ho');
+      await page.waitForTimeout(400);
+      if (!(await page.locator('[data-tag-complete]').count())) return false;
+    },
+  },
   { name: '09-search', goto: '/search?q=dana', wait: 1400 },
   {
     // Swipe left, held: "Tomorrow" revealed behind the row.

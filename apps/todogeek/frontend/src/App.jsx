@@ -3,6 +3,7 @@ import { CssBaseline, ThemeProvider as MuiThemeProvider } from '@mui/material';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { TaskProvider } from './context/TaskContext.jsx';
 import { PenProvider, usePen } from './context/PenContext.jsx';
+import { SuiteTagsProvider } from './context/SuiteTagsContext';
 import AppBootstrapper from './AppBootstrapper.jsx';
 import { createTodoTheme } from './theme/theme';
 import { ThemeProvider, useThemeMode } from './context/ThemeContext';
@@ -87,7 +88,9 @@ function AppWithAuth() {
   return (
     <AppShell>
       <PenProvider>
-        <PenRoutes user={user} loading={loading} />
+        <SuiteTagsProvider>
+          <PenRoutes user={user} loading={loading} />
+        </SuiteTagsProvider>
       </PenProvider>
     </AppShell>
   );
