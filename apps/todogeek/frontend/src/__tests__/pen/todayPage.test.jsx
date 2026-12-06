@@ -13,7 +13,6 @@ import { filterByTag } from '../../utils/penViews';
 process.env.TZ = 'America/Chicago';
 const pen = {};
 vi.mock('../../context/PenContext', () => ({ usePen: () => pen }));
-vi.mock('../../hooks/usePinnedTags', () => ({ default: () => ({ pinned: [], toggle: vi.fn(), setPinned: vi.fn(), loaded: true }) }));
 vi.mock('../../hooks/useDailyOrder', () => ({ default: () => ({ ids: [], loaded: true, save: vi.fn() }) }));
 const { default: TodayPage } = await import('../../pages/TodayPage');
 
@@ -110,12 +109,19 @@ describe('phone: grips behind Reorder (3.16)', () => {
   });
   it('Reorder sits at the end of the tag chip row, not on a line of its own (review 2026-11-18 #1)', () => {
     device('phone');
-    setPen([t('a'), t('b')]);
+    setPen([t('a', { tags: ['work'] }), t('b')]);
     render(ui());
     const toggle = screen.getByRole('button', { name: 'Reorder' });
     const chipRow = toggle.closest('[data-chip-row]');
     expect(chipRow).not.toBeNull();
     expect(within(chipRow).getByRole('navigation', { name: 'Filter by tag' })).toBeInTheDocument();
+  });
+  it('with no tags at all there is no tag row, and Reorder is still there', () => {
+    device('phone');
+    setPen([t('a'), t('b')]);
+    render(ui());
+    expect(screen.queryByRole('navigation', { name: 'Filter by tag' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Reorder' })).toBeInTheDocument();
   });
   it('the add box is docked and stays when an editor is open', () => {
     device('phone');

@@ -68,10 +68,10 @@ const done = (dayOffset, hour, over) => task({ status: 'completed', completedAt:
 
 export const ALL = [
   // Carried over
-  task({ content: 'Call the roofer back about the north valley', dueDate: on(-4), priority: 1, tags: ['house'] }),
+  task({ content: 'Call the roofer back about the north valley', dueDate: on(-4), priority: 1, tags: ['house/roof'] }),
   task({ content: 'Send the quarterly numbers to Dana', dueDate: on(-2), tags: ['work'] }),
   // A parked task from the retired Blocked shelf: an ordinary overdue task now.
-  task({ content: 'File the permit amendment', status: 'blocked', blockedReason: 'waiting on the surveyor’s letter', blockedAt: at(-6, 10), dueDate: on(-1), tags: ['house'] }),
+  task({ content: 'File the permit amendment', status: 'blocked', blockedReason: 'waiting on the surveyor’s letter', blockedAt: at(-6, 10), dueDate: on(-1), tags: ['house/permits'] }),
 
   // Today
   task({ content: 'Standup with the platform team', dueDate: at(0, 9, 30), signifier: '@', tags: ['work', 'meeting'] }),
@@ -90,7 +90,7 @@ export const ALL = [
   // Private: masked on every device until tapped (D5).
   task({ content: 'Finish the write-up for David', dueDate: at(0, 16), priority: 2, private: true, note: 'Before the 1:1 on Thursday.', tags: ['manager'] }),
   // The one subtask: shown as an ordinary task.
-  task({ content: 'Ask the county about the setback', dueDate: on(0), priority: 3, tags: ['house'], parentTask: { __typename: 'Task', id: 't3', content: 'File the permit amendment', status: 'blocked' } }),
+  task({ content: 'Ask the county about the setback', dueDate: on(0), priority: 3, tags: ['house/permits'], parentTask: { __typename: 'Task', id: 't3', content: 'File the permit amendment', status: 'blocked' } }),
   done(0, 8, { content: 'Book the dentist', dueDate: on(0) }),
   done(0, 10, { content: 'Reply to the offsite thread', dueDate: on(0), tags: ['work'] }),
 
@@ -127,9 +127,6 @@ export const TAGS = [
   { __typename: 'TagCount', tag: 'farm-life', count: 3 },
 ];
 
-// The pins Chef chose, as the bootstrap returns them (appPreferences.todogeek.pinnedTags).
-export const PINNED = ['work', 'house'];
-
 const byId = (id) => ALL.find((t) => t.id === id) || task({ id });
 
 export const OPS = {
@@ -161,7 +158,7 @@ export async function routes(ctx) {
     identity: { username: 'chef', email: 'chef@example.com' },
     profile: { displayName: 'Chef Crocker' },
     preferences: {},
-    appPreferences: { todogeek: { pinnedTags: PINNED } },
+    appPreferences: { todogeek: {} },
   }));
   await graphqlRoute(ctx, OPS);
 }

@@ -118,7 +118,7 @@ function MarginMark({ p }) {
 
 /**
  * Your tags, to tap instead of typing from memory (2026-11-29, UX review
- * §12): the pinned ones, then the most used, minus those already on the task.
+ * §12): the most used, minus those already on the task.
  * A tap adds `#tag` to the field. 44px tall targets, slim grey pills.
  */
 function TagPicks({ tags, current, onPick, p }) {

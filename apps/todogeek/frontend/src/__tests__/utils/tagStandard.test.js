@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import parseTaskInput, { parseTaskInputDetailed } from '../../utils/parseTaskInput';
-import { normalizePinned } from '../../hooks/usePinnedTags';
 import { hasTag, tagCounts } from '../../utils/penViews';
 
 // The suite tag standard (2026-10-01, DOCS/TAG_STANDARD.md, @geeksuite/tags):
@@ -64,17 +63,18 @@ describe('#tags in the add box', () => {
   });
 });
 
-describe('pins and filters in the standard spelling', () => {
-  it('normalizePinned folds legacy pins and keeps 12', () => {
-    expect(normalizePinned(['#geekSuite', 'geek-suite', 'Work', ' work ', '', null])).toEqual(['geek-suite', 'work']);
-    expect(normalizePinned(Array.from({ length: 20 }, (_, i) => `t${i}`))).toHaveLength(12);
-    expect(normalizePinned('nope')).toEqual([]);
-  });
-
+describe('filters in the standard spelling', () => {
   it('hasTag matches a legacy task tag by its standard spelling', () => {
     expect(hasTag({ tags: ['geekSuite'] }, 'geek-suite')).toBe(true);
     expect(hasTag({ tags: ['geek-suite'] }, 'GeekSuite')).toBe(true);
     expect(hasTag({ tags: ['geek-suiteboat'] }, 'geek-suite')).toBe(false);
+  });
+
+  it('hasTag: a tag covers what is beneath it, and not the other way', () => {
+    expect(hasTag({ tags: ['home/garage'] }, 'home')).toBe(true);
+    expect(hasTag({ tags: ['Home/Garage/Shelf'] }, 'home/garage')).toBe(true);
+    expect(hasTag({ tags: ['home'] }, 'home/garage')).toBe(false);
+    expect(hasTag({ tags: ['homework'] }, 'home')).toBe(false);
   });
 
   it('tagCounts folds spellings', () => {

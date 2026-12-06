@@ -162,25 +162,26 @@ export const scenes = [
   { name: '05-upcoming', goto: '/upcoming', wait: 1400 },
   { name: '06-done', goto: '/done', wait: 1400 },
   {
-    name: '07-pinned-tag-filter',
+    // A tag chosen: "All", the tag, and the tags inside it to narrow to.
+    name: '07-tag-filter',
     goto: '/today',
     wait: 1400,
     async setup(page) {
-      const chip = page.getByRole('button', { name: /^#work$/ }).first();
+      const chip = page.getByRole('button', { name: /^#house$/ }).first();
       if (!(await chip.count())) return false;
       await chip.click();
       await page.waitForTimeout(300);
     },
   },
   {
-    name: '08-pin-tags-sheet',
+    name: '08-all-tags-sheet',
     goto: '/today',
     wait: 1400,
     viewports: ['phone'],
     async setup(page) {
-      const pins = page.getByRole('button', { name: /^pins…$/i }).first();
-      if (!(await pins.count())) return false;
-      await pins.click();
+      const all = page.getByRole('button', { name: /^all tags…$/i }).first();
+      if (!(await all.count())) return false;
+      await all.click();
       await page.waitForTimeout(600);
     },
     teardown: (page, h) => h.esc(),

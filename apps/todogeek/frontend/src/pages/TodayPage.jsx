@@ -2,7 +2,7 @@
  * Today — the page TodoGeek opens on (DOCS/SIMPLE_PLAN.md § "Three views").
  *
  *   the date · "4 to do · 2 done" (one line on a phone)
- *   pinned tag chips
+ *   the tag filter (components/pen/TagFilter.jsx)
  *   the add box (in the page on desktop; docked above the nav on a phone)
  *   what is late — in place, in red, under "3 late" (with "Remove dates"
  *     when there are several)
@@ -49,7 +49,7 @@ import { GeekTwoPane } from '@geeksuite/ui';
 import { usePen } from '../context/PenContext';
 import { penOf } from '../theme/pen';
 import AddBox from '../components/pen/AddBox';
-import TagChips from '../components/pen/TagChips';
+import TagFilter from '../components/pen/TagFilter';
 import PenPage, { PenLoadError, PenLoading } from '../components/pen/PenPage';
 import AddDock from '../components/pen/AddDock';
 import usePenRows from '../components/pen/usePenRows';
@@ -201,7 +201,7 @@ const TodayPage = () => {
   sectionsRef.current = sections;
 
   /**
-   * Save `visibleIds` as the new order of `section`. With a pinned tag on,
+   * Save `visibleIds` as the new order of `section`. With a tag filter on,
    * the page shows part of each section: the new order fills only those
    * tasks' slots in the whole section, and the other section is saved as it
    * stands, so nothing hidden moves.
@@ -303,7 +303,7 @@ const TodayPage = () => {
       {/* Phone: "Reorder" sits at the end of the chip row, not on a 48px line
           of its own (UX review 2026-11-18 #1: Today showed 2.5 rows). */}
       <Box sx={{ pb: isPhone ? 3 : 4 }}>
-        <TagChips
+        <TagFilter
           end={isPhone && sortableCount > 1 ? (
             <Button
               onClick={() => setReorder((r) => !r)}

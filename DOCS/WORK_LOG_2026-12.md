@@ -2,6 +2,23 @@
 
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
+## 2026-12-05 — TodoGeek: filter by tag, or by a tag inside a tag
+
+`apps/todogeek/DOCS/CONTEXT.md` ("Tag filter"). Client only. Committed, not pushed.
+
+- Chef: "that pinned tag thing in todogeek can go. I like the concept of filtering by tag or
+  by tag/tag/... but the pinned thing is awkward."
+- The pinned chips, the pin sheet and `usePinnedTags` are removed. The row on Today and
+  Upcoming now builds itself: the six busiest top-level tags, then "All tags…" (every tag as
+  a tree, with how many are to do).
+- A tag covers what is beneath it. `#home` used to hide a task tagged `home/garage` (the
+  match was exact); now it shows it. With a tag on, the row is "All", the path one chip a
+  level, and the tags inside it.
+- Harness scenes `07-tag-filter` and `08-all-tags-sheet` replace the two pin scenes; the
+  fixtures have nested tags now.
+- Still to do for "TodoGeek tags finished": `#` autocomplete in the add box, suggestions
+  from `suiteTags`, and the "Also tagged" line across apps (`SUITE_TODO.md`).
+
 ## 2026-12-03 — NoteGeek: full screen stays on
 
 `apps/notegeek/DOCS/HANDWRITING.md` ("Fullscreen (2.2)"). Client only. Not yet on a device.

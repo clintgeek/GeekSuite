@@ -225,7 +225,7 @@ describe('the cross-off', () => {
 });
 
 describe('the tag filter', () => {
-  it('a pinned tag filters every view\'s list, and clearing it brings everything back', () => {
+  it('a tag filters every view\'s list, and clearing it brings everything back', () => {
     const { ref } = mount([task({ id: 'a', tags: ['work'] }), task({ id: 'b', tags: ['home'] }), task({ id: 'c', tags: ['Work'] })]);
     expect(ref.current.visible).toHaveLength(3);
     act(() => ref.current.setTagFilter('work'));

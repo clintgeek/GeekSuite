@@ -206,7 +206,6 @@ describe('phone: masked too, until tapped (D5)', () => {
 
 const pen = {};
 vi.mock('../../context/PenContext', () => ({ usePen: () => pen }));
-vi.mock('../../hooks/usePinnedTags', () => ({ default: () => ({ pinned: [], toggle: vi.fn(), setPinned: vi.fn(), loaded: true }) }));
 // Today's saved manual order (hooks/useDailyOrder.js): none here — the normal rule.
 vi.mock('../../hooks/useDailyOrder', () => ({ default: () => ({ ids: [], loaded: true, save: vi.fn() }) }));
 

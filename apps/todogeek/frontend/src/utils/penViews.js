@@ -23,7 +23,7 @@
  */
 import { addDays, differenceInCalendarDays, format, nextMonday } from 'date-fns';
 import { localDateString } from '@geeksuite/utils';
-import { normalizeTag } from '@geeksuite/tags';
+import { isUnder, normalizeTag, tagTree } from '@geeksuite/tags';
 import { dueDayKey, dueDayStart, hasDueTime } from './dueDate';
 
 export const UPCOMING_DAYS = 14;
@@ -113,14 +113,16 @@ function firstPerSeries(tasks) {
 }
 
 /**
- * Does the task carry this tag? Compared in the suite standard
- * (`@geeksuite/tags`), so `GeekSuite`, `geekSuite` and `geek-suite` are one;
- * a null tag matches all.
+ * Does the task carry this tag, or one beneath it? `home` matches a task
+ * tagged `home/garage` (the suite standard: a nested tag sits under its
+ * parent), and `house` never matches `houseboat`. Compared in the standard
+ * spelling (`@geeksuite/tags`), so `GeekSuite`, `geekSuite` and `geek-suite`
+ * are one; a null tag matches all.
  */
 export function hasTag(task, tag) {
   if (!tag) return true;
   const want = normalizeTag(String(tag));
-  return (task?.tags || []).some((t) => normalizeTag(String(t)) === want);
+  return (task?.tags || []).some((t) => isUnder(normalizeTag(String(t)), want));
 }
 
 export const filterByTag = (tasks, tag) => (tag ? tasks.filter((t) => hasTag(t, tag)) : tasks);
@@ -271,7 +273,7 @@ export function searchTasks(tasks, query, now = new Date()) {
   return { open, done };
 }
 
-/** Every tag in the corpus, most used first (for the pin picker). */
+/** Every tag in the corpus, most used first. */
 export function tagCounts(tasks) {
   const counts = new Map();
   for (const task of tasks || []) {
@@ -284,16 +286,41 @@ export function tagCounts(tasks) {
 }
 
 /**
- * The tags the editor offers to tap (2026-11-29, UX review §12): the pinned
- * ones first, then the most used, `limit` in all, in the suite spelling.
+ * The tags as a tree (`home` › `garage`), for the tag filter. Every tag ever
+ * used is in it; a node's `count` is the OPEN tasks carrying it or anything
+ * beneath it, so `home` counts a `home/garage` task once.
  */
-export function tagSuggestions(pinned, tasks, limit = 8) {
-  const out = [];
-  for (const tag of [...(pinned || []).map((t) => normalizeTag(String(t))), ...tagCounts(tasks)]) {
-    if (tag && !out.includes(tag)) out.push(tag);
-    if (out.length >= limit) break;
+export function tagForest(tasks) {
+  const open = [];
+  const all = new Set();
+  (tasks || []).forEach((task, index) => {
+    const tags = (task?.tags || []).map((t) => normalizeTag(String(t))).filter(Boolean);
+    tags.forEach((t) => all.add(t));
+    if (!isDone(task)) open.push({ id: taskId(task) || `#${index}`, tags });
+  });
+  return tagTree([...all], open);
+}
+
+/** The node at `path` in a tag tree, or null. */
+export function findTagNode(nodes, path) {
+  for (const node of nodes || []) {
+    if (node.path === path) return node;
+    if (isUnder(path, node.path)) return findTagNode(node.children, path);
   }
-  return out;
+  return null;
+}
+
+/** Tree nodes that have open tasks, the busiest first. */
+export const busiest = (nodes) => (nodes || [])
+  .filter((n) => n.count > 0)
+  .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+
+/**
+ * The tags the editor offers to tap (2026-11-29, UX review §12): the most
+ * used, `limit` in all, in the suite spelling.
+ */
+export function tagSuggestions(tasks, limit = 8) {
+  return tagCounts(tasks).slice(0, limit);
 }
 
 /* ---------- words for the right-hand side of a row ---------- */

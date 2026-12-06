@@ -40,7 +40,6 @@ import { usePen } from '../../context/PenContext';
 import { usePrivacy } from '../../context/PrivacyContext';
 import { useReminderStatus } from '../../hooks/reminderStatus';
 import { isDone, tagSuggestions, taskId } from '../../utils/penViews';
-import usePinnedTags from '../../hooks/usePinnedTags';
 import { isCheckable } from './penKinds';
 
 export default function usePenRows(order, { onMove, onDragEnd, pane = false } = {}) {
@@ -55,9 +54,8 @@ export default function usePenRows(order, { onMove, onDragEnd, pane = false } = 
   const keyboard = useKeyboardInset();
   // This device's reminders: a timed row draws a bell when they are on.
   const remindOn = useReminderStatus().status === 'on';
-  // The editor's Tags field offers these to tap: pinned, then most used.
-  const { pinned } = usePinnedTags();
-  const suggestions = useMemo(() => tagSuggestions(pinned, pen.corpus), [pinned, pen.corpus]);
+  // The editor's Tags field offers these to tap: the most used.
+  const suggestions = useMemo(() => tagSuggestions(pen.corpus), [pen.corpus]);
   const suggestionsRef = useRef(suggestions);
   suggestionsRef.current = suggestions;
 

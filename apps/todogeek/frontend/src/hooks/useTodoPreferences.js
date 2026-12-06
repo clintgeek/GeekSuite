@@ -14,8 +14,8 @@ import { useAppPreferences } from '@geeksuite/user';
  * *todogeek*, follow the user between devices, and that the gateway may also
  * need to read.
  *
- * `pinnedTags` (2026-09-29) is the second: the tag chips pinned above every
- * view, an array of strings.
+ * `pinnedTags` was the second (2026-09-29 to 2026-12-05, the pinned tag
+ * chips). Nothing reads it now; what was stored is left in the bag.
  *
  * `aiReviewDraft` is the first: the opt-in for the AI weekly review draft
  * (DOCS/AI_IDEAS.md #1). Default OFF, and off means off on both ends — the
@@ -24,19 +24,11 @@ import { useAppPreferences } from '@geeksuite/user';
  */
 export const TODO_APP = 'todogeek';
 
-const NO_TAGS = Object.freeze([]);
-
 export default function useTodoPreferences() {
   const { preferences, updateAppPreferences, loaded, loading } = useAppPreferences(TODO_APP);
 
   const setAiReviewDraft = useCallback(
     (on) => updateAppPreferences({ aiReviewDraft: Boolean(on) }),
-    [updateAppPreferences]
-  );
-
-  // Pinned tag chips (usePinnedTags). Partial write: the PATCH merges.
-  const setPinnedTags = useCallback(
-    (tags) => updateAppPreferences({ pinnedTags: tags }),
     [updateAppPreferences]
   );
 
@@ -47,7 +39,5 @@ export default function useTodoPreferences() {
     // opted out, never as "unknown, try it and see".
     aiReviewDraft: preferences?.aiReviewDraft === true,
     setAiReviewDraft,
-    pinnedTags: Array.isArray(preferences?.pinnedTags) ? preferences.pinnedTags : NO_TAGS,
-    setPinnedTags,
   };
 }

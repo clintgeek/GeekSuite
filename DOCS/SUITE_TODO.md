@@ -319,7 +319,10 @@ It's parked because TodoGeek has no solid tag view to build on yet. What already
   - TodoGeek's tag filter gets a quiet "Also tagged: N notes · M things" strip;
   - ThingGeek's tag-filtered library gets an "Also tagged" block;
   - tag suggestions in every app draw from `suiteTags`.
-- **Prerequisite:** a real TodoGeek tag view (a tag page or filter screen) before cross-app
+- **Unparked 2026-12-05** (Chef: "Todogeek tags need to be finished. Let's prioritize that."). The
+  TodoGeek tag filter is built (nested, no pins: `apps/todogeek/DOCS/CONTEXT.md` "Tag filter"). Left:
+  `#` autocomplete in TodoGeek's add box, suggestions from `suiteTags`, the "Also tagged" line.
+- **Prerequisite (met 2026-12-05):** a real TodoGeek tag view (a tag page or filter screen) before cross-app
   sections have a home there.
 
 ### BookGeek — remove the legacy per-reader fields from `Book`

@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
-  todaySections, upcomingGroups, doneGroups, searchTasks, filterByTag, whenLabel, tagCounts, isImportant, compareWithinDay,
+  todaySections, upcomingGroups, doneGroups, searchTasks, filterByTag, whenLabel, tagCounts, tagForest, findTagNode, busiest, isImportant, compareWithinDay,
 } from '../../utils/penViews';
 
 process.env.TZ = 'America/Chicago';
@@ -201,6 +201,32 @@ describe('filterByTag / tagCounts', () => {
   });
   it('counts tags, most used first', () => {
     expect(tagCounts([t({ tags: ['a', 'b'] }), t({ tags: ['b'] })])).toEqual(['b', 'a']);
+  });
+  it('a parent tag filters in what is beneath it', () => {
+    const nested = [t({ tags: ['home/garage'] }), t({ tags: ['home'] }), t({ tags: ['homework'] })];
+    expect(filterByTag(nested, 'home')).toHaveLength(2);
+    expect(filterByTag(nested, 'home/garage')).toHaveLength(1);
+  });
+});
+
+describe('tagForest', () => {
+  const tasks = [
+    t({ tags: ['home/garage', 'home/kitchen'] }),
+    t({ tags: ['Home'] }),
+    t({ tags: ['work'], status: 'completed' }),
+    t({ tags: ['work/fd'] }),
+  ];
+  it('nests tags; a parent counts each open task beneath it once', () => {
+    const tree = tagForest(tasks);
+    expect(tree.map((n) => [n.path, n.count])).toEqual([['home', 2], ['work', 1]]);
+    expect(findTagNode(tree, 'home').children.map((n) => [n.path, n.count])).toEqual([['home/garage', 1], ['home/kitchen', 1]]);
+    expect(findTagNode(tree, 'work/fd').count).toBe(1);
+    expect(findTagNode(tree, 'nope')).toBeNull();
+  });
+  it('busiest: only tags with something to do, the fullest first', () => {
+    const tree = tagForest([...tasks, t({ tags: ['old'], status: 'completed' })]);
+    expect(tree.map((n) => n.path)).toContain('old');
+    expect(busiest(tree).map((n) => n.path)).toEqual(['home', 'work']);
   });
 });
 

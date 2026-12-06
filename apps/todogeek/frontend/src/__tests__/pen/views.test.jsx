@@ -2,7 +2,7 @@
  * The pages, wired: Today shows what is late in place under a count, with
  * "Remove dates", and tasks with no date in the same list as today's (one
  * list since 2026-11-29); Upcoming shows only days that have something; Done
- * un-completes in one tap and has no search box; a pinned tag filters.
+ * un-completes in one tap and has no search box; a tag filters, and so does a tag inside a tag.
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -16,7 +16,6 @@ process.env.TZ = 'America/Chicago';
 
 const pen = {};
 vi.mock('../../context/PenContext', () => ({ usePen: () => pen }));
-vi.mock('../../hooks/usePinnedTags', () => ({ default: () => ({ pinned: ['work'], toggle: vi.fn(), setPinned: vi.fn(), loaded: true }) }));
 // Today's saved manual order (hooks/useDailyOrder.js): none here — the normal rule.
 vi.mock('../../hooks/useDailyOrder', () => ({ default: () => ({ ids: [], loaded: true, save: vi.fn() }) }));
 
@@ -116,7 +115,7 @@ describe('Today', () => {
     expect(within(row).getByRole('checkbox')).toHaveAttribute('aria-checked', 'true');
   });
 
-  it('a pinned tag filters the list', () => {
+  it('a tag filters the list', () => {
     setPen('work');
     mount(TodayPage);
     expect(screen.getByText('Due today')).toBeInTheDocument();
@@ -124,10 +123,57 @@ describe('Today', () => {
     expect(screen.getByRole('button', { name: '#work' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('tapping a pinned chip sets the filter', () => {
+  it('tapping a tag sets the filter; nothing is pinned first', () => {
     mount(TodayPage);
     fireEvent.click(screen.getByRole('button', { name: '#work' }));
     expect(pen.setTagFilter).toHaveBeenCalledWith('work');
+    expect(screen.queryByRole('button', { name: /pin/i })).toBeNull();
+  });
+
+  describe('a tag inside a tag', () => {
+    const NESTED = [
+      t({ content: 'Sweep the garage', dueDate: on(9, 29), tags: ['home/garage'] }),
+      t({ content: 'Fix the tap', dueDate: on(9, 29), tags: ['home/kitchen'] }),
+      t({ content: 'Pay the rates', dueDate: on(9, 29), tags: ['home'] }),
+      t({ content: 'Standup', dueDate: on(9, 29), tags: ['work'] }),
+    ];
+    const nested = (tagFilter) => {
+      setPen(tagFilter);
+      Object.assign(pen, { corpus: NESTED, visible: filterByTag(NESTED, tagFilter) });
+    };
+
+    it('the parent shows its own tasks and the ones beneath it, and offers the tags inside', () => {
+      nested('home');
+      mount(TodayPage);
+      ['Sweep the garage', 'Fix the tap', 'Pay the rates'].forEach((words) => expect(screen.getByText(words)).toBeInTheDocument());
+      expect(screen.queryByText('Standup')).toBeNull();
+      expect(screen.getByRole('button', { name: '#home' })).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(screen.getByRole('button', { name: '#home/garage' }));
+      expect(pen.setTagFilter).toHaveBeenCalledWith('home/garage');
+    });
+
+    it('inside: the path is one chip a level; the level that is on goes back up, "All" clears', () => {
+      nested('home/garage');
+      mount(TodayPage);
+      expect(screen.getByText('Sweep the garage')).toBeInTheDocument();
+      expect(screen.queryByText('Pay the rates')).toBeNull();
+      expect(screen.getByRole('button', { name: '#home/garage' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: '#home' })).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(screen.getByRole('button', { name: '#home/garage' }));
+      expect(pen.setTagFilter).toHaveBeenLastCalledWith('home');
+      fireEvent.click(screen.getByRole('button', { name: 'All' }));
+      expect(pen.setTagFilter).toHaveBeenLastCalledWith(null);
+    });
+
+    it('"All tags…" opens every tag as a tree; a line in it filters', () => {
+      nested(null);
+      mount(TodayPage);
+      fireEvent.click(screen.getByRole('button', { name: 'All tags…' }));
+      const sheet = screen.getByRole('dialog');
+      expect(within(sheet).getByRole('button', { name: '#home, 3 to do' })).toBeInTheDocument();
+      fireEvent.click(within(sheet).getByRole('button', { name: '#home/kitchen, 1 to do' }));
+      expect(pen.setTagFilter).toHaveBeenCalledWith('home/kitchen');
+    });
   });
 });
 

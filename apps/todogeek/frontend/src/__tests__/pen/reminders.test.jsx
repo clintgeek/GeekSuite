@@ -17,7 +17,6 @@ import { OFFER_KEY, publishReminders, resetReminders } from '../../hooks/reminde
 process.env.TZ = 'America/Chicago';
 const pen = {};
 vi.mock('../../context/PenContext', () => ({ usePen: () => pen }));
-vi.mock('../../hooks/usePinnedTags', () => ({ default: () => ({ pinned: [], toggle: vi.fn(), setPinned: vi.fn(), loaded: true }) }));
 vi.mock('../../hooks/useDailyOrder', () => ({ default: () => ({ ids: [], loaded: true, save: vi.fn() }) }));
 const { default: TodayPage } = await import('../../pages/TodayPage');
 const { default: PenRow } = await import('../../components/pen/PenRow');

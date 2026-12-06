@@ -10,7 +10,6 @@ import { filterByTag } from '../../utils/penViews';
 process.env.TZ = 'America/Chicago';
 const pen = {};
 vi.mock('../../context/PenContext', () => ({ usePen: () => pen }));
-vi.mock('../../hooks/usePinnedTags', () => ({ default: () => ({ pinned: [], toggle: vi.fn(), setPinned: vi.fn(), loaded: true }) }));
 // The shell around the tab bar: signed in, no top bar, no push (tablet wave 3
 // folded MobileTabBar into AppShell's one items array).
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));

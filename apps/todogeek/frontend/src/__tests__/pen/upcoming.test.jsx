@@ -14,7 +14,6 @@ import { setDevice, resetDevice } from '../tablet/device';
 process.env.TZ = 'America/Chicago';
 const pen = {};
 vi.mock('../../context/PenContext', () => ({ usePen: () => pen }));
-vi.mock('../../hooks/usePinnedTags', () => ({ default: () => ({ pinned: [], toggle: vi.fn(), setPinned: vi.fn(), loaded: true }) }));
 const { default: UpcomingPage } = await import('../../pages/UpcomingPage');
 
 const now = new Date(2026, 10, 29, 10, 0);

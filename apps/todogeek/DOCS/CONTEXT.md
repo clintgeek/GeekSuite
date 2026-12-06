@@ -14,8 +14,8 @@ or adding a heavy dependency.
 Amended 2026-09-29: **Phase 1 "stupid simple" + the Red Pen identity** (`DOCS/SIMPLE_PLAN.md`,
 its "As built" section is the record). Routes are now Today / Upcoming / Done / Search; every other screen
 redirects to `/today` (its code and data untouched until Phase 4). All four views read `allTasks` through
-`context/PenContext.jsx` and slice it in `utils/penViews.js`. Pinned tags live in
-`appPreferences.todogeek.pinnedTags`. The Routes and Keyboard lines below are current, and so is the rest of
+`context/PenContext.jsx` and slice it in `utils/penViews.js`. Pinned tags are gone (2026-12-05, see the
+"Tag filter" paragraph below); `appPreferences.todogeek.pinnedTags` is no longer read. The Routes and Keyboard lines below are current, and so is the rest of
 this file; the history of the retired screens moved to `DOCS/ARCHIVE/CONTEXT_HISTORY_2026-09_to_11.md`.
 
 Amended 2026-10-01: **Private tasks** — see "Private tasks" under Data Model. Gateway first
@@ -66,6 +66,16 @@ on Today and Upcoming (Done/Search clear the filter); Upcoming has a day line on
 (`components/pen/AddDock.jsx`); editor tag chips (`penViews.tagSuggestions`); the move sheet is ruled paper; the
 add box has no Private button (type `(private)` or use the editor). Where a section below says the add box has
 a Private tick box, or that Repeats shows only on a repeating task, read this paragraph.
+
+Amended 2026-12-05: **Tag filter** (`components/pen/TagFilter.jsx`; Chef: "that pinned tag thing … can go. I
+like the concept of filtering by tag or by tag/tag/..."). The pinned chips, `usePinnedTags` and the pin sheet
+are removed; nothing is managed. A tag now covers what is beneath it (`penViews.hasTag` uses the suite's
+`isUnder`): `#home` shows a task tagged `home/garage`, and `house` is never over `houseboat`. The row on Today
+and Upcoming: with nothing chosen, the six busiest top-level tags (by open tasks) and "All tags…", which opens
+every tag as a tree with counts; with a tag chosen, "All", one chip per level of the path (the level that is on
+goes back up one), then the tags inside it. No tags at all, no row. The tree is `penViews.tagForest`
+(`@geeksuite/tags` `tagTree`). The editor's tag suggestions are the most used (`tagSuggestions(tasks)`). Where
+this file or `SIMPLE_PLAN.md` says "pinned", read this paragraph.
 
 Amended 2026-10-01: **Tags follow the suite standard** (`@geeksuite/tags`, `DOCS/TAG_STANDARD.md`) —
 lowercase kebab-case, `/` nests. The add box reads `#tags` with the suite's one reader

@@ -3,7 +3,7 @@
  * order (Today)"): a grip on every row of the list (not a late one, not a
  * row that is settling); the saved order is what the page shows; Alt+↑/↓ and
  * the grip's arrows move a task within the list and save the whole day's
- * order; a pinned tag filter moves only what it shows; each move is said in
+ * order; a tag filter moves only what it shows; each move is said in
  * a polite live region — never a private task's words.
  *
  * One list since 2026-11-29: tasks with no date are in it with today's
@@ -24,7 +24,6 @@ const pen = {};
 const daily = { ids: [], loaded: true, save: vi.fn() };
 let dailyKeys = [];
 vi.mock('../../context/PenContext', () => ({ usePen: () => pen }));
-vi.mock('../../hooks/usePinnedTags', () => ({ default: () => ({ pinned: ['work'], toggle: vi.fn(), setPinned: vi.fn(), loaded: true }) }));
 vi.mock('../../hooks/useDailyOrder', () => ({ default: (key) => { dailyKeys.push(key); return daily; } }));
 
 const { default: TodayPage } = await import('../../pages/TodayPage');
@@ -191,7 +190,7 @@ describe('moving by keys', () => {
     expect(daily.save).not.toHaveBeenCalled();
   });
 
-  it('with a pinned tag on, only the shown tasks trade places; the hidden ones keep theirs', () => {
+  it('with a tag filter on, only the shown tasks trade places; the hidden ones keep theirs', () => {
     setPen({ tagFilter: 'work' });
     mount();
     expect(rowsIn('Today')).toEqual(['Call Dana', 'Fix the fence']);

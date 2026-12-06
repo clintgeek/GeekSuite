@@ -20,7 +20,7 @@ import { useTheme } from '@mui/material/styles';
 import { differenceInCalendarDays, format } from 'date-fns';
 import { usePen } from '../context/PenContext';
 import { penOf } from '../theme/pen';
-import TagChips from '../components/pen/TagChips';
+import TagFilter from '../components/pen/TagFilter';
 import AddBox from '../components/pen/AddBox';
 import AddDock from '../components/pen/AddDock';
 import PenPage, { PenLoadError, PenLoading } from '../components/pen/PenPage';
@@ -91,7 +91,7 @@ const UpcomingPage = () => {
   return (
     <PenPage pen={pen} dock={layout.docked}>
       <PageTitle aside={pen.loaded ? `${total} coming up` : null}>Upcoming</PageTitle>
-      <Box sx={{ pb: 4 }}><TagChips /></Box>
+      <Box sx={{ pb: 4 }}><TagFilter /></Box>
       {!layout.docked && (
         <Box data-add-sticky sx={{ position: 'sticky', top: 0, zIndex: 2, backgroundColor: p.paper, pb: 5, pt: 1, mt: -1 }}>
           {addBox}

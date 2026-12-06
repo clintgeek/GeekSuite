@@ -226,7 +226,7 @@ describe('InlineEditor', () => {
     expect(screen.queryByLabelText('Repeats')).toBeNull();
   });
 
-  it('offers your tags to tap: pinned, then most used, minus the ones on the task (§12)', async () => {
+  it('offers your tags to tap: the most used, minus the ones on the task (§12)', async () => {
     const onSave = vi.fn(() => Promise.resolve(true));
     wrap(<InlineEditor task={task()} tagSuggestions={['work', 'home', 'fd']} onSave={onSave} onCancel={vi.fn()} />);
     expect(screen.queryByRole('button', { name: 'Add #work' })).toBeNull();
@@ -237,11 +237,11 @@ describe('InlineEditor', () => {
     expect(onSave).toHaveBeenCalledWith({ tags: ['work', 'home'] }, 'THIS_INSTANCE');
   });
 
-  it('tagSuggestions: pinned first, then by use, each once, at most eight', () => {
-    const tasks = [{ tags: ['fd', 'work'] }, { tags: ['fd'] }, { tags: ['house'] }];
-    expect(tagSuggestions(['Work'], tasks)).toEqual(['work', 'fd', 'house']);
+  it('tagSuggestions: by use, each once, at most eight', () => {
+    const tasks = [{ tags: ['fd', 'Work'] }, { tags: ['fd'] }, { tags: ['house'] }];
+    expect(tagSuggestions(tasks)).toEqual(['fd', 'house', 'work']);
     const many = Array.from({ length: 12 }, (_, i) => ({ tags: [`t${i}`] }));
-    expect(tagSuggestions([], many)).toHaveLength(8);
+    expect(tagSuggestions(many)).toHaveLength(8);
   });
 
   it('opens in place under its row — no dialog', () => {
