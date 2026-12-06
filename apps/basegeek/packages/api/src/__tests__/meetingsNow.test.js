@@ -11,7 +11,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from '@jest/glob
 
 const { CalendarEvent, CalendarFeed } = await import('../models/Calendar.js');
 const { resolvers, STALE_AFTER_MS } = await import('../graphql/calendar/resolvers.js');
-const { readPush, applyPush } = await import('../services/calendarPush.js');
+const { readPush, applyPush, seriesKeyOf } = await import('../services/calendarPush.js');
 const { connectAIGeekDB, getAIGeekConnection } = await import('../config/database.js');
 const { typeDefs, resolvers: allResolvers } = await import('../graphql/index.js');
 const { ApolloServer } = await import('@apollo/server');
@@ -80,7 +80,7 @@ describe('meetingsNow', () => {
     await pushFor(ME, DAY);
     const [kin] = (await meetingsNow(null, { at: at(7, 19, 5) }, ctx(ME))).now;
     expect(kin).toMatchObject({
-      id: 'kin', title: 'Kin / Owner 1:1', response: 'accepted', seriesKey: 'key-kin', attendeeCount: 2,
+      id: 'kin', title: 'Kin / Owner 1:1', response: 'accepted', seriesKey: seriesKeyOf('Kin / Owner 1:1', 'dana@example.com'), seriesId: null, attendeeCount: 2,
       // A moved occurrence has lost its series id and is still a recurring meeting.
       recurring: true,
     });

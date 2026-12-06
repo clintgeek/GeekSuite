@@ -25,14 +25,19 @@ export const typeDefs = gql`
     """True for an occurrence of a recurring meeting, moved or edited ones included."""
     recurring: Boolean!
     """
-    True for an occurrence that was moved or edited on its own. Its id is its
-    own and says nothing about the series: group by seriesKey, never by id.
+    True for an occurrence that was moved or edited on its own. Its id and
+    seriesId are unchanged by that.
     """
     detached: Boolean!
     """
-    Groups a recurring meeting across its occurrences, and survives one being
-    moved or edited (the calendar's own series id does not). Null when the
-    source did not send one.
+    The calendar's id for the recurring meeting, the same on every occurrence,
+    moved or edited ones included. Null for a one-off.
+    """
+    seriesId: String
+    """
+    Title and organiser, hashed by the server. The same for a series that was
+    deleted and made again; also shared by unrelated meetings with the same
+    title and organiser.
     """
     seriesKey: String
     """The slot this occurrence originally had; a moved meeting keeps it."""

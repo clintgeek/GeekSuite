@@ -31,11 +31,11 @@ const calendarEventSchema = new mongoose.Schema({
   owner: { type: String, required: true },
   source: { type: String, required: true },
   eventId: { type: String, required: true },
-  // The source's id for the recurring meeting; null for a one-off AND for an
-  // occurrence that was edited or moved (the calendar gives those a new id).
+  // The source's id for the recurring meeting, on every occurrence, moved
+  // or edited ones included; null only for a one-off.
   seriesId: { type: String, default: null },
-  // Title + organiser, hashed by the source. Survives an edited occurrence,
-  // so it is what groups a recurring meeting's notes (spec §4).
+  // Title + organiser, hashed HERE (calendarPush.js#seriesKeyOf, version 1).
+  // Joins a series that was deleted and made again to the one before it.
   seriesKey: { type: String, default: null },
   detached: { type: Boolean, default: false },
   // The slot this occurrence originally had. A moved meeting keeps it.
@@ -68,6 +68,8 @@ const calendarFeedSchema = new mongoose.Schema({
   sentAt: { type: Date, default: null },
   receivedAt: { type: Date, default: null },
   timeZone: { type: String, default: null },
+  // The owner's own addresses, as the source named them. Never returned by GET /feed.
+  ownerEmails: { type: [String], default: [] },
   windowFrom: { type: Date, default: null },
   windowTo: { type: Date, default: null },
   eventCount: { type: Number, default: 0 },

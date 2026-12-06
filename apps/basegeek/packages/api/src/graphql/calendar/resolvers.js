@@ -32,6 +32,7 @@ function meeting(e) {
     response: e.response || 'unknown',
     recurring: Boolean(e.seriesId) || e.detached === true,
     detached: e.detached === true,
+    seriesId: e.seriesId || null,
     seriesKey: e.seriesKey || null,
     occurrence: e.occurrence || null,
     organizer: person(e.organizer),
@@ -55,7 +56,9 @@ export const resolvers = {
       // Fresh against the real clock, not the asked moment: "is the Mac still talking?"
       const stale = !newest || Date.now() - new Date(newest.sentAt).getTime() > STALE_AFTER_MS;
 
-      const base = { owner, source: newest?.source ?? null, allDay: { $ne: true } };
+      if (!newest) return { asOf: null, stale: true, timeZone: null, now: [], next: [], recent: [] };
+
+      const base = { owner, source: newest.source, allDay: { $ne: true } };
       const [now, next, recent] = await Promise.all([
         CalendarEvent.find({ ...base, start: { $lte: when }, end: { $gt: when } }).sort({ start: 1, end: 1 }).lean(),
         take

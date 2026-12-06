@@ -13,7 +13,7 @@ import express from 'express';
 const { default: APIKey, DEFAULT_KEY_PERMISSIONS } = await import('../models/APIKey.js');
 const { CalendarEvent, CalendarFeed } = await import('../models/Calendar.js');
 const { default: calendarRoutes, CALENDAR_PUSH_PERMISSION } = await import('../routes/calendar.js');
-const { readPush, MAX_ATTENDEES, RETAIN_DAYS, MAX_CLOCK_SKEW_MS, applyPush } = await import('../services/calendarPush.js');
+const { seriesKeyOf, readPush, MAX_ATTENDEES, RETAIN_DAYS, MAX_CLOCK_SKEW_MS, applyPush } = await import('../services/calendarPush.js');
 const { connectAIGeekDB, getAIGeekConnection } = await import('../config/database.js');
 const { VALID_PERMISSIONS, DEFAULT_PERMISSIONS } = await import('../../scripts/mint-api-key.js');
 
@@ -124,7 +124,7 @@ describe('a push', () => {
     expect(rows.map((r) => r.title)).toEqual(['Platform sync', 'Kin / Owner 1:1']);
     expect(rows[0]).toMatchObject({
       owner: OWNER, source: 'hammerspoon', eventId: 'SERIES-A:2026-12-07T17:00:00Z',
-      seriesId: 'SERIES-A', seriesKey: 'key-platform-sync', detached: false,
+      seriesId: 'SERIES-A', seriesKey: seriesKeyOf('Platform sync', 'dana.reyes@example.com'), detached: false,
       response: 'accepted', attendeeCount: 3, attendeesTruncated: false,
     });
     expect(rows[0].occurrence.toISOString()).toBe(at(7, 17));
@@ -169,7 +169,7 @@ describe('a push', () => {
     await send(key, push([moved], { sentAt: at(7, 15) }));
     const rows = await stored();
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ eventId: 'DETACHED-9:2026-12-07T17:00:00Z', seriesId: null, detached: true, seriesKey: 'key-platform-sync' });
+    expect(rows[0]).toMatchObject({ eventId: 'DETACHED-9:2026-12-07T17:00:00Z', seriesId: null, detached: true, seriesKey: seriesKeyOf('Platform sync', 'dana.reyes@example.com') });
     expect(rows[0].occurrence.toISOString()).toBe(at(7, 17));
     expect(rows[0].start.toISOString()).toBe(at(7, 19));
   });
@@ -253,13 +253,22 @@ describe('a bad push changes nothing', () => {
 describe('review 2026-12-06: order, races and clocks', () => {
   afterEach(() => jest.restoreAllMocks());
 
-  it('a meeting that straddles the edge of the window, or touches it, is let in', () => {
-    const read = readPush(push([
+  it('a meeting that straddles an edge of the window is in; one that only touches it is out', () => {
+    expect(readPush(push([
       event({ id: 'late', start: at(10, 5), end: at(10, 7) }),
-      event({ id: 'touch', start: at(10, 6), end: at(10, 7) }),
-      event({ id: 'early', start: at(7, 5), end: at(7, 6) }),
-    ]));
-    expect(read.ok).toBe(true);
+      event({ id: 'early', start: at(7, 5), end: at(7, 7) }),
+    ])).ok).toBe(true);
+    // The same rule the stored calendar is cleared by: start < to and end > from.
+    expect(readPush(push([event({ id: 'starts-at-to', start: at(10, 6), end: at(10, 7) })])).error).toMatch(/outside the window/);
+    expect(readPush(push([event({ id: 'ends-at-from', start: at(7, 5), end: at(7, 6) })])).error).toMatch(/outside the window/);
+  });
+
+  it('whatever a push is allowed to store, a later push can remove', async () => {
+    const edge = event({ id: 'edge', start: at(10, 5), end: at(10, 7) });
+    await applyPush(OWNER, readPush(push([edge])).push);
+    const res = await applyPush(OWNER, readPush(push([], { sentAt: at(7, 15) })).push);
+    expect(res.removed).toBe(1);
+    expect(await stored()).toEqual([]);
   });
 
   it('a clock a little ahead is fine; one far ahead is refused, so it cannot outrank every later push', () => {
@@ -329,6 +338,47 @@ describe('review 2026-12-06: order, races and clocks', () => {
     const key = await keyFor(OWNER);
     await Promise.all([15, 16, 17, 18].map((h) => send(key, push([event()], { sentAt: at(7, h) }))));
     expect(await CalendarFeed.countDocuments({ owner: OWNER })).toBe(1);
+  });
+});
+
+describe('review 2026-12-06: who the owner is, and the series key', () => {
+  it('the series key is computed here, by the agreed recipe, whatever the sender says', () => {
+    expect(seriesKeyOf('  Platform   Sync ', 'dana.reyes@example.com')).toBe('771ad779269dbbdf');
+    expect(seriesKeyOf('PLATFORM sync', 'Dana.Reyes@Example.com')).toBe('771ad779269dbbdf');
+    const read = readPush(push([event({ title: '  Platform   Sync ', seriesKey: 'something-else' })]));
+    expect(read.push.events[0].seriesKey).toBe('771ad779269dbbdf');
+    expect(seriesKeyOf('Platform sync', null)).not.toBe('771ad779269dbbdf');
+  });
+
+  it('with ownerEmails, "me" is decided by address: attendees and the organiser alike', () => {
+    const wrong = event({
+      organizer: { name: 'The Owner', email: 'Owner@Example.com' },
+      attendees: [
+        { name: 'Dana Reyes', email: 'dana.reyes@example.com', me: true }, // the calendar's flag, on the wrong person
+        { name: 'The Owner', email: 'owner@example.com' },
+        { name: 'No Address', me: true },
+      ],
+    });
+    const e = readPush(push([wrong], { ownerEmails: ['OWNER@example.com', ' owner@example.com '] })).push.events[0];
+    expect(e.attendees.map((p) => p.me)).toEqual([false, true, false]);
+    expect(e.organizer.me).toBe(true);
+  });
+
+  it('without ownerEmails the sender\'s flag stands', () => {
+    const e = readPush(push([event()])).push.events[0];
+    expect(e.attendees.map((p) => p.me)).toEqual([false, true, false]);
+  });
+
+  it('ownerEmails are kept with the feed and never returned by GET /feed', async () => {
+    const key = await keyFor(OWNER);
+    await send(key, push([event()], { ownerEmails: ['owner@example.com'] }));
+    expect((await CalendarFeed.findOne({ owner: OWNER }).lean()).ownerEmails).toEqual(['owner@example.com']);
+    const res = await request(app).get('/api/calendar/feed').set('Authorization', `Bearer ${key}`);
+    expect(JSON.stringify(res.body)).not.toContain('owner@example.com');
+  });
+
+  it('ownerEmails that is not a list is refused', () => {
+    expect(readPush(push([], { ownerEmails: 'owner@example.com' }))).toEqual({ ok: false, error: 'ownerEmails must be a list' });
   });
 });
 

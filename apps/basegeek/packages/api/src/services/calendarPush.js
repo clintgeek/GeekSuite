@@ -22,6 +22,7 @@
  * Fields the server does not know are ignored, so the source can send more
  * than is kept.
  */
+import { createHash } from 'node:crypto';
 import { CalendarEvent, CalendarFeed } from '../models/Calendar.js';
 
 export const MAX_EVENTS = 500;
@@ -71,16 +72,37 @@ function text(value, max) {
   return t ? t.slice(0, max) : null;
 }
 
-function person(value) {
+export const SERIES_KEY_VERSION = 1;
+export const MAX_OWNER_EMAILS = 10;
+
+/**
+ * seriesKey, version 1 (DOCS/CALENDAR_PUSH_SPEC.md §4): the title in Unicode
+ * NFC, lowercased, whitespace runs collapsed to one space, trimmed; `|`; the
+ * organiser's address lowercased, or nothing; SHA-256 of that as UTF-8; the
+ * first 16 hex characters. Computed here so one implementation owns it,
+ * whatever sends the calendar.
+ */
+export function seriesKeyOf(title, organizerEmail) {
+  const name = String(title ?? '').normalize('NFC').toLowerCase().replace(/\s+/gu, ' ').trim();
+  const who = String(organizerEmail ?? '').trim().toLowerCase();
+  return createHash('sha256').update(`${name}|${who}`, 'utf8').digest('hex').slice(0, 16);
+}
+
+/**
+ * `owner`: the owner's own addresses (lowercased). When the push names them,
+ * "me" is decided by address: the calendar's own flag marked other people
+ * (measured on the Mac, 2026-12-06). Without them the sender's flag stands.
+ */
+function person(value, owner = []) {
   if (!isObject(value)) return null;
   const name = text(value.name, 200);
-  const email = text(value.email, 320);
+  const email = text(value.email, 320)?.toLowerCase() || null;
   if (!name && !email) return null;
   return {
     name: name || '',
-    email: email ? email.toLowerCase() : null,
+    email,
     status: STATUSES.includes(value.status) ? value.status : null,
-    me: value.me === true,
+    me: owner.length ? Boolean(email) && owner.includes(email) : value.me === true,
   };
 }
 
@@ -89,7 +111,7 @@ function link(value) {
   return t && /^https?:\/\//i.test(t) ? t : null;
 }
 
-function readEvent(raw, i) {
+function readEvent(raw, i, owner) {
   const at = `events[${i}]`;
   if (!isObject(raw)) refuse(`${at} must be an object`);
   const eventId = text(raw.id, 300);
@@ -98,16 +120,19 @@ function readEvent(raw, i) {
   const end = dateOf(raw.end, `${at}.end`);
   if (end < start) refuse(`${at}.end is before its start`);
   if (raw.attendees != null && !Array.isArray(raw.attendees)) refuse(`${at}.attendees must be a list`);
-  const everyone = (raw.attendees || []).map(person).filter(Boolean);
+  const everyone = (raw.attendees || []).map((p) => person(p, owner)).filter(Boolean);
+  const organizer = person(raw.organizer, owner);
+  const title = text(raw.title, 300) || '';
   const attendees = everyone.slice(0, MAX_ATTENDEES);
   const counted = Number.isFinite(raw.people?.count) ? Math.max(0, Math.floor(raw.people.count)) : everyone.length;
   return {
     eventId,
     seriesId: text(raw.seriesId, 300),
-    seriesKey: text(raw.seriesKey, 100),
+    // The sender's own key is not kept: see seriesKeyOf.
+    seriesKey: seriesKeyOf(title, organizer?.email),
     detached: raw.detached === true,
     occurrence: dateOf(raw.occurrence, `${at}.occurrence`, { optional: true }),
-    title: text(raw.title, 300) || '',
+    title,
     start,
     end,
     allDay: raw.allDay === true,
@@ -115,7 +140,7 @@ function readEvent(raw, i) {
     calendar: text(raw.calendar, 200),
     location: text(raw.location, 500),
     joinURL: link(raw.joinURL),
-    organizer: person(raw.organizer),
+    organizer,
     attendees,
     attendeesTruncated: raw.attendeesTruncated === true || everyone.length > attendees.length,
     attendeeCount: Math.max(counted, attendees.length),
@@ -139,19 +164,23 @@ export function readPush(body, { now = new Date() } = {}) {
     if (body.events.length > MAX_EVENTS) refuse(`more than ${MAX_EVENTS} events`);
     const source = body.source == null ? DEFAULT_SOURCE : text(body.source, 40);
     if (!source || !/^[a-z0-9_-]+$/i.test(source)) refuse('source may contain only letters, numbers, hyphens and underscores');
-    const events = body.events.map(readEvent);
+    if (body.ownerEmails != null && !Array.isArray(body.ownerEmails)) refuse('ownerEmails must be a list');
+    const ownerEmails = [...new Set((body.ownerEmails || []).map((e) => text(e, 320)?.toLowerCase()).filter(Boolean))];
+    if (ownerEmails.length > MAX_OWNER_EMAILS) refuse(`more than ${MAX_OWNER_EMAILS} ownerEmails`);
+    const events = body.events.map((e, i) => readEvent(e, i, ownerEmails));
     const seen = new Set();
     events.forEach((e, i) => {
       if (seen.has(e.eventId)) refuse(`events[${i}].id is in this push twice`);
       seen.add(e.eventId);
       // A push replaces its window and nothing else. A meeting outside it
-      // could be stored but never removed by a later push. One that only
-      // touches an edge of the window is let in.
-      if (e.start > to || e.end < from) refuse(`events[${i}] is outside the window`);
+      // could be stored but never removed by a later push. The rule is the
+      // one applyPush removes by, and the one the Mac filters by: a meeting
+      // that only touches an edge of the window is outside it.
+      if (e.start >= to || e.end <= from) refuse(`events[${i}] is outside the window`);
     });
     return {
       ok: true,
-      push: { source: source.toLowerCase(), sentAt, timeZone: text(body.timeZone, 64), window: { from, to }, events },
+      push: { source: source.toLowerCase(), sentAt, timeZone: text(body.timeZone, 64), ownerEmails, window: { from, to }, events },
     };
   } catch (err) {
     if (err instanceof Refused) return { ok: false, error: err.message };
@@ -229,6 +258,7 @@ export function applyPush(owner, push, { now = new Date() } = {}) {
         sentAt: push.sentAt,
         receivedAt: now,
         timeZone: push.timeZone,
+        ownerEmails: push.ownerEmails || [],
         windowFrom: push.window.from,
         windowTo: push.window.to,
         eventCount: push.events.length,

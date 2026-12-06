@@ -52,8 +52,9 @@ The Mac already has the calendar. It pushes it to the suite.
     - a `sentAt` more than 5 minutes ahead of the server's clock (it would outrank every
       later honest push while still reading as fresh);
     - a time that is not ISO 8601 with a zone (`2026-12-07T17:00:00Z` or `…-06:00`);
-    - a meeting wholly outside the push's window (a later push could never remove it). A
-      meeting that straddles or touches an edge of the window is accepted.
+    - a meeting outside the push's window (a later push could never remove it). One rule
+      everywhere, the Mac's filter included: a meeting is in the window when
+      `start < to` and `end > from`. One that only touches an edge is outside.
 
 ## 3. Out of scope
 
@@ -64,22 +65,33 @@ The Mac already has the calendar. It pushes it to the suite.
 
 ## 4. How a recurring meeting is recognised
 
-Measured on Chef's work calendar by the Mac side (296 meetings): the calendar's own series
-id is the same on every ordinary occurrence of a recurring meeting, **but an occurrence that
-is moved or edited gets a new id and stops looking recurring. That is about one meeting in
-five.** So the source sends two things:
+*(Rewritten 2026-12-06 after the review; the first version was built on a wrong
+measurement.)* Measured on Chef's work calendar by the Mac side (296 meetings): about one
+occurrence in five has been moved or edited ("detached"). A detached occurrence's
+identifier is the series' id plus `/RID=<its original slot>`; the Mac removes that suffix.
+So:
 
-- `seriesId`: the calendar's id. `null` for a one-off and for a moved or edited occurrence.
-- `seriesKey`: a hash of the title and the organiser, on every meeting. It survives an edit.
+- `seriesId`: the calendar's id for the recurring meeting, on every occurrence, detached
+  ones included. `null` only for a one-off.
+- `id`: `seriesId:occurrence` for a recurring meeting, where `occurrence` is the slot it
+  originally had. It does not change when the occurrence is moved or edited.
+- `seriesKey`: a hash of the title and the organiser. **The server computes it** and
+  ignores any the source sends. Version 1: the title in Unicode NFC, lowercased, runs of
+  whitespace collapsed to one space, trimmed; `|`; the organiser's address lowercased, or
+  nothing; SHA-256 of that as UTF-8; the first 16 hex characters. Test vector: title
+  `"  Platform   Sync "`, organiser `dana.reyes@example.com` → `771ad779269dbbdf`. Its use is
+  joining a series that was deleted and made again to the one before it.
+- `ownerEmails` (top level): the owner's own addresses. When present, the server decides
+  `me` by address on attendees and on the organiser, and ignores the sender's `me` flag:
+  the calendar's own flag marked other people. The owner is not always in the attendee
+  list; where he is not, he is the organiser.
 
-Rules for whoever reads this data *(agreed with the Mac side)*:
+Rules for whoever reads this data:
 
-- Group a recurring meeting's notes by `seriesKey`.
-- Tie a note to `seriesKey` + `occurrence` (the slot the meeting originally had), never to
-  `id` alone: `id` changes the first time an occurrence is edited.
-- Two meetings that share a `seriesKey` are kept apart only when they have nobody in common
-  besides the owner (the attendee with `me: true`). That is the case of two 1:1s with the
-  same title. An invite list that changes by a few people between occurrences is one series.
+- Group a recurring meeting by `seriesId`; tie one occurrence to `id`.
+- Nothing groups by `seriesKey` yet. If something does, two meetings that share a key are
+  kept apart only when they have nobody in common besides the owner's addresses, and never
+  when either list was cut short (`attendeesTruncated`).
 
 ## 5. The payload
 
@@ -123,6 +135,8 @@ Values are made up; the shape is what the Mac sends.
 |---|---|
 | `sentAt`, `window.from`, `window.to`, `events` | Required. The window is at most 62 days. |
 | `source` | Letters, numbers, `-`, `_`. Defaults to `hammerspoon`. One calendar per source. |
+| `ownerEmails` | Optional list, at most 10. Decides `me` by address (§4). Stored with the feed; never returned. |
+| `seriesKey` | Ignored if sent. The server computes it (§4). |
 | `events[].id`, `start`, `end` | Required. An id may appear once in a push. |
 | `response` | `accepted`, `tentative` or `unknown`. Anything else is stored as `unknown`. |
 | `attendees` | At most 50 are kept; `attendeesTruncated` and `people.count` say when there were more. Emails are lowercased. |
@@ -174,8 +188,6 @@ The gateway query the apps ask: "what meeting is on, what is next".
   is older than 15 minutes by the real clock. A stale answer still lists what was stored: the
   caller decides whether to show it.
 - Each meeting carries what a note needs: title, start, end, people (`me` marks the owner),
-  `seriesKey` and `occurrence` (§4), `recurring`, `detached`, `joinURL`. A detached
-  occurrence's `id` is its own: group by `seriesKey`, never by `id`.
-- `meetingsNow` does not group or split series. Nothing reads `seriesKey` yet; the §4 guard
-  belongs to whatever first groups by it.
+  `seriesId`, `seriesKey` and `occurrence` (§4), `recurring`, `detached`, `joinURL`.
+- `meetingsNow` does not group or split series (§4).
 - Code: `src/graphql/calendar/`. Tests: `src/__tests__/meetingsNow.test.js`.
