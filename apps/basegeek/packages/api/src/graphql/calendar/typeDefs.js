@@ -46,7 +46,6 @@ export const typeDefs = gql`
     """At most 50; attendeeCount is the true number."""
     attendees: [MeetingPerson!]!
     attendeeCount: Int!
-    joinURL: String
     location: String
   }
 

@@ -35,8 +35,10 @@ async function keyFor(owner, permissions = [CALENDAR_PUSH_PERMISSION]) {
   return apiKey;
 }
 
-// A month already past: a push may not say it was sent in the future.
-const at = (day, hour, min = 0) => new Date(Date.UTC(2026, 10, day, hour, min)).toISOString();
+// Days counted from two weeks ago: a push may not say it was sent in the
+// future, and a meeting older than the retention time is dropped.
+const DAY_ZERO = Math.floor(Date.now() / 86400000 - 15) * 86400000;
+const at = (day, hour, min = 0) => new Date(DAY_ZERO + day * 86400000 + hour * 3600000 + min * 60000).toISOString();
 const WINDOW = { from: at(7, 6), to: at(10, 6) };
 
 const event = (over = {}) => ({
@@ -202,14 +204,28 @@ describe('a push', () => {
     expect(row.attendeeCount).toBe(339);
   });
 
-  it('keeps only what it knows: extra fields are ignored, a non-web join link is dropped', async () => {
+  it('keeps only what it knows: extra fields are ignored, and a join link is never stored', async () => {
     const key = await keyFor(OWNER);
-    const res = await send(key, push([event({ duration: 30, meetingType: 'Teams', mine: false, joinURL: 'javascript:alert(1)', response: 'declined' })]));
+    const res = await send(key, push([event({ duration: 30, meetingType: 'Teams', mine: false, response: 'declined' })]));
     expect(res.status).toBe(200);
     const [row] = await stored();
-    expect(row.joinURL).toBeNull();
+    // The link can carry the meeting's id and passcode; nothing here needs it.
+    expect(row).not.toHaveProperty('joinURL');
+    expect(JSON.stringify(row)).not.toContain('teams.example.com');
     expect(row.response).toBe('unknown');
     expect(row).not.toHaveProperty('meetingType');
+  });
+
+  it('a link in the location is taken out, whatever sends it', () => {
+    const where = (location) => readPush(push([event({ location })])).push.events[0].location;
+    expect(where('https://zoom.example.com/j/123?pwd=abc')).toBeNull();
+    expect(where('Room 4 https://meet.example.com/abc-defg (or HTTP://x.example/y)')).toBe('Room 4 (or');
+    expect(where('msteams://l/meetup-join/abc')).toBeNull();
+    expect(where('Microsoft Teams Meeting')).toBe('Microsoft Teams Meeting');
+  });
+
+  it('a work calendar is kept about a month, not a year', () => {
+    expect(RETAIN_DAYS).toBe(35);
   });
 
   it('old meetings are dropped after the retention time', async () => {
@@ -278,7 +294,8 @@ describe('review 2026-12-06: order, races and clocks', () => {
   });
 
   it('a time with an offset is the same instant as its Z form', () => {
-    const read = readPush(push([event({ start: '2026-11-07T11:00:00-06:00', end: '2026-11-07T11:30:00.500-06:00' })]));
+    const local = (iso, tail) => new Date(new Date(iso).getTime() - 6 * 3600000).toISOString().replace(/\.000Z$/, tail);
+    const read = readPush(push([event({ start: local(at(7, 17), '-06:00'), end: local(at(7, 17, 30), '.500-06:00') })]));
     expect(read.ok).toBe(true);
     expect(read.push.events[0].start.toISOString()).toBe(at(7, 17));
   });

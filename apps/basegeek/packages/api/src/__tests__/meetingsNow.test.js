@@ -21,8 +21,10 @@ const OTHER = '64b000000000000000000002';
 const ctx = (id) => ({ user: { id } });
 const { meetingsNow } = resolvers.Query;
 
-// A month already past: a push may not say it was sent in the future.
-const at = (day, hour, min = 0) => new Date(Date.UTC(2026, 10, day, hour, min)).toISOString();
+// Days counted from two weeks ago: a push may not say it was sent in the
+// future, and a meeting older than the retention time is dropped.
+const DAY_ZERO = Math.floor(Date.now() / 86400000 - 15) * 86400000;
+const at = (day, hour, min = 0) => new Date(DAY_ZERO + day * 86400000 + hour * 3600000 + min * 60000).toISOString();
 const ev = (id, title, start, end, over = {}) => ({
   id, title, start, end, seriesId: 'S', seriesKey: `key-${id}`, occurrence: start, response: 'accepted',
   organizer: { name: 'Dana Reyes', email: 'dana@example.com' },

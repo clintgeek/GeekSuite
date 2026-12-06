@@ -20,7 +20,8 @@
  *   5. drops events that ended more than RETAIN_DAYS ago.
  *
  * Fields the server does not know are ignored, so the source can send more
- * than is kept.
+ * than is kept. A meeting's join link is one of them, on purpose: it can
+ * carry the meeting's id and passcode, and nothing here needs it.
  */
 import { createHash } from 'node:crypto';
 import { CalendarEvent, CalendarFeed } from '../models/Calendar.js';
@@ -29,8 +30,12 @@ export const MAX_EVENTS = 500;
 export const MAX_ATTENDEES = 50;
 /** The widest window one push may replace. */
 export const MAX_WINDOW_DAYS = 62;
-/** How long a past meeting is kept: a year of a series' history, and a little. */
-export const RETAIN_DAYS = 400;
+/**
+ * How long a past meeting is kept: a month of a recurring meeting, and a
+ * little. Not a year: this is a work calendar's people and titles on a home
+ * server, and nothing reads history yet (decided 2026-12-06).
+ */
+export const RETAIN_DAYS = 35;
 export const DEFAULT_SOURCE = 'hammerspoon';
 /**
  * How far ahead of the server's clock a push may say it was sent. A `sentAt`
@@ -106,9 +111,10 @@ function person(value, owner = []) {
   };
 }
 
-function link(value) {
-  const t = text(value, 2000);
-  return t && /^https?:\/\//i.test(t) ? t : null;
+/** Where a meeting is, with any link taken out: a location is often a pasted join link. */
+function place(value) {
+  if (typeof value !== 'string') return null;
+  return text(value.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, ' ').replace(/\s+/g, ' '), 500);
 }
 
 function readEvent(raw, i, owner) {
@@ -138,8 +144,7 @@ function readEvent(raw, i, owner) {
     allDay: raw.allDay === true,
     response: RESPONSES.includes(raw.response) ? raw.response : 'unknown',
     calendar: text(raw.calendar, 200),
-    location: text(raw.location, 500),
-    joinURL: link(raw.joinURL),
+    location: place(raw.location),
     organizer,
     attendees,
     attendeesTruncated: raw.attendeesTruncated === true || everyone.length > attendees.length,

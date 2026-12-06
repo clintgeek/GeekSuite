@@ -38,7 +38,6 @@ function meeting(e) {
     organizer: person(e.organizer),
     attendees,
     attendeeCount: Math.max(e.attendeeCount || 0, attendees.length),
-    joinURL: e.joinURL || null,
     location: e.location || null,
   };
 }

@@ -119,7 +119,6 @@ Values are made up; the shape is what the Mac sends.
           "response": "accepted",
           "calendar": "Calendar",
           "location": "Microsoft Teams Meeting",
-          "joinURL": "https://teams.example.com/…",
           "organizer": { "name": "Dana Reyes", "email": "dana.reyes@example.com" },
           "attendees": [
             { "name": "Dana Reyes", "email": "dana.reyes@example.com", "status": "accepted" },
@@ -140,7 +139,8 @@ Values are made up; the shape is what the Mac sends.
 | `events[].id`, `start`, `end` | Required. An id may appear once in a push. |
 | `response` | `accepted`, `tentative` or `unknown`. Anything else is stored as `unknown`. |
 | `attendees` | At most 50 are kept; `attendeesTruncated` and `people.count` say when there were more. Emails are lowercased. |
-| `joinURL` | Kept only if it is an `http(s)` link. |
+| `location` | Any link in it is removed before it is stored; nothing left means none. A location is often a pasted join link. |
+| `joinURL` | Never stored, never returned, ignored if sent. It can carry the meeting's id and passcode, and nothing on the server needs it. *(Decided 2026-12-06.)* |
 | anything else | Ignored, so the source may send more than is kept. |
 
 At most 500 meetings and 512 KB a push.
@@ -156,7 +156,9 @@ At most 500 meetings and 512 KB a push.
 - `src/models/Calendar.js`: `CalendarEvent` and `CalendarFeed`, in basegeek's own database.
 - The permission is listed in `models/APIKey.js`, `scripts/mint-api-key.js` and the key
   dialog's `apiKeyDraft.js`.
-- Past meetings are kept 400 days, so a series has a year of history to group against.
+- Past meetings are kept 35 days. This is a work calendar's titles and people on a home
+  server and in its backups; nothing reads history yet. Raise it when something does.
+  *(Was 400; decided 2026-12-06.)*
 - Tests: `src/__tests__/calendarPush.test.js`.
 
 ## 7. Minting the key
@@ -188,6 +190,6 @@ The gateway query the apps ask: "what meeting is on, what is next".
   is older than 15 minutes by the real clock. A stale answer still lists what was stored: the
   caller decides whether to show it.
 - Each meeting carries what a note needs: title, start, end, people (`me` marks the owner),
-  `seriesId`, `seriesKey` and `occurrence` (§4), `recurring`, `detached`, `joinURL`.
+  `seriesId`, `seriesKey` and `occurrence` (§4), `recurring`, `detached`. No join link.
 - `meetingsNow` does not group or split series (§4).
 - Code: `src/graphql/calendar/`. Tests: `src/__tests__/meetingsNow.test.js`.

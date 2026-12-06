@@ -2,6 +2,16 @@
 
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
+## 2026-12-06 — basegeek: calendar push, less kept
+
+Decided on review, before any real push:
+
+- A meeting's join link is never stored or returned, and links are removed from the
+  location. They can carry the meeting's id and passcode, and nothing on the server uses them.
+- Past meetings are kept 35 days, not 400. Nothing reads history yet.
+- The server computes the series key and decides "me" by the owner's addresses.
+- One rule for what is in a push's window, here and on the Mac: `start < to` and `end > from`.
+
 ## 2026-12-06 — basegeek: calendar push hardened on review
 
 A reviewer session read the push and found five real holes. Fixed before any real push:

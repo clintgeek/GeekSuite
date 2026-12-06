@@ -47,7 +47,6 @@ const calendarEventSchema = new mongoose.Schema({
   response: { type: String, default: 'unknown' },
   calendar: { type: String, default: null },
   location: { type: String, default: null },
-  joinURL: { type: String, default: null },
   organizer: { type: personSchema, default: null },
   attendees: { type: [personSchema], default: [] },
   attendeesTruncated: { type: Boolean, default: false },
