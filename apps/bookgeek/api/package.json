@@ -11,6 +11,7 @@
   "dependencies": {
     "better-sqlite3": "^11.8.1",
     "@geeksuite/logger": "workspace:*",
+    "@geeksuite/mail": "workspace:*",
     "@geeksuite/user": "workspace:*",
     "axios": "^1.7.7",
     "cookie-parser": "^1.4.6",

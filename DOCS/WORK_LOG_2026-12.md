@@ -2,6 +2,25 @@
 
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
+## 2026-12-06 — MailGeek: one outgoing mail relay (built, not yet live)
+
+`apps/mailgeek/DOCS/CONTEXT.md`. Chef, Zulip `#mailgeek > kickoff`: one delivery core with
+two doors, its own container, admin inside basegeek, SMTP on the LAN address.
+
+- `apps/mailgeek`: HTTP door (`POST /api/send`, a client key) and SMTP door (port 2525,
+  client name + key), one path behind both: per-client limits, the From address rewritten
+  to the one upstream mailbox, synchronous relay, a send log. State is two files, no database.
+- `packages/mail` (`@geeksuite/mail`): `sendMail({...})` for suite backends.
+- basegeek: admin page Mail (`/mailgeek`) over a fixed-route proxy (`routes/mailgeek.js`).
+- BookGeek's `emailService` uses MailGeek when `MAILGEEK_URL` and `MAILGEEK_KEY` are set,
+  and its old direct SMTP path until then.
+- CI: MailGeek is in the app table with no web build (the build and PWA-audit steps are now
+  skipped for an app without one); `packages/mail` runs in the shared job; boot-smoke imports it.
+- Verified: 22 service tests incl. real SMTP sessions, 3 client tests, the image built and
+  run locally with no mail account (both doors answer, sends refuse with
+  `UPSTREAM_NOT_CONFIGURED`). **Not verified: a real message through the real upstream.**
+  Go-live steps are in `SUITE_TODO.md`.
+
 ## 2026-12-06 — NoteGeek: the meeting you are in, on the home screen
 
 `DOCS/CALENDAR_PUSH_SPEC.md` §9, `apps/notegeek/DOCS/CONTEXT.md` §29. The Mac made its

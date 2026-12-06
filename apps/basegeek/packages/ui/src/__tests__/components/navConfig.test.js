@@ -12,7 +12,7 @@ const servicesRows = () => navSections.find((s) => s.label === 'Services').items
 
 describe('navConfig', () => {
   it('names the admin pages in plain words, most-checked first', () => {
-    expect(servicesRows().map((item) => item.label)).toEqual(['AI', 'Databases', 'Users']);
+    expect(servicesRows().map((item) => item.label)).toEqual(['AI', 'Databases', 'Users', 'Mail']);
   });
 
   it('gives every admin row a one-line description of what is behind it', () => {
@@ -23,7 +23,7 @@ describe('navConfig', () => {
   });
 
   it('keeps the routes, so old links and bookmarks still land', () => {
-    expect(servicesRows().map((item) => item.to)).toEqual(['/aigeek', '/datageek', '/usergeek']);
+    expect(servicesRows().map((item) => item.to)).toEqual(['/aigeek', '/datageek', '/usergeek', '/mailgeek']);
   });
 
   it('titles the top bar with the same plain word as the row', () => {

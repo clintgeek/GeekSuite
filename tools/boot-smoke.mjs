@@ -63,6 +63,11 @@ const FAKE_ENV = {
 
 const TARGETS = [
   {
+    app: 'mailgeek',
+    modules: ['apps/mailgeek/backend/src/app.js'],
+    note: "app.js exports createApp() and reads env when called, so it imports without listening on either door or touching the data directory.",
+  },
+  {
     app: 'geekday',
     modules: ['apps/geekday/backend/src/app.js'],
     note: "app.js exports createApp() (the thinggeek shape; no database at all) so it imports without listening.",

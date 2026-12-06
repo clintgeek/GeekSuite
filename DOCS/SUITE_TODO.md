@@ -16,6 +16,29 @@ Pull from here when planning the next pass; update as work lands or priorities s
 
 ## 1. In Flight
 
+### MailGeek — go live (built 2026-12-06, `apps/mailgeek/DOCS/CONTEXT.md`)
+
+The code is on main; nothing sends through it yet. In order:
+
+1. `apps/mailgeek/.env.production`: the upstream account (`UPSTREAM_SMTP_*`,
+   `MAIL_FROM_ADDRESS`, the same mailbox BookGeek uses today) and a new `MAILGEEK_ADMIN_KEY`.
+2. `cd apps/mailgeek && docker compose pull mailgeek && docker compose up -d mailgeek`;
+   `curl http://127.0.0.1:1850/api/health`.
+3. basegeek `.env.production`: `MAILGEEK_URL=http://mailgeek:1850`, `MAILGEEK_ADMIN_KEY`;
+   `docker compose up -d --no-deps basegeek`. Open basegeek → Mail, send a test message.
+   **This is the first real proof: no real message has gone through the upstream yet.**
+4. Create client `bookgeek`; put `MAILGEEK_URL` and `MAILGEEK_KEY` in BookGeek's env;
+   `compose up -d`; send a book to a Kindle. Then remove BookGeek's `SMTP_*` and its
+   direct path.
+5. Create client `zulip`; point `/mnt/Media/Docker/zulip/docker-compose.yml` at
+   `192.168.1.17:2525` (no TLS, username `zulip`). Restarting Zulip cuts the agents'
+   channel for a minute: Chef's call on timing.
+6. Then the callers that have no mail today: basegeek password reset and security notices,
+   box alerts (backups, Watchtower), NoteGeek meeting notes, FitnessGeek reports.
+
+Open: TLS on the SMTP door (the key crosses the LAN in the clear); a queue with retries
+(today the caller is told and must retry).
+
 - ~~**Suite-wide Documentation & Backlog Consolidation**~~ — **done 2026-09** (every step checked in `ARCHIVE/THE_STEPS.md`); `THE_PLAN.md` and `THE_STEPS.md` were archived 2026-11-15 and the folder index is `DOCS/README.md`. Was: (Stream 1–4): Establishing canonical Sage session files (`THE_CONTEXT.md`, `THE_PLAN.md`, `THE_STEPS.md`), tracking `GRAPHQL.md`, moving completed sprint docs to `ARCHIVE/`, and updating `README.md`.
 - **Mobile Harness CI Ratchet**: Maintaining 0 findings across **150** scenes in `.github/workflows/mobile-harness.yml`. (Was written as 139; corrected 2026-09-16.)
   - Note, learned 2026-09-16: a scene whose `setup` returns `false` is **skipped, not failed**, so the run still reports PASS. fitnessgeek's scene 11 covered nothing for two days that way. A skipped scene is silent — check the per-scene lines, not just the total.

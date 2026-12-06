@@ -12,6 +12,7 @@ import BaseGeekHome from './pages/BaseGeekHome';
 import DataGeekPage from './pages/DataGeekPage';
 import UserGeekPage from './pages/UserGeekPage';
 import AIGeekPage from './pages/AIGeekPage';
+import MailGeekPage from './pages/MailGeekPage';
 import Settings from './pages/Settings';
 import AccountPage from './pages/AccountPage';
 import { AuthProvider, useBaseGeekAuth } from './components/AuthContext';
@@ -82,6 +83,7 @@ function AppContent() {
               <Route path="datageek" element={<RequireAdmin label="DataGeek"><DataGeekPage /></RequireAdmin>} />
               <Route path="usergeek" element={<RequireAdmin label="UserGeek"><UserGeekPage /></RequireAdmin>} />
               <Route path="aigeek" element={<RequireAdmin label="AIGeek"><AIGeekPage /></RequireAdmin>} />
+              <Route path="mailgeek" element={<RequireAdmin label="MailGeek"><MailGeekPage /></RequireAdmin>} />
               {/*
                 * API keys stopped being their own page when aiGeek started
                 * resolving the caller from the key's `appName`: a key is an

@@ -172,6 +172,10 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: packages/offline
         run: npm test
+      - name: mail (the client suite backends send through)
+        if: ${{ !cancelled() }}
+        working-directory: packages/mail
+        run: npm test
       - name: logger
         if: ${{ !cancelled() }}
         working-directory: packages/logger
@@ -226,7 +230,7 @@ jobs:
         working-directory: ${{ matrix.fe }}
         run: npx vitest run
       - name: Production build
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.web }}
         working-directory: ${{ matrix.web }}
         run: npm run build
       # Checks the BUILT output: one manifest link; manifest fields; every
@@ -237,6 +241,7 @@ jobs:
       # /graphql and file-extension paths. No network, no deps — see
       # tools/pwa-audit.mjs and DOCS/PWA_STANDARD.md.
       - name: PWA audit
+        if: ${{ matrix.web }}
         run: node tools/pwa-audit.mjs --app ${{ matrix.app }}
 
   gate:

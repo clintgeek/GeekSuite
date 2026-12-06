@@ -75,6 +75,7 @@ All containers run on `server` (`192.168.1.17`) attached to `datageek_network` (
 | **thinggeek** | `1820` | `1820` | Vite + React + MUI 5 / Node + Express | Household inventory; the Attic (sealed documents) |
 | **newsgeek** | `1830` | `1830` | Vite + React + MUI 5 / Node + Express | Local-first news briefing; feed ingest worker |
 | **geekday** | `1840` | `1840` | Vite + React + MUI 5 / Node + Express | Pen-first daily page: a day's TodoGeek tasks beside a handwriting page stored in NoteGeek. No database; Vite dev port `1841` |
+| **mailgeek** | `2525` (SMTP, LAN address only), `1850` (HTTP, loopback only) | `2525`, `1850` | Node + Express + smtp-server, no frontend | The suite's one outgoing mail relay (built 2026-12-06, not yet live): `apps/mailgeek/DOCS/CONTEXT.md`. Not one of the 12 apps: a service with no UI of its own |
 | **storygeek** | `9977` | `9977` | Vite + React / Node + Express | Interactive writing, narrative generation |
 
 ### 1.4 Shared Packages (`packages/*`)
@@ -91,6 +92,7 @@ All containers run on `server` (`192.168.1.17`) attached to `datageek_network` (
 - **`@geeksuite/task-grammar`**: Task-input grammar shared by TodoGeek and NoteGeek's handwritten journal.
 - **`@geeksuite/ink`**: The pen and ink helpers NoteGeek's handwritten editor and GeekDay's day page share (pen button, pen key, two-finger tap, Fine pen, palm rule, `createPenPrefs`, lasso geometry, sketch body checks, sketch PNG export). Pure JS: no tldraw or React import.
 - **`@geeksuite/backdrop`**: Picks and preloads a wallpaper from basegeek's backdrop service.
+- **`@geeksuite/mail`**: `sendMail({...})` for suite backends: hands the message to MailGeek over HTTP (`MAILGEEK_URL`, `MAILGEEK_KEY`). No SMTP settings in the app.
 - **`@geeksuite/eslint-config`**: Shared ESLint 9 flat config across packages and applications.
 
 ### 1.5 Shared Datastores

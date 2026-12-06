@@ -1,0 +1,65 @@
+services:
+  mailgeek:
+    image: ghcr.io/clintgeek/mailgeek:latest
+    container_name: mailgeek
+    restart: unless-stopped
+
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+
+    networks:
+      - datageek_network
+
+    # Containers pin the host's DNS resolver at start; a Tailscale DNS change
+    # afterward leaves them stuck on a dead resolver until restarted (the
+    # suite's container-DNS landmine). MailGeek has to resolve the upstream
+    # mail host, so this matters here more than anywhere.
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+
+    # Runtime config (the upstream mailbox, the admin key) comes from
+    # .env.production via env_file.
+    # NOTE: a Watchtower redeploy does not pick up NEW .env.production vars;
+    # that needs `docker compose up -d`.
+    env_file:
+      - .env.production
+
+    environment:
+      NODE_ENV: production
+      PORT: 1850
+      SMTP_PORT: 2525
+      MAILGEEK_DATA_DIR: /data
+
+    # Who may send (key hashes only) and the send log. No message bodies.
+    volumes:
+      - ./data:/data
+
+    # WHO CAN REACH MAILGEEK IS DECIDED HERE.
+    #  - Suite containers on datageek_network use http://mailgeek:1850 and
+    #    need no published port at all.
+    #  - SMTP is published on the box's LAN address only (Chef, 2026-12-06):
+    #    other services on this box and devices on the LAN can relay, with a
+    #    client key. NEVER change this to 0.0.0.0, never proxy it through
+    #    nginx, never forward it on the router: that is an open door to the
+    #    one mailbox everything sends as.
+    #  - HTTP is published on loopback only, for scripts and checks on the box.
+    ports:
+      - "192.168.1.17:2525:2525"
+      - "127.0.0.1:1850:1850"
+
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:1850/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  datageek_network:
+    external: true

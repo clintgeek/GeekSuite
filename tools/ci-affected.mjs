@@ -62,6 +62,8 @@ export const CI_APPS = [
     fe: `apps/${app}/frontend`,
     web: `apps/${app}/frontend`,
   })),
+  // MailGeek is a relay with no frontend: nothing to build or PWA-audit.
+  { app: 'mailgeek', be: 'apps/mailgeek/backend', be_cmd: 'npm test', fe: '', web: '' },
   { app: 'startgeek', be: 'apps/startgeek', be_cmd: 'pnpm test', fe: '', web: 'apps/startgeek' },
 ].map((row) => ({ mongo: '', ...row }));
 

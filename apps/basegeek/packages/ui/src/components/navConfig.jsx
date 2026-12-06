@@ -15,6 +15,7 @@ import HomeIcon from '@mui/icons-material/Home';
 import StorageIcon from '@mui/icons-material/Storage';
 import PeopleIcon from '@mui/icons-material/People';
 import SmartToyIcon from '@mui/icons-material/SmartToy';
+import MailOutlineIcon from '@mui/icons-material/MailOutline';
 
 /**
  * Two sections, grouped by what the operator is doing:
@@ -54,6 +55,7 @@ export const navSections = [
       { id: '/aigeek', label: 'AI', description: 'Cost, providers, app keys', to: '/aigeek', icon: <SmartToyIcon />, adminOnly: true },
       { id: '/datageek', label: 'Databases', description: 'Mongo, Redis, Postgres, Influx', to: '/datageek', icon: <StorageIcon />, adminOnly: true },
       { id: '/usergeek', label: 'Users', description: 'Who can sign in', to: '/usergeek', icon: <PeopleIcon />, adminOnly: true },
+      { id: '/mailgeek', label: 'Mail', title: 'MailGeek', description: 'Outgoing mail relay', to: '/mailgeek', icon: <MailOutlineIcon />, adminOnly: true },
     ],
   },
 ];

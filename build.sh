@@ -23,6 +23,7 @@ APPS=(
   fitnessgeek
   flockgeek
   geekday
+  mailgeek
   gamegeek
   musicgeek
   newsgeek
