@@ -28,6 +28,7 @@ import { graphiteTokens, gridBackground, layout, tapTarget44 } from '../theme/to
 import { useListWidth } from '../components/notes/ListColumn';
 import { usePhoneLayout } from '../hooks/useNoteFormFactor';
 import { openOneOnOnePicker } from '../store/oneOnOneStore';
+import MeetingNow from '../components/meetingNow/MeetingNow';
 
 // A handful to pick up from; reading is what Notes and Everything are for.
 const RECENT_COUNT = 6;
@@ -176,6 +177,9 @@ function QuickCaptureHome() {
       {/* The capture band: a strip of engineering paper with the box on it. */}
       <Box sx={{ ...gridBackground(theme), borderBottom: `1px solid ${g.rule}` }}>
         <Box sx={{ width: '100%', maxWidth: listWidth, mx: 'auto', px: { xs: '12px', sm: '24px' }, py: { xs: '12px', sm: '24px' }, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {/* The meeting that is on, first at every size: it is the note most
+              likely wanted right now (repo DOCS/CALENDAR_PUSH_SPEC.md §9). */}
+          <MeetingNow sx={{ order: -1 }} />
           <Box
             role="group"
             aria-label="Start a note"

@@ -191,6 +191,19 @@ Wanted, not built on the 2026-09-22 overnight run:
   calls it — delete or reconcile.
 - **Household `share_weight`** is a setting nothing honours.
 
+### NoteGeek — keep the meeting's id on its note (review 2026-12-06)
+
+Home's meeting line finds a meeting's note by its tag and the day (`utils/meetingNow.js`). That
+is enough to reopen it, and it needed no schema change. It is not sturdy:
+
+- Two different meetings with the same title share a tag, and on the same day would share a note.
+- A renamed meeting starts a new tag.
+- Prep for the next occurrence ("what did we say last time") would be matching on titles.
+
+Wanted: `seriesId` and `occurrence` (or the meeting's `id`) stored on the Note. That is a new
+field through the gateway and through NoteGeek's offline create queue, so it is a change to do
+in daylight, with the queue's tests. `meetingsNow` already returns both.
+
 ### GameGeek
 
 - **BookGeek prep** — the deletion pass (dead REST CRUD, `/kindle-test*`, dead models),

@@ -2,6 +2,21 @@
 
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
+## 2026-12-06 — NoteGeek: the meeting you are in, on the home screen
+
+`DOCS/CALENDAR_PUSH_SPEC.md` §9, `apps/notegeek/DOCS/CONTEXT.md` §29. The Mac made its
+first real push the same morning (19 meetings, HTTP 200), so this has a live calendar behind it.
+
+- The capture home shows up to three lines above the start tiles: the meeting that is on
+  (or the one that just ended), then what is next today. Declined meetings are left out.
+- One tap opens the note for that meeting. A meeting with one other person who is in
+  People opens that person's 1:1 note; any other meeting gets a note tagged
+  `meeting/<title>`. If today's note already exists, the tap opens it instead of making a second.
+- No change to the Note schema: the note is found by its tag and the local day. Keeping
+  the meeting's own id on the note is in `SUITE_TODO.md`.
+- When the calendar has gone quiet (15 minutes), the line says how old it is.
+- Two harness scenes, phone, tablet and desktop.
+
 ## 2026-12-06 — basegeek: calendar push, less kept
 
 Decided on review, before any real push:

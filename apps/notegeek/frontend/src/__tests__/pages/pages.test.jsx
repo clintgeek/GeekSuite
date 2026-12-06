@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { SlashFocusProvider } from '@geeksuite/ui';
 import { MemoryRouter } from 'react-router-dom';
+import { MockedProvider } from '@apollo/client/testing';
 import ThemeModeProvider from '../../theme/ThemeModeProvider';
 
 // Pages to test
@@ -11,7 +12,10 @@ import useNoteStore from '../../store/noteStore';
 
 const AllProviders = ({ children }) => (
     <ThemeModeProvider>
-            <MemoryRouter>{children}</MemoryRouter>
+            {/* Home asks the gateway what meeting is on; with no answer it draws no line. */}
+            <MockedProvider mocks={[]} addTypename={false}>
+                <MemoryRouter>{children}</MemoryRouter>
+            </MockedProvider>
     </ThemeModeProvider>
 );
 

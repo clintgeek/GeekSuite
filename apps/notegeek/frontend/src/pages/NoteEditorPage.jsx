@@ -308,8 +308,9 @@ function NoteEditorPage({ editorKey } = {}) {
         setTags(oneOnOne.tags);
       }
       // `?meeting=1` — "New meeting": the same kind of page on the Meeting
-      // sheet, dated and tagged `meeting`.
-      const meeting = oneOnOne ? null : buildMeeting(params.get('meeting'));
+      // sheet, dated and tagged `meeting`. `&for=<name>` is a meeting the
+      // calendar named (components/meetingNow): titled and tagged for it.
+      const meeting = oneOnOne ? null : buildMeeting(params.get('meeting'), new Date(), params.get('for'));
       if (meeting) {
         setNoteType(NOTE_TYPES.HANDWRITTEN);
         setTitle(meeting.title);

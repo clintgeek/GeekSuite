@@ -61,7 +61,7 @@ export function personOfNote(tags, root) {
 }
 
 const pad = (n) => String(n).padStart(2, '0');
-const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 /** "2026-11-22 Alex 1:1": the local day first, so a title sort is a date sort. */
 export const oneOnOneTitle = (slug, now = new Date()) => `${isoDay(now)} ${personName(slug)} 1:1`;
@@ -80,10 +80,30 @@ export const MEETING_TAG = 'meeting';
  */
 export const MEETING_PATH = '/notes/new?type=handwritten&meeting=1';
 
-/** What `?meeting=1` seeds: "2026-11-22 Meeting", tagged, on the Meeting sheet. Null without the flag. */
-export function buildMeeting(flag, now = new Date()) {
+/** A meeting's name as one tag segment (`Eng Staff / Weekly` → `eng-staff-weekly`), or ''. */
+export function meetingSlug(name) {
+  return personSlug(name).slice(0, 60).replace(/-+$/, '');
+}
+
+/** The tag a named meeting's notes share: `meeting/eng-staff-weekly`. Just `meeting` without a usable name. */
+export const meetingTag = (name) => {
+  const slug = meetingSlug(name);
+  return slug ? `${MEETING_TAG}/${slug}` : MEETING_TAG;
+};
+
+/** "New meeting" for a meeting the calendar named (utils/meetingNow.js). */
+export const meetingPath = (name) => `${MEETING_PATH}&for=${encodeURIComponent(String(name ?? '').trim().slice(0, 200))}`;
+
+/**
+ * What `?meeting=1` seeds: "2026-11-22 Meeting", tagged, on the Meeting sheet.
+ * With `&for=<name>` (a meeting from the calendar) the title carries the name
+ * and the tag is `meeting/<name>`, so every note of a recurring meeting sits
+ * under one tag. Null without the flag.
+ */
+export function buildMeeting(flag, now = new Date(), name = '') {
   if (!flag) return null;
-  return { title: `${isoDay(now)} Meeting`, tags: [MEETING_TAG], sheet: MEETING_SHEET };
+  const named = String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  return { title: `${isoDay(now)} ${named || 'Meeting'}`, tags: [meetingTag(named)], sheet: MEETING_SHEET };
 }
 
 /**

@@ -168,7 +168,7 @@ async function reviewTranscript(page, h) {
 
 import { fileURLToPath } from 'node:url';
 import { json, graphqlRoute } from '../../lib/net.mjs';
-import { OPS, ALL_KINDS, ARCHIVED, DELETED, NOTES, conflictAnswer, transcriptState, notesPage, listRow, NOTE_COMPOSED, NOTE_SKETCH, NOTE_SKETCH_TEMPLATE, NOTE_SKETCH_LEGACY_TEMPLATE, UNREADABLE_TRUNCATED, unreadableNote, SKETCH_CONTENT, NOTE_WIDE_TABLE, NOTE_MD, NOTE_PRINT, SEARCH_RESULTS, HYBRID_RESULTS, BEST_MATCH_RESULTS, NEAR_TIE_RESULTS, RELATED_TO_N1, NOTE_N1, NOTE_LINKED, NOTE_LINKED_LINKS, BACKLINKS_TO_NL, NOTE_SPIDERS, FOLD_IN_INPUT, FOLD_IN_PROPOSAL, SPIDERS_FOLDED, SPIDERS_SEARCH } from './fixtures.mjs';
+import { OPS, ONE_ON_ONE_NOTES, ALL_KINDS, ARCHIVED, DELETED, NOTES, conflictAnswer, transcriptState, notesPage, listRow, NOTE_COMPOSED, NOTE_SKETCH, NOTE_SKETCH_TEMPLATE, NOTE_SKETCH_LEGACY_TEMPLATE, UNREADABLE_TRUNCATED, unreadableNote, SKETCH_CONTENT, NOTE_WIDE_TABLE, NOTE_MD, NOTE_PRINT, SEARCH_RESULTS, HYBRID_RESULTS, BEST_MATCH_RESULTS, NEAR_TIE_RESULTS, RELATED_TO_N1, NOTE_N1, NOTE_LINKED, NOTE_LINKED_LINKS, BACKLINKS_TO_NL, NOTE_SPIDERS, FOLD_IN_INPUT, FOLD_IN_PROPOSAL, SPIDERS_FOLDED, SPIDERS_SEARCH } from './fixtures.mjs';
 
 // ── Fold-in helpers (scenes 19a-19e) ────────────────────────────────────────
 // The gateway is stubbed with the proposal the real model made for this note
@@ -717,6 +717,41 @@ async function retryUntilReadable(page, h, state) {
   assertNoContentSent(state, 'after Try again');
 }
 
+// A calendar for Home: one meeting on now with three people, then a
+// two-person meeting with Alex (who has 1:1 notes) later today. The calendar
+// was last sent three hours ago, so the quiet-calendar line shows too.
+function meetingOps() {
+  const now = Date.now();
+  const iso = (ms) => new Date(ms).toISOString();
+  // Kept inside today so "next today" holds whenever the harness runs.
+  const endOfDay = new Date(); endOfDay.setHours(23, 59, 0, 0);
+  const nextStart = Math.min(now + 45 * 60000, endOfDay.getTime() - 60000);
+  const person = (name, email, me = false) => ({ __typename: 'MeetingPerson', name, email, me });
+  const chef = person('Chef', 'chef@example.com', true);
+  const alex = person('Alex Smith', 'alex.smith@example.com');
+  const sam = person('Sam Lee', 'sam.lee@example.com');
+  const meeting = (id, title, start, end, attendees) => ({
+    __typename: 'Meeting', id, title, start: iso(start), end: iso(end), response: 'accepted',
+    attendeeCount: attendees.length, organizer: attendees[1], attendees,
+  });
+  return {
+    MeetingsNow: () => ({
+      meetingsNow: {
+        __typename: 'MeetingsNow',
+        asOf: iso(now - 3 * 3600000),
+        stale: true,
+        now: [meeting('ev-1', 'Platform weekly', now - 10 * 60000, now + 20 * 60000, [chef, alex, sam])],
+        next: [meeting('ev-2', 'Alex / Chef', nextStart, nextStart + 30 * 60000, [chef, alex])],
+        recent: [],
+      },
+    }),
+    MeetingNoteCandidates: () => ({
+      meetingNotes: [],
+      personNotes: ONE_ON_ONE_NOTES.map(({ id, tags, createdAt }) => ({ __typename: 'Note', id, tags, createdAt })),
+    }),
+  };
+}
+
 export const scenes = [
   // Home (QuickCaptureHome): the start tiles, the capture box and the notes.
   // The first note must be on the first screen of a phone.
@@ -769,6 +804,69 @@ export const scenes = [
     async setup(page, h) {
       await page.getByLabel('Quick capture').fill('call the roofer about the quote');
       await h.settle(300);
+    },
+  },
+  {
+    // Home with a calendar (repo DOCS/CALENDAR_PUSH_SPEC.md §9): the meeting
+    // that is on, and the next one today, above the start tiles. The one
+    // with a single other person who has 1:1 notes reads as their 1:1.
+    name: '01m-home-meeting',
+    async setup(page, h) {
+      await bootstrapChef(page);
+      await graphqlRoute(page, { ...OPS, ...meetingOps() });
+      await page.goto(`${h.base}/`, { waitUntil: 'networkidle' });
+      await h.settle(1200);
+      const rows = page.locator('[data-meeting-row]');
+      if ((await rows.count()) !== 2) throw new Error(`home shows ${await rows.count()} meeting lines, not 2`);
+      const on = page.locator('[data-meeting-row="now"]');
+      if (!/Platform weekly/.test(await on.innerText()) || !/Start note/.test(await on.innerText())) throw new Error(`the meeting that is on reads "${await on.innerText()}"`);
+      const next = page.locator('[data-meeting-row="next"]');
+      if ((await next.getAttribute('data-meeting-kind')) !== 'oneOnOne' || !/1:1 with Alex/.test(await next.innerText())) throw new Error(`the two-person meeting reads "${await next.innerText()}"`);
+      for (const row of [on, next]) {
+        const box = await row.boundingBox();
+        if (!box || box.height < 44) throw new Error('a meeting line is under 44px');
+      }
+      const starts = await page.locator('[data-testid="home-starts"]').boundingBox();
+      if ((await on.boundingBox()).y > starts.y) throw new Error('the meeting lines are not above the start tiles');
+      if (!(await page.locator('[data-meeting-stale]').count())) throw new Error('a quiet calendar is not said to be quiet');
+    },
+  },
+  {
+    // One tap on the meeting that is on: a handwritten page on the Meeting
+    // sheet, titled for the meeting. Nothing is saved until there is ink;
+    // the ink saves it under `meeting/<its name>`.
+    name: '01m2-home-meeting-start',
+    async setup(page, h) {
+      await bootstrapChef(page);
+      const calls = { create: [] };
+      await graphqlRoute(page, {
+        ...OPS,
+        ...meetingOps(),
+        CreateNote: (vars) => { calls.create.push(vars); return OPS.CreateNote(vars); },
+      });
+      await page.goto(`${h.base}/`, { waitUntil: 'networkidle' });
+      await h.settle(1000);
+      await page.locator('[data-meeting-row="now"]').click();
+      await page.waitForSelector('.tl-container', { timeout: 20000 });
+      await h.settle(1500);
+      if (await page.locator('.tl-error-boundary').count()) throw new Error('tldraw rendered its own error screen');
+      const title = await page.getByRole('textbox', { name: 'Note title' }).inputValue();
+      if (!/^\d{4}-\d{2}-\d{2} Platform weekly$/.test(title)) throw new Error(`the title is "${title}"`);
+      const sheet = page.locator('.tl-shape[data-shape-type="image"]');
+      if ((await sheet.count()) < 1) throw new Error('the page has no Meeting sheet');
+      await h.settle(2600);
+      if (calls.create.length) throw new Error('opening the meeting note created a note before any ink');
+      const canvas = await page.locator('.tl-canvas').boundingBox();
+      const y = canvas.y + canvas.height * 0.62;
+      await page.mouse.move(canvas.x + canvas.width * 0.25, y);
+      await page.mouse.down();
+      await page.mouse.move(canvas.x + canvas.width * 0.4, y + 24, { steps: 8 });
+      await page.mouse.move(canvas.x + canvas.width * 0.5, y - 10, { steps: 8 });
+      await page.mouse.up();
+      await h.settle(4500);
+      if (calls.create.length !== 1) throw new Error(`ink on the meeting note made ${calls.create.length} notes`);
+      const made = calls.create[0];
+      if (made.type !== 'handwritten' || (made.tags || []).join(',') !== 'meeting/platform-weekly') throw new Error(`the note was saved as ${made.type} with tags "${(made.tags || []).join(',')}"`);
     },
   },
   {
@@ -3930,7 +4028,7 @@ export const waivers = [
     // shape has `altText`.
     rule: 'image-alt',
     match: 'tl-image',
-    scenes: ['13d-photo-note', '23c-sketch-template-menu', '23d-sketch-template', '24c-one-on-one-new', '24d-sidebar-quick-new', '26a-reference-pane', '27b-note-kinds-rail'],
+    scenes: ['01m2-home-meeting-start', '13d-photo-note', '23c-sketch-template-menu', '23d-sketch-template', '24c-one-on-one-new', '24d-sidebar-quick-new', '26a-reference-pane', '27b-note-kinds-rail'],
     reason: 'tldraw 2.4 image shape <img> has no alt and no way to set one (third-party UI)',
   },
 ];

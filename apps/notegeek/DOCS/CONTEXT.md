@@ -1124,6 +1124,22 @@ confirm the reading, and it is one task in TodoGeek. No gateway change.
   `useCircleTask.test.jsx`, `noteEditorCircleTask.test.jsx`, `utils/circleTask.test.js`; harness
   scenes `12e-sketch-lasso` and `12f-sketch-circle-task` (a real loop and a real tldraw export).
 
+## 29. The meeting line on Home (client only, 2026-12-06, not yet on a device)
+
+What: repo `DOCS/CALENDAR_PUSH_SPEC.md` §9. The calendar is pushed to basegeek by the Mac; NoteGeek only reads it.
+
+- **Query.** `meetingsNow(limit: 4)` (basegeek `graphql/calendar/`), polled every 60 s by
+  `components/meetingNow/useMeetingsNow.js`, `errorPolicy: 'ignore'`: no answer means no line.
+- **Which note.** `utils/meetingNow.js` (pure): `rowsFrom` picks the lines, `planFor` decides 1:1 or
+  meeting, `noteFor` finds today's note by tag. A named meeting page is
+  `/notes/new?type=handwritten&meeting=1&for=<title>`; `buildMeeting` tags it `meeting/<slug>`
+  (`utils/oneOnOne.js#meetingTag`), which is still under `meeting`, so the Meetings list has it.
+- **No stored link.** The note and the meeting are tied by tag and day only. Two meetings with the
+  same title share a tag. Follow-up in `DOCS/SUITE_TODO.md`.
+- **Tests / harness.** `__tests__/utils/meetingNow.test.js`, `__tests__/components/meetingNow.test.jsx`;
+  scenes `01m-home-meeting`, `01m2-home-meeting-start` (they route their own calendar; every other
+  scene has none, so nothing else changed).
+
 ## The library kept on the device (2026-11-30, DOCS/OFFLINE_PLAN.md A5)
 
 NoteGeek opens and reads when the server can't be reached. The device store is

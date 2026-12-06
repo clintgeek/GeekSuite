@@ -193,3 +193,30 @@ The gateway query the apps ask: "what meeting is on, what is next".
   `seriesId`, `seriesKey` and `occurrence` (§4), `recurring`, `detached`. No join link.
 - `meetingsNow` does not group or split series (§4).
 - Code: `src/graphql/calendar/`. Tests: `src/__tests__/meetingsNow.test.js`.
+
+## 9. The meeting line on NoteGeek's Home *(Sage)*
+
+What Chef asked for: from a meeting to its note with as little friction as possible.
+
+1. Home shows, above the start tiles at every size, the meeting that is on, then what is next
+   today. When nothing is on, the meeting that ended within the last hour is offered first, so
+   its note can be started late. At most three lines. Declined meetings are left out.
+2. One tap opens a handwritten note for the meeting: titled `YYYY-MM-DD <meeting title>`,
+   tagged `meeting/<title as a tag>`, on the Meeting sheet. Nothing is saved until there is ink.
+3. A meeting with exactly one other person opens as that person's 1:1 (their tag, the 1:1
+   sheet) when they already have 1:1 notes, or when the title says 1:1. People are counted once
+   across the attendee list and the organiser, by address; the owner is whoever the gateway
+   marks `me`.
+4. If a note for that meeting was already started today, the tap opens it instead of starting
+   another. It is found by its tag and the day; nothing is stored for the link (see
+   `SUITE_TODO.md` for keeping the meeting's id on the note).
+5. When the calendar has gone quiet (`stale`), the lines still show, with a sentence saying how
+   long ago the calendar was sent.
+6. No calendar, no meeting, or no answer from the gateway: Home draws nothing extra and never
+   waits on this.
+
+Code: `apps/notegeek/frontend/src/utils/meetingNow.js`, `components/meetingNow/`. The line is
+asked for every minute while Home is open.
+
+Not done: the line when the server cannot be reached (it shows whatever Apollo last held, or
+nothing); GeekDay; pulling the ACTIONS column into tasks.
