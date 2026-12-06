@@ -142,3 +142,22 @@ On the server, for the Mac. The key is written straight into a file and never pr
 The Mac's helper reads `GEEKSUITE_CALENDAR_URL` and `GEEKSUITE_CALENDAR_TOKEN` from its own
 git-ignored `.env` and sends nothing while either is absent. Its repository is public: the
 key must never be committed there, or here.
+
+## 8. Reading it back: `meetingsNow` *(Sage)*
+
+The gateway query the apps ask: "what meeting is on, what is next".
+
+    meetingsNow(at: Date, limit: Int = 3): MeetingsNow!
+
+- Signed-in user only; it reads that user's own events, every source together.
+- `now`: started and not yet ended at `at` (default: the server's clock). A meeting is on
+  from the moment it starts and over the moment it ends.
+- `next`: the next `limit` to start (at most 10). `recent`: ended within the last hour, newest
+  first, so a note can still be started late.
+- All-day entries are left out: they are not meetings to take notes in.
+- `asOf` is the newest push's `sentAt`; `stale` is true when there is no push or the newest
+  is older than 15 minutes by the real clock. A stale answer still lists what was stored: the
+  caller decides whether to show it.
+- Each meeting carries what a note needs: title, start, end, people (`me` marks the owner),
+  `seriesKey` and `occurrence` (§4), `recurring`, `joinURL`.
+- Code: `src/graphql/calendar/`. Tests: `src/__tests__/meetingsNow.test.js`.

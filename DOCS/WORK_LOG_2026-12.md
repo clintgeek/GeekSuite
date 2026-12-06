@@ -2,6 +2,14 @@
 
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
+## 2026-12-06 — basegeek: the gateway can say what meeting is on
+
+- New query `meetingsNow(at, limit)`: what is on now, the next few, and what ended in the
+  last hour, from the calendar the Mac pushes. All-day entries are left out.
+- It says how old the calendar is (`asOf`) and whether it has gone quiet (`stale`, 15 minutes).
+- Read side only. Nothing in NoteGeek uses it yet; that is the next piece.
+- Spec: `DOCS/CALENDAR_PUSH_SPEC.md` §8.
+
 ## 2026-12-06 — The calendar push (gateway)
 
 `DOCS/CALENDAR_PUSH_SPEC.md`. basegeek only. Built and tested; not deployed, no key minted.

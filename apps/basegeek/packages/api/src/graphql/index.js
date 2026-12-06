@@ -40,6 +40,9 @@ import { resolvers as glanceResolvers } from './glance/resolvers.js';
 import { typeDefs as suiteTagsTypeDefs } from './suitetags/typeDefs.js';
 import { resolvers as suiteTagsResolvers } from './suitetags/resolvers.js';
 
+import { typeDefs as calendarTypeDefs } from './calendar/typeDefs.js';
+import { resolvers as calendarResolvers } from './calendar/resolvers.js';
+
 // Scalar resolver for the shared `Date` type
 const dateScalarResolver = {
   Date: new GraphQLScalarType({
@@ -100,6 +103,7 @@ export const typeDefs = mergeTypeDefs([
   newsTypeDefs,
   glanceTypeDefs,
   suiteTagsTypeDefs,
+  calendarTypeDefs,
 ]);
 
 export const resolvers = mergeResolvers([
@@ -116,4 +120,5 @@ export const resolvers = mergeResolvers([
   newsResolvers,
   glanceResolvers,
   suiteTagsResolvers,
+  calendarResolvers,
 ]);

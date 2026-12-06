@@ -142,6 +142,14 @@ the typeDefs. Only the module notes under the block are hand-maintained — put 
 | `addBookShelf(label: String!)` | `BookProfile` |
 | `removeBookShelf(id: String!)` | `RemoveBookShelfResult!` |
 
+### calendar
+
+**Queries**
+
+| Field | Returns |
+|---|---|
+| `meetingsNow(at: Date, limit: Int)` | `MeetingsNow!` |
+
 ### fitnessgeek
 
 **Queries**
