@@ -250,7 +250,9 @@ Added 2026-09-30. **Privacy guarantee: note text goes only to the local embeddin
 — never to aiGeek, OpenRouter or any cloud provider, not even as a fallback.** When the local service is
 down, search is keyword-only and Related is empty; nothing else is asked.
 
-- **The service:** `datageek_embeddings` (Ollama, `mxbai-embed-large`, 1024 dims, since 2026-10-01;
+- **The service:** since 2026-12-12 Ollama on Box at `http://192.168.1.81:11434`, set by `EMBEDDINGS_URL`
+  in basegeek's `.env.production` (the default below is the old local container, now removed). Before that:
+  `datageek_embeddings` (Ollama, `mxbai-embed-large`, 1024 dims, since 2026-10-01;
   `nomic-embed-text`, 768, before), on `datageek_network` at `http://datageek_embeddings:11434`, no
   host port (RUNBOOK §3). Knobs, both optional — the defaults are production's, since Watchtower
   deploys never pick up new env vars: `EMBEDDINGS_URL`, `EMBEDDINGS_MODEL`; `NOTEGEEK_INDEXER=off`
