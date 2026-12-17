@@ -50,6 +50,7 @@ import PlaceChips from './PlaceChips';
 import WhyChips from './WhyChips';
 import TimeAgo from './TimeAgo';
 import { linkTargetProps, resolveStoryOpen } from '../utils/openUrl';
+import { useTryInOrderVersion } from '../hooks/useTryInOrder';
 
 const publisherSx = { fontFamily: GOTHIC, fontSize: '0.8125rem', fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'text.primary' };
 
@@ -67,8 +68,9 @@ export default function ArticleItem({
 }) {
   const official = article.sourceKind === 'official';
   const publisher = article.publisher || article.sourceName;
+  useTryInOrderVersion(); // re-resolve once the paywalled list has loaded
   const opened = resolveStoryOpen(article, { openers, readerLinks });
-  const where = opened.link ? `opens with ${opened.link.label}` : `opens at ${publisher}`;
+  const where = opened.link ? `opens with ${opened.link.label}` : opened.tryInOrder ? `opens at ${publisher}, or a free copy if it’s walled` : `opens at ${publisher}`;
   const chipSx = { display: 'inline-flex' };
   return (
     <Box

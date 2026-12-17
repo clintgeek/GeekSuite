@@ -12,6 +12,7 @@ import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-do
 import { useApolloClient } from '@apollo/client';
 import { getMe, loginRedirect, logout as logoutRequest, onLogout, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
 import { useUser } from '@geeksuite/user';
+import TryInOrderLoader from './hooks/useTryInOrder';
 import { GeekShell, GeekToastProvider, LoginSplash } from '@geeksuite/ui';
 import { installNewsPolicies } from './graphql/cachePolicies';
 import AppMain from './components/AppMain';
@@ -29,6 +30,7 @@ const SourcesView = lazy(() => import('./views/SourcesView'));
 const SourceDetailView = lazy(() => import('./views/SourceDetailView'));
 const SettingsView = lazy(() => import('./views/SettingsView'));
 const StoryView = lazy(() => import('./views/StoryView'));
+const OpenStoryView = lazy(() => import('./views/OpenStoryView'));
 
 export function Booting({ label = 'Fetching the paper…' }) {
   return (
@@ -82,6 +84,7 @@ export function AppRoutes() {
       <Route path="/story/:id" element={lazyRoute(<StoryView />)} />
       <Route path="/sources" element={lazyRoute(<SourcesView />)} />
       <Route path="/sources/:id" element={lazyRoute(<SourceDetailView />)} />
+      <Route path="/open" element={lazyRoute(<OpenStoryView />)} />
       <Route path="/settings" element={lazyRoute(<SettingsView />)} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
@@ -101,6 +104,7 @@ function SignedIn({ user, onSignOut }) {
       bottomNav={isPhone ? <BottomTabs /> : undefined}
     >
       <GeekToastProvider>
+        <TryInOrderLoader />
         <AppMain transitionKey={location.pathname}>
           <AppRoutes />
         </AppMain>

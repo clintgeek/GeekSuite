@@ -61,6 +61,7 @@ import { CHECK_NEWS_SOURCE_NOW, SET_NEWS_SOURCE_DEFAULT_ON, SET_NEWS_SOURCE_ON, 
 import { SUBSCRIBE_HELP, SheetSwitch } from '../components/SourceSheet';
 import { GET_NEWS_ARTICLES, GET_NEWS_PREFS, GET_NEWS_SOURCE } from '../graphql/queries';
 import { linkTargetProps, openingPrefs, resolveStoryOpen } from '../utils/openUrl';
+import { useTryInOrderVersion } from '../hooks/useTryInOrder';
 import { useViewer } from '../hooks/useViewer';
 import { GOTHIC, SERIF, flagSx } from '../theme/theme';
 import { hostOf } from '../utils/sources';
@@ -293,6 +294,7 @@ const recentNote = (source, { hiddenPaywalled = 0 } = {}) => {
  */
 function RecentStories({ source, round = 0 }) {
   const prefsQ = useQuery(GET_NEWS_PREFS, { fetchPolicy: 'cache-first' });
+  useTryInOrderVersion();
   const opening = openingPrefs(prefsQ.data?.newsPrefs);
   const inPaper = Boolean(source.onForMe) && source.status !== 'retired';
   const { data, loading, error, refetch } = useQuery(GET_NEWS_ARTICLES, {

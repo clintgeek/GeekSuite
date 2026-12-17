@@ -19,6 +19,7 @@
  */
 import { coveringDomain } from './publishers';
 import { buildReaderUrl } from './readerLinks';
+import { needsTryInOrder, tryInOrderPath } from './tryInOrder';
 
 /** Is this story's publisher keyed by domain (an aggregator item) rather than by source? */
 export const keyedByDomain = (article) => Boolean(article?.viaAggregator);
@@ -49,7 +50,13 @@ export function findOpener(article, openers = []) {
 export function resolveStoryOpen(article, { openers = [], readerLinks = [] } = {}) {
   const original = { url: article?.url ?? '', link: null };
   const opener = findOpener(article, openers);
-  if (!opener) return original;
+  // No explicit opener: a paywalled publisher's story goes through /open,
+  // which tries the page, then removepaywall, then archivebuttons.
+  if (!opener) {
+    return needsTryInOrder(article)
+      ? { url: tryInOrderPath(article.url, { title: article.title }), link: null, tryInOrder: true }
+      : original;
+  }
   const link = readerLinks.find((l) => l.id === opener.linkId);
   if (!link) return original;
   const url = buildReaderUrl(link.template, { url: article.url, title: article.title });
@@ -71,6 +78,9 @@ export function linkTargetProps(openInNewTab = true) {
 export const pageNavigation = {
   assign(url) {
     window.location.assign(url);
+  },
+  replace(url) {
+    window.location.replace(url);
   },
 };
 

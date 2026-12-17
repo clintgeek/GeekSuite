@@ -10,6 +10,7 @@ import logger from './lib/logger.js';
 import { createSessionGate } from './middleware/authMiddleware.js';
 import createAuthRouter from './routes/authRoutes.js';
 import createDiscoverRouter from './routes/discoverRoutes.js';
+import createProbeRouter from './routes/probeRoutes.js';
 import { safeFetch } from './lib/safeFetch.js';
 import Place from './models/Place.js';
 import Source from './models/Source.js';
@@ -163,6 +164,9 @@ export function createApp(options = {}) {
   // Reader-added sources: "paste a link, see what we'd add". Any signed-in
   // user; a POST, so csrfGuard (above) checks its Origin like any mutation.
   app.use('/api/discover', createDiscoverRouter({ sessionGate, fetchImpl: discoverFetch, models: discoverModels, clock, log: logger }));
+
+  // "Try in order": step 1 (does the publisher's own page work?) + the paywalled list.
+  app.use('/api/probe', createProbeRouter({ sessionGate, fetchImpl: discoverFetch, clock, log: logger }));
 
   // Unknown /api paths answer JSON, not the SPA.
   app.use('/api', (req, res) => res.status(404).json({ code: 'NOT_FOUND', message: 'Route not found' }));
