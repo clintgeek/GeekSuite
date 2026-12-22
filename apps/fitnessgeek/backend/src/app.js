@@ -40,6 +40,7 @@ import foodReportRoutes from './routes/foodReportRoutes.js';
 import influxRoutes from './routes/influxRoutes.js';
 import shareTargetRoutes from './routes/shareTargetRoutes.js';
 import bodyCompRoutes from './routes/bodyCompRoutes.js';
+import googleHealthRoutes from './routes/googleHealthRoutes.js';
 
 // ESM has no __dirname; derive it from import.meta.url (used for the built
 // frontend's public/ path below).
@@ -232,6 +233,7 @@ app.use('/api/insights', insightsRoutes);
 app.use('/api/food-reports', foodReportRoutes);
 app.use('/api/influx', influxRoutes);
 app.use('/api/body-comp', bodyCompRoutes);
+app.use('/api/google-health', googleHealthRoutes);
 
 // Web Share Target action — top-level, not under /api/. See
 // shareTargetController.js for why it lives outside the CSRF-guarded

@@ -1,6 +1,6 @@
 # FitnessGeek on the Google Health API — plan
 
-Status: DRAFT for Chef's approval, 2026-12-22. Nothing here is built. Spec = what Chef said in
+Status: APPROVED by Chef 2026-12-22 (#2654). Phase 1 built locally on branch `google-health-phase1`, not pushed. See "Phase 1 as built" at the end. Spec = what Chef said in
 the thread "FitnessGeek Upgrades - Garmin" (#2586–#2618); this file is the how.
 
 ## Goal
@@ -142,3 +142,34 @@ Google requires a privacy-policy URL. `https://fitnessgeek.clintgeek.com/privacy
 SPA fallback (same bytes as `/`, no policy text), so it is not a policy. A static
 `frontend/public/privacy.html` is added; its URL is `/privacy.html`. Also add `clintgeek.com` under
 Branding -> Authorized domains.
+
+
+## Phase 1 as built (2026-12-22, local, not pushed)
+
+Where it differs from the design above, and why:
+- **Separate collections, not UserSettings.** `GoogleHealthConnection` (encrypted refresh token,
+  status, last sync) and `HealthDaily`. `UserSettings` is a schema shared with basegeek's gateway:
+  a field added there ships to two apps, and a credential does not belong in settings reads.
+  `healthSource` (garmin|google) is therefore NOT added yet; it arrives with Phase 2, when a
+  consumer first reads it.
+- **crypto-vault is loaded lazily.** It throws at import when KEY_VAULT_SECRET is unset, and the
+  service sits in app.js's import graph; an eager import broke seven suites. Same reasoning as
+  `config/keyVault.js`.
+- **The OAuth callback has no session.** It is verified by a signed, 10-minute `state` (HMAC with a
+  key derived from KEY_VAULT_SECRET) bound to the user id that `/connect` issued it for.
+- **Weight is not synced yet.** The Google `weight` type already holds the arboleaf readings (and
+  one manual Fitbit entry); landing them in FitnessGeek's own weight log is its own step
+  (dedupe against the Nextcloud import and manual entries) and is queued for Phase 2.
+- **Today's row is partial.** The sync overwrites the last 3 days every 30 min; the current day's
+  calories and steps are running totals, and consumers must say so.
+- **The Settings card draws nothing** until the server reports `configured`, so merging changes no
+  one's page until GOOGLE_HEALTH_CLIENT_ID/SECRET are set.
+
+Verified: real-API run of `fetchDays` for Dec 13-22 matches the probe (watch-only steps, sleep by
+wake date, RHR gap on Dec 19, no sleep record Dec 19). Four deliberate breakages (count phone steps,
+drop invalid_grant handling, skip state expiry, store the token in plaintext) each turn the suite red.
+Backend 1040/1040, frontend 1524/1524, vite build OK, syntax-check OK.
+
+To go live (all need Chef): add `https://fitnessgeek.clintgeek.com/api/google-health/callback` to the
+OAuth client's redirect URIs; put GOOGLE_HEALTH_CLIENT_ID/SECRET in `.env.production`; push (backend
+commit first, UI second); `docker compose up -d fitnessgeek`.

@@ -35,6 +35,10 @@ jest.unstable_mockModule(mod('../services/bodyCompFolderImportService.js'), () =
   __esModule: true,
   startBodyCompFolderImport: () => ({ stop: async () => {} })
 }));
+jest.unstable_mockModule(mod('../services/googleHealthService.js'), () => ({
+  __esModule: true,
+  startGoogleHealthSync: () => ({ stop: async () => {} })
+}));
 jest.unstable_mockModule(mod('../app.js'), () => ({
   __esModule: true,
   default: {

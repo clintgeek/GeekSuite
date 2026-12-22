@@ -8,6 +8,7 @@ import logger from './config/logger.js';
 import { assertKeyVaultSecret } from './config/keyVault.js';
 import app from './app.js';
 import { startBodyCompFolderImport } from './services/bodyCompFolderImportService.js';
+import { startGoogleHealthSync } from './services/googleHealthService.js';
 
 const PORT = process.env.PORT || 3001;
 
@@ -43,6 +44,10 @@ async function start() {
   // §11. After Mongo, because the boot scan writes; off unless configured.
   const folderImport = startBodyCompFolderImport();
 
+  // Google Health -> HealthDaily every 30 min. A no-op without
+  // GOOGLE_HEALTH_CLIENT_ID/SECRET, so merging this changes nothing until set.
+  const googleHealthSync = startGoogleHealthSync();
+
   const server = app.listen(PORT, '0.0.0.0', () => {
     logger.info(`FitnessGeek API server running on port ${ PORT }`);
     logger.info(`Health check available at http://localhost:${ PORT }/health`);
@@ -57,6 +62,11 @@ async function start() {
         await folderImport.stop();
       } catch (err) {
         logger.error({ err }, 'Error stopping the body-comp folder import');
+      }
+      try {
+        await googleHealthSync.stop();
+      } catch (err) {
+        logger.error({ err }, 'Error stopping the Google Health sync');
       }
       try {
         await mongoose.disconnect();
