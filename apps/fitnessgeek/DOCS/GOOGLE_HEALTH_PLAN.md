@@ -96,10 +96,12 @@ Chef does not want them. Rule for the build: a metric with no source is HIDDEN, 
 0 or as an empty chart (this app fails in the reassuring direction; see the 2026-09 accuracy
 sweep). The AI recovery prompt must be told which signals are absent.
 
-### Weight write-back
-`updateWeightToGarmin` pushes FitnessGeek weights to Garmin Connect. Decision needed (below).
-Google can also hold the weight (Omron/arboleaf already land there), which is a better source for
-body comp than the Nextcloud folder import — a follow-up, not part of this plan.
+### Weight (decided 2026-12-22, Chef #2621)
+FitnessGeek is the source of truth; Google Health is only a convenient collector. No write-back to
+Garmin or to Google. `updateWeightToGarmin` is removed at cutover (not replaced). The scale is an
+arboleaf, which pushes to Google Health; weight is READ from Google (`weight` data type, already
+inside the granted scope) and lands in FitnessGeek's own weight log. The Nextcloud folder import
+stays for body composition until Google proves it carries it.
 
 ## Phases and gates
 
@@ -126,10 +128,17 @@ New fields ship backend first, UI second.
   design. A setting to include phone steps can come later.
 - The retention depth of Google's history is unknown; hence phase 3.
 
-## Open questions for Chef
-1. Weight write-back to Garmin: drop it at cutover, or write to Google Health instead (needs a
-   write scope and a second consent)?
-2. Do you want the intraday dashboard kept (phase 6), or is daily enough?
-3. Activities: the probe returned no `exercise` rows. Does FitnessGeek's Activity page matter to
-   either of you, or can it go?
-4. Heather's iPhone: Google Health app installed and Garmin connected on her side?
+## Decisions (Chef #2621, 2026-12-22)
+1. No write-back; FitnessGeek is the source of truth. Weight comes from the arboleaf scale via Google Health.
+2. Intraday: Server's recommendation is to skip phase 6 for now. The intraday dashboard leans on
+   stress, body battery and overnight HRV, which Google does not have. Daily only; revisit if the
+   heart-rate or sleep-stage views are missed. (Chef asked for a view; not yet confirmed.)
+3. Activities: none yet because nobody has exercised; they will populate. Check `exercise` again
+   once there is a workout.
+4. Heather's setup waits for her migration. Target for official use by both: 2027-01-04.
+
+## Consent screen
+Google requires a privacy-policy URL. `https://fitnessgeek.clintgeek.com/privacy` is served by the
+SPA fallback (same bytes as `/`, no policy text), so it is not a policy. A static
+`frontend/public/privacy.html` is added; its URL is `/privacy.html`. Also add `clintgeek.com` under
+Branding -> Authorized domains.
