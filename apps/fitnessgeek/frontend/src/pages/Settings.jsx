@@ -29,6 +29,7 @@ import logger from '../utils/logger.js';
 import { errorMessage } from '../utils/errorMessage.js';
 import { useThemeMode as useAppTheme } from '@geeksuite/user';
 import HouseholdSettings from '../components/Settings/HouseholdSettings';
+import GoogleHealthSettings from '../components/Settings/GoogleHealthSettings.jsx';
 import ExperienceSettings from '../components/Settings/ExperienceSettings.jsx';
 import HeightField from '../components/FitnessGoals/HeightField.jsx';
 import { parseHeightToInches } from '../components/FitnessGoals/calorieCalc.js';
@@ -719,6 +720,7 @@ const Settings = () => {
       {/* Set up once, then left alone: last before Account. */}
       <LabelPanel title="Connected devices" titleComponent="h2" id="devices" data-testid="settings-devices">
         {watch()}
+        <GoogleHealthSettings />
         <Box id="scans" sx={{ borderTop: (t) => `1px solid ${t.palette.divider}`, mt: 2, pt: 1 }}>
           <LinkRow to="/scan-import" title="Import a scan" body="Body scans from a smart scale" aria-label="Import a scan: body scans from a smart scale" />
         </Box>

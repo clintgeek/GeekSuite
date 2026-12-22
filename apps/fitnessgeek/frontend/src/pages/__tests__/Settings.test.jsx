@@ -37,6 +37,11 @@ vi.mock('../../services/settingsService.js', () => ({
   },
 }));
 
+// Google Health draws nothing until the server says it is configured; here it is not.
+vi.mock('../../services/googleHealthClient.js', () => ({
+  googleHealthClient: { status: vi.fn(() => Promise.resolve({ configured: false })) },
+}));
+
 vi.mock('../../services/userService.js', () => ({
   userService: {
     getProfile: vi.fn(),
