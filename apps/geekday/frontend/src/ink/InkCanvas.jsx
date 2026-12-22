@@ -638,7 +638,9 @@ export default function InkCanvas({
     };
   }, [editor, readOnly]);
 
-  // Moving the page: wheel, one finger when fingers do not draw, two fingers always.
+  // Moving the page: the wheel, two fingers that look deliberate, and one
+  // finger only on a page that cannot be written on (a finger that does not
+  // draw does nothing: a resting hand must not move the page).
   useEffect(() => {
     const el = containerRef.current;
     if (!el || !editor) return undefined;
@@ -647,7 +649,7 @@ export default function InkCanvas({
       setCamera: moveCamera,
       getViewport: viewport,
       getPageHeight: () => pageRef.current.pageHeight,
-      fingerPans: () => readOnlyRef.current || !touchDraws({ penSeen: penSeenRef.current, fingerDraws: fingerDrawsRef.current }),
+      fingerPans: () => readOnlyRef.current,
     });
   }, [editor, moveCamera, viewport]);
 

@@ -296,7 +296,7 @@ describe('InkCanvas (tldraw mocked)', () => {
     expect(apiRef.current.view().zoomed).toBe(false);
   });
 
-  it('a finger pans the page once a pen has been seen, and draws nothing; with "Finger draws" on it does not pan', () => {
+  it('a finger does nothing once a pen has been seen: it does not draw and it does not pan (a resting hand must not move the page)', () => {
     localStorage.setItem('geekday:inkPenSeen', '1');
     const { editor, onChange } = mount();
     const canvas = screen.getByTestId('canvas');
@@ -307,11 +307,11 @@ describe('InkCanvas (tldraw mocked)', () => {
       pointer(window, 'pointerup', { pointerType: 'touch', pointerId: 5, clientX: 300, clientY: 500 });
     };
     swipe();
-    expect(editor.camera).toEqual({ x: 0, y: -100, z: 0.8 }); // 80 px at zoom 0.8
+    expect(editor.camera).toEqual({ x: 0, y: 0, z: 0.8 }); // unmoved, as opened
     expect(editor.instance.isPenMode).toBe(true); // tldraw ignored the finger
     fireEvent.click(screen.getByTestId('ink-finger-draws'));
     swipe();
-    expect(editor.camera.y).toBe(-100);
+    expect(editor.camera.y).toBe(0);
     expect(editor.instance.isPenMode).toBe(false); // now it is ink
     act(() => { vi.advanceTimersByTime(1000); });
     expect(onChange).not.toHaveBeenCalled();

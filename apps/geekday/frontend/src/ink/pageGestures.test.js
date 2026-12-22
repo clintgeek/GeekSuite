@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { attachPageGestures, PEN_NEAR_MS } from './pageGestures';
+import { PALM_PEN_NEAR_MS as PEN_NEAR_MS } from '@geeksuite/ink';
+import { attachPageGestures } from './pageGestures';
 import { SHEET_HEIGHT } from './pageCamera';
 
 const PANE = { left: 100, top: 50, width: 500, height: 1000 }; // fit zoom 0.5
@@ -24,14 +25,16 @@ function setup({ fingerPans = true, camera = { x: 0, y: -1000, z: 0.5 } } = {}) 
     raf: (fn) => { state.frames.push(fn); return state.frames.length; },
     caf: (id) => { state.frames[id - 1] = null; },
   });
-  const fire = (target, type, { pointerId = 1, pointerType = 'touch', ...init } = {}) => {
+  const fire = (target, type, { pointerId = 1, pointerType = 'touch', width, height, ...init } = {}) => {
     const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 0, clientY: 0, ...init });
+    if (width !== undefined) Object.defineProperty(e, 'width', { value: width });
+    if (height !== undefined) Object.defineProperty(e, 'height', { value: height });
     Object.defineProperty(e, 'pointerId', { value: pointerId });
     Object.defineProperty(e, 'pointerType', { value: pointerType });
     target.dispatchEvent(e);
     return e;
   };
-  const down = (id, x, y, type = 'touch', target = canvas) => fire(target, 'pointerdown', { pointerId: id, pointerType: type, clientX: x, clientY: y });
+  const down = (id, x, y, type = 'touch', target = canvas, size = {}) => fire(target, 'pointerdown', { pointerId: id, pointerType: type, clientX: x, clientY: y, ...size });
   const move = (id, x, y, type = 'touch') => fire(window, 'pointermove', { pointerId: id, pointerType: type, clientX: x, clientY: y });
   const up = (id, x = 0, y = 0, type = 'touch') => fire(window, 'pointerup', { pointerId: id, pointerType: type, clientX: x, clientY: y });
   const wheel = (init, target = canvas) => {
@@ -115,7 +118,7 @@ describe('page gestures', () => {
     expect(t.state.camera).toEqual({ x: 0, y: -1000, z: 0.5 });
   });
 
-  it('two fingers always pan, even when fingers draw; the finger left behind keeps panning', () => {
+  it('two fingers pan, even when fingers draw; the finger left behind does nothing', () => {
     t = setup({ fingerPans: false });
     t.down(1, 250, 600);
     t.down(2, 350, 600);
@@ -126,14 +129,13 @@ describe('page gestures', () => {
     expect(t.state.camera.z).toBe(0.5);
     expect(t.state.camera.y).toBeCloseTo(-1220); // the midpoint moved 110 px up
     t.up(2, 350, 480);
-    t.move(1, 250, 460); // slop again from where it is
+    t.move(1, 250, 460);
     t.move(1, 250, 410);
-    expect(t.state.camera.y).toBeCloseTo(-1320);
+    expect(t.state.camera.y).toBeCloseTo(-1220); // one finger: nothing
     t.up(1, 250, 410);
-    // A new single finger is a writing finger again.
     t.down(3, 250, 600);
     t.move(3, 250, 400);
-    expect(t.state.camera.y).toBeCloseTo(-1320);
+    expect(t.state.camera.y).toBeCloseTo(-1220);
   });
 
   it('two fingers spreading or pinching never zoom; they still pan with the midpoint', () => {
@@ -216,18 +218,49 @@ describe('page gestures', () => {
     expect(t.state.camera.y).toBe(-1160);
   });
 
-  it('a finger that is panning stops the moment the pen touches the glass', () => {
+  it('a finger that is panning stops when the pen touches the glass, and the page goes back', () => {
     t = setup();
     t.down(1, 400, 800);
     t.move(1, 400, 780);
     t.move(1, 400, 700);
     expect(t.state.camera.y).toBe(-1160);
     t.down(9, 200, 500, 'pen');
+    expect(t.state.camera.y).toBe(-1000); // the hand was a palm: back to where it landed
     t.move(1, 400, 600);
     t.move(1, 400, 500);
     t.up(1, 400, 500);
-    expect(t.state.camera.y).toBe(-1160);
+    expect(t.state.camera.y).toBe(-1000);
     expect(t.frames(5)).toBe(0); // and no flick
+  });
+
+  it('the palm lands first: two touches scroll the page, then the pen comes in range and the page returns', () => {
+    t = setup({ fingerPans: false });
+    t.down(1, 250, 600);
+    t.down(2, 350, 650);
+    t.move(1, 250, 580);
+    t.move(2, 350, 630);
+    t.move(1, 250, 480);
+    t.move(2, 350, 530);
+    expect(t.state.camera.y).not.toBe(-1000);
+    t.move(9, 200, 500, 'pen'); // the dot appears
+    expect(t.state.camera.y).toBe(-1000);
+    t.move(1, 250, 300);
+    t.move(2, 350, 350);
+    expect(t.state.camera.y).toBe(-1000); // and the hand stays a palm
+  });
+
+  it('a wide contact never moves the page, and neither do two fingers pressed together', () => {
+    t = setup({ fingerPans: false });
+    t.down(1, 250, 600, 'touch', t.canvas, { width: 40, height: 40 });
+    t.down(2, 400, 600);
+    t.move(1, 250, 500); t.move(2, 400, 500);
+    t.move(1, 250, 400); t.move(2, 400, 400);
+    expect(t.state.camera.y).toBe(-1000);
+    t.up(1); t.up(2);
+    t.down(3, 250, 600);
+    t.down(4, 280, 610); // 30 px apart: one hand's knuckles
+    for (let i = 1; i <= 20; i++) { t.move(3, 250, 600 - i * 10); t.move(4, 280, 610 - i * 10); } // together, as knuckles do
+    expect(t.state.camera.y).toBe(-1000);
   });
 
   it('a flick carries the page on, slows, and stops; a slow lift does not', () => {

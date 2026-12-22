@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { lockPinchZoom } from '../../utils/lockPinchZoom';
+import { guardTouchCamera } from '../../utils/lockPinchZoom';
 import { CircularProgress, Box, Snackbar, useTheme } from '@mui/material';
 import {
     Box as TlBox, Tldraw, DefaultSizeStyle, AssetRecordType,
@@ -388,7 +388,7 @@ const HandwrittenEditor = ({ content, setContent, readOnly = false, sketchApiRef
 
     const handleMount = useCallback((editor) => {
         editorRef.current = editor;
-        lockPinchZoom(editor);
+        guardTouchCamera(editor);
         setIsLoading(false);
         if (sketchApiRef) {
             sketchApiRef.current = {

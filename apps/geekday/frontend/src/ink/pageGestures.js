@@ -4,9 +4,11 @@
  *   wheel                  scrolls; with Ctrl / Cmd (and a trackpad pinch,
  *                          which browsers send as Ctrl + wheel) it zooms at
  *                          the pointer; with Shift it scrolls sideways
- *   one finger             pans, when fingers do not draw
- *   two fingers            always pan; they do not zoom (Chef, 2026-12-22:
- *                          the pinch fired by accident and was never wanted)
+ *   one finger             pans only a page that cannot be written on
+ *                          (read-only); on a page you write on it does nothing
+ *   two fingers            pan, when they look deliberate (palmGuard.js);
+ *                          they never zoom (Chef, 2026-12-22: it fired by
+ *                          accident and was never wanted)
  *   the pen and the mouse  never move the page: they write
  *
  * tldraw's camera stays locked (pageCamera.js), so tldraw itself does none of
@@ -20,13 +22,12 @@
  * never moves the page, for as long as it stays down. And when the pen
  * touches the glass every finger already down stops moving the page.
  */
+import { createPalmGuard } from '@geeksuite/ink';
 import { panCamera, zoomCamera } from './pageCamera';
 
-/** A pen reported (touching or hovering) this recently is still at the page. */
-export const PEN_NEAR_MS = 300;
 /** A finger must travel this far (CSS px) before it moves the page. */
 export const PAN_SLOP_PX = 8;
-/** Two fingers must move or spread this far before they do. */
+/** Two fingers must move this far before they scroll. */
 export const PINCH_SLOP_PX = 8;
 /** A flick slower than this (px / ms) just stops. */
 export const FLICK_MIN_SPEED = 0.25;
@@ -56,25 +57,19 @@ export function attachPageGestures(el, { getCamera, setCamera, getViewport, getP
   caf = (id) => cancelAnimationFrame(id),
 } = {}) {
   const win = el.ownerDocument?.defaultView || window;
-  const touches = new Map(); // pointerId -> { x, y, palm }
-  let penDown = false;
-  let lastPenAt = -Infinity;
-  /** Two fingers were down in this gesture: the one left may keep moving the page. */
-  let latched = false;
+  // Which touches may move the page, and when to put it back (palmGuard.js).
+  const guard = createPalmGuard({ now });
   let engaged = false;
-  let ref = null; // { x, y, d }: where the gesture was at the last step
+  let ref = null; // { x, y }: where the gesture was at the last step
   let samples = []; // recent { t, x, y } of a one-finger pan
   let flick = 0;
 
-  const live = () => [...touches.values()].filter((t) => !t.palm);
-  const measure = (list) => {
-    if (list.length === 1) return { x: list[0].x, y: list[0].y, d: 0 };
-    const [a, b] = list;
-    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
-  };
+  const measure = (list) => (list.length === 1
+    ? { x: list[0].x, y: list[0].y }
+    : { x: (list[0].x + list[1].x) / 2, y: (list[0].y + list[1].y) / 2 });
   /** The fingers changed: whatever happens next starts from where they are now. */
   const rebase = () => {
-    const list = live();
+    const list = guard.live();
     engaged = false;
     samples = [];
     ref = list.length === 1 || list.length === 2 ? measure(list) : null;
@@ -116,80 +111,69 @@ export function attachPageGestures(el, { getCamera, setCamera, getViewport, getP
     flick = raf(step);
   };
 
+  /** The pen was seen: the hand already on the glass was a palm, so put the page back. */
+  const onPen = (e) => {
+    const back = guard.pen(e);
+    if (back) move(back);
+    if (back || e.type === 'pointerdown') {
+      stopFlick();
+      rebase();
+    }
+  };
+
   const onDown = (e) => {
     stopFlick();
     if (e.pointerType === 'pen') {
-      penDown = true;
-      lastPenAt = now();
-      // The writing hand: nothing already on the glass moves the page any more.
-      touches.forEach((t) => { t.palm = true; });
-      rebase();
+      onPen(e);
       return;
     }
     if (e.pointerType !== 'touch' || !onSurface(e.target)) return;
-    const palm = penDown || now() - lastPenAt < PEN_NEAR_MS;
-    touches.set(e.pointerId, { x: e.clientX, y: e.clientY, palm });
-    if (live().length >= 2) latched = true;
+    guard.touchDown(e, getCamera());
     rebase();
   };
 
   const onMove = (e) => {
     if (e.pointerType === 'pen') {
-      lastPenAt = now();
+      onPen(e);
       return;
     }
-    const touch = touches.get(e.pointerId);
-    if (!touch) return;
-    touch.x = e.clientX;
-    touch.y = e.clientY;
-    if (touch.palm || !ref) return;
-    const list = live();
-    if (list.length === 1 && !(latched || fingerPans())) return;
+    if (!guard.count()) return;
+    guard.touchMove(e);
+    if (guard.isPalm(e.pointerId) || !ref) return;
+    const list = guard.live();
+    // One finger scrolls only a page that cannot be written on (fingerPans);
+    // two scroll when they look deliberate (palmGuard.twoFingerScroll).
+    if (list.length === 1 && !fingerPans()) return;
+    if (list.length === 2 && !guard.twoFingerScroll()) return;
+    if (list.length > 2) return;
     const at = measure(list);
     if (!engaged) {
       const slop = list.length === 1 ? PAN_SLOP_PX : PINCH_SLOP_PX;
-      if (Math.hypot(at.x - ref.x, at.y - ref.y) < slop && Math.abs(at.d - ref.d) < slop) return;
+      if (Math.hypot(at.x - ref.x, at.y - ref.y) < slop) return;
       // Start from here: the page does not jump by the slop.
       engaged = true;
       ref = at;
       return;
     }
-    const camera = getCamera();
-    const viewport = getViewport();
+    // Two fingers pan; the spread between them never zooms the page.
+    move(panCamera(getCamera(), at.x - ref.x, at.y - ref.y, getViewport(), getPageHeight()));
     if (list.length === 1) {
-      move(panCamera(camera, at.x - ref.x, at.y - ref.y, viewport, getPageHeight()));
-      const t = now();
-      samples.push({ t, x: at.x, y: at.y });
+      samples.push({ t: now(), x: at.x, y: at.y });
       if (samples.length > 12) samples.shift();
-    } else {
-      // Two fingers pan; the spread between them never zooms the page.
-      const ratio = 1;
-      const origin = { x: viewport.left || 0, y: viewport.top || 0 };
-      move(zoomCamera(
-        camera,
-        camera.z * ratio,
-        { x: ref.x - origin.x, y: ref.y - origin.y },
-        { x: at.x - origin.x, y: at.y - origin.y },
-        viewport,
-        getPageHeight(),
-      ));
     }
     ref = at;
   };
 
   const onUp = (e) => {
     if (e.pointerType === 'pen') {
-      penDown = false;
-      lastPenAt = now();
+      onPen(e);
       return;
     }
-    const touch = touches.get(e.pointerId);
-    if (!touch) return;
-    const wasPanning = !touch.palm && engaged && live().length === 1 && !latched && e.type === 'pointerup';
-    const flickFrom = wasPanning ? samples : [];
-    touches.delete(e.pointerId);
+    if (!guard.count()) return;
+    const solo = guard.live().length === 1 && guard.count() === 1;
+    const flickFrom = solo && engaged && e.type === 'pointerup' && fingerPans() ? samples : [];
+    guard.touchUp(e);
     rebase();
-    if (touches.size === 0) latched = false;
     if (flickFrom.length) {
       samples = flickFrom;
       startFlick();
