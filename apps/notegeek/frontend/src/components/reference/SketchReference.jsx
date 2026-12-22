@@ -8,6 +8,7 @@ import { paperSheetOf } from '@geeksuite/ui';
 import EditorErrorBoundary from '../editors/EditorErrorBoundary';
 import { PaperBackground } from '../editors/Paper';
 import { usePaper } from '../editors/usePaper';
+import { lockPinchZoom } from '../../utils/lockPinchZoom';
 import { surfaces } from '../../theme/tokens';
 
 /**
@@ -16,7 +17,7 @@ import { surfaces } from '../../theme/tokens';
  * Its own small tldraw, not HandwrittenEditor: nothing here listens to the
  * document, so there is no path by which showing a note could save it, mark
  * it edited or start a handwriting read. The canvas is read-only with the
- * hand tool, so pen and finger both scroll it and two fingers zoom it. The
+ * hand tool, so pen and finger both scroll it; two fingers pan, they do not zoom. The
  * camera is not remembered.
  *
  * Lazy-loaded by ReferencePane: this file is what pulls tldraw in.
@@ -111,6 +112,7 @@ function SketchReference({ content }) {
 
     const handleMount = useCallback((editor) => {
         editorRef.current = editor;
+        lockPinchZoom(editor);
         load(editor, contentRef.current);
         // Read-only after the load, with the hand: every pointer scrolls.
         editor.updateInstanceState?.({ isReadonly: true });

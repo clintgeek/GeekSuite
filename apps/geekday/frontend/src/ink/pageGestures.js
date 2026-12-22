@@ -5,7 +5,8 @@
  *                          which browsers send as Ctrl + wheel) it zooms at
  *                          the pointer; with Shift it scrolls sideways
  *   one finger             pans, when fingers do not draw
- *   two fingers            always pan and pinch
+ *   two fingers            always pan; they do not zoom (Chef, 2026-12-22:
+ *                          the pinch fired by accident and was never wanted)
  *   the pen and the mouse  never move the page: they write
  *
  * tldraw's camera stays locked (pageCamera.js), so tldraw itself does none of
@@ -161,8 +162,8 @@ export function attachPageGestures(el, { getCamera, setCamera, getViewport, getP
       samples.push({ t, x: at.x, y: at.y });
       if (samples.length > 12) samples.shift();
     } else {
-      // Fingers that are nearly touching give a wild ratio: pan only.
-      const ratio = ref.d > 24 && at.d > 24 ? at.d / ref.d : 1;
+      // Two fingers pan; the spread between them never zooms the page.
+      const ratio = 1;
       const origin = { x: viewport.left || 0, y: viewport.top || 0 };
       move(zoomCamera(
         camera,

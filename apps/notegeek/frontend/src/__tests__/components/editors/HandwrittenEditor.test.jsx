@@ -1796,7 +1796,7 @@ describe('HandwrittenEditor: circle to make a task (the lasso)', () => {
         expect(screen.queryByTestId('sketch-lasso-highlight')).not.toBeInTheDocument();
 
         // The loop is never ink: tldraw saw no pointer, and nothing was saved.
-        expect(editor.dispatch).not.toHaveBeenCalled();
+        expect(editor.events).toEqual([]);
         await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
         expect(setContent).not.toHaveBeenCalled();
     });

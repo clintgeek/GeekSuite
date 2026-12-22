@@ -136,31 +136,29 @@ describe('page gestures', () => {
     expect(t.state.camera.y).toBeCloseTo(-1320);
   });
 
-  it('two fingers spreading zoom in about their midpoint; pinching cannot go below fit', () => {
+  it('two fingers spreading or pinching never zoom; they still pan with the midpoint', () => {
     t = setup();
     t.down(1, 250, 600);
     t.down(2, 350, 600);
-    t.move(1, 230, 600); // through the slop: the gesture starts 120 apart, midpoint 290
-    const mid = { x: (290 - 100) / 0.5, y: (600 - 50) / 0.5 + 1000 };
+    t.move(1, 230, 600); // through the slop
     t.move(2, 370, 600);
     t.move(1, 180, 600);
-    t.move(2, 420, 600); // 240 apart: twice, midpoint 300
-    const { x, y, z } = t.state.camera;
-    expect(z).toBeCloseTo(1);
-    expect((300 - 100) / z - x).toBeCloseTo(mid.x);
-    expect((600 - 50) / z - y).toBeCloseTo(mid.y);
-    t.move(1, 290, 600);
-    t.move(2, 310, 600); // nearly together
-    t.move(1, 270, 600);
-    t.move(2, 330, 600);
-    t.up(1); t.up(2);
-    t.down(1, 100 + 50, 600);
-    t.down(2, 100 + 450, 600);
-    t.move(1, 100 + 70, 600);
-    t.move(2, 100 + 430, 600);
-    for (let i = 0; i < 12; i++) { t.move(1, 100 + 90 + i * 10, 600); t.move(2, 100 + 410 - i * 10, 600); }
+    t.move(2, 420, 600); // spread to twice as far apart
     expect(t.state.camera.z).toBe(0.5);
-    expect(t.state.camera.x).toBe(0);
+    t.move(1, 290, 600);
+    t.move(2, 310, 600); // pinched nearly together
+    t.up(1); t.up(2);
+    expect(t.state.camera.z).toBe(0.5);
+    // the midpoint still pans
+    t.down(1, 250, 600);
+    t.down(2, 350, 600);
+    t.move(1, 250, 500);
+    t.move(2, 350, 500);
+    const y0 = t.state.camera.y;
+    t.move(1, 250, 400);
+    t.move(2, 350, 400);
+    expect(t.state.camera.y).not.toBe(y0);
+    expect(t.state.camera.z).toBe(0.5);
   });
 
   it('a two-finger tap does not move the page', () => {
