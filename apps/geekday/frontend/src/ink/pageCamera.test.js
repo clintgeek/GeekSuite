@@ -14,7 +14,7 @@ describe('the page', () => {
     expect(PAGE_WIDTH).toBe(PAPER_PAGE.width);
     expect(SHEET_HEIGHT).toBe(PAPER_PAGE.height);
     expect(RULE_SPACING).toBe(PAPER_RULE);
-    expect(MIN_SHEETS).toBe(3);
+    expect(MIN_SHEETS).toBe(1);
   });
 
   it('fit zoom makes 1000 page units span the container', () => {
@@ -24,17 +24,16 @@ describe('the page', () => {
     expect(pageZoom(undefined)).toBe(1);
   });
 
-  it('is at least three sheets tall, and always has a whole sheet below the lowest ink', () => {
-    expect(pageHeightFor(0)).toBe(THREE);
-    expect(pageHeightFor(undefined)).toBe(THREE);
-    expect(pageHeightFor(NaN)).toBe(THREE);
-    expect(pageHeightFor(-50)).toBe(THREE);
-    expect(pageHeightFor(1400)).toBe(THREE); // ink fills sheet one: sheets two and three are free
-    expect(pageHeightFor(2800)).toBe(THREE); // ink to the foot of sheet two: sheet three is free
-    expect(pageHeightFor(2801)).toBe(SHEET_HEIGHT * 4); // ink on sheet three: a fourth
-    expect(pageHeightFor(4200)).toBe(SHEET_HEIGHT * 4);
+  it('has no minimum but one sheet, and always a whole sheet below the lowest ink: it never runs out', () => {
+    const ONE = SHEET_HEIGHT;
+    expect(pageHeightFor(0)).toBe(ONE);
+    expect(pageHeightFor(undefined)).toBe(ONE);
+    expect(pageHeightFor(NaN)).toBe(ONE);
+    expect(pageHeightFor(-50)).toBe(ONE);
+    expect(pageHeightFor(1400)).toBe(SHEET_HEIGHT * 2); // ink fills sheet one: a second is free
+    expect(pageHeightFor(1401)).toBe(SHEET_HEIGHT * 3);
     expect(pageHeightFor(9000)).toBe(SHEET_HEIGHT * 8);
-    for (const bottom of [0, 1, 1399, 1400, 1401, 2800, 5000, 6999, 7000]) {
+    for (const bottom of [0, 1, 1399, 1400, 1401, 2800, 5000, 6999, 7000, 50000]) {
       const h = pageHeightFor(bottom);
       expect(h % SHEET_HEIGHT).toBe(0);
       expect(h - bottom).toBeGreaterThanOrEqual(SHEET_HEIGHT);
@@ -44,7 +43,7 @@ describe('the page', () => {
   it('is never shorter than one screen at the fit zoom', () => {
     // 300 px wide, 1500 tall: zoom 0.3, so the screen shows 5000 page units.
     expect(pageHeightFor(0, { width: 300, height: 1500 })).toBe(SHEET_HEIGHT * 4);
-    expect(pageHeightFor(0, PANE)).toBe(THREE);
+    expect(pageHeightFor(0, PANE)).toBe(SHEET_HEIGHT * 2); // 2000 units on screen
   });
 });
 
@@ -55,19 +54,19 @@ describe('clampCamera', () => {
     expect(Object.is(clampCamera({ x: -0, y: -0, z: 0.5 }, PANE, THREE).x, 0)).toBe(true);
   });
 
-  it('never zooms in past three times fit', () => {
-    expect(MAX_ZOOM_FACTOR).toBe(3);
-    expect(clampCamera({ x: 0, y: 0, z: 9 }, PANE, THREE).z).toBeCloseTo(1.5);
+  it('never zooms at all: in, out or sideways (Chef, 2026-12-22)', () => {
+    expect(MAX_ZOOM_FACTOR).toBe(1);
+    expect(clampCamera({ x: 0, y: 0, z: 9 }, PANE, THREE).z).toBe(0.5);
+    expect(clampCamera({ x: -400, y: 0, z: 9 }, PANE, THREE)).toEqual({ x: 0, y: 0, z: 0.5 });
   });
 
   it('keeps the view on the page: not above the top, not past the foot, not past either side', () => {
     expect(clampCamera({ x: 0, y: 40, z: 0.5 }, PANE, THREE).y).toBe(0);
     // At fit the screen shows 2000 units of a 4200 page: the furthest scroll is 2200.
     expect(clampCamera({ x: 0, y: -9999, z: 0.5 }, PANE, THREE).y).toBe(-2200);
-    // Zoomed to 1: the screen shows 500 x 1000 units.
-    expect(clampCamera({ x: 50, y: 0, z: 1 }, PANE, THREE).x).toBe(0);
-    expect(clampCamera({ x: -9999, y: -9999, z: 1 }, PANE, THREE)).toEqual({ x: -500, y: -3200, z: 1 });
-    expect(clampCamera({ x: -250, y: -700, z: 1 }, PANE, THREE)).toEqual({ x: -250, y: -700, z: 1 });
+    // Never sideways: the page is exactly as wide as the pane.
+    expect(clampCamera({ x: 50, y: 0, z: 0.5 }, PANE, THREE).x).toBe(0);
+    expect(clampCamera({ x: -9999, y: -9999, z: 0.5 }, PANE, THREE)).toEqual({ x: 0, y: -2200, z: 0.5 });
   });
 
   it('a taller page scrolls further', () => {
@@ -95,30 +94,13 @@ describe('moving the camera', () => {
     expect(panCamera({ x: 0, y: -400, z: 0.5 }, 0, -100, PANE, THREE)).toEqual({ x: 0, y: -600, z: 0.5 });
     expect(panCamera({ x: 0, y: -400, z: 0.5 }, 80, 0, PANE, THREE).x).toBe(0); // zoomed out: no sideways
     expect(panCamera({ x: 0, y: -100, z: 0.5 }, 0, 5000, PANE, THREE).y).toBe(0);
-    expect(panCamera({ x: -200, y: -400, z: 1 }, -50, 30, PANE, THREE)).toEqual({ x: -250, y: -370, z: 1 });
+    expect(panCamera({ x: 0, y: -400, z: 0.5 }, -50, 30, PANE, THREE)).toEqual({ x: 0, y: -340, z: 0.5 });
   });
 
-  it('zooming keeps the page point under the fingers under the fingers', () => {
-    const before = { x: 0, y: -400, z: 0.5 };
-    const at = { x: 250, y: 500 };
-    const under = clientToPage(at.x, at.y, PANE, before);
-    const after = zoomCamera(before, 1, at, at, PANE, THREE);
-    expect(after.z).toBe(1);
-    const still = clientToPage(at.x, at.y, PANE, after);
-    expect(still.x).toBeCloseTo(under.x);
-    expect(still.y).toBeCloseTo(under.y);
-    // The fingers also moved: the point follows them.
-    const to = { x: 300, y: 450 };
-    const moved = zoomCamera(before, 1, at, to, PANE, THREE);
-    const followed = clientToPage(to.x, to.y, PANE, moved);
-    expect(followed.x).toBeCloseTo(under.x);
-    expect(followed.y).toBeCloseTo(under.y);
-  });
-
-  it('zooming stops at fit and at three times fit, clamped to the page', () => {
+  it('zooming is clamped to fit: asking for more or less changes nothing', () => {
     const at = { x: 400, y: 100 };
-    expect(zoomCamera({ x: -300, y: -50, z: 1 }, 0.1, at, at, PANE, THREE)).toEqual({ x: 0, y: -0 + 0, z: 0.5 });
-    expect(zoomCamera({ x: 0, y: 0, z: 0.5 }, 50, at, at, PANE, THREE).z).toBeCloseTo(1.5);
+    expect(zoomCamera({ x: 0, y: -50, z: 0.5 }, 1.5, at, at, PANE, THREE)).toEqual({ x: 0, y: -50, z: 0.5 });
+    expect(zoomCamera({ x: 0, y: -50, z: 0.5 }, 0.1, at, at, PANE, THREE)).toEqual({ x: 0, y: -50, z: 0.5 });
   });
 
   it('Fit goes back to the whole width and keeps the top of the view', () => {
@@ -126,12 +108,10 @@ describe('moving the camera', () => {
     expect(fitCamera({ x: -300, y: -4000, z: 1.5 }, PANE, THREE)).toEqual({ x: 0, y: -2200, z: 0.5 });
   });
 
-  it('a resized pane keeps the top-left page point and the zoom as a multiple of fit', () => {
+  it('a resized pane keeps the top-left page point and stays at fit', () => {
     const wide = { left: 0, top: 0, width: 1000, height: 1000 };
     // Zoomed out: stays zoomed out at the new width, same line at the top.
     expect(cameraAfterResize({ x: 0, y: -900, z: 0.5 }, PANE, wide, THREE)).toEqual({ x: 0, y: -900, z: 1 });
-    // Zoomed to twice fit: still twice fit.
-    expect(cameraAfterResize({ x: -200, y: -900, z: 1 }, PANE, wide, THREE)).toEqual({ x: -200, y: -900, z: 2 });
     // And re-clamped: a shorter, wider pane cannot show past the foot.
     const short = { left: 0, top: 0, width: 500, height: 2000 };
     expect(cameraAfterResize({ x: 0, y: -2200, z: 0.5 }, PANE, short, THREE)).toEqual({ x: 0, y: -200, z: 0.5 });

@@ -74,27 +74,19 @@ describe('page gestures', () => {
     expect(t.state.camera.y).toBe(-96);
   });
 
-  it('Ctrl + wheel (a trackpad pinch) zooms at the pointer, between fit and three times fit', () => {
+  it('Ctrl + wheel (a trackpad pinch) does nothing and the browser does not get it; Shift + wheel cannot go sideways; a wheel over the toolbar is left alone', () => {
     t = setup();
-    const under = { x: (350 - 100) / 0.5, y: (550 - 50) / 0.5 + 1000 };
-    t.wheel({ deltaY: -30, ctrlKey: true });
-    const { x, y, z } = t.state.camera;
-    expect(z).toBeCloseTo(0.5 * Math.exp(0.3));
-    expect((350 - 100) / z - x).toBeCloseTo(under.x);
-    expect((550 - 50) / z - y).toBeCloseTo(under.y);
-    for (let i = 0; i < 10; i++) t.wheel({ deltaY: -100, metaKey: true });
-    expect(t.state.camera.z).toBeCloseTo(1.5);
-    for (let i = 0; i < 10; i++) t.wheel({ deltaY: 100, ctrlKey: true });
-    expect(t.state.camera).toMatchObject({ x: 0, z: 0.5 });
-  });
-
-  it('Shift + wheel scrolls sideways once zoomed in; a wheel over the toolbar is left alone', () => {
-    t = setup({ camera: { x: -100, y: -1000, z: 1 } });
+    const before = t.state.camera;
+    const e = t.wheel({ deltaY: -30, ctrlKey: true });
+    expect(t.state.camera).toEqual(before);
+    expect(e.defaultPrevented).toBe(true);
+    t.wheel({ deltaY: -100, metaKey: true });
+    expect(t.state.camera).toEqual(before);
     t.wheel({ deltaY: 50, shiftKey: true });
-    expect(t.state.camera).toEqual({ x: -150, y: -1000, z: 1 });
-    const e = t.wheel({ deltaY: 50 }, t.bar);
-    expect(e.defaultPrevented).toBe(false);
-    expect(t.state.camera.y).toBe(-1000);
+    expect(t.state.camera.x).toBe(0); // the page is as wide as the pane
+    const bar = t.wheel({ deltaY: 50 }, t.bar);
+    expect(bar.defaultPrevented).toBe(false);
+    expect(t.state.camera).toEqual(before);
   });
 
   it('one finger pans when fingers do not draw, after a small slop and without a jump', () => {

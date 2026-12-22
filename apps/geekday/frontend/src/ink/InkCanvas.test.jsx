@@ -76,6 +76,8 @@ vi.mock('@tldraw/tldraw', async () => {
       setCurrentTool: vi.fn((id) => { tool = id; return editor; }),
       getCurrentToolId: vi.fn(() => tool),
       setStyleForNextShapes: vi.fn((style, value) => { editor.styles.set(style.id, value); return editor; }),
+      setStyleForSelectedShapes: vi.fn(() => editor),
+      getStyleForNextShape: (style) => editor.styles.get(style.id) ?? 'black',
       isIn: vi.fn(() => false),
       complete: vi.fn(() => editor),
       cancel: vi.fn(() => editor),
@@ -141,6 +143,7 @@ vi.mock('@tldraw/tldraw', async () => {
     Box,
     Tldraw,
     DefaultColorStyle: { id: 'tldraw:color' },
+    DefaultColorThemePalette: { lightMode: Object.fromEntries(['black','grey','blue','light-blue','violet','light-violet','green','light-green','yellow','orange','red','light-red'].map((c) => [c, { solid: '#123456' }])) },
     DefaultSizeStyle: { id: 'tldraw:size' },
     exportToBlob: vi.fn(),
     getPointerInfo: (e) => ({ point: { x: e.clientX, y: e.clientY }, pointerId: e.pointerId, button: e.button, isPen: e.pointerType === 'pen' }),
@@ -166,6 +169,11 @@ import { InkCanvas, LASSO_EMPTY_HINT } from './index';
 const shapeRecord = (id, y = 300) => [id, { id, typeName: 'shape', type: 'draw', parentId: 'page:page', x: 300, y, rotation: 0, props: { segments: [{ type: 'free', points: [{ x: 0, y: 0 }, { x: 50, y: 0 }] }] } }];
 const snapshotWith = (...ids) => JSON.stringify({
   store: Object.fromEntries([['page:page', { id: 'page:page', typeName: 'page' }], ...ids.map((id) => shapeRecord(id))]),
+  schema: { schemaVersion: 2 },
+});
+/** A saved page with ink at the foot of sheet one: three sheets tall, so there is room to scroll. */
+const tallBody = () => JSON.stringify({
+  store: Object.fromEntries([['page:page', { id: 'page:page', typeName: 'page' }], shapeRecord('shape:tall', 1400)]),
   schema: { schemaVersion: 2 },
 });
 /** A saved page whose document meta is `meta`, with these shapes. */
@@ -247,7 +255,7 @@ describe('InkCanvas (tldraw mocked)', () => {
     act(() => { vi.advanceTimersByTime(250); });
     expect(editor.camera).toEqual({ x: 0, y: 0, z: 0.8 });
     expect(editor.updateViewportScreenBounds).toHaveBeenCalled();
-    expect(apiRef.current.view()).toEqual({ x: 0, y: 0, z: 0.8, zoomed: false, pageHeight: 4200 });
+    expect(apiRef.current.view()).toEqual({ x: 0, y: 0, z: 0.8, zoomed: false, pageHeight: 1400 }); // one sheet: it grows with the ink
     expect(screen.getByTestId('ink-canvas')).toHaveAttribute('data-ink-zoomed', 'false');
     expect(onPanStateChange).toHaveBeenLastCalledWith({ zoomed: false });
     expect(screen.queryByTestId('ink-fit')).toBe(null);
@@ -261,7 +269,7 @@ describe('InkCanvas (tldraw mocked)', () => {
   });
 
   it('the wheel scrolls the page and stops at its top and its foot', () => {
-    const { editor } = mount();
+    const { editor } = mount({ content: tallBody() });
     const canvas = screen.getByTestId('canvas');
     const e = wheel(canvas, { deltaY: 400 });
     expect(e.defaultPrevented).toBe(true);
@@ -271,29 +279,51 @@ describe('InkCanvas (tldraw mocked)', () => {
     wheel(canvas, { deltaY: -100000 });
     expect(editor.camera.y).toBe(0);
     wheel(canvas, { deltaY: 100000 });
-    expect(editor.camera.y).toBe(-(4200 - 1000 / 0.8)); // three sheets, less the 1250 units on screen
+    expect(editor.camera.y).toBe(-(4200 - 1000 / 0.8)); // three sheets (ink on the second, one free below), less the 1250 units on screen
   });
 
-  it('zooming in is reported, offers Fit, and Fit goes back to the whole width', () => {
-    const { editor, onPanStateChange, apiRef } = mount();
+  it('nothing zooms: Ctrl + wheel leaves the page alone, there is no Fit, and the page is never reported zoomed', () => {
+    const { editor, onPanStateChange, apiRef } = mount({ content: tallBody() });
     const canvas = screen.getByTestId('canvas');
     wheel(canvas, { deltaY: 300 });
-    wheel(canvas, { deltaY: -50, ctrlKey: true });
-    expect(editor.camera.z).toBeGreaterThan(0.8 * 1.5);
-    expect(onPanStateChange).toHaveBeenLastCalledWith({ zoomed: true });
-    expect(screen.getByTestId('ink-canvas')).toHaveAttribute('data-ink-zoomed', 'true');
-    for (let i = 0; i < 10; i++) wheel(canvas, { deltaY: -60, ctrlKey: true });
-    expect(editor.camera.z).toBeCloseTo(2.4); // three times fit, no further
-    const fit = screen.getByTestId('ink-fit');
-    expect(fit).toHaveAttribute('aria-label', 'Fit page to width');
-    const y = editor.camera.y;
-    fireEvent.click(fit);
-    expect(editor.camera).toEqual({ x: 0, y, z: 0.8 });
-    expect(onPanStateChange).toHaveBeenLastCalledWith({ zoomed: false });
+    const before = { ...editor.camera };
+    const e = wheel(canvas, { deltaY: -50, ctrlKey: true });
+    expect(e.defaultPrevented).toBe(true); // the browser does not zoom the app either
+    expect(editor.camera).toEqual(before);
+    expect(editor.camera.z).toBe(0.8);
+    expect(onPanStateChange).not.toHaveBeenCalledWith({ zoomed: true });
     expect(screen.queryByTestId('ink-fit')).toBe(null);
-    for (let i = 0; i < 10; i++) wheel(canvas, { deltaY: 60, ctrlKey: true });
-    expect(editor.camera.z).toBe(0.8); // never out past fit
     expect(apiRef.current.view().zoomed).toBe(false);
+  });
+
+  it('the highlighter is its own tool and keeps its own colour; the pen keeps its colour too', () => {
+    const { editor } = mount();
+    const colorNow = () => editor.styles.get('tldraw:color');
+    expect(colorNow()).toBe('black');
+    // The pen goes red.
+    fireEvent.click(screen.getByTestId('ink-color'));
+    fireEvent.click(screen.getByTestId('ink-color-red'));
+    expect(colorNow()).toBe('red');
+    expect(editor.setStyleForSelectedShapes).toHaveBeenCalled();
+    // The highlighter starts yellow, not the pen's red…
+    fireEvent.click(screen.getByTestId('ink-tool-highlight'));
+    expect(editor.setCurrentTool).toHaveBeenLastCalledWith('highlight');
+    expect(screen.getByTestId('ink-tool-highlight')).toHaveAttribute('aria-pressed', 'true');
+    expect(colorNow()).toBe('yellow');
+    // …takes a colour of its own…
+    fireEvent.click(screen.getByTestId('ink-color'));
+    fireEvent.click(screen.getByTestId('ink-color-light-green'));
+    expect(colorNow()).toBe('light-green');
+    // …and each is remembered when you come back.
+    fireEvent.click(screen.getByTestId('ink-tool-pen'));
+    expect(editor.setCurrentTool).toHaveBeenLastCalledWith('draw');
+    expect(colorNow()).toBe('red');
+    fireEvent.click(screen.getByTestId('ink-tool-highlight'));
+    expect(colorNow()).toBe('light-green');
+    // The eraser and the lasso leave the colour alone.
+    fireEvent.click(screen.getByTestId('ink-tool-eraser'));
+    expect(editor.setCurrentTool).toHaveBeenLastCalledWith('eraser');
+    expect(colorNow()).toBe('light-green');
   });
 
   it('a finger does nothing once a pen has been seen: it does not draw and it does not pan (a resting hand must not move the page)', () => {
@@ -319,7 +349,7 @@ describe('InkCanvas (tldraw mocked)', () => {
 
   it('the page grows: a whole sheet is always free below the lowest ink', () => {
     const { editor, apiRef } = mount();
-    expect(apiRef.current.view().pageHeight).toBe(4200);
+    expect(apiRef.current.view().pageHeight).toBe(1400);
     act(() => { editor.draw('shape:a', 100, 2900); }); // on the third sheet
     expect(apiRef.current.view().pageHeight).toBe(5600);
     act(() => { editor.draw('shape:b', 100, 5000); }); // more ink is measured after a moment, not per point
@@ -340,7 +370,7 @@ describe('InkCanvas (tldraw mocked)', () => {
   });
 
   it('a resized pane keeps the top-left of the view and stays on the page', () => {
-    const { editor } = mount();
+    const { editor } = mount({ content: tallBody() });
     act(() => { vi.advanceTimersByTime(250); });
     wheel(screen.getByTestId('canvas'), { deltaY: 400 });
     expect(editor.camera).toEqual({ x: 0, y: -500, z: 0.8 });
@@ -595,13 +625,12 @@ describe('InkCanvas (tldraw mocked)', () => {
     expect(onLasso).not.toHaveBeenCalled();
   });
 
-  it('lasso: the loop and the highlight follow the page when it is scrolled and zoomed', async () => {
+  it('lasso: the loop and the highlight follow the page when it is scrolled', async () => {
     const { editor, onLasso } = mount({ content: snapshotWith('shape:a') }); // stroke at page 300..350, 300
     const canvas = screen.getByTestId('canvas');
     wheel(canvas, { deltaY: 100 }); // camera y -125
-    wheel(canvas, { deltaY: -40, ctrlKey: true, clientX: 0, clientY: 0 }); // zoom in about the pane's corner
     const { x, y, z } = editor.camera;
-    expect(z).toBeGreaterThan(1);
+    expect(z).toBe(0.8); // no zoom: only scrolled
     const at = (px, py) => [(px + x) * z, (py + y) * z];
     fireEvent.click(screen.getByTestId('ink-tool-lasso'));
     const layer = screen.getByTestId('ink-lasso-layer');
@@ -680,8 +709,8 @@ describe('InkCanvas (tldraw mocked)', () => {
       expect(img).toHaveAttribute('alt', '');
       expect(img).toHaveAttribute('aria-hidden', 'true');
       expect(img.style.width).toBe('800px'); // the page's 1000 units at zoom 0.8
-      expect(img.style.height).toBe(`${4200 * 0.8}px`); // the whole page, not one sheet
-      expect(decodeURIComponent(img.getAttribute('src'))).toContain('viewBox="0 0 1000 4200"');
+      expect(img.style.height).toBe(`${1400 * 0.8}px`); // the whole page, not one sheet
+      expect(decodeURIComponent(img.getAttribute('src'))).toContain('viewBox="0 0 1000 1400"');
       expect(img.closest('[data-testid="ink-paper"]')).toHaveAttribute('aria-hidden', 'true');
       expect(screen.queryByTestId('ink-rules')).toBe(null);
       expect(editor.shapes()).toEqual([]);
@@ -694,10 +723,9 @@ describe('InkCanvas (tldraw mocked)', () => {
       openMenu();
       pickPaper('dots');
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
-      wheel(screen.getByTestId('canvas'), { deltaY: 200 });
+      wheel(screen.getByTestId('canvas'), { deltaY: 100 });
       rerender({}); // the mock's useValue is not reactive; real tldraw re-renders on the camera
-      expect(screen.getByTestId('ink-pattern').style.transform).toBe('translate(0px, -200px)');
-      wheel(screen.getByTestId('canvas'), { deltaY: -100, ctrlKey: true, clientX: 0, clientY: 0 });
+      expect(screen.getByTestId('ink-pattern').style.transform).toBe('translate(0px, -100px)');
       expect(screen.getByTestId('ink-pattern').style.width).toBe(`${1000 * editor.camera.z}px`);
     });
 

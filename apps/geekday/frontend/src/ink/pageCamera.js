@@ -1,11 +1,10 @@
 /**
  * pageCamera.js — the day page is a tall sheet of paper, not an infinite canvas.
  *
- * The page is PAGE_WIDTH page units wide whatever the screen, and as tall as
- * it needs to be: at least MIN_SHEETS sheets, and always a whole sheet below
- * the lowest ink. Zoomed all the way out ("fit"), PAGE_WIDTH units span the
- * pane exactly; the page can be zoomed in to MAX_ZOOM_FACTOR times that, never
- * out past it, and never scrolled off any edge. Strokes are stored in page
+ * The page is PAGE_WIDTH page units wide whatever the screen, and as long as
+ * it needs to be: always a whole sheet below the lowest ink, so it never runs
+ * out. PAGE_WIDTH units span the pane exactly and it does not zoom, so it only
+ * scrolls up and down. Strokes are stored in page
  * units, so the same day looks the same on another screen and in NoteGeek.
  *
  * tldraw's camera is `{ x, y, z }`: a page point p is drawn at (p + camera) * z
@@ -23,9 +22,13 @@ export const PAGE_WIDTH = 1000;
 export const SHEET_HEIGHT = 1400;
 /** Decorative ruled lines, in page units. Never stored. */
 export const RULE_SPACING = 48;
-export const MIN_SHEETS = 3;
-/** How far in the page zooms, as a multiple of the fit zoom. */
-export const MAX_ZOOM_FACTOR = 3;
+export const MIN_SHEETS = 1;
+/**
+ * How far in the page zooms, as a multiple of the fit zoom: not at all (Chef,
+ * 2026-12-22). The page is always as wide as the pane and only scrolls up and
+ * down; the zoom arithmetic below stays, clamped to the fit zoom.
+ */
+export const MAX_ZOOM_FACTOR = 1;
 /** Past this multiple of the fit zoom the page counts as zoomed in. */
 const ZOOMED_FROM = 1.02;
 

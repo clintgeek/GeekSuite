@@ -1,9 +1,8 @@
 /**
  * pageGestures.js — how the page is moved (DOCS/GEEKDAY_SPEC.md S1, S2).
  *
- *   wheel                  scrolls; with Ctrl / Cmd (and a trackpad pinch,
- *                          which browsers send as Ctrl + wheel) it zooms at
- *                          the pointer; with Shift it scrolls sideways
+ *   wheel                  scrolls; a trackpad pinch (Ctrl + wheel) does nothing
+ *                          (nothing zooms, and the browser does not get it)
  *   one finger             pans only a page that cannot be written on
  *                          (read-only); on a page you write on it does nothing
  *   two fingers            pan, when they look deliberate (palmGuard.js);
@@ -23,7 +22,7 @@
  * touches the glass every finger already down stops moving the page.
  */
 import { createPalmGuard } from '@geeksuite/ink';
-import { panCamera, zoomCamera } from './pageCamera';
+import { panCamera } from './pageCamera';
 
 /** A finger must travel this far (CSS px) before it moves the page. */
 export const PAN_SLOP_PX = 8;
@@ -35,8 +34,6 @@ export const FLICK_MIN_SPEED = 0.25;
 export const FLICK_DECAY_MS = 325;
 const FLICK_STOP_SPEED = 0.02;
 const FLICK_SAMPLE_MS = 100;
-const WHEEL_ZOOM_PER_PX = 0.01;
-const WHEEL_ZOOM_MAX_PX = 60;
 const LINE_PX = 16;
 
 const onSurface = (target) => Boolean(target?.closest?.('.tl-canvas, [data-ink-surface]'));
@@ -191,9 +188,8 @@ export function attachPageGestures(el, { getCamera, setCamera, getViewport, getP
     const dy = (e.deltaY || 0) * unit;
     const camera = getCamera();
     if (e.ctrlKey || e.metaKey) {
-      const by = Math.max(-WHEEL_ZOOM_MAX_PX, Math.min(WHEEL_ZOOM_MAX_PX, dy));
-      const point = { x: e.clientX - (viewport.left || 0), y: e.clientY - (viewport.top || 0) };
-      move(zoomCamera(camera, camera.z * Math.exp(-by * WHEEL_ZOOM_PER_PX), point, point, viewport, getPageHeight()));
+      // A trackpad pinch (Ctrl + wheel) used to zoom. Nothing zooms now, and
+      // the browser still does not get it (it would zoom the whole app).
     } else if (e.shiftKey && !dx) {
       move(panCamera(camera, -dy, 0, viewport, getPageHeight()));
     } else {

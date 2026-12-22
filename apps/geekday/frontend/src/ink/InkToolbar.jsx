@@ -2,22 +2,24 @@
  * InkToolbar.jsx — the day page's own small toolbar (tldraw's UI is hidden).
  *
  * Cut down from apps/notegeek/frontend/src/components/editors/DrawingToolbar.jsx:
- * Pen, Eraser, Lasso, Undo, Redo, "Finger draws", and Page (the paper and
- * the template, PageMenu.jsx); "Fit" appears only while the page is zoomed in.
+ * Pen, Highlighter, Colour, Eraser, Lasso, Undo, Redo, "Finger draws", and
+ * Page (the paper and the template, PageMenu.jsx). The page does not zoom, so
+ * there is no Fit.
  * The Lenovo pen never reports a held button, so every tool is a button here.
  * Palm rejection is NoteGeek's (palmTouch.js).
  *
  * It must render INSIDE <Tldraw>: useEditor() only resolves in tldraw's context.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Box, IconButton, SvgIcon } from '@mui/material';
-import { useEditor, useValue } from '@tldraw/tldraw';
+import { Box, IconButton, Popover, SvgIcon } from '@mui/material';
+import { DefaultColorStyle, DefaultColorThemePalette, useEditor, useValue } from '@tldraw/tldraw';
+import { INK_COLORS } from './inkTools';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import UndoIcon from '@mui/icons-material/Undo';
 import RedoIcon from '@mui/icons-material/Redo';
 import TouchAppOutlinedIcon from '@mui/icons-material/TouchAppOutlined';
 import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
-import FitScreenOutlinedIcon from '@mui/icons-material/FitScreenOutlined';
+import BorderColorOutlinedIcon from '@mui/icons-material/BorderColorOutlined';
 import PageMenu from './PageMenu';
 import { isPalmTouch } from '@geeksuite/ink';
 
@@ -69,11 +71,65 @@ function BarButton({ label, testId, pressed, onClick, disabled = false, children
   );
 }
 
+/**
+ * The ink colour, for the pen and the highlighter alike (each keeps its own
+ * while you switch: InkCanvas.setTool). The swatches are tldraw's own palette,
+ * drawn on the light page the ink lands on.
+ */
+function ColorButton() {
+  const editor = useEditor();
+  const [anchor, setAnchor] = useState(null);
+  const color = useValue('ink colour', () => editor.getStyleForNextShape(DefaultColorStyle), [editor]);
+  const palette = DefaultColorThemePalette.lightMode;
+  const pick = (value) => {
+    // What is selected, and every stroke from now on.
+    editor.setStyleForSelectedShapes(DefaultColorStyle, value);
+    editor.setStyleForNextShapes(DefaultColorStyle, value);
+    setAnchor(null);
+  };
+  return (
+    <>
+      <BarButton
+        label="Colour"
+        testId="ink-color"
+        aria-haspopup="dialog"
+        aria-expanded={anchor ? 'true' : 'false'}
+        onClick={(e) => setAnchor(e.currentTarget)}
+      >
+        <Box aria-hidden sx={{ width: 20, height: 20, borderRadius: '50%', bgcolor: palette[color]?.solid || 'currentColor', boxShadow: (th) => `0 0 0 1px ${th.palette.divider}` }} />
+      </BarButton>
+      <Popover
+        open={Boolean(anchor)}
+        anchorEl={anchor}
+        onClose={() => setAnchor(null)}
+        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+        transformOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        slotProps={{ paper: { role: 'dialog', 'aria-label': 'Ink colour', sx: { p: 1.5, mb: 1 } } }}
+      >
+        <Box role="group" aria-label="Ink colour" sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, 44px)', gap: 1, bgcolor: '#fff', borderRadius: 2, p: 1, m: -0.5 }}>
+          {INK_COLORS.map((c) => (
+            <IconButton
+              key={c}
+              aria-label={`Colour: ${c.replace('-', ' ')}`}
+              aria-pressed={color === c ? 'true' : 'false'}
+              data-testid={`ink-color-${c}`}
+              onClick={() => pick(c)}
+              sx={{ width: 44, height: 44, borderRadius: 2, border: '2px solid', borderColor: color === c ? 'primary.main' : 'transparent' }}
+            >
+              <Box aria-hidden sx={{ width: 24, height: 24, borderRadius: '50%', bgcolor: palette[c]?.solid }} />
+            </IconButton>
+          ))}
+        </Box>
+      </Popover>
+    </>
+  );
+}
+
 const Divider = () => <Box aria-hidden sx={{ width: '1px', height: 24, bgcolor: 'divider', mx: 0.5, flexShrink: 0 }} />;
 
 /**
  * @param {object} props
- * @param {'pen'|'eraser'|'lasso'} props.tool
+ * @param {'pen'|'highlight'|'eraser'|'lasso'} props.tool
  * @param {(tool: string) => void} props.onTool
  * @param {boolean} props.fingerDraws        the writer's override is on
  * @param {(on: boolean) => void} props.onFingerDrawsChange
@@ -84,12 +140,10 @@ const Divider = () => <Box aria-hidden sx={{ width: '1px', height: 24, bgcolor: 
  * @param {(id: string) => void} props.onPaper
  * @param {(id: string) => void} props.onSheet
  * @param {(page: {paper: string, sheet: string}) => void} props.onDeviceDefault
- * @param {boolean} props.zoomed             the page is zoomed in
- * @param {() => void} props.onFit           back to the whole width
  */
 export default function InkToolbar({
   tool, onTool, fingerDraws, onFingerDrawsChange, penMode,
-  paper, sheet, sheetLocked = false, deviceDefault, onPaper, onSheet, onDeviceDefault, zoomed = false, onFit,
+  paper, sheet, sheetLocked = false, deviceDefault, onPaper, onSheet, onDeviceDefault,
 }) {
   const [pageAnchor, setPageAnchor] = useState(null);
   const editor = useEditor();
@@ -154,6 +208,10 @@ export default function InkToolbar({
       <BarButton label="Pen" testId="ink-tool-pen" pressed={tool === 'pen'} onClick={() => onTool('pen')}>
         <EditOutlinedIcon fontSize="small" />
       </BarButton>
+      <BarButton label="Highlighter" testId="ink-tool-highlight" pressed={tool === 'highlight'} onClick={() => onTool('highlight')}>
+        <BorderColorOutlinedIcon fontSize="small" />
+      </BarButton>
+      <ColorButton />
       <BarButton label="Eraser" testId="ink-tool-eraser" pressed={tool === 'eraser'} onClick={() => onTool('eraser')}>
         <EraserIcon fontSize="small" />
       </BarButton>
@@ -180,11 +238,6 @@ export default function InkToolbar({
       >
         <ArticleOutlinedIcon fontSize="small" />
       </BarButton>
-      {zoomed ? (
-        <BarButton label="Fit page to width" testId="ink-fit" onClick={onFit}>
-          <FitScreenOutlinedIcon fontSize="small" />
-        </BarButton>
-      ) : null}
       <PageMenu
         anchorEl={pageAnchor}
         onClose={() => setPageAnchor(null)}

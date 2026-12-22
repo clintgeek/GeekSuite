@@ -12,7 +12,8 @@
  *
  * What is different here:
  *   - A tall page, not an infinite canvas (pageCamera.js): 1000 page units
- *     wide, at least three sheets tall, scrolled and zoomed by our own
+ *     wide, as long as the ink needs (a whole sheet always free below the
+ *     lowest ink; it never zooms), scrolled by our own
  *     gestures (pageGestures.js) with tldraw's camera kept locked.
  *   - The paper: ruled lines, dots or a grid, in page space (PagePaper.jsx,
  *     pageTemplate.js). Its id is kept in tldraw's document meta, as NoteGeek
@@ -45,7 +46,7 @@ import {
 } from '@geeksuite/ui';
 import { tldrawAssetUrls } from '../tldrawAssets';
 import InkToolbar from './InkToolbar';
-import { INK_TOOLS } from './inkTools';
+import { DEFAULT_INK_COLOR, INK_TOOLS, TLDRAW_TOOL } from './inkTools';
 import { createInkSaver } from './inkSaver';
 import {
   attachPenButton, attachPenKey, attachTwoFingerTap, exportSketchPng, fineStrokeHandler, lassoSelection, parseSketchBody,
@@ -307,6 +308,8 @@ export default function InkCanvas({
   const previewOffRef = useRef(false);
   const pageSyncTimerRef = useRef(null);
   const [tool, setToolState] = useState('pen');
+  const toolRef = useRef('pen');
+  const inkColorsRef = useRef({ ...DEFAULT_INK_COLOR });
   const [highlight, setHighlight] = useState(null); // { ids, bounds } in page units
   const [hint, setHint] = useState('');
   const hintTimerRef = useRef(null);
@@ -548,6 +551,7 @@ export default function InkCanvas({
     editor.updateInstanceState({ isReadonly: readOnly });
     if (readOnly) {
       editor.setCurrentTool('hand');
+      toolRef.current = 'pen';
       setToolState('pen');
     } else if (editor.getCurrentToolId() === 'hand') {
       editor.setCurrentTool('draw');
@@ -749,7 +753,15 @@ export default function InkCanvas({
     try { ed.complete?.(); } catch { /* nothing in progress */ }
     // Under the lasso the tldraw tool stays what it was; the layer above
     // takes the pointer, so it cannot draw.
-    if (next !== 'lasso') ed.setCurrentTool(next === 'eraser' ? 'eraser' : 'draw');
+    // The pen and the highlighter each keep their own colour: yellow
+    // highlighter on a black pen, and back, without picking again.
+    const prev = toolRef.current;
+    if (prev !== next && next !== 'lasso' && next !== 'eraser' && DEFAULT_INK_COLOR[next]) {
+      if (DEFAULT_INK_COLOR[prev]) inkColorsRef.current[prev] = ed.getStyleForNextShape(DefaultColorStyle);
+      ed.setStyleForNextShapes(DefaultColorStyle, inkColorsRef.current[next]);
+    }
+    if (next !== 'lasso') ed.setCurrentTool(TLDRAW_TOOL[next]);
+    toolRef.current = next;
     setToolState(next);
   }, []);
 
@@ -940,8 +952,6 @@ export default function InkCanvas({
               onPaper={setPaper}
               onSheet={setSheet}
               onDeviceDefault={setDeviceDefault}
-              zoomed={zoomed}
-              onFit={fitPage}
             />
           </>
         ) : null}

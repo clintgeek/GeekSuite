@@ -36,13 +36,16 @@ range, which is exactly the "I didn't see the dot first" case.
 - NoteGeek lockPinchZoom.test.js: pinch events dropped for palms, pen-arrival
   restore, undo.
 
-## Still to do (Chef-approved plan, GeekDay)
-Vertical pan only, no zoom, page always fit to width, unlimited length (the
-page already grows a sheet below the lowest ink; the 3-sheet minimum and the
-Fit button go). Keep: pen, eraser, todo lasso, undo/redo, finger-writing
-toggle, paper type. Add: colour and highlighter. No full screen. Day swipe
-stays (no horizontal pan left to collide with).
-NoteGeek: unchanged apart from the above; Zoom menu with % stays.
+## GeekDay page (done 2026-12-22)
+Vertical pan only, no zoom (`MAX_ZOOM_FACTOR = 1`: the page is exactly as wide
+as the pane), unlimited length (`MIN_SHEETS = 1`; a whole sheet is always free
+below the lowest ink, so the page grows as you write down it). Ctrl+wheel and
+a trackpad pinch do nothing. The Fit button is gone.
+Tools: pen, highlighter, colour, eraser, todo lasso, undo/redo, finger-writing
+toggle, paper type. Pen and highlighter each remember their own colour
+(pen black, highlighter yellow to start; not kept across reloads). No full
+screen. The day swipe stays: there is no horizontal pan left to collide with.
+NoteGeek: unchanged apart from palm/pinch; Zoom menu with % stays.
 
 ## Needs a real tablet
 Palm behaviour cannot be proven by synthetic events. Chef to try: rest the
