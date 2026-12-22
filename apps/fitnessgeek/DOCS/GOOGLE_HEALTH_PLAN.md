@@ -1,0 +1,135 @@
+# FitnessGeek on the Google Health API — plan
+
+Status: DRAFT for Chef's approval, 2026-12-22. Nothing here is built. Spec = what Chef said in
+the thread "FitnessGeek Upgrades - Garmin" (#2586–#2618); this file is the how.
+
+## Goal
+
+Replace the Garmin data path
+
+    Garmin (unofficial login) -> garmin-grafana (python) -> InfluxDB -> Grafana -> FitnessGeek
+    Garmin (unofficial login, npm garmin-connect) -> FitnessGeek   (a second, parallel path)
+
+with one official path
+
+    Garmin -> Garmin Connect app -> Health Connect (Android) / HealthKit (iOS)
+           -> Google Health app -> Google Health API (cloud REST) -> FitnessGeek
+
+Chef: "I'd rather reliably get *most* data than constantly chase down issues to get *all* data."
+Missing data on a day the watch sat on the charger is acceptable.
+
+Order of work (Chef, #2618): build beside the current mess -> migrate Chef -> migrate Heather ->
+sunset the old pipeline.
+
+## What the probe proved (2026-12-22, Chef's account, 10 days vs Influx)
+
+| Metric | Google Health API | vs Garmin (Influx) |
+|---|---|---|
+| Distance | `distance` dailyRollUp | exact, every day |
+| Sleep (total, deep, light, REM, awake) | `sleep` reconcile | exact to the minute, 9 nights |
+| Calories burned | `total-calories` dailyRollUp | = Garmin BMR + active, 9/10 days (1 day off 68 kcal) |
+| Resting HR | `daily-resting-heart-rate` | 8/10 exact; one day off by 2, one missing |
+| Steps | `steps` points, sum where `device.formFactor == WATCH` | exact, every day |
+
+Steps landmine: Google stores watch AND phone steps as separate sources, and its own dailyRollUp
+merges them (3-20% higher; Dec 21: 3,184 vs watch 588 because the phone was carried). The
+integration sums WATCH-sourced points only. A day with no watch points is a missing day, not a
+phone-substituted day.
+
+Not in Google's API at all: sleep score, overnight HRV status, body battery, stress. HRV
+(`daily-heart-rate-variability`) and `exercise` returned nothing in the probe; Garmin may not
+write them to Health Connect.
+
+Active energy: do NOT use Google's `active-energy-burned` (77-417 kcal/day vs Garmin's 86-1,234,
+a different definition). Show total calories.
+
+## Design
+
+### Where it lives
+- `backend/src/services/googleHealthService.js` — OAuth, token refresh, fetch, normalise. No other
+  file talks to health.googleapis.com.
+- `backend/src/services/healthSourceService.js` — the seam. Per-user `healthSource`
+  (`garmin` | `google`) in UserSettings. Consumers call this, never Influx/Garmin directly, so a
+  user switches with one setting and switches back with one setting. This is what lets us
+  run beside the old path and migrate one person at a time.
+- Mongo `HealthDaily` (user, date, source, steps, distanceM, totalKcal, restingHr, sleep{...},
+  fetchedAt). Upsert by (user, date, source). We store daily facts instead of reading live
+  because: Google's history depth is unproven, the app must keep working when Google is slow, and
+  it is where the Influx history lands (below).
+- Sync: every 30 min and on demand (pull-to-refresh), last 3 days, idempotent. On connect,
+  backfill as far as Google will go (probe the depth; assume ~30-90 days).
+- Calls: dailyRollUp ranges are capped (14 days for total-calories); chunk. 300 req/min/user is
+  not a concern.
+
+### OAuth
+- Server-side authorization-code flow, redirect `https://fitnessgeek.clintgeek.com/api/google-health/callback`
+  (to be added to the client's redirect URIs; the Playground URI stays for probes).
+- Read-only scopes: `googlehealth.activity_and_fitness.readonly`,
+  `.health_metrics_and_measurements.readonly`, `.sleep.readonly`. Nothing write-only.
+- Routes: `GET /api/google-health/connect` (returns the consent URL, signed `state` bound to the
+  user), `GET /callback`, `GET /status`, `DELETE /disconnect` (revokes at Google, wipes tokens).
+- Refresh token encrypted at rest with the same `@geeksuite/crypto-vault` + `KEY_VAULT_SECRET`
+  the Garmin password uses. Never returned to the client (mirror `password_set` in
+  settingsRoutes.js).
+- The OAuth app must be moved from Testing to Production (unverified, 100-user cap, a
+  "Google hasn't verified this app" screen once per user). In Testing the refresh token dies in
+  7 days. Moving it is a console click by Chef; I will not claim it works until a token survives
+  day 8.
+- `invalid_grant` (revoked, password change, 6 months idle) -> status `needs_reconnect`, a visible
+  banner in Settings and on the dashboard card. Never silently show stale numbers as current.
+- New env: `GOOGLE_HEALTH_CLIENT_ID`, `GOOGLE_HEALTH_CLIENT_SECRET`. Values come from the
+  mode-600 `~/.config/google-health/client.json`; they go into `.env.production` by Chef's
+  say-so, and then `docker compose up -d fitnessgeek` (CONTEXT.md: a Watchtower deploy does not
+  pick up new env vars).
+
+### Consumers to move (found by grep)
+- `routes/fitnessRoutes.js` Garmin endpoints (status, heart-rate, daily, sleep, activities) and
+  `routes/goalRoutes.js` (today's live activity for the goal preview).
+- `routes/influxRoutes.js`, `services/sleepAnalysisService.js`, `services/aiRecoveryService.js`
+  (intraday, HRV baseline, stress, body battery).
+- Frontend: Home `useDayData`, `SleepAnalysis`, Reports `BodyRecovery*`, `BPHRChart`,
+  `intradaySeries`, `InfluxDBSettings`, Garmin settings fields.
+
+### What degrades, on purpose
+Body-recovery cards that lean on stress, body battery and overnight HRV have no Google source.
+Chef does not want them. Rule for the build: a metric with no source is HIDDEN, never drawn as
+0 or as an empty chart (this app fails in the reassuring direction; see the 2026-09 accuracy
+sweep). The AI recovery prompt must be told which signals are absent.
+
+### Weight write-back
+`updateWeightToGarmin` pushes FitnessGeek weights to Garmin Connect. Decision needed (below).
+Google can also hold the weight (Omron/arboleaf already land there), which is a better source for
+body comp than the Nextcloud folder import — a follow-up, not part of this plan.
+
+## Phases and gates
+
+| # | Work | Gate before the next |
+|---|---|---|
+| 0 | Chef: move OAuth app to Production; add the callback redirect URI; add Heather as a user | probe shows a token alive on day 8 |
+| 1 | googleHealthService + OAuth routes + HealthDaily + sync + status UI, behind `healthSource` (default `garmin`). Local, tests incl. fixtures captured from the real probe. | tests green; full api suite + CI static checks (gql-arg-audit etc.) run locally |
+| 2 | healthSourceService adapters for the daily consumers (steps, distance, calories, sleep, resting HR). Intraday stays on Influx for now. | side-by-side screen for Chef: Google vs Garmin, same days |
+| 3 | Import Influx history (DailyStats, SleepSummary, ...) into HealthDaily as `source: garmin-influx` so trends keep their past. Verify counts per month. | Chef spot-checks; a dump of the Influx DB is kept off the box before anything is deleted |
+| 4 | Migrate Chef: set `healthSource: google`, run both for 1-2 weeks, watch for gaps | Chef: "the numbers look right" |
+| 5 | Heather: her iPhone with the Google Health app, her own Google sign-in, probe her account first (HealthKit path is untested), then migrate | Heather's steps + calories look right to her |
+| 6 | Intraday (heart rate 1 s, steps 1 min, sleep stages) from the API if Chef wants the intraday dashboard kept | Chef decides |
+| 7 | Sunset ("death by fire"): remove garminConnectService, Garmin settings fields, influxService/routes, `garmin-grafana` + `garmin-fetch-data` containers, Influx container if nothing else uses it; revoke stored Garmin passwords | Chef's go for each delete; the Influx backup from phase 3 exists |
+
+Pushes that deploy go through the normal gate: tests, CI static checks, Gemmy review, then push.
+New fields ship backend first, UI second.
+
+## Risks
+- Sync lag: the first sync needed a manual nudge on the phone. Unknown in steady state. Measure
+  for a week in phase 4 and surface "last synced" in the UI.
+- Heather is an iPhone: Garmin -> HealthKit -> Google Health app is unproven for her account.
+- Google may change the API (it renamed from Fitbit and has beta channels); pin to `v4`.
+- Phone and watch are separate sources: a user without a watch on gets no steps from us by
+  design. A setting to include phone steps can come later.
+- The retention depth of Google's history is unknown; hence phase 3.
+
+## Open questions for Chef
+1. Weight write-back to Garmin: drop it at cutover, or write to Google Health instead (needs a
+   write scope and a second consent)?
+2. Do you want the intraday dashboard kept (phase 6), or is daily enough?
+3. Activities: the probe returned no `exercise` rows. Does FitnessGeek's Activity page matter to
+   either of you, or can it go?
+4. Heather's iPhone: Google Health app installed and Garmin connected on her side?
