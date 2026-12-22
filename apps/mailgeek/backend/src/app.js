@@ -42,6 +42,9 @@ export function createApp(options = {}) {
   const clients = options.clients || createClients({ store, config, now: options.now });
   const core = options.core || createCore({ config, store, clients, logger, transport: options.transport, now: options.now });
   const smtpState = options.smtpState || (() => ({ port: config.smtpPort, listening: false }));
+  // The same clock the core stamps the send log with, so "the last 24 hours"
+  // is measured against the entries' own time.
+  const now = options.now || Date.now;
 
   const app = express();
   app.disable('x-powered-by');
@@ -135,7 +138,7 @@ export function createApp(options = {}) {
 
   admin.get('/status', async (req, res, next) => {
     try {
-      const counts = store.countSince(Date.now() - 24 * 60 * 60 * 1000);
+      const counts = store.countSince(now() - 24 * 60 * 60 * 1000);
       res.json({
         upstream: await core.checkUpstream(),
         smtp: smtpState(),
