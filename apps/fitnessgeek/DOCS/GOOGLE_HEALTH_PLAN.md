@@ -218,3 +218,13 @@ ending 2026-10-16. Both feeds stop the same day, so the scale has either not bee
 stopped syncing everywhere. Google carries nothing the Nextcloud import lacks. Import is held
 until Chef says which; if built, it fills only days with no scale row (same one-per-UTC-day rule
 as weightSyncService) and skips non-arboleaf sources.
+
+### Open decision: activity eat-back without Garmin (found 2026-12-22)
+Two consumers read Garmin directly, not through the seam, so the source switch does NOT change them:
+- `goalRoutes.js` `/nutrition/macros` "today": eat-back = fraction × Garmin Connect's
+  `activeCalories`, which `garminConnectService.getDaily` builds by summing the day's ACTIVITIES
+  (workouts), not Garmin's daily active burn.
+- The plan wizard's measured activity: `influx getDailyTrends().activeKcal30` (Garmin daily active).
+Both keep working while Garmin runs (through phase 4). Before the phase-7 sunset they need a Google
+source. Google gives total burn only, so "active" would be total − BMR, and which BMR (the plan's
+stored `nutrition_goal.bmr`, or Google's resting burn if it exposes one) is Chef's call. Not built.
