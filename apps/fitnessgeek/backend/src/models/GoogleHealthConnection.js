@@ -22,6 +22,10 @@ const schema = new mongoose.Schema({
   last_sync_error: { type: String, default: null },
   // Earliest day a backfill has covered, so a re-run resumes instead of repeating.
   backfilled_from: { type: String, default: null },
+  // Which source the daily screens read: 'garmin' (the old path) or 'google'
+  // (HealthDaily rows). Connecting does NOT switch; switching is its own step,
+  // and switching back is one write. Users with no connection are on garmin.
+  health_source: { type: String, enum: ['garmin', 'google'], default: 'garmin' },
 }, { timestamps: true });
 
 export default mongoose.model('GoogleHealthConnection', schema);

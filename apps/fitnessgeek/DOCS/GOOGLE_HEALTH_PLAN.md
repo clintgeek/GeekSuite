@@ -173,3 +173,24 @@ Backend 1040/1040, frontend 1524/1524, vite build OK, syntax-check OK.
 To go live (all need Chef): add `https://fitnessgeek.clintgeek.com/api/google-health/callback` to the
 OAuth client's redirect URIs; put GOOGLE_HEALTH_CLIENT_ID/SECRET in `.env.production`; push (backend
 commit first, UI second); `docker compose up -d fitnessgeek`.
+
+## Phase 2 as built — step 1: the source switch (2026-12-22, local, not pushed)
+
+- `health_source` (garmin|google, default garmin) lives on `GoogleHealthConnection`, not
+  UserSettings (same reason as phase 1). No connection = garmin. Connecting does not switch;
+  `PUT /api/google-health/source` does, and switching back to garmin always works. Disconnect
+  deletes the row, so the user falls back to garmin by itself.
+- `services/healthSourceService.js` is the seam. `/api/fitness/garmin/daily` and `/garmin/sleep`
+  call it; on google they answer from HealthDaily in the same shape as the Garmin path, so the
+  gateway's `garminDaily` field and the screens are unchanged.
+- **activeCalories is null on google.** Google gives total calories (BMR + active); putting the
+  total into "Calories from activity" would overstate it by ~1,800/day. The total rides as
+  `totalCalories` (backend only; reaching the screen needs a gateway field, which ships as its
+  own push, gateway first).
+- Every google answer carries `source`, `missing` (no row for the day), `partial` (today),
+  `stale` (needs_reconnect) and `lastSyncAt`. Garmin-only sleep fields (score, HRV, SpO2) stay null.
+- Five deliberate breakages (active = total, ignore the setting, absent → 0, switch to google
+  with no connection, drop `partial`) each turn the suite red.
+
+Still to do in phase 2: weight import (arboleaf via Google, deduped against Nextcloud + manual),
+the side-by-side Google-vs-Garmin screen (the phase gate), and the gateway field for totals.

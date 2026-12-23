@@ -16,6 +16,8 @@ const gh = {
 };
 class GoogleHealthError extends Error { constructor(m, o = {}) { super(m); this.code = o.code; } }
 jest.unstable_mockModule(mod('../../services/googleHealthService.js'), () => ({ __esModule: true, default: gh, GoogleHealthError }));
+const hs = { setSource: jest.fn() };
+jest.unstable_mockModule(mod('../../services/healthSourceService.js'), () => ({ __esModule: true, default: hs }));
 jest.unstable_mockModule(mod('../../middleware/auth.js'), () => ({
   authenticateToken: (req, _res, next) => { req.user = { id: 'u1' }; next(); },
   optionalAuth: (_req, _res, next) => next(),
@@ -85,5 +87,24 @@ describe('authenticated routes', () => {
   test('disconnect and status work', async () => {
     await request(app).delete('/api/google-health/disconnect').expect(200);
     await request(app).get('/api/google-health/status').expect(200);
+  });
+});
+
+describe('PUT /source', () => {
+  test('passes the choice to the seam and returns it', async () => {
+    hs.setSource.mockResolvedValue({ source: 'google' });
+    const r = await request(app).put('/api/google-health/source').send({ source: 'google' }).expect(200);
+    expect(hs.setSource).toHaveBeenCalledWith('u1', 'google');
+    expect(r.body.data).toEqual({ source: 'google' });
+  });
+  test('switching to google with no connection is a 409 with the reason', async () => {
+    hs.setSource.mockRejectedValue(Object.assign(new Error('Connect Google Health before switching to it'), { status: 409 }));
+    const r = await request(app).put('/api/google-health/source').send({ source: 'google' }).expect(409);
+    expect(r.body.error).toMatch(/Connect Google Health/);
+  });
+  test('an unexpected failure is a 500 without internals', async () => {
+    hs.setSource.mockRejectedValue(new Error('mongo exploded'));
+    const r = await request(app).put('/api/google-health/source').send({ source: 'garmin' }).expect(500);
+    expect(JSON.stringify(r.body)).not.toMatch(/mongo/);
   });
 });

@@ -2,6 +2,7 @@ import express from 'express';
 import { authenticateToken } from '../middleware/auth.js';
 import logger from '../config/logger.js';
 import gh, { GoogleHealthError } from '../services/googleHealthService.js';
+import healthSource from '../services/healthSourceService.js';
 
 const router = express.Router();
 
@@ -58,6 +59,19 @@ router.post('/sync', async (req, res) => {
     }
     logger.warn({ err: err.message }, 'google-health: manual sync failed');
     res.status(502).json({ success: false, error: 'Google Health sync failed' });
+  }
+});
+
+// Which source the daily screens read. Switching back to garmin always works.
+router.put('/source', async (req, res) => {
+  try {
+    res.json({ success: true, data: await healthSource.setSource(req.user.id, req.body?.source) });
+  } catch (err) {
+    if (err.status === 400 || err.status === 409) {
+      return res.status(err.status).json({ success: false, error: err.message });
+    }
+    logger.error({ err }, 'google-health: set source failed');
+    res.status(500).json({ success: false, error: 'Could not change the health source' });
   }
 });
 
