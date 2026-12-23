@@ -423,7 +423,8 @@ async function getDailyTrends(endDate, days) {
   const [dailyRows, sleepRows, stressRows, fitRows, fitLatestRows] = await Promise.all([
     query(`
       SELECT "restingHeartRate", "totalSteps", "moderateIntensityMinutes", "vigorousIntensityMinutes",
-             "activeKilocalories", "bodyBatteryHighestValue", "bodyBatteryLowestValue", "Device"
+             "activeKilocalories", "bmrKilocalories", "totalDistanceMeters",
+             "bodyBatteryHighestValue", "bodyBatteryLowestValue", "Device"
       FROM "DailyStats" WHERE ${window}`),
     query(`
       SELECT "avgOvernightHrv", "sleepScore", "sleepTimeSeconds", "Device"
@@ -486,6 +487,13 @@ async function getDailyTrends(endDate, days) {
       moderateMin: act(ds.moderateIntensityMinutes),
       vigorousMin: act(ds.vigorousIntensityMinutes),
       activeKcal: act(ds.activeKilocalories),
+      // For the Google Health side-by-side (GOOGLE_HEALTH_PLAN.md phase 2):
+      // Google reports total burn, so Garmin's comparable figure is BMR + active.
+      // Both parts must be present; half a sum is not a total.
+      distanceM: act(ds.totalDistanceMeters),
+      totalKcal: worn && positive(ds.bmrKilocalories) !== null && num(ds.activeKilocalories) !== null
+        ? round(ds.bmrKilocalories + ds.activeKilocalories) : null,
+      sleepMin: sleepSec === null ? null : round(sleepSec / 60),
       stressMean: st ? round(st.sum / st.n) : null,
       bodyBatteryHigh: round(positive(ds.bodyBatteryHighestValue)),
       bodyBatteryLow: round(positive(ds.bodyBatteryLowestValue)),

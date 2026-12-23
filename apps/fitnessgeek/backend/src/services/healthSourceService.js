@@ -16,6 +16,8 @@
 import GoogleHealthConnection from '../models/GoogleHealthConnection.js';
 import HealthDaily from '../models/HealthDaily.js';
 import garmin from './garminConnectService.js';
+import influxService, { InfluxUnavailableError } from './influxService.js';
+import UserSettings from '../models/UserSettings.js';
 
 export const SOURCES = ['garmin', 'google'];
 
@@ -142,4 +144,74 @@ export async function getSleep(userId, date, { garminImpl = garmin, today = loca
   return { ...sleepFromRow(row, day), ...meta(conn, row, day, today) };
 }
 
-export default { SOURCES, localToday, getSource, setSource, getDaily, getSleep, dailyFromRow, sleepFromRow };
+// ---------------------------------------------------------------------------
+// Side-by-side: Google vs Garmin for the same days. This is the phase-2 gate
+// (Chef looks at it before his account switches), so it shows both raw
+// numbers and only judges "close" against stated tolerances. A side with no
+// reading is null, and a metric with a null side has no verdict.
+// ---------------------------------------------------------------------------
+export const TOLERANCE = {
+  steps: { pct: 0.02 },
+  distanceM: { pct: 0.03 },
+  totalKcal: { pct: 0.05 },
+  restingHr: { abs: 2 },
+  sleepMin: { abs: 15 },
+};
+export const COMPARE_MAX_DAYS = 31;
+
+export function agrees(metric, a, b) {
+  if (a == null || b == null) return null;
+  const t = TOLERANCE[metric];
+  if (t.abs != null) return Math.abs(a - b) <= t.abs;
+  const base = Math.max(Math.abs(a), Math.abs(b));
+  return base === 0 ? true : Math.abs(a - b) / base <= t.pct;
+}
+
+const googleSide = (row) => (row ? {
+  steps: num(row.steps), distanceM: num(row.distanceM), totalKcal: num(row.totalKcal),
+  restingHr: num(row.restingHr), sleepMin: num(row.sleep?.asleepMin),
+} : null);
+
+const garminSide = (p) => (p ? {
+  steps: num(p.steps), distanceM: num(p.distanceM), totalKcal: num(p.totalKcal),
+  restingHr: num(p.restingHR), sleepMin: num(p.sleepMin),
+} : null);
+
+function addDaysYmd(ymd, n) {
+  return new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+}
+
+export async function compare(userId, { end, days = 14, today = localToday(), influx = influxService } = {}) {
+  const last = resolveDate(end, today);
+  const n = Math.min(COMPARE_MAX_DAYS, Math.max(1, Number.isInteger(days) ? days : 14));
+  const first = addDaysYmd(last, -(n - 1));
+
+  const rows = await HealthDaily.find({ user_id: userId, source: 'google', date: { $gte: first, $lte: last } }).lean();
+  const byDate = new Map((rows || []).map((r) => [r.date, r]));
+
+  let garmin = { available: false, reason: 'not_enabled' };
+  let points = new Map();
+  const settings = await UserSettings.getOrCreate(userId);
+  if (settings?.influxEnabled) {
+    try {
+      const t = await influx.getDailyTrends(last, n);
+      garmin = t.available ? { available: true } : { available: false, reason: 'no_data' };
+      points = new Map((t.days || []).map((p) => [p.date, p]));
+    } catch (err) {
+      if (!(err instanceof InfluxUnavailableError)) throw err;
+      garmin = { available: false, reason: 'unavailable' };
+    }
+  }
+
+  const out = [];
+  for (let d = first; d <= last; d = addDaysYmd(d, 1)) {
+    const g = googleSide(byDate.get(d));
+    const m = garmin.available ? garminSide(points.get(d)) : null;
+    const agree = {};
+    for (const k of Object.keys(TOLERANCE)) agree[k] = agrees(k, g?.[k], m?.[k]);
+    out.push({ date: d, partial: d === today, google: g, garmin: m, agree });
+  }
+  return { start: first, end: last, garmin, tolerance: TOLERANCE, days: out };
+}
+
+export default { SOURCES, localToday, getSource, setSource, getDaily, getSleep, dailyFromRow, sleepFromRow, compare, agrees, TOLERANCE };

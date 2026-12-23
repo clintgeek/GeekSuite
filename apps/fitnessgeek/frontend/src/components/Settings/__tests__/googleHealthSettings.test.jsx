@@ -3,7 +3,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import GoogleHealthSettings from '../GoogleHealthSettings.jsx';
 
 vi.mock('../../../services/googleHealthClient.js', () => ({
-  googleHealthClient: { status: vi.fn(), connectUrl: vi.fn(), syncNow: vi.fn(), disconnect: vi.fn() },
+  googleHealthClient: { status: vi.fn(), connectUrl: vi.fn(), syncNow: vi.fn(), disconnect: vi.fn(), compare: vi.fn() },
 }));
 const { googleHealthClient: api } = await import('../../../services/googleHealthClient.js');
 
@@ -64,5 +64,23 @@ describe('GoogleHealthSettings', () => {
     api.status.mockResolvedValue(status());
     render(<GoogleHealthSettings returnResult="scopes" />);
     expect(await screen.findByText(/all three permissions/i)).toBeTruthy();
+  });
+
+  it('connected: the Garmin comparison is behind a toggle and loads only when opened', async () => {
+    api.status.mockResolvedValue(status({ connected: true, status: 'connected' }));
+    api.compare.mockResolvedValue({ garmin: { available: true }, days: [] });
+    render(<GoogleHealthSettings returnResult={null} />);
+    const toggle = await screen.findByTestId('google-health-compare-toggle');
+    expect(api.compare).not.toHaveBeenCalled();
+    fireEvent.click(toggle);
+    expect(await screen.findByTestId('google-health-compare')).toBeInTheDocument();
+    expect(api.compare).toHaveBeenCalledWith(14);
+  });
+
+  it('not connected: no comparison offered', async () => {
+    api.status.mockResolvedValue(status());
+    render(<GoogleHealthSettings returnResult={null} />);
+    await screen.findByTestId('google-health-settings');
+    expect(screen.queryByTestId('google-health-compare-toggle')).toBeNull();
   });
 });

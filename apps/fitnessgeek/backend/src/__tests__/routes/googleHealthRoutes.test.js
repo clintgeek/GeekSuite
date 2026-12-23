@@ -16,7 +16,7 @@ const gh = {
 };
 class GoogleHealthError extends Error { constructor(m, o = {}) { super(m); this.code = o.code; } }
 jest.unstable_mockModule(mod('../../services/googleHealthService.js'), () => ({ __esModule: true, default: gh, GoogleHealthError }));
-const hs = { setSource: jest.fn() };
+const hs = { setSource: jest.fn(), compare: jest.fn() };
 jest.unstable_mockModule(mod('../../services/healthSourceService.js'), () => ({ __esModule: true, default: hs }));
 jest.unstable_mockModule(mod('../../middleware/auth.js'), () => ({
   authenticateToken: (req, _res, next) => { req.user = { id: 'u1' }; next(); },
@@ -106,5 +106,21 @@ describe('PUT /source', () => {
     hs.setSource.mockRejectedValue(new Error('mongo exploded'));
     const r = await request(app).put('/api/google-health/source').send({ source: 'garmin' }).expect(500);
     expect(JSON.stringify(r.body)).not.toMatch(/mongo/);
+  });
+});
+
+describe('GET /compare', () => {
+  test('defaults to 14 days and passes end through', async () => {
+    hs.compare.mockResolvedValue({ days: [] });
+    await request(app).get('/api/google-health/compare?end=2026-12-21').expect(200);
+    expect(hs.compare).toHaveBeenCalledWith('u1', { end: '2026-12-21', days: 14 });
+  });
+  test('a non-number days is a 400 before anything is read', async () => {
+    await request(app).get('/api/google-health/compare?days=lots').expect(400);
+    expect(hs.compare).not.toHaveBeenCalled();
+  });
+  test('a bad date from the seam is a 400', async () => {
+    hs.compare.mockRejectedValue(Object.assign(new Error('date must be YYYY-MM-DD'), { status: 400 }));
+    await request(app).get('/api/google-health/compare?end=nope').expect(400);
   });
 });

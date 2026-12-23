@@ -194,3 +194,27 @@ commit first, UI second); `docker compose up -d fitnessgeek`.
 
 Still to do in phase 2: weight import (arboleaf via Google, deduped against Nextcloud + manual),
 the side-by-side Google-vs-Garmin screen (the phase gate), and the gateway field for totals.
+
+## Phase 2 as built — step 2: the side-by-side (2026-12-22, local, not pushed)
+
+- `GET /api/google-health/compare?end=&days=14` (max 31): one row per day, both raw sides, and a
+  per-metric `agree` verdict against stated tolerances (steps 2%, distance 3%, calories 5%,
+  resting HR ±2 bpm, sleep ±15 min). A day missing either side has no verdict (null), not a
+  mismatch. Influx off/empty/down is a `garmin.reason`, never a 500.
+- Garmin's comparable calories are BMR + active (Google reports total burn), added to
+  `influxService.getDailyTrends` as `totalKcal` with `distanceM` and `sleepMin`; both parts must
+  be present and the day worn, or the total is null.
+- Settings → Google Health → "Compare with Garmin" (connected users only, loads on open): one
+  metric at a time (five columns do not fit a phone), newest first, today marked "(so far)",
+  "differs" in words. Not covered by the mobile harness yet (no scene for the open state).
+- Seven deliberate breakages (missing side as mismatch, % tolerance as absolute, Garmin total =
+  active only, empty Google row as values, counting unjudged days, oldest-first, hiding
+  "differs") each turn a suite red.
+
+### Weight: finding before building (2026-12-22)
+Google Health holds 12 arboleaf readings, 2026-09-25 → 2026-10-16, plus one manual Fitbit entry
+and one Garmin entry. FitnessGeek's own log has 17 `arboleaf_xlsx` rows over the same span, also
+ending 2026-10-16. Both feeds stop the same day, so the scale has either not been used since or
+stopped syncing everywhere. Google carries nothing the Nextcloud import lacks. Import is held
+until Chef says which; if built, it fills only days with no scale row (same one-per-UTC-day rule
+as weightSyncService) and skips non-arboleaf sources.

@@ -62,6 +62,21 @@ router.post('/sync', async (req, res) => {
   }
 });
 
+// Google vs Garmin for the same days (the phase-2 gate). ?end=YYYY-MM-DD&days=14 (max 31).
+router.get('/compare', async (req, res) => {
+  const days = req.query.days === undefined ? 14 : Number(req.query.days);
+  if (!Number.isInteger(days) || days < 1) {
+    return res.status(400).json({ success: false, error: 'days must be a whole number of at least 1' });
+  }
+  try {
+    res.json({ success: true, data: await healthSource.compare(req.user.id, { end: req.query.end, days }) });
+  } catch (err) {
+    if (err.status === 400) return res.status(400).json({ success: false, error: err.message });
+    logger.error({ err }, 'google-health: compare failed');
+    res.status(500).json({ success: false, error: 'Could not build the comparison' });
+  }
+});
+
 // Which source the daily screens read. Switching back to garmin always works.
 router.put('/source', async (req, res) => {
   try {

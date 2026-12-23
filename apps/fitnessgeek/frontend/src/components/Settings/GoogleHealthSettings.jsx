@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Box, Button, Typography } from '@mui/material';
 import { googleHealthClient } from '../../services/googleHealthClient.js';
 import { errorMessage } from '../../utils/errorMessage.js';
+import GoogleHealthCompare from './GoogleHealthCompare.jsx';
 
 // What the OAuth callback tells us it did, via ?googleHealth=…
 const RETURN_NOTES = {
@@ -33,6 +34,7 @@ export default function GoogleHealthSettings({ returnResult = new URLSearchParam
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [confirming, setConfirming] = useState(false);
+  const [comparing, setComparing] = useState(false);
 
   const load = useCallback(async () => {
     try { setStatus(await googleHealthClient.status()); } catch { setStatus(null); }
@@ -80,6 +82,21 @@ export default function GoogleHealthSettings({ returnResult = new URLSearchParam
           Connected. Last updated {when(status.lastSyncAt)}.
           {status.lastSyncError ? ` The last attempt failed: ${status.lastSyncError}.` : ''}
         </Typography>
+      )}
+
+      {status.connected && (
+        <Box sx={{ mt: 1 }}>
+          <Button
+            variant="text"
+            onClick={() => setComparing((v) => !v)}
+            aria-expanded={comparing}
+            data-testid="google-health-compare-toggle"
+            sx={{ minHeight: 44, px: 0 }}
+          >
+            {comparing ? 'Hide the Garmin comparison' : 'Compare with Garmin'}
+          </Button>
+          {comparing && <GoogleHealthCompare />}
+        </Box>
       )}
 
       <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', mt: 2 }}>
