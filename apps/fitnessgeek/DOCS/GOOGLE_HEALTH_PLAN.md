@@ -173,3 +173,88 @@ Backend 1040/1040, frontend 1524/1524, vite build OK, syntax-check OK.
 To go live (all need Chef): add `https://fitnessgeek.clintgeek.com/api/google-health/callback` to the
 OAuth client's redirect URIs; put GOOGLE_HEALTH_CLIENT_ID/SECRET in `.env.production`; push (backend
 commit first, UI second); `docker compose up -d fitnessgeek`.
+
+## Phase 2 as built — step 1: the source switch (2026-12-22, local, not pushed)
+
+- `health_source` (garmin|google, default garmin) lives on `GoogleHealthConnection`, not
+  UserSettings (same reason as phase 1). No connection = garmin. Connecting does not switch;
+  `PUT /api/google-health/source` does, and switching back to garmin always works. Disconnect
+  deletes the row, so the user falls back to garmin by itself.
+- `services/healthSourceService.js` is the seam. `/api/fitness/garmin/daily` and `/garmin/sleep`
+  call it; on google they answer from HealthDaily in the same shape as the Garmin path.
+  **Wrong as first written:** the screens do not call these routes. The frontend's apiService
+  maps `/fitness/garmin/daily|sleep` to the gateway's `garminDaily`/`garminSleep`, and those
+  resolvers call Garmin directly from basegeek, so this switch alone reached no screen
+  (Gemmy #3140 finding 1). Step 3 below fixes it on the frontend.
+- **activeCalories is null on google.** Google gives total calories (BMR + active); putting the
+  total into "Calories from activity" would overstate it by ~1,800/day. The total rides as
+  `totalCalories`. (The gateway field once planned for it is dropped: step 3 reads Google
+  accounts over REST, which already carries it.)
+- Every google answer carries `source`, `missing` (no row for the day), `partial` (today),
+  `stale` (needs_reconnect) and `lastSyncAt`. Garmin-only sleep fields (score, HRV, SpO2) stay null.
+- Five deliberate breakages (active = total, ignore the setting, absent → 0, switch to google
+  with no connection, drop `partial`) each turn the suite red.
+
+Still to do in phase 2: weight import (arboleaf via Google, deduped against Nextcloud + manual),
+the side-by-side Google-vs-Garmin screen (the phase gate), and the gateway field for totals.
+
+## Phase 2 as built — step 2: the side-by-side (2026-12-22, local, not pushed)
+
+- `GET /api/google-health/compare?end=&days=14` (max 31): one row per day, both raw sides, and a
+  per-metric `agree` verdict against stated tolerances (steps 2%, distance 3%, calories 5%,
+  resting HR ±2 bpm, sleep ±15 min). A day missing either side has no verdict (null), not a
+  mismatch. Influx off/empty/down is a `garmin.reason`, never a 500.
+- Garmin's comparable calories are BMR + active (Google reports total burn), added to
+  `influxService.getDailyTrends` as `totalKcal` with `distanceM` and `sleepMin`; both parts must
+  be present and the day worn, or the total is null.
+- Settings → Google Health → "Compare with Garmin" (connected users only, loads on open): one
+  metric at a time (five columns do not fit a phone), newest first, today marked "(so far)",
+  "differs" in words. Not covered by the mobile harness yet (no scene for the open state).
+- Seven deliberate breakages (missing side as mismatch, % tolerance as absolute, Garmin total =
+  active only, empty Google row as values, counting unjudged days, oldest-first, hiding
+  "differs") each turn a suite red.
+
+### Weight: finding before building (2026-12-22)
+Google Health holds 12 arboleaf readings, 2026-09-25 → 2026-10-16, plus one manual Fitbit entry
+and one Garmin entry. FitnessGeek's own log has 17 `arboleaf_xlsx` rows over the same span, also
+ending 2026-10-16. Both feeds stop the same day, so the scale has either not been used since or
+stopped syncing everywhere. Google carries nothing the Nextcloud import lacks. Import is held
+until Chef says which; if built, it fills only days with no scale row (same one-per-UTC-day rule
+as weightSyncService) and skips non-arboleaf sources.
+
+### Open decision: activity eat-back without Garmin (found 2026-12-22)
+Two consumers read Garmin directly, not through the seam, so the source switch does NOT change them:
+- `goalRoutes.js` `/nutrition/macros` "today": eat-back = fraction × Garmin Connect's
+  `activeCalories`, which `garminConnectService.getDaily` builds by summing the day's ACTIVITIES
+  (workouts), not Garmin's daily active burn.
+- The plan wizard's measured activity: `influx getDailyTrends().activeKcal30` (Garmin daily active).
+Both keep working while Garmin runs (through phase 4). Before the phase-7 sunset they need a Google
+source. Google gives total burn only, so "active" would be total − BMR, and which BMR (the plan's
+stored `nutrition_goal.bmr`, or Google's resting burn if it exposes one) is Chef's call. Not built.
+
+## Phase 2 as built — step 3: the switch reaches the screens (2026-12-22, local, not pushed)
+
+Gemmy's HOLD (#3140) found three things; all fixed here, each test seen red first.
+
+- **Reads follow the account's source.** `frontend/src/services/healthSource.js` asks
+  `/api/google-health/status` once a minute (3 s cap; any doubt = garmin).
+  `fitnessGeekService.getGarminDaily` / `getGarminSleep` go to the fitnessgeek backend's REST
+  seam when the answer is google, and to the gateway exactly as before when it is garmin. Same
+  pattern as `getGarminHeartRate`. Chosen over teaching basegeek's resolvers the seam: one
+  copy of the source rules, no gateway push. Cost: one small status read per minute per
+  open app.
+- **The switch.** Settings › Google Health: "Daily numbers come from" Garmin / Google Health,
+  shown when connected or already on google. A switch or a disconnect clears the cached source.
+- **Lapsed connection.** `setSource('google')` needs status `connected` (409 otherwise).
+  Someone already on google who lapses stays there, shown stale; Garmin is always allowed.
+- **Impossible dates.** `2026-99-99` and `2026-02-30` are a 400 (round-trip check), not a
+  RangeError 500 or a silent rollover into March.
+- **Display.** Sleep rounds the total first (419.6 min = 7h 00m, not 6h 60m). The "differs"
+  colour is FitnessGeek's own warning tone: 5.86:1 on light paper, 9.31:1 on dark, both above
+  AA; axe agrees. Chips are 44px.
+- **Harness.** 61g (compare open) and 61h (Today on a Google account: the seam's 6,543 steps
+  shown, the gateway's 8,421 absent). 61h goes red when the routing is removed.
+
+Still on Garmin, unchanged: the activities list, heart-rate detail, Trends (Influx), and the
+eat-back (see the open decision above).
+

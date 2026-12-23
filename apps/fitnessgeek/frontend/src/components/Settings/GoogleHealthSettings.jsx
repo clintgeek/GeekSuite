@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Box, Button, Typography } from '@mui/material';
+import { Alert, Box, Button, FormControl, FormControlLabel, FormLabel, Radio, RadioGroup, Typography } from '@mui/material';
 import { googleHealthClient } from '../../services/googleHealthClient.js';
+import { forgetSource } from '../../services/healthSource.js';
 import { errorMessage } from '../../utils/errorMessage.js';
+import GoogleHealthCompare from './GoogleHealthCompare.jsx';
 
 // What the OAuth callback tells us it did, via ?googleHealth=…
 const RETURN_NOTES = {
@@ -33,6 +35,7 @@ export default function GoogleHealthSettings({ returnResult = new URLSearchParam
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [confirming, setConfirming] = useState(false);
+  const [comparing, setComparing] = useState(false);
 
   const load = useCallback(async () => {
     try { setStatus(await googleHealthClient.status()); } catch { setStatus(null); }
@@ -54,6 +57,11 @@ export default function GoogleHealthSettings({ returnResult = new URLSearchParam
 
   const needsReconnect = status.status === 'needs_reconnect';
   const note = RETURN_NOTES[returnResult];
+  const onGoogle = status.source === 'google';
+  // Every screen caches the source for a minute; a switch (or a disconnect,
+  // which drops the connection and so the google setting) must reach them now.
+  const choose = (source) => run(async () => { await googleHealthClient.setSource(source); forgetSource(); },
+    'Couldn’t change where your numbers come from. Try again.');
 
   return (
     <Box data-testid="google-health-settings" sx={{ borderTop: (t) => `1px solid ${t.palette.divider}`, mt: 2, pt: 2 }}>
@@ -82,6 +90,37 @@ export default function GoogleHealthSettings({ returnResult = new URLSearchParam
         </Typography>
       )}
 
+      {(status.connected || onGoogle) && (
+        <FormControl component="fieldset" data-testid="google-health-source" sx={{ mt: 2, display: 'block' }} disabled={busy}>
+          <FormLabel component="legend" sx={{ color: 'text.primary', fontWeight: 600, fontSize: '0.9375rem' }}>
+            Daily numbers come from
+          </FormLabel>
+          <RadioGroup value={onGoogle ? 'google' : 'garmin'} onChange={(e) => choose(e.target.value)}>
+            <FormControlLabel value="garmin" control={<Radio />} label="Garmin" sx={{ minHeight: 44 }} />
+            {/* Switching onto a lapsed connection is refused by the server too. */}
+            <FormControlLabel value="google" control={<Radio />} label="Google Health" disabled={busy || (!onGoogle && !status.connected)} sx={{ minHeight: 44 }} />
+          </RadioGroup>
+          <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem' }}>
+            Steps, distance, calories, sleep and resting heart rate on Today and Activity. Compare the two first.
+          </Typography>
+        </FormControl>
+      )}
+
+      {status.connected && (
+        <Box sx={{ mt: 1 }}>
+          <Button
+            variant="text"
+            onClick={() => setComparing((v) => !v)}
+            aria-expanded={comparing}
+            data-testid="google-health-compare-toggle"
+            sx={{ minHeight: 44, px: 0 }}
+          >
+            {comparing ? 'Hide the Garmin comparison' : 'Compare with Garmin'}
+          </Button>
+          {comparing && <GoogleHealthCompare />}
+        </Box>
+      )}
+
       <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', mt: 2 }}>
         {(!status.connected || needsReconnect) && (
           <Button variant="tonal" onClick={connect} disabled={busy} sx={{ minHeight: 44 }}>
@@ -101,7 +140,7 @@ export default function GoogleHealthSettings({ returnResult = new URLSearchParam
         {status.connected && confirming && (
           <>
             <Typography sx={{ alignSelf: 'center', fontSize: '0.9375rem' }}>Stop reading from Google Health?</Typography>
-            <Button variant="tonal" onClick={() => run(async () => { await googleHealthClient.disconnect(); setConfirming(false); }, 'Couldn’t disconnect. Try again.')} disabled={busy} sx={{ minHeight: 44 }}>
+            <Button variant="tonal" onClick={() => run(async () => { await googleHealthClient.disconnect(); forgetSource(); setConfirming(false); }, 'Couldn’t disconnect. Try again.')} disabled={busy} sx={{ minHeight: 44 }}>
               Yes, disconnect
             </Button>
             <Button variant="text" onClick={() => setConfirming(false)} sx={{ minHeight: 44 }}>Keep it</Button>

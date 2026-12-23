@@ -339,6 +339,8 @@ export async function getStatus(userId, env = process.env) {
     lastSyncAt: conn?.last_sync_at || null,
     lastSyncError: conn?.last_sync_error || null,
     connectedAt: conn?.connected_at || null,
+    // Which source the daily screens read (healthSourceService). No row = garmin.
+    source: conn?.health_source === 'google' ? 'google' : 'garmin',
   };
 }
 

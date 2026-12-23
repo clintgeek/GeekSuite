@@ -10,6 +10,8 @@ export const googleHealthClient = {
   connectUrl: async () => (unwrap(await restClient.get('/google-health/connect')) || {}).url,
   syncNow: async () => unwrap(await restClient.post('/google-health/sync', { days: 3 })),
   disconnect: async () => unwrap(await restClient.delete('/google-health/disconnect')),
+  compare: async (days = 14) => unwrap(await restClient.get('/google-health/compare', { params: { days } })),
+  setSource: async (source) => unwrap(await restClient.put('/google-health/source', { source })),
 };
 
 export default googleHealthClient;

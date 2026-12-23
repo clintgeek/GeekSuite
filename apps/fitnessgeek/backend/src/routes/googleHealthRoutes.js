@@ -2,6 +2,7 @@ import express from 'express';
 import { authenticateToken } from '../middleware/auth.js';
 import logger from '../config/logger.js';
 import gh, { GoogleHealthError } from '../services/googleHealthService.js';
+import healthSource from '../services/healthSourceService.js';
 
 const router = express.Router();
 
@@ -58,6 +59,34 @@ router.post('/sync', async (req, res) => {
     }
     logger.warn({ err: err.message }, 'google-health: manual sync failed');
     res.status(502).json({ success: false, error: 'Google Health sync failed' });
+  }
+});
+
+// Google vs Garmin for the same days (the phase-2 gate). ?end=YYYY-MM-DD&days=14 (max 31).
+router.get('/compare', async (req, res) => {
+  const days = req.query.days === undefined ? 14 : Number(req.query.days);
+  if (!Number.isInteger(days) || days < 1) {
+    return res.status(400).json({ success: false, error: 'days must be a whole number of at least 1' });
+  }
+  try {
+    res.json({ success: true, data: await healthSource.compare(req.user.id, { end: req.query.end, days }) });
+  } catch (err) {
+    if (err.status === 400) return res.status(400).json({ success: false, error: err.message });
+    logger.error({ err }, 'google-health: compare failed');
+    res.status(500).json({ success: false, error: 'Could not build the comparison' });
+  }
+});
+
+// Which source the daily screens read. Switching back to garmin always works.
+router.put('/source', async (req, res) => {
+  try {
+    res.json({ success: true, data: await healthSource.setSource(req.user.id, req.body?.source) });
+  } catch (err) {
+    if (err.status === 400 || err.status === 409) {
+      return res.status(err.status).json({ success: false, error: err.message });
+    }
+    logger.error({ err }, 'google-health: set source failed');
+    res.status(500).json({ success: false, error: 'Could not change the health source' });
   }
 });
 

@@ -50,6 +50,7 @@ describe('one point per calendar day', () => {
       date: '2026-03-01', restingHR: null, overnightHRV: null, sleepScore: null, sleepHours: null,
       steps: null, moderateMin: null, vigorousMin: null, activeKcal: null, stressMean: null,
       bodyBatteryHigh: null, bodyBatteryLow: null, fitnessAge: null,
+      distanceM: null, totalKcal: null, sleepMin: null,
     });
     expect(r.days[2].restingHR).toBe(60);
   });
@@ -229,5 +230,25 @@ describe('no data / Influx down', () => {
   test('a failing query surfaces as InfluxUnavailableError', async () => {
     failWith = new Error('connect ECONNREFUSED');
     await expect(influx.getDailyTrends('2026-03-10', 7)).rejects.toBeInstanceOf(influx.InfluxUnavailableError);
+  });
+});
+
+describe('fields for the Google Health side-by-side', () => {
+  test('totalKcal is BMR + active; distance and sleep minutes pass through', async () => {
+    fixtures.daily = [ds('2026-03-02', { bmrKilocalories: 1800, activeKilocalories: 450, totalDistanceMeters: 6100 })];
+    fixtures.sleep = [{ time: new Date('2026-03-02T12:00:00Z'), Device: W, sleepTimeSeconds: 25230, sleepScore: 80 }];
+    const r = await influx.getDailyTrends('2026-03-02', 1);
+    expect(r.days[0]).toMatchObject({ totalKcal: 2250, distanceM: 6100, sleepMin: 421 });
+  });
+  test('no BMR means no total (half a sum is not a total)', async () => {
+    fixtures.daily = [ds('2026-03-02', { totalDistanceMeters: 6100 })];
+    const r = await influx.getDailyTrends('2026-03-02', 1);
+    expect(r.days[0].totalKcal).toBeNull();
+  });
+  test('an unworn day has no total or distance even though Garmin wrote a BMR', async () => {
+    fixtures.daily = [ds('2026-03-02', { totalSteps: 0, activeKilocalories: 0, bmrKilocalories: 1800, totalDistanceMeters: 0 })];
+    const r = await influx.getDailyTrends('2026-03-02', 1);
+    expect(r.days[0].totalKcal).toBeNull();
+    expect(r.days[0].distanceM).toBeNull();
   });
 });

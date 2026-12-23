@@ -2,6 +2,7 @@ import express from 'express';
 const router = express.Router();
 import { authenticateToken } from '../middleware/auth.js';
 import garmin from '../services/garminConnectService.js';
+import healthSource from '../services/healthSourceService.js';
 import logger from '../config/logger.js';
 
 // secure all fitness endpoints
@@ -54,11 +55,12 @@ router.get('/garmin/heart-rate/:date?', async (req, res) => {
 router.get('/garmin/daily/:date?', async (req, res) => {
   try {
     const date = req.params.date; // optional YYYY-MM-DD
-    const daily = await garmin.getDaily(req.user.id, date);
+    // Garmin or Google, per the user's health_source (healthSourceService).
+    const daily = await healthSource.getDaily(req.user.id, date);
     res.json({ success: true, data: daily });
   } catch (error) {
     logger.error({ userId: req.user.id, error: error.message }, 'Failed to get Garmin daily');
-    const status = error.message === 'Garmin integration disabled' ? 400 : 500;
+    const status = error.status || (error.message === 'Garmin integration disabled' ? 400 : 500);
     res.status(status).json({ success: false, error: { message: error.message } });
   }
 });
@@ -91,11 +93,11 @@ router.post('/garmin/weight', async (req, res) => {
 router.get('/garmin/sleep/:date?', async (req, res) => {
   try {
     const date = req.params.date;
-    const sleep = await garmin.getSleepData(req.user.id, date);
+    const sleep = await healthSource.getSleep(req.user.id, date);
     res.json({ success: true, data: sleep });
   } catch (error) {
     logger.error({ userId: req.user.id, error: error.message }, 'Failed to get Garmin sleep data');
-    const status = error.message === 'Garmin integration disabled' ? 400 : 500;
+    const status = error.status || (error.message === 'Garmin integration disabled' ? 400 : 500);
     res.status(status).json({ success: false, error: { message: error.message } });
   }
 });
