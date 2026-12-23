@@ -757,6 +757,41 @@ const bloodPressure = [
   }),
 ];
 
+// Google Health connected, "Compare with Garmin" open: the one-metric-at-a-
+// time table Chef reads before switching his numbers to Google. Made-up
+// numbers. One day differs, today is partial, one day has no Garmin reading.
+const GH_STATUS = { success: true, data: { configured: true, connected: true, status: 'active', source: 'garmin', lastSyncAt: at(0, 7, 30), lastSyncError: null } };
+const GH_DAYS = Array.from({ length: 14 }, (_, i) => {
+  const date = daysAgoIso(13 - i);
+  const steps = 7000 + i * 213;
+  const google = { steps, distanceM: steps * 0.78, totalKcal: 2500 + i * 9, restingHr: 54 + (i % 3), sleepMin: 410 + i * 3 };
+  if (i === 5) return { date, partial: false, google, garmin: null, agree: { steps: null, distanceM: null, totalKcal: null, restingHr: null, sleepMin: null } };
+  const off = i === 9 ? 0.06 : 0.005;
+  const garmin = { steps: Math.round(steps * (1 + off)), distanceM: google.distanceM, totalKcal: google.totalKcal + 20, restingHr: google.restingHr, sleepMin: google.sleepMin + 5 };
+  return { date, partial: i === 13, google, garmin, agree: { steps: i !== 9, distanceM: true, totalKcal: true, restingHr: true, sleepMin: true } };
+});
+const GH_COMPARE = { success: true, data: { start: GH_DAYS[0].date, end: GH_DAYS[13].date, garmin: { available: true }, tolerance: {}, days: GH_DAYS } };
+settingsScenes.push(
+  stubbed('61g-settings-google-compare', {
+    ...SETTINGS_PAGE,
+    rest: {
+      '**/api/google-health/status': (r) => json(r, GH_STATUS),
+      '**/api/google-health/compare*': (r) => json(r, GH_COMPARE),
+    },
+    async fn(page, h) {
+      const toggle = await must(page.locator('[data-testid="google-health-compare-toggle"]'), 'the "Compare with Garmin" button');
+      await toggle.click();
+      await must(page.locator('[data-testid="google-health-compare"]'), 'the comparison table');
+      if ((await toggle.getAttribute('aria-expanded')) !== 'true') throw new Error('the compare toggle is open but not aria-expanded');
+      const summary = (await (await must(page.locator('[data-testid="google-health-compare-summary"]'), 'the summary line')).innerText()).trim();
+      if (summary !== 'Steps: close on 12 of 13 days with both readings.') throw new Error(`the summary reads "${summary}"`);
+      await must(page.getByText('differs', { exact: true }), 'the "differs" verdict in words');
+      await must(page.getByText(/\(so far\)$/), 'today marked "(so far)"');
+      await scrollToSection(page, h, '[data-testid="google-health-compare-summary"]', 80);
+    },
+  }),
+);
+
 // Signed out: the opposite of every other scene. The session reads (/api/me
 // and the refresh behind it) answer 401, so the app has no user and /login
 // shows its card. Page-scoped; dropped again in teardown.
