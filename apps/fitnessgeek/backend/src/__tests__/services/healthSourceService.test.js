@@ -102,6 +102,13 @@ describe('google answers never invent numbers', () => {
     await expect(svc.getDaily('u1', '20-12-2026', { today: '2026-12-22' })).rejects.toMatchObject({ status: 400 });
     expect(daily.findOne).not.toHaveBeenCalled();
   });
+  // Gemmy #3140 finding 3: the right shape is not enough; the day has to exist.
+  test('an impossible calendar date is a 400, not a rollover or a 500', async () => {
+    for (const bad of ['2026-99-99', '2026-02-30', '2026-13-01', '2026-04-31']) {
+      await expect(svc.getDaily('u1', bad, { today: '2026-12-22' })).rejects.toMatchObject({ status: 400 });
+    }
+    expect(daily.findOne).not.toHaveBeenCalled();
+  });
 
   test('sleep: stages and times map across; Garmin-only fields stay null', async () => {
     daily.findOne.mockReturnValue(lean(ROW));
@@ -130,6 +137,17 @@ describe('setSource', () => {
   });
   test('an unknown source is a 400', async () => {
     await expect(svc.setSource('u1', 'fitbit')).rejects.toMatchObject({ status: 400 });
+  });
+  // Gemmy #3140 finding 2: a connection Google stopped honouring is not one to switch onto.
+  test('switching to google on a needs_reconnect connection is refused (409)', async () => {
+    conn.findOne.mockReturnValue(lean({ ...GOOGLE, health_source: 'garmin', status: 'needs_reconnect' }));
+    await expect(svc.setSource('u1', 'google')).rejects.toMatchObject({ status: 409 });
+    expect(conn.updateOne).not.toHaveBeenCalled();
+  });
+  test('switching back to garmin from a needs_reconnect connection still works', async () => {
+    conn.findOne.mockReturnValue(lean({ ...GOOGLE, status: 'needs_reconnect' }));
+    await expect(svc.setSource('u1', 'garmin')).resolves.toEqual({ source: 'garmin' });
+    expect(conn.updateOne).toHaveBeenCalledWith({ user_id: 'u1' }, { $set: { health_source: 'garmin' } });
   });
 });
 
@@ -176,6 +194,12 @@ describe('compare (the side-by-side)', () => {
     influx.getDailyTrends.mockRejectedValue(new InfluxUnavailableError('down'));
     const r = await svc.compare('u1', { end: '2026-12-21', days: 2, today: '2026-12-22', influx });
     expect(r.garmin).toEqual({ available: false, reason: 'unavailable' });
+  });
+
+  test('compare with an impossible end date is a 400, not a RangeError', async () => {
+    await expect(svc.compare('u1', { end: '2026-99-99', days: 2, today: '2026-12-22', influx })).rejects.toMatchObject({ status: 400 });
+    await expect(svc.compare('u1', { end: '2026-02-30', days: 2, today: '2026-12-22', influx })).rejects.toMatchObject({ status: 400 });
+    expect(daily.find).not.toHaveBeenCalled();
   });
 
   test('the window is capped at 31 days and today is marked partial', async () => {

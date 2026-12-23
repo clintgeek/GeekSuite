@@ -22,6 +22,11 @@ import UserSettings from '../models/UserSettings.js';
 export const SOURCES = ['garmin', 'google'];
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
+const isRealDay = (s) => {
+  if (typeof s !== 'string' || !YMD.test(s)) return false;
+  const t = Date.parse(`${s}T00:00:00Z`);
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === s;
+};
 
 /** Today as YYYY-MM-DD in the app's time zone (HealthDaily dates are local days). */
 export function localToday({ now = new Date(), timeZone = process.env.APP_TIMEZONE || process.env.TZ || 'America/Chicago' } = {}) {
@@ -52,6 +57,14 @@ export async function setSource(userId, source) {
   if (!conn) {
     if (source === 'garmin') return { source: 'garmin' };
     const err = new Error('Connect Google Health before switching to it');
+    err.status = 409;
+    throw err;
+  }
+  // A connection Google stopped honouring (lapsed token, a scope unticked)
+  // has nothing fresh to read. Someone already on google who lapses stays
+  // there and is shown stale; switching onto it is refused.
+  if (source === 'google' && conn.status !== 'connected') {
+    const err = new Error('Reconnect Google Health before switching to it');
     err.status = 409;
     throw err;
   }
@@ -120,8 +133,10 @@ export function sleepFromRow(row, date) {
 
 function resolveDate(date, today) {
   if (date == null || date === '') return today;
-  if (!YMD.test(date)) {
-    const err = new Error('date must be YYYY-MM-DD');
+  // The shape alone lets 2026-99-99 through (a RangeError later) and rolls
+  // 2026-02-30 into March. The day has to survive a round trip.
+  if (!isRealDay(date)) {
+    const err = new Error('date must be a real YYYY-MM-DD day');
     err.status = 400;
     throw err;
   }
