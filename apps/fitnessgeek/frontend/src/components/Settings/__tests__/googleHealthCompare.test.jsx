@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
-import GoogleHealthCompare, { summarize } from '../GoogleHealthCompare.jsx';
+import GoogleHealthCompare, { summarize, METRICS } from '../GoogleHealthCompare.jsx';
 
 vi.mock('../../../services/googleHealthClient.js', () => ({ googleHealthClient: { compare: vi.fn() } }));
 const { googleHealthClient: api } = await import('../../../services/googleHealthClient.js');
@@ -72,5 +72,14 @@ describe('GoogleHealthCompare', () => {
 
   it('summarize counts only judged days', () => {
     expect(summarize(payload().days, 'steps')).toEqual({ close: 1, judged: 2 });
+  });
+});
+
+describe('sleep formatting', () => {
+  const fmt = METRICS.find((m) => m.key === 'sleepMin').fmt;
+  it('rounds the total first: never "6h 60m" (Gemmy #3140)', () => {
+    expect(fmt(419.6)).toBe('7h 00m');
+    expect(fmt(419.4)).toBe('6h 59m');
+    expect(fmt(425)).toBe('7h 05m');
   });
 });

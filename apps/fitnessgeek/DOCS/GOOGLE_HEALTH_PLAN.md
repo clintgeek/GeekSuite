@@ -181,12 +181,15 @@ commit first, UI second); `docker compose up -d fitnessgeek`.
   `PUT /api/google-health/source` does, and switching back to garmin always works. Disconnect
   deletes the row, so the user falls back to garmin by itself.
 - `services/healthSourceService.js` is the seam. `/api/fitness/garmin/daily` and `/garmin/sleep`
-  call it; on google they answer from HealthDaily in the same shape as the Garmin path, so the
-  gateway's `garminDaily` field and the screens are unchanged.
+  call it; on google they answer from HealthDaily in the same shape as the Garmin path.
+  **Wrong as first written:** the screens do not call these routes. The frontend's apiService
+  maps `/fitness/garmin/daily|sleep` to the gateway's `garminDaily`/`garminSleep`, and those
+  resolvers call Garmin directly from basegeek, so this switch alone reached no screen
+  (Gemmy #3140 finding 1). Step 3 below fixes it on the frontend.
 - **activeCalories is null on google.** Google gives total calories (BMR + active); putting the
   total into "Calories from activity" would overstate it by ~1,800/day. The total rides as
-  `totalCalories` (backend only; reaching the screen needs a gateway field, which ships as its
-  own push, gateway first).
+  `totalCalories`. (The gateway field once planned for it is dropped: step 3 reads Google
+  accounts over REST, which already carries it.)
 - Every google answer carries `source`, `missing` (no row for the day), `partial` (today),
   `stale` (needs_reconnect) and `lastSyncAt`. Garmin-only sleep fields (score, HRV, SpO2) stay null.
 - Five deliberate breakages (active = total, ignore the setting, absent → 0, switch to google
@@ -228,3 +231,30 @@ Two consumers read Garmin directly, not through the seam, so the source switch d
 Both keep working while Garmin runs (through phase 4). Before the phase-7 sunset they need a Google
 source. Google gives total burn only, so "active" would be total − BMR, and which BMR (the plan's
 stored `nutrition_goal.bmr`, or Google's resting burn if it exposes one) is Chef's call. Not built.
+
+## Phase 2 as built — step 3: the switch reaches the screens (2026-12-22, local, not pushed)
+
+Gemmy's HOLD (#3140) found three things; all fixed here, each test seen red first.
+
+- **Reads follow the account's source.** `frontend/src/services/healthSource.js` asks
+  `/api/google-health/status` once a minute (3 s cap; any doubt = garmin).
+  `fitnessGeekService.getGarminDaily` / `getGarminSleep` go to the fitnessgeek backend's REST
+  seam when the answer is google, and to the gateway exactly as before when it is garmin. Same
+  pattern as `getGarminHeartRate`. Chosen over teaching basegeek's resolvers the seam: one
+  copy of the source rules, no gateway push. Cost: one small status read per minute per
+  open app.
+- **The switch.** Settings › Google Health: "Daily numbers come from" Garmin / Google Health,
+  shown when connected or already on google. A switch or a disconnect clears the cached source.
+- **Lapsed connection.** `setSource('google')` needs status `connected` (409 otherwise).
+  Someone already on google who lapses stays there, shown stale; Garmin is always allowed.
+- **Impossible dates.** `2026-99-99` and `2026-02-30` are a 400 (round-trip check), not a
+  RangeError 500 or a silent rollover into March.
+- **Display.** Sleep rounds the total first (419.6 min = 7h 00m, not 6h 60m). The "differs"
+  colour is FitnessGeek's own warning tone: 5.86:1 on light paper, 9.31:1 on dark, both above
+  AA; axe agrees. Chips are 44px.
+- **Harness.** 61g (compare open) and 61h (Today on a Google account: the seam's 6,543 steps
+  shown, the gateway's 8,421 absent). 61h goes red when the routing is removed.
+
+Still on Garmin, unchanged: the activities list, heart-rate detail, Trends (Influx), and the
+eat-back (see the open decision above).
+

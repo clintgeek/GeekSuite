@@ -792,6 +792,28 @@ settingsScenes.push(
   }),
 );
 
+// An account set to Google: Today's steps come from the fitnessgeek backend's
+// REST seam, not the gateway (Gemmy #3140 finding 1). The gateway fixture
+// still says 8,421; the seam says 6,543. Made-up numbers.
+const GH_ON_GOOGLE = { success: true, data: { ...GH_STATUS.data, source: 'google' } };
+const GH_DAILY = { success: true, data: { date: daysAgoIso(0), steps: 6543, activeCalories: null, totalCalories: 1900, distanceM: 5100, restingHR: 55, heartRate: null, weightLbs: null, sleepMinutes: 401, source: 'google', missing: false, partial: true, stale: false } };
+settingsScenes.push(
+  stubbed('61h-today-on-google', {
+    ops: CHEF,
+    path: '/dashboard',
+    rest: {
+      '**/api/google-health/status': (r) => json(r, GH_ON_GOOGLE),
+      '**/api/fitness/garmin/daily/**': (r) => json(r, GH_DAILY),
+    },
+    async fn(page, h) {
+      const steps = await must(page.getByText('6,543', { exact: true }), 'Google\'s 6,543 steps on Today');
+      await absent(page.getByText('8,421', { exact: true }), 'the gateway\'s 8,421 steps on a Google account');
+      await steps.first().scrollIntoViewIfNeeded();
+      await h.settle(300);
+    },
+  }),
+);
+
 // Signed out: the opposite of every other scene. The session reads (/api/me
 // and the refresh behind it) answer 401, so the app has no user and /login
 // shows its card. Page-scoped; dropped again in teardown.

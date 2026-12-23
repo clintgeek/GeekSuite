@@ -10,7 +10,8 @@ export const METRICS = [
   { key: 'distanceM', label: 'Distance', fmt: (v) => `${(v / 1609.344).toFixed(2)} mi` },
   { key: 'totalKcal', label: 'Calories', fmt: (v) => Math.round(v).toLocaleString() },
   { key: 'restingHr', label: 'Resting HR', fmt: (v) => `${Math.round(v)}` },
-  { key: 'sleepMin', label: 'Sleep', fmt: (v) => `${Math.floor(v / 60)}h ${String(Math.round(v % 60)).padStart(2, '0')}m` },
+  // Round the total first: 419.6 min is 7h 00m, not "6h 60m" (Gemmy #3140).
+  { key: 'sleepMin', label: 'Sleep', fmt: (v) => { const m = Math.round(v); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; } },
 ];
 
 const GARMIN_REASON = {
@@ -70,7 +71,7 @@ export default function GoogleHealthCompare({ days = 14 }) {
             color={x.key === metric ? 'primary' : 'default'}
             variant={x.key === metric ? 'filled' : 'outlined'}
             aria-pressed={x.key === metric}
-            sx={{ minHeight: 36, fontSize: '0.875rem' }}
+            sx={{ minHeight: 44, fontSize: '0.875rem' }}
           />
         ))}
       </Box>

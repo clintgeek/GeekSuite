@@ -2,6 +2,7 @@ import { apiService } from './apiService.js';
 import { localDateString } from '@geeksuite/utils';
 import logger from '../utils/logger.js';
 import { restClient as restApi } from './restClient.js';
+import { currentSource } from './healthSource.js';
 import { mealLabel } from '../utils/plainWords.js';
 
 // Calendar date as a plain 'YYYY-MM-DD' string — the wire format every food-log
@@ -264,8 +265,16 @@ export const fitnessGeekService = {
     }
   },
 
+  // On a Google account these two read the fitnessgeek backend's REST seam,
+  // which holds the garmin|google switch; the gateway resolvers call Garmin
+  // directly and would never see it (Gemmy #3140 finding 1). On Garmin the
+  // path is unchanged.
   getGarminDaily: async (date) => {
     try {
+      if ((await currentSource()) === 'google') {
+        const res = await restApi.get(`/fitness/garmin/daily/${date || ''}`);
+        return res.data?.data ?? null;
+      }
       const response = await apiService.get(`/fitness/garmin/daily/${date || ''}`);
       return response.data?.data || response.data;
     } catch (error) {
@@ -287,6 +296,10 @@ export const fitnessGeekService = {
 
   getGarminSleep: async (date) => {
     try {
+      if ((await currentSource()) === 'google') {
+        const res = await restApi.get(`/fitness/garmin/sleep/${date || ''}`);
+        return res.data?.data ?? null;
+      }
       const response = await apiService.get(`/fitness/garmin/sleep/${date || ''}`);
       return response.data || response;
     } catch (error) {
