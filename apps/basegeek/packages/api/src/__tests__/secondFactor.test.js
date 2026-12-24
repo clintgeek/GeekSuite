@@ -552,3 +552,144 @@ describe('GET /api/users/me reports secondFactor', () => {
     }
   });
 });
+
+// ── Gemmy #3359 follow-ups ───────────────────────────────────────────────────
+
+const { default: cookieParser } = await import('cookie-parser');
+const { default: authRoutes } = await import('../routes/auth.js');
+const { createCeremonyLimiters } = await import('../routes/secondFactor.js');
+
+const quietLog = { info() {}, warn() {}, error() {}, debug() {}, child() { return quietLog; } };
+
+/** Mounted the way server.js mounts it: the gate BEFORE /api/auth. */
+function buildGateFirstApp() {
+  const a = express();
+  a.use(express.json());
+  a.use(cookieParser());
+  a.use((req, res, next) => { req.log = quietLog; next(); });
+  a.use('/api', authMw.secondFactorAllApps);
+  a.use('/api/auth', authRoutes);
+  return a;
+}
+
+describe('the gate exempts named auth routes only (Gemmy #3359 bug 2)', () => {
+  const exempt = (method, url) => authMw.isSecondFactorExempt({ method, originalUrl: url });
+
+  it('login, logout, refresh, register, validate, profile and the passkey routes are exempt; reset-password and unknown auth routes are not', () => {
+    for (const p of ['login', 'logout', 'refresh', 'register', 'validate', 'profile']) {
+      expect(exempt('POST', `/api/auth/${p}`)).toBe(true);
+    }
+    expect(exempt('POST', '/api/auth/login/')).toBe(true);
+    expect(exempt('GET', '/api/auth/second-factor/status')).toBe(true);
+    expect(exempt('POST', '/api/auth/reset-password')).toBe(false);
+    expect(exempt('POST', '/api/auth/something-new')).toBe(false);
+    expect(exempt('POST', '/api/auth/second-factorX')).toBe(false);
+  });
+
+  it('SECOND_FACTOR_ALL_APPS=true: reset-password from a password-only session → 403; login still works', async () => {
+    process.env.SECOND_FACTOR_ALL_APPS = 'true';
+    policy.resetSecondFactorPolicyForTests();
+    const gateFirst = buildGateFirstApp();
+    await createTestUser({ email: 'chef@example.com', password: PASSWORD });
+    const login = await request(gateFirst).post('/api/auth/login').send({ identifier: 'chef@example.com', password: PASSWORD, app: 'basegeek' });
+    expect(login.status).toBe(200);
+    const reset = await request(gateFirst).post('/api/auth/reset-password').set(bearer(login.body.token))
+      .send({ currentPassword: PASSWORD, newPassword: 'another-password-1' });
+    expect(reset.status).toBe(403);
+    expect(reset.body.error).toBe('second_factor_required');
+  });
+});
+
+describe('the device list names each device (Gemmy #3359 bug 3)', () => {
+  it('login records the browser user agent; refresh keeps it current', async () => {
+    await createTestUser({ email: 'chef@example.com', password: PASSWORD });
+    const ua = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/120 Mobile Safari/537.36';
+    const login = await request(app).post('/api/auth/login').set('User-Agent', ua)
+      .send({ identifier: 'chef@example.com', password: PASSWORD, app: 'basegeek' });
+    expect(login.status).toBe(200);
+    let list = await request(app).get('/api/auth/second-factor/devices').set(bearer(login.body.token));
+    expect(list.body.devices[0].userAgent).toBe(ua);
+
+    const ua2 = `${ua} Updated/2`;
+    const refreshed = await request(app).post('/api/auth/refresh').set('User-Agent', ua2).send({ refreshToken: login.body.refreshToken });
+    expect(refreshed.status).toBe(200);
+    list = await request(app).get('/api/auth/second-factor/devices').set(bearer(refreshed.body.token));
+    expect(list.body.devices[0].userAgent).toBe(ua2);
+  });
+});
+
+describe('rate limits: per user AND per IP (Gemmy #3359 bug 1)', () => {
+  function limitedApp(limiters) {
+    const a = express();
+    a.set('trust proxy', 1);
+    a.use((req, res, next) => { req.user = { id: req.get('x-user') }; next(); });
+    a.post('/start', limiters.start, (req, res) => res.json({ ok: true }));
+    a.post('/attempt', limiters.attempt, (req, res) => res.json({ ok: true }));
+    return a;
+  }
+  const hit = (a, path, user, ip) => request(a).post(path).set('x-user', user).set('X-Forwarded-For', ip);
+
+  it('one user rotating IPs is capped at 10 attempts', async () => {
+    const a = limitedApp(createCeremonyLimiters({ skip: () => false }));
+    for (let i = 0; i < 10; i++) expect((await hit(a, '/attempt', 'chef', `10.0.0.${i + 1}`)).status).toBe(200);
+    expect((await hit(a, '/attempt', 'chef', '10.0.1.99')).status).toBe(429);
+  });
+
+  it('one IP sweeping many users is capped at 10 attempts', async () => {
+    const a = limitedApp(createCeremonyLimiters({ skip: () => false }));
+    for (let i = 0; i < 10; i++) expect((await hit(a, '/attempt', `user${i}`, '10.0.0.1')).status).toBe(200);
+    expect((await hit(a, '/attempt', 'someone-else', '10.0.0.1')).status).toBe(429);
+  });
+
+  it('on the real routes, twelve ceremony starts leave the attempt budget untouched', async () => {
+    const { token } = await signIn();
+    process.env.SECOND_FACTOR_RATE_LIMITS_IN_TESTS = 'on';
+    try {
+      for (let i = 0; i < 12; i++) {
+        expect((await request(app).post('/api/auth/second-factor/register/options').set(bearer(token)).send({})).status).toBe(200);
+      }
+      expect((await enroll(token)).status).toBe(200);
+    } finally {
+      delete process.env.SECOND_FACTOR_RATE_LIMITS_IN_TESTS;
+    }
+  });
+
+  it('starting ceremonies does not spend the attempt budget', async () => {
+    const a = limitedApp(createCeremonyLimiters({ skip: () => false }));
+    for (let i = 0; i < 12; i++) expect((await hit(a, '/start', 'chef', '10.0.0.1')).status).toBe(200);
+    expect((await hit(a, '/attempt', 'chef', '10.0.0.1')).status).toBe(200);
+  });
+});
+
+describe('tidy-ups (Gemmy #3359)', () => {
+  it('the notice points at Account → Security and the reset script', async () => {
+    const sent = [];
+    await sf.sendPasskeyAddedNotice({ email: 'chef@example.com' }, { deviceName: 'Pixel', userAgent: 'UA' }, async (m) => { sent.push(m); return { sent: true }; });
+    expect(sent[0].text).toContain('Account → Security');
+    expect(sent[0].text).toContain('resetSecondFactor.js');
+    expect(sent[0].text).not.toContain('Profile');
+  });
+
+  it('a user deleted mid-session gets 401 from a ceremony, not 500', async () => {
+    const { token } = await signIn();
+    const first = await enroll(token);
+    await User.deleteMany({});
+    const res = await request(app).post('/api/auth/second-factor/recovery/verify').set(bearer(first.body.token))
+      .send({ code: first.body.recoveryCodes[0] });
+    expect(res.status).toBe(401);
+  });
+
+  it('two parallel deletes cannot remove the last passkey', async () => {
+    const { token } = await signIn();
+    const first = await enroll(token, { credentialId: 'c1' });
+    const second = await enroll(first.body.token, { credentialId: 'c2' });
+    expect(second.status).toBe(200);
+    const list = await request(app).get('/api/auth/second-factor/passkeys').set(bearer(second.body.token));
+    expect(list.body.passkeys).toHaveLength(2);
+    const results = await Promise.all(list.body.passkeys.map((p) => (
+      request(app).delete(`/api/auth/second-factor/passkeys/${p.id}`).set(bearer(second.body.token))
+    )));
+    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(await Passkey.countDocuments({})).toBe(1);
+  });
+});

@@ -37,17 +37,38 @@ import { setAccessCookie } from './auth.js';
 
 const router = express.Router();
 
-// 10 attempts per 15 minutes, per user and per IP (§9). Off in tests.
-const keyBy = (req) => `${req.user?.id || 'anon'}|${req.ip}`;
-const ceremonyLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 10,
-  keyGenerator: keyBy,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { message: 'Too many attempts, try again later', code: 'SECOND_FACTOR_RATE_LIMIT' },
-  skip: () => process.env.NODE_ENV === 'test',
-});
+// Rate limits (§9, Gemmy #3359). Two separate counters on every attempt that
+// checks a secret — one per user, one per IP — so rotating IPs doesn't buy an
+// attacker fresh tries against one account, and one IP can't sweep many
+// accounts. Starting a ceremony (/options) checks nothing, so it gets its own,
+// looser counter and doesn't eat the attempt budget: enrolling phone, tablet
+// and desktop is three attempts, not six. Off in tests unless asked for.
+const WINDOW_MS = 15 * 60 * 1000;
+const limitMessage = { message: 'Too many attempts, try again later', code: 'SECOND_FACTOR_RATE_LIMIT' };
+
+export function createCeremonyLimiters({
+  skip = () => process.env.NODE_ENV === 'test' && process.env.SECOND_FACTOR_RATE_LIMITS_IN_TESTS !== 'on',
+} = {}) {
+  const make = (max, keyGenerator) => rateLimit({
+    windowMs: WINDOW_MS,
+    max,
+    keyGenerator,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: limitMessage,
+    skip,
+  });
+  const byUser = (req) => `user:${req.user?.id || 'anon'}`;
+  const byIp = (req) => `ip:${req.ip}`;
+  return {
+    /** Starting a ceremony: 30 per user and 30 per IP per 15 minutes. */
+    start: [make(30, byUser), make(30, byIp)],
+    /** Any attempt that checks a passkey or a code: 10 per user and 10 per IP. */
+    attempt: [make(10, byUser), make(10, byIp)],
+  };
+}
+
+const limits = createCeremonyLimiters();
 
 const fail = (res, status, code, message) => res.status(status).json({ error: code, code, message });
 
@@ -82,6 +103,8 @@ async function isVerified(req) {
 
 /** Re-issue the access token for this family and hand it back both ways. */
 async function issueVerifiedToken(req, res, user) {
+  // The account was deleted mid-session: no token, the caller answers 401.
+  if (!user) return null;
   const token = await authService.issueAccessToken(user, req.user.app || null, req.user.family);
   setAccessCookie(res, token);
   return token;
@@ -134,11 +157,21 @@ router.patch('/passkeys/:id', guarded(async (req, res) => {
 router.delete('/passkeys/:id', guarded(async (req, res) => {
   if (!(await isVerified(req))) return fail(res, 403, 'second_factor_required', 'Confirm it is you first');
   const userId = String(req.user.id);
-  const count = await Passkey.countDocuments({ userId });
-  if (count <= 1) return fail(res, 409, 'last_passkey', 'Add another passkey before deleting this one');
-  const row = await Passkey.findOneAndDelete({ _id: req.params.id, userId }).catch(() => null);
-  if (!row) return fail(res, 404, 'not_found', 'No such passkey');
-  res.json({ ok: true });
+  // Same lock as enrollment: two parallel deletes must not both pass the
+  // "not the last one" check (Gemmy #3359).
+  const lockName = `enroll:${userId}`;
+  if (!(await refreshTokenStore.acquireLock(lockName, 30))) {
+    return fail(res, 409, 'passkeys_busy', 'Another passkey change is in progress. Try again in a moment.');
+  }
+  try {
+    const count = await Passkey.countDocuments({ userId });
+    if (count <= 1) return fail(res, 409, 'last_passkey', 'Add another passkey before deleting this one');
+    const row = await Passkey.findOneAndDelete({ _id: req.params.id, userId }).catch(() => null);
+    if (!row) return fail(res, 404, 'not_found', 'No such passkey');
+    res.json({ ok: true });
+  } finally {
+    await refreshTokenStore.releaseLock(lockName).catch(() => {});
+  }
 }));
 
 // ── Enrollment ──────────────────────────────────────────────────────────────
@@ -147,7 +180,7 @@ router.delete('/passkeys/:id', guarded(async (req, res) => {
 // code). Every later passkey: a verified session (a passkey or a recovery
 // code on this device).
 
-router.post('/register/options', ceremonyLimiter, guarded(async (req, res) => {
+router.post('/register/options', limits.start, guarded(async (req, res) => {
   if (!requireFamily(req, res)) return;
   const userId = String(req.user.id);
   const existing = await Passkey.find({ userId }).lean();
@@ -174,7 +207,7 @@ router.post('/register/options', ceremonyLimiter, guarded(async (req, res) => {
   res.json({ challengeId, options });
 }));
 
-router.post('/register/verify', ceremonyLimiter, guarded(async (req, res) => {
+router.post('/register/verify', limits.attempt, guarded(async (req, res) => {
   if (!requireFamily(req, res)) return;
   const userId = String(req.user.id);
   const { challengeId, response } = req.body || {};
@@ -232,6 +265,7 @@ router.post('/register/verify', ceremonyLimiter, guarded(async (req, res) => {
 
     const user = await User.findById(userId);
     const token = await issueVerifiedToken(req, res, user);
+    if (!token) return fail(res, 401, 'user_not_found', 'Sign in again');
     // Not awaited: the notice never holds up or fails an enrollment.
     sendPasskeyAddedNotice(user, { deviceName, userAgent: userAgentSummary(req) });
 
@@ -243,7 +277,7 @@ router.post('/register/verify', ceremonyLimiter, guarded(async (req, res) => {
 
 // ── Verify this device ──────────────────────────────────────────────────────
 
-router.post('/verify/options', ceremonyLimiter, guarded(async (req, res) => {
+router.post('/verify/options', limits.start, guarded(async (req, res) => {
   if (!requireFamily(req, res)) return;
   const userId = String(req.user.id);
   const passkeys = await Passkey.find({ userId }).lean();
@@ -260,7 +294,7 @@ router.post('/verify/options', ceremonyLimiter, guarded(async (req, res) => {
   res.json({ challengeId, options });
 }));
 
-router.post('/verify/verify', ceremonyLimiter, guarded(async (req, res) => {
+router.post('/verify/verify', limits.attempt, guarded(async (req, res) => {
   if (!requireFamily(req, res)) return;
   const userId = String(req.user.id);
   const { challengeId, response } = req.body || {};
@@ -306,12 +340,13 @@ router.post('/verify/verify', ceremonyLimiter, guarded(async (req, res) => {
   await markFamilyVerified(req.user.family, 'passkey', passkey.credentialId);
   const user = await User.findById(userId);
   const token = await issueVerifiedToken(req, res, user);
+  if (!token) return fail(res, 401, 'user_not_found', 'Sign in again');
   res.json({ ok: true, token });
 }));
 
 // ── Recovery codes ──────────────────────────────────────────────────────────
 
-router.post('/recovery/verify', ceremonyLimiter, guarded(async (req, res) => {
+router.post('/recovery/verify', limits.attempt, guarded(async (req, res) => {
   if (!requireFamily(req, res)) return;
   const userId = String(req.user.id);
   const ok = await consumeRecoveryCode(userId, req.body?.code);
@@ -322,10 +357,11 @@ router.post('/recovery/verify', ceremonyLimiter, guarded(async (req, res) => {
   await markFamilyVerified(req.user.family, 'recovery');
   const user = await User.findById(userId);
   const token = await issueVerifiedToken(req, res, user);
+  if (!token) return fail(res, 401, 'user_not_found', 'Sign in again');
   res.json({ ok: true, token, recoveryCodesLeft: await remainingRecoveryCodes(userId) });
 }));
 
-router.post('/recovery/regenerate', ceremonyLimiter, guarded(async (req, res) => {
+router.post('/recovery/regenerate', limits.attempt, guarded(async (req, res) => {
   if (!(await isVerified(req))) return fail(res, 403, 'second_factor_required', 'Confirm it is you first');
   const codes = await regenerateRecoveryCodes(req.user.id);
   res.json({ recoveryCodes: codes });

@@ -103,6 +103,16 @@ export async function issueAccessToken(user, app, family) {
  * token that names it. Login, register and reset-password all start here.
  * @returns {Promise<{ token: string, refreshToken: string, family: string }>}
  */
+/**
+ * What the device list shows for a session (PASSKEY_GATE_SPEC §3.5): the
+ * browser's user agent, trimmed. Routes pass this into every call that mints
+ * or rotates a refresh token.
+ */
+export function sessionInfo(req) {
+  const ua = String((typeof req?.get === 'function' ? req.get('user-agent') : req?.headers?.['user-agent']) || '').slice(0, 160);
+  return ua ? { userAgent: ua } : null;
+}
+
 export async function startSession(user, app = null, info = null) {
   const family = randomUUID();
   const refreshToken = await generateRefreshToken(user, app, family, info);
@@ -182,7 +192,7 @@ const FAMILY_REVOKE_TTL_SECONDS = 35 * 86400;
  *   { reuse: true, family: string }
  * >}
  */
-export const rotateRefreshToken = async (oldRefreshToken, app = null) => {
+export const rotateRefreshToken = async (oldRefreshToken, app = null, info = null) => {
   // Validate JWT signature first
   let decoded;
   try {
@@ -252,7 +262,7 @@ export const rotateRefreshToken = async (oldRefreshToken, app = null) => {
   // Issue new token pair (same family). The passkey marker slides with the
   // family (PASSKEY_GATE_SPEC §3.3, Chef #3311): a device in use stays
   // verified; 30 days unused and it asks again.
-  const refreshToken = await generateRefreshToken(user, claimApp, family);
+  const refreshToken = await generateRefreshToken(user, claimApp, family, info);
   await refreshTokenStore.touchMfa(family, parseTokenTtlSeconds(REFRESH_TOKEN_EXPIRES_IN));
   const token = await issueAccessToken(user, claimApp, family);
 
@@ -295,7 +305,7 @@ export const revokeRefreshTokenFromCookie = async (refreshToken) => {
 // ---------------------------------------------------------------------------
 
 // Login user
-export const login = async (identifier, password, app) => {
+export const login = async (identifier, password, app, info = null) => {
   try {
     // Validate app
     if (!app || !VALID_APPS.includes(app.toLowerCase())) {
@@ -343,7 +353,7 @@ export const login = async (identifier, password, app) => {
     }
 
     // Generate tokens — fresh family for each login
-    const { token, refreshToken } = await startSession(user, app);
+    const { token, refreshToken } = await startSession(user, app, info);
 
     return {
       token,
@@ -450,6 +460,7 @@ export default {
   validateToken,
   generateToken,
   startSession,
+  sessionInfo,
   issueAccessToken,
   amrForFamily,
   hasLiveSecondFactor,

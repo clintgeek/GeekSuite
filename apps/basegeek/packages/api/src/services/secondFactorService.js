@@ -121,7 +121,9 @@ export async function sendPasskeyAddedNotice(user, { deviceName, userAgent }, ma
         userAgent ? `Device: ${userAgent}` : null,
         '',
         'If this was you, there is nothing to do.',
-        'If it was not: sign out every device from basegeek → Profile → Security, then run the reset from Server.',
+        'If it was not: run scripts/resetSecondFactor.js on Server. It removes every passkey and recovery code',
+        'and signs out every device at once. (Signing devices out from basegeek → Account → Security needs a',
+        'passkey check, which someone else\'s passkey would pass and yours would not.) Then change your password.',
       ].filter((l) => l !== null).join('\n'),
       tag: 'passkey-added',
     });

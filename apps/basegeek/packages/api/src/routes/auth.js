@@ -138,7 +138,7 @@ router.post('/login', authLimiter, async (req, res) => {
 
         req.log.info({ identifier, app: app.toLowerCase() }, 'Attempting login');
 
-        const result = await authService.login(identifier, password, app.toLowerCase());
+        const result = await authService.login(identifier, password, app.toLowerCase(), authService.sessionInfo(req));
 
         req.log.info({ identifier, app: app.toLowerCase(), userId: result.user.id }, 'Login successful');
 
@@ -247,7 +247,7 @@ router.post('/refresh', async (req, res) => {
             });
         }
 
-        const result = await authService.rotateRefreshToken(incomingRefreshToken, app);
+        const result = await authService.rotateRefreshToken(incomingRefreshToken, app, authService.sessionInfo(req));
 
         if (result.reuse) {
             req.log.warn({ family: result.family }, 'Refresh-token reuse detected');
@@ -369,7 +369,7 @@ router.post('/register', registerLimiter, async (req, res) => {
         await user.save();
 
         // Generate tokens — fresh family for new registration
-        const { token, refreshToken } = await authService.startSession(user, app);
+        const { token, refreshToken } = await authService.startSession(user, app, authService.sessionInfo(req));
 
         const responseData = {
             token,
@@ -432,7 +432,7 @@ router.post('/reset-password', authenticateToken, async (req, res) => {
         // password is not logged out by their own action. Without this the
         // caller's own refresh token also predates the stamp and they would be
         // bounced to the login screen on its next rotation.
-        const { token, refreshToken } = await authService.startSession(user, req.user.app || null);
+        const { token, refreshToken } = await authService.startSession(user, req.user.app || null, authService.sessionInfo(req));
         setSSOCookies(res, token, refreshToken);
 
         res.json({

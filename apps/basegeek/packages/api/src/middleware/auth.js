@@ -326,9 +326,23 @@ export const requireAdmin = (req, res, next) => {
  * and `@geeksuite/user` reads a 403 from /api/users/me as "logged out".
  * Matched against the path as mounted under /api (req.originalUrl).
  */
+// Named one by one (Gemmy #3359): a blanket '/api/auth/' prefix also let
+// reset-password through, and a new route under /api/auth must not be exempt
+// by accident.
+const EXEMPT_AUTH_PATHS = new Set([
+  '/api/auth/login',
+  '/api/auth/logout',
+  '/api/auth/refresh',
+  '/api/auth/register',
+  '/api/auth/validate',
+  '/api/auth/profile',
+]);
+
 export function isSecondFactorExempt(req) {
-  const path = String(req.originalUrl || req.url || '').split('?')[0];
-  if (path.startsWith('/api/auth/')) return true; // login, refresh, validate, passkeys, recovery
+  const raw = String(req.originalUrl || req.url || '').split('?')[0];
+  const path = raw.length > 1 ? raw.replace(/\/+$/, '') : raw;
+  if (EXEMPT_AUTH_PATHS.has(path)) return true;
+  if (path === '/api/auth/second-factor' || path.startsWith('/api/auth/second-factor/')) return true; // the gate's own way out
   if (path === '/api/users/me' || path === '/api/users/bootstrap') return true;
   if (path === '/api/health' || path.startsWith('/api/health/')) return true;
   if ((path === '/api/apps' || path.startsWith('/api/apps/')) && req.method === 'GET') return true;
