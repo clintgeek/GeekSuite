@@ -139,9 +139,14 @@ public key is not a secret; nothing here needs encrypting.
 - **On real devices (manual, part of done):** Chef enrolls on the phone (installed mail PWA,
   Android/iOS), tablet and a desktop browser; one prompt each; no prompt the next day.
 
-## 11. Open questions for Chef
+## 11. Decisions (Chef #3277, 2026-12-24)
 
-1. "Passcode" = passkey (Face ID / fingerprint / PIN)? This spec assumes yes.
-2. First enrollment from home (LAN/Tailscale) only — OK?
-3. Gate the basegeek admin pages too, since they're Chef-only and powerful? (Default: no,
-   mail only, as decided.)
+1. "Passcode" means **passkey** (Face ID / fingerprint / device PIN).
+2. First passkey from **home or Tailscale** is fine. (How that is enforced is being revised
+   after Gemmy's review #3279; see the next revision.)
+3. **No gate on basegeek's admin pages yet.**
+
+## 12. Follow-ups (not in this build)
+
+- **Admin-page gate** — a "fast follow" (Chef #3277): put basegeek's admin routes behind the
+  same gate once the mail gate has shipped and been used for a while.
