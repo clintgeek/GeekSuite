@@ -1,7 +1,7 @@
 # MailGeek Inbox — Spec (DRAFT, awaiting Chef's approval)
 
 Written 2026-12-24 by Server Claude from Chef's brief in Zulip `#general > gmail`
-(#3223, #3226, #3233, #3237). Revision 2: per-domain identities, rallycenter.org, two storage designs. Revision 3: quota known (#3253), Design A chosen. Nothing here is built. Gemmy reviews this before any build starts.
+(#3223, #3226, #3233, #3237). Revision 2: per-domain identities, rallycenter.org, two storage designs. Revision 3: quota known (#3253), Design A chosen. Revision 4: answers Gemmy's HOLD (#3279, #3284) on rendering, image proxy, push and sync. Nothing here is built. Gemmy reviews this before any build starts.
 
 ## 1. What it is
 
@@ -20,7 +20,7 @@ point ("I NEED custom software").
   "my address has changed" footer.
 
 Not in scope: running our own MX/spam filter, calendar/contacts, other users (Heather),
-importing the Gmail archive (§8 open question).
+importing the Gmail archive (old Gmail mail stays in Gmail, Chef #3257).
 
 ## 2. Facts checked (2026-12-24)
 
@@ -76,7 +76,7 @@ clintgeek.com, fussymonkey.dev and rallycenter.org all have SPF (`include:_spf-u
 
 ```
  phone / tablet / desktop PWA (mail.clintgeek.com)
-        │ HTTPS, basegeek SSO cookie + 2FA
+        │ HTTPS, basegeek SSO cookie + passkey gate
         ▼
  nginx ──► mailgeek-inbox (new container, Node)
              ├─ sync worker: ImapFlow, 1 IDLE conn on INBOX + 1 command conn
@@ -110,17 +110,43 @@ We study Roundcube's `washtml` and its fix history for test cases (bypasses fixe
 SVG animation, namespaced attributes, etc.). We copy no Roundcube code (GPL).
 
 ### 4.2 Safe rendering (defence in depth)
-1. Server sanitizes with DOMPurify (allowlist).
-2. Remote images and CSS URLs are rewritten to a placeholder. "Load images" fetches them
-   through our image proxy, so the sender never sees Chef's IP or device. Per-sender
-   "always load" is allowed.
-3. The body renders in `<iframe sandbox srcdoc>` with **no** `allow-scripts` and no
-   `allow-same-origin`, plus a CSP meta: `default-src 'none'; img-src data: <proxy>;
-   style-src 'unsafe-inline'`.
-4. Links open in a new tab with `rel="noopener noreferrer"`; the real URL is shown on
+1. **Sanitize on the server** with DOMPurify (jsdom):
+   - `USE_PROFILES: { html: true }`, so SVG and MathML are removed entirely.
+   - `<style>` blocks and `style` attributes are kept only after a CSS pass that removes
+     every `url(...)`, `@import`, `expression(`, `behavior` and `-moz-binding`. If that pass
+     can't parse the CSS, the CSS is dropped.
+   - Links: only `http:`, `https:`, `mailto:`, `tel:` survive; every `<a>` gets
+     `target="_blank" rel="noopener noreferrer"` on the server, whatever the mail said.
+   - Forms, `<base>`, meta refresh, event handlers, `<iframe>`, `<object>`, `<embed>` removed.
+2. **Then** the server inserts the CSP `<meta>` as the first element of `<head>`, after
+   sanitizing so mail content can't come before it:
+   `default-src 'none'; img-src data: https://mail.clintgeek.com/img/; style-src 'unsafe-inline'`.
+3. **Remote images** are rewritten to a placeholder. "Load images" (or per-sender "always
+   load") rewrites them to `/img/<token>`: a short-lived (10 min) HMAC token bound to that
+   one URL and message, minted by the authenticated API. The iframe's origin is opaque, so
+   it can't send the login cookie; the token is what authorizes the fetch, and it can't be
+   reused for another URL. The sender never sees Chef's IP or device.
+4. **The iframe:** `<iframe sandbox="allow-popups allow-popups-to-escape-sandbox" srcdoc>`.
+   Those two tokens make links open in a new tab (without them the browser silently blocks
+   every click). Never `allow-scripts`, never `allow-same-origin`. The real URL is shown on
    long-press/hover.
-5. Attachments download with `Content-Disposition: attachment`; HTML/SVG attachments are
-   never displayed inline.
+5. **Image proxy (`/img/`)**:
+   - Only http(s) URLs. Redirects are not followed.
+   - The hostname is resolved once and the connection made to that IP, which must not be
+     private, loopback, link-local, CGNAT (100.64/10) or their IPv6 equivalents (incl.
+     IPv4-mapped). That stops DNS rebinding and redirects into the house (the relay on
+     :1850, basegeek on :8987).
+   - Size and time caps (5 MB, 10 s).
+   - Response only if the bytes are a raster image (png, jpeg, gif, webp, avif, checked by
+     magic bytes, not the sender's header). Served with that type,
+     `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`.
+     Never SVG or HTML on mail.clintgeek.com.
+6. **Inline `cid:` images**: rewritten to `/img/<token>` the same way and held to the same
+   raster-only + nosniff + CSP rules.
+7. **Attachments** download with `Content-Disposition: attachment` and a sanitized filename
+   (RFC 5987 encoded, path characters and control characters removed),
+   `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: default-src 'none'; sandbox`.
+   HTML/SVG attachments are never displayed inline.
 
 Tests: a corpus of known-bad messages (script, onerror, SVG, data: URLs, CSS expressions,
 namespaced attributes, nested forms, tracking pixels) must render with nothing executing
@@ -132,18 +158,37 @@ and nothing remote fetched.
   it. Flags for the newest ~500 messages refreshed every few minutes and on app open; older
   flags on demand. UIDVALIDITY change = drop that folder's cache and refetch.
 - IDLE on INBOX; re-issue IDLE every 25 minutes; back off on errors; one health line.
-- Bodies fetched on first open and cached; headers + text preview fetched at sync.
+- **Full RFC 822 bytes are fetched on arrival** and stored in the mirror (§5); that is what
+  makes FTS5 search work. The first sync (~11.5k messages) runs as a background backfill,
+  newest first, so the app is usable while it fills. (Rev 3 also said "bodies fetched on
+  first open". That contradicted §5 and is gone.)
 
 ### 4.4 Push
 - The PWA's own service worker subscribes, so the push belongs to the mail app itself.
   (The catch from the Nextcloud plan goes away.)
 - New INBOX message (not Junk) → push with sender name + subject only. Tapping opens it.
+- **No push storms.** No push during the initial backfill, during a UIDVALIDITY rebuild, or
+  for a message already `\Seen`. Only messages that arrived in the last 15 minutes (by
+  IMAP INTERNALDATE) push. More than 3 in one sync → one summary push ("5 new messages").
+- **Bound to a device.** Each subscription is stored with the basegeek `family` that
+  created it and a device label. Before sending, the worker drops subscriptions whose
+  family is revoked (checked through basegeek validate). MailGeek settings lists them with
+  a revoke button. Endpoints answering 404/410 are deleted, as TodoGeek's
+  `reminderService.js` does.
+- Subscription endpoints must be `https:` and resolve to a public address; anything else is
+  refused at subscribe time.
+- iOS: Web Push works only once the PWA is on the Home Screen, and permission must be asked
+  from a tap inside it. The settings screen has that button.
 - Payloads are encrypted to the device; Apple/Google/Mozilla relays can't read them.
 - VAPID: its own key pair for mail.clintgeek.com (not the TodoGeek pair).
 - Quiet hours and per-sender mute come later (phase 4).
 
 ### 4.5 Login
-basegeek SSO, the same cookie the rest of the suite uses, restricted to Chef's user id.
+basegeek SSO, the same cookie the rest of the suite uses, behind the passkey gate
+(PASSKEY_GATE_SPEC §5: every API request validated through basegeek, 15 s cache).
+Restricted to one user by `MAILGEEK_OWNER_USER_ID` in the inbox's env. Not settable from
+the UI or the database. If it's unset or empty the container refuses to start; any other
+user id gets 403.
 
 ## 5. Storage: two designs, one code path
 
@@ -156,6 +201,10 @@ message's raw RFC 822 bytes as a file named by its SHA-256 (`/data/mail/ab/cd/<h
 and indexes it in SQLite (folder, UID, flags, headers, FTS text). Sent mail is mirrored the
 same way after the APPEND. This gives fast search and offline-ish reads, and a second copy
 of IONOS. The mirror directory sits on a disk Duplicati already backs up.
+
+Blobs are shared: the same bytes in two folders (or a message copied) are one file. The
+SQLite index keeps a reference count per hash; a file is deleted only when its count
+reaches 0, inside the same transaction that removes the last row.
 
 **Design A — IONOS is the store** ✅ chosen
 - IONOS keeps everything; the mirror is a copy. Losing the mirror loses nothing: rebuild
@@ -190,13 +239,20 @@ anything on by itself.
 **Phase 1 — read and triage, no sending**
 Sync, local mirror (§5), list, thread, read (safe rendering), search, push. Mark read/unread, flag, archive,
 move, delete, Not junk.
-Done: a new mail to clint@clintgeek.com raises a push on Chef's phone within 30 s; the bad-
-mail corpus passes; the app survives an IONOS disconnect and a container restart without
-losing state; it installs as a PWA on Android and iOS.
+Done: a new mail to clint@clintgeek.com raises a push on Chef's phone within 30 s; the
+initial backfill sends no pushes; the bad-mail corpus passes (including: SVG and HTML served
+as "images", a redirect to 127.0.0.1, a hostname resolving to 192.168.1.17, CSS `url()` and
+`@import`, `javascript:` links, a link click opening a new tab); the app survives an IONOS
+disconnect and a container restart without losing state; it installs as a PWA on Android
+and iOS (iOS: Home Screen, then permission from a tap).
 
 **Phase 2 — sending**
 Compose, reply, reply-all, forward, attachments, drafts (IMAP Drafts), Sent via APPEND,
 identity picked from the address the mail was sent to, Gmail footer.
+**Before coding identity detection:** forward one real test message each from Gmail,
+fussymonkey.dev and rallycenter.org through IONOS and record which headers survive
+(`Delivered-To`, `X-Original-To`, `X-Forwarded-To`, the original `To`). §3.1's rule is
+then written against what was seen, not what was expected.
 Done: each identity's test to Gmail shows SPF, DKIM and DMARC PASS; the sent copy appears in
 Sent in the IONOS webmail too.
 
@@ -218,17 +274,21 @@ App identity, keyboard shortcuts on desktop, snooze, rules, quiet hours, per-sen
   don't copy that.) The relay's mailbox password is separate and stays where it is.
 - **Least data:** the mirror holds mail Chef already has on IONOS (Design A). It sits on the server's disk, never on a share (Samba over
   /mnt/Media is not a place for mail), files mode 600, owned by the container user. The send log records who/to/subject, never bodies, as the relay does.
-- **Image proxy** fetches only http(s), blocks private and LAN addresses (no SSRF into the
-  house), caps size and time.
+- **Image proxy:** see §4.2 item 5 (resolved-IP check, no redirects, raster only, signed
+  tokens). Not an open proxy: no valid token, no fetch.
+- **Owner pin:** `MAILGEEK_OWNER_USER_ID` (§4.5), fails closed.
+- **Lost device:** signing it out in basegeek stops mail within 15 s and drops its push
+  subscriptions (§4.4).
 - **CSRF:** every write route is CSRF-protected (cookie session + same-site + token).
 - **Rate limits** on send (per hour) so a stolen session can't spam from Chef's domain.
 
 ## 8. Open questions for Chef
 
-1. Old Gmail mail: leave it in Gmail (my recommendation), or import some years into IONOS
-   (quota permitting)?
-2. Hostname: `mail.clintgeek.com`?
+1. ~~Old Gmail mail?~~ Decided: stays in Gmail (#3257).
+2. ~~Hostname?~~ Decided: `mail.clintgeek.com` (#3257).
 3. ~~2FA first?~~ Decided: passkey gate, mail only (#3269).
+
+None open.
 
 ## 9. Sources
 - IONOS sender rule: https://www.ionos.com/help/email/general-topics/important-change-for-sending-emails-with-different-sender-addresses/

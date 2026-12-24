@@ -1,9 +1,13 @@
-# Passkey gate (userGeek) — Spec (DRAFT, awaiting Chef's approval)
+# Passkey gate (userGeek) — Spec (DRAFT rev 2, awaiting Chef's approval)
 
 Written 2026-12-24 by Server Claude from Chef's decision in Zulip `#general > gmail`
 (#3264, #3269: "option A … build it in a way that we can reuse it later across the suite.
-It should belong to userGeek inside BaseGeek"). Nothing here is built. Gemmy reviews this
-before any build starts. Companion to `apps/mailgeek/DOCS/INBOX_SPEC.md` (phase 0 gate).
+It should belong to userGeek inside BaseGeek"). Nothing here is built. Companion to
+`apps/mailgeek/DOCS/INBOX_SPEC.md` (phase 0 gate).
+
+Rev 2 answers Gemmy's HOLD (#3279, #3284). Two changes need Chef's OK and are marked
+**[Chef?]**: the first passkey is enrolled with a one-time code instead of a home-IP check
+(§6.3), and the 30 days are counted from last use, not from login (§3.3).
 
 ## 1. What it is
 
@@ -11,7 +15,8 @@ A second step after the password, done with a **passkey** (Face ID, fingerprint 
 PIN), owned by userGeek in basegeek. Each app says whether it needs it. On day one only
 the mail app does. Turning it on for the whole suite later is one setting.
 
-Low friction is the point (#3264): one passkey prompt per device per 30 days, nothing else.
+Low friction is the point (#3264): one passkey prompt on a device after a new login or
+after 30 days without using it. Nothing else.
 
 **Not in scope:** SMS, email codes, authenticator apps, re-checks before sensitive
 actions, required enrollment for anyone who doesn't use a gated app.
@@ -21,132 +26,233 @@ actions, required enrollment for anyone who doesn't use a gated app.
 | Who | Before | After |
 |---|---|---|
 | Chef, any app except mail | Password login, 30-day session | **No change** |
-| Chef, mail app, first open on a device | — | One passkey prompt (Face ID / fingerprint). Then nothing for 30 days of use |
+| Chef, mail app, first open on a device | — | One passkey prompt. Then nothing again unless he logs in anew or leaves that device unused for 30 days |
 | Chef, mail app, new device | — | Password login (as today), then one passkey prompt |
-| Chef, phone lost | — | Recovery code on another device, then revoke the lost one from the device list |
-| Heather and every other user | Password login | **No change, anywhere.** They never see a passkey screen unless they open a gated app (none today besides mail, which is Chef-only) |
+| Chef, phone lost | — | Signs the phone out from the device list (mail stops on it at once, pushes too), then deletes its passkey |
+| Heather and every other user | Password login | **No change, anywhere.** No gated app is open to them |
 
 ## 3. How it fits the existing login
 
-basegeek today (see `AUTH_SYSTEM.md`): 1-hour access JWT + 30-day refresh JWT, both
-`.clintgeek.com` cookies. Every refresh rotates the token **inside the same `family`**, and a
-new login starts a new family. So a *family is one signed-in device*.
+basegeek today (`AUTH_SYSTEM.md`): 1-hour access JWT + 30-day refresh JWT, both
+`.clintgeek.com` cookies. Every refresh rotates the token **inside the same `family`** and
+re-signs it for 30 days; a new login starts a new family. So a *family is one signed-in
+device*, and it lives until 30 days without use.
 
-The gate hangs off that:
+### 3.1 Access tokens carry the family
+`generateToken()` (`services/authService.js`) signs `{ id, username, email, app }` today.
+Add `family` to every access token: login, register, refresh and reset-password. The
+passkey routes need it to know which device to mark, and the device list needs it to
+show "this device".
 
-1. A successful passkey check writes `mfa:{family}` in Redis → `{ at, method, credentialId }`,
-   TTL 35 days (same as the family revoke key).
-2. Whenever basegeek issues an access token (login, refresh, the verify call itself), it adds
-   `amr: ["pwd","passkey"]` if `mfa:{family}` exists, else `amr: ["pwd"]`.
-3. Because rotation keeps the family, the marker lives as long as the device stays signed
-   in. **That is the 30-day window. No new timer.** A new login is a new family, so it
-   asks again. Logout or a reuse-detected revoke kills the family and the marker with it.
-4. `POST /api/auth/validate` and `GET /api/users/me` also return `secondFactor: true|false`,
-   for apps that validate through basegeek rather than locally.
+### 3.2 The marker
+1. A successful passkey check (or recovery code) writes Redis `mfa:{family}` →
+   `{ at, method, credentialId }`, TTL 30 days.
+2. When basegeek issues an access token it adds `amr: ["pwd","passkey"]` if `mfa:{family}`
+   exists, else `amr: ["pwd"]`.
+3. `POST /api/auth/validate` and `GET /api/users/me` return `secondFactor: true|false`.
+
+### 3.3 The window: 30 days from last use **[Chef?]**
+`rotateRefreshToken` refreshes the `mfa:{family}` TTL to 30 days each time it rotates that
+family. So the marker lives exactly as long as the family: a device in use is never asked
+again; a new login, or 30 days unused, asks once. Logout and reuse-detected revoke delete
+`mfa:{family}` in the same step as `revokeFamily`.
+
+(Rev 1 said both "35-day TTL" and "lives as long as the device is signed in". Those
+contradicted each other. The other option is a fixed 30 days from the passkey check, which
+asks monthly even on a phone used every day. I recommend sliding: it matches "low
+friction", and the window is still capped by 30 days of non-use plus instant sign-out.)
+
+### 3.4 Gated requests check Redis, not just the token
+`amr` in a 1-hour JWT alone would let a signed-out phone keep reading mail for up to 59
+minutes. So a gated request is allowed only if all three hold:
+- the token's `amr` includes `passkey`,
+- `isFamilyRevoked(family)` is false,
+- `mfa:{family}` exists.
+Redis down → `503 AUTH_UNAVAILABLE` for gated requests (fail closed). Ungated apps keep
+today's behaviour.
+
+### 3.5 Device list
+Redis **sorted set** `families:{userId}`: member = family, score = its expiry time
+(updated on login and on every rotation). Entries past their score are pruned on each read
+and write, so idle devices don't pile up. Each family also stores a label (`familyinfo:{family}`
+→ user agent summary, first seen, last seen; same TTL).
 
 ## 4. Per-app policy
 
-- New field on the app registry (`models/App.js`): `requireSecondFactor: Boolean`, default
-  `false`. Set `true` for `mailgeek` (the inbox).
-- Suite-wide switch: `SECOND_FACTOR_ALL_APPS` (basegeek env, default `false`). When `true`,
-  every app requires it regardless of the field. That's the "expand later" switch.
-- Read server-side per request, cached 60 s. The registry's public reads expose the flag
-  (it isn't secret); the **enforcement** is always server-side.
+**Changed from rev 1.** Rev 1 put `requireSecondFactor` on the app registry in Mongo.
+Gemmy showed that `PUT /api/apps/:name` (`routes/apps.js`) passes `req.body` straight into
+`findOneAndUpdate` behind a password-only admin check, so a stolen password could switch
+the gate off. The policy therefore no longer lives in data an admin route can change:
+
+- **Source of truth: basegeek env**, read at start:
+  - `SECOND_FACTOR_APPS` — comma list of app names. Day one: `mailgeek`.
+  - `SECOND_FACTOR_ALL_APPS` — `true` gates every app ("expand later" switch).
+  Changing either means editing the env file on Server and recreating the container. A
+  stolen password can't do that.
+- No Mongo lookup, so no "DB down or row missing" path to get wrong. If the env is
+  unparsable, basegeek refuses to start.
+- The registry may *show* the flag (read-only, computed from env) so the admin page can
+  display it.
+- Separately, and worth doing anyway: `PUT /api/apps/:name` gets a field allowlist
+  (displayName, description, icon, color, url, healthEndpoint, enabled, tag, sortOrder)
+  instead of raw `req.body`.
+
+**Exempt routes, even with `SECOND_FACTOR_ALL_APPS=true`:** `/api/auth/*`,
+`/api/users/me`, `/api/apps` (reads), `/api/health`, and the passkey and recovery routes.
+Otherwise the gate would block the very calls that clear it, and `@geeksuite/user`'s
+`classifyValidationError()` would read a 403 from `/api/users/me` as "logged out".
 
 ## 5. How an app uses it (the reusable part)
 
-**Server side:** a middleware, `requireSecondFactor`, shipped in basegeek's
-`middleware/auth.js` and as a tiny function in a shared package so other backends (the
-inbox is its own container) can use it. It checks `amr` includes `passkey` when the app's
-policy says so, otherwise passes. Failure: `403 { error: 'second_factor_required' }`.
+**Server side:** middleware `requireSecondFactor(appName)` in basegeek's
+`middleware/auth.js`, doing §3.4. Failure: `403 { error: 'second_factor_required' }`.
 
-**Client side:** `<SecondFactorGate>` in `packages/auth` (next to `AuthProvider`). It wraps an
-app; on `second_factor_required` it shows one sheet: "Confirm it's you" → passkey prompt →
-retries the request. If the person has no passkey yet it shows enrollment (§6).
+**Other backends (the inbox is its own container)** don't share `JWT_SECRET` and don't
+reach basegeek's Redis. They validate every API request through basegeek
+`POST /api/auth/validate` with `app` set, which runs §3.4 and returns
+`{ valid, userId, family, secondFactor }`. A small helper in `@geeksuite/user` wraps this;
+results may be cached up to 15 s keyed by a hash of the token, so a sign-out takes
+effect within 15 s. basegeek unreachable → deny.
+
+**Client side:** `<SecondFactorGate>` in `packages/auth`, next to `AuthProvider`. On
+`second_factor_required` it shows one sheet: "Confirm it's you" → passkey prompt → retry.
+No passkey yet → the enrollment sheet (§6.3).
+
+Two changes in `packages/auth/src/authClient.js` are part of the build:
+1. The axios interceptor treats every 403 except a CSRF failure as an expired session
+   (refresh, replay, and suite-wide logout if refresh fails). It must pass a 403 with
+   `error: 'second_factor_required'` straight to the gate: no refresh, no logout.
+2. The client sends `localStorage['geek_token']` as `Authorization: Bearer`, and the server
+   reads the header before the cookie. So the verify route **returns the new access token
+   in its body as well as setting the cookie**, and the gate writes it to `geek_token`.
+   Otherwise the old `amr:["pwd"]` header wins and the gate loops forever.
 
 The ceremony runs **inside the app's own page** (`mail.clintgeek.com`), not via a redirect
 to basegeek, because the passkey's RP ID is `clintgeek.com`, valid on every subdomain. That
-keeps installed PWAs in their own window (a redirect out of an iOS home-screen app is ugly).
+keeps installed PWAs in their own window.
 
-Adding the gate to another app later = set its registry flag, add the middleware, wrap its
-UI in `<SecondFactorGate>`. No new userGeek code.
+Adding the gate to another app later = add it to `SECOND_FACTOR_APPS`, use the middleware
+or the validate helper, wrap its UI in `<SecondFactorGate>`. No new userGeek code.
 
-## 6. Passkeys: storage, enrollment, revoke
+**Wiring for mail:** `mailgeek` added to `config/validApps.js` (`VALID_APPS`) and the
+registry seed (`DEFAULT_APPS`); `https://mail.clintgeek.com` added to `lib/corsOrigins.js`.
 
-**Library:** `@simplewebauthn/server` (basegeek) and `@simplewebauthn/browser` (packages/auth).
-RP ID `clintgeek.com`, RP name "GeekSuite". Allowed origins = `https://*.clintgeek.com`
-apps in the registry. `userVerification: 'required'`, attestation `none`, resident keys
-preferred. Challenges in Redis, single use, 5 minutes.
+## 6. Passkeys
 
-**Storage (userGeek DB), new collection `passkeys`:** userId, credentialId, publicKey,
-signCount, transports, deviceName (user-editable, e.g. "Pixel"), createdAt, lastUsedAt. A
-public key is not a secret; nothing here needs encrypting.
+### 6.1 WebAuthn settings
+`@simplewebauthn/server` (basegeek) and `@simplewebauthn/browser` (packages/auth). RP ID
+`clintgeek.com`, RP name "GeekSuite". `userVerification: 'required'`, attestation `none`,
+resident keys preferred.
 
-**Enrollment:**
-- *First passkey for an account* must be enrolled **from the LAN or Tailscale** (request
-  from a private address). Reason: otherwise a stolen password could enroll the
-  attacker's passkey first. Chef enrolls at home once; this costs him nothing.
-- *Later passkeys* (new phone): from a session that is already passkey-verified, or with a
-  recovery code. Both work remotely.
-- Enrollment page: basegeek → Profile → Security ("Passkeys"), and offered inline by
-  `<SecondFactorGate>` when someone without a passkey hits a gated app on the LAN.
+**Allowed origins** come from `lib/corsOrigins.js`: exact `https://<name>.clintgeek.com`
+origins only. Never from `App.url` in Mongo, never http, never a wildcard match on the
+raw string.
 
-**Device list and revoke (same Security page):**
-- Passkeys: name, created, last used. Delete one (needs a verified session).
-- Signed-in devices: one row per family (needs a Redis set `families:{userId}`, added at
-  login, removed at logout/revoke). "Sign out" revokes that family, using the existing
-  `revokeFamily`. Lost phone = sign it out + delete its passkey.
+**Challenges:** Redis `webauthn:chal:{id}` → `{ userId, family, purpose: 'enroll'|'verify', challenge }`,
+5 minutes, consumed with `GETDEL` (single use, atomic). The verify step refuses a challenge
+whose user, family or purpose don't match the request.
+
+**Sign counter:** synced passkeys (iCloud Keychain, Google Password Manager) always report
+0. Refuse only when `(newCount > 0 || storedCount > 0) && newCount <= storedCount`; log it.
+
+### 6.2 Storage
+New userGeek collection `passkeys`: userId, credentialId (unique), publicKey, signCount,
+transports, deviceName (user-editable), createdAt, lastUsedAt. A public key is not a
+secret; nothing here needs encrypting.
+
+### 6.3 First passkey: one-time enrollment code **[Chef?]**
+Rev 1 allowed the first passkey only from a LAN/Tailscale address. Gemmy showed that this
+depends on proxy details outside the repo (X-Forwarded-For handling in every nginx vhost,
+app backends that proxy `/api/auth/*` and so look "private", hairpin NAT showing the WAN
+address at home, Tailscale's 100.64/10 range not being "private", Tailscale not yet on
+Server). Each is a way for the check to let an attacker in or keep Chef out.
+
+Rev 2 uses a code instead:
+- `scripts/mintEnrollmentCode.js <username>` (pattern of `setUserRole.js`), run on Server,
+  prints a 10-minute, single-use code (12 characters from a 32-letter alphabet, 60 bits).
+  Stored only as a hash in Redis `enroll:{userId}`, TTL 600 s, consumed with `GETDEL`.
+- The enrollment sheet asks for that code when the account has no passkey yet.
+- **Chef runs the script himself** over SSH, from home or Tailscale. That is still "first
+  key from home or Tailscale" (#3277), enforced by who can reach Server's shell rather than
+  by an IP check. No agent mints a code for him: it would end up in Zulip.
+- A stolen password alone can't enroll a passkey.
+
+### 6.4 Later passkeys and deletion
+- Later passkeys (new phone): from a session that already passed §3.4, or with a recovery
+  code. Both work remotely.
+- Delete a passkey: verified session only. **Deleting the last passkey is refused** ("add
+  another first"). Everything-lost goes through the reset script (§7).
+- Page: basegeek → Profile → Security ("Passkeys" and "Signed-in devices").
+
+### 6.5 Signing out a device
+"Sign out" on a device row runs `revokeFamily` and deletes `mfa:{family}`. With §3.4 and the
+15 s validate cache, gated access on that device stops within 15 s. The inbox also drops
+that device's push subscriptions (INBOX_SPEC §4.4).
 
 ## 7. Recovery
 
-- **One path: recovery codes.** 10 single-use codes, shown once at first enrollment (copy /
-  download), stored only as bcrypt hashes (same as passwords). A code marks the device
-  verified exactly like a passkey, and the gate then suggests enrolling a new passkey.
+- **Recovery codes:** 10 codes shown once at first enrollment, each 10 characters from a
+  32-letter alphabet (50 bits), stored only as bcrypt hashes. Use is atomic: a
+  `findOneAndUpdate` that matches only an unused code and sets `usedAt`, so two requests
+  can't both spend one. A code marks the device verified like a passkey, and the gate then
+  suggests enrolling a new passkey.
 - Regenerate (invalidates the old set): verified session only.
-- **Last resort**, everything lost: operator script `scripts/resetSecondFactor.js <username>`
-  (pattern of `setUserRole.js`), run on Server. It deletes that user's passkeys and codes.
-  The next enrollment then has to happen from the LAN again.
+- **Last resort**, everything lost: `scripts/resetSecondFactor.js <username>`, run on Server.
+  It deletes that user's passkeys and recovery codes, **revokes every family in
+  `families:{userId}`, and deletes their `mfa:` markers**. The user logs in again and
+  enrolls with a fresh code from §6.3.
 
 ## 8. Turning the policy on
 
-- **Mail:** a new app, so no sessions exist yet. Nothing to migrate.
+- **Mail:** a new app, so no sessions exist yet.
 - **Any app later:** existing tokens carry `amr: ["pwd"]`, so the next gated request gets
-  `second_factor_required` and the person sees one passkey prompt. No one is logged out,
-  and nothing is reset. Someone with no passkey yet gets the enrollment sheet (from the LAN)
-  or a clear message ("Set up a passkey from home first").
-- **Turning it off:** set the flag back. Markers simply stop mattering.
+  `second_factor_required` and the person sees one passkey prompt. No one is logged out.
+  Someone with no passkey yet gets the enrollment sheet, which asks for a code.
+- **Turning it off:** remove the app from the env list and recreate the container.
 
 ## 9. Safety details
 
-- Rate limit verify/enroll: 10 attempts / 15 min per user and per IP; log failures (`warn`,
-  user id + IP, never the assertion).
-- signCount checked (a clone that goes backwards is refused, logged).
+- Rate limit verify, enroll and recovery: 10 attempts / 15 min per user and per IP. Log
+  failures (`warn`, user id + IP, never the assertion or the code).
 - CSRF: the new POST routes follow the suite's existing CSRF rules.
-- No secret values involved anywhere except existing JWT secrets. No new env secrets.
+- No new env secrets. The new env values (§4) are not secret.
 
 ## 10. Tests (done = all green, and each fails if its fix is reverted)
 
-- Policy: gated app + `amr:["pwd"]` → 403 `second_factor_required`; ungated app → 200;
-  `SECOND_FACTOR_ALL_APPS=true` → every app gated.
-- Marker: verify sets it; refresh keeps `amr` passkey on the same family; new login lacks it;
-  logout and reuse-revoke remove it.
-- Enrollment: first passkey from a public IP refused, from a private IP allowed; second
-  passkey needs a verified session or recovery code.
-- Recovery codes: single use, hashed at rest, regenerate kills the old set; reset script.
+- Policy: gated app + `amr:["pwd"]` → 403 `second_factor_required`; ungated → 200;
+  `SECOND_FACTOR_ALL_APPS=true` → every app gated except the exempt routes (§4).
+- Admin bypass: `PUT /api/apps/mailgeek` with `{requireSecondFactor:false}` changes nothing
+  and the gate still applies; DELETE of the row doesn't lift the gate.
+- Revocation: sign out family F → the next gated request with F's still-valid access token
+  is refused. Redis stopped → gated request 503, ungated request unchanged.
+- Marker: verify sets it; rotation extends its TTL; new login lacks it; logout and
+  reuse-revoke remove it.
+- Client: a `second_factor_required` 403 triggers no refresh and no logout; after verify,
+  the next request carries the new token (header and cookie).
+- Enrollment: first passkey without a code refused; wrong, expired or reused code refused;
+  valid code works once. Second passkey needs a verified session or recovery code. Last
+  passkey can't be deleted.
+- Challenges: reused, expired, or other-purpose challenge refused.
+- Sign counter: 0/0 accepted on repeat use; a non-zero counter going backwards refused.
+- Origins: an origin outside `corsOrigins.js` refused even if it's in the registry.
+- Recovery codes: single use under two parallel requests; hashed at rest; regenerate kills
+  the old set; reset script revokes all families.
 - WebAuthn verification with the library's test vectors (no real authenticator in CI).
 - Heather path: a non-admin user on every ungated route sees identical responses before and
-  after the change.
+  after.
 - **On real devices (manual, part of done):** Chef enrolls on the phone (installed mail PWA,
-  Android/iOS), tablet and a desktop browser; one prompt each; no prompt the next day.
+  Android/iOS), tablet and a desktop browser; one prompt each; no prompt the next day;
+  signing the phone out from the desktop stops mail on the phone within 15 s.
 
 ## 11. Decisions (Chef #3277, 2026-12-24)
 
 1. "Passcode" means **passkey** (Face ID / fingerprint / device PIN).
-2. First passkey from **home or Tailscale** is fine. (How that is enforced is being revised
-   after Gemmy's review #3279; see the next revision.)
-3. **No gate on basegeek's admin pages yet.**
+2. First passkey from **home or Tailscale** is fine. Rev 2 enforces it with a one-time code
+   Chef mints on Server (§6.3) **[Chef?]**.
+3. **No gate on basegeek's admin pages yet.** (The gate's own settings are out of the admin
+   pages' reach anyway, §4.)
 
 ## 12. Follow-ups (not in this build)
 
-- **Admin-page gate** — a "fast follow" (Chef #3277): put basegeek's admin routes behind the
+- **Admin-page gate**, a "fast follow" (Chef #3277): put basegeek's admin routes behind the
   same gate once the mail gate has shipped and been used for a while.
