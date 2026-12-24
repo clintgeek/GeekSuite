@@ -235,6 +235,8 @@ anything on by itself.
 **Phase 0 — gates (no code shipped to the internet until these are done)**
 - The passkey gate in userGeek (`apps/basegeek/DOCS/PASSKEY_GATE_SPEC.md`), switched on for
   this app only (Chef #3269, option A). Until it ships, the inbox is LAN/Tailscale only.
+- Enroll first (Chef #3311): Chef registers his passkey while the inbox is still
+  LAN/Tailscale only. Only then does `mail.clintgeek.com` get its public nginx vhost.
 
 **Phase 1 — read and triage, no sending**
 Sync, local mirror (§5), list, thread, read (safe rendering), search, push. Mark read/unread, flag, archive,

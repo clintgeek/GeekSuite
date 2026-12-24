@@ -5,9 +5,10 @@ Written 2026-12-24 by Server Claude from Chef's decision in Zulip `#general > gm
 It should belong to userGeek inside BaseGeek"). Nothing here is built. Companion to
 `apps/mailgeek/DOCS/INBOX_SPEC.md` (phase 0 gate).
 
-Rev 2 answers Gemmy's HOLD (#3279, #3284). Two changes need Chef's OK and are marked
-**[Chef?]**: the first passkey is enrolled with a one-time code instead of a home-IP check
-(§6.3), and the 30 days are counted from last use, not from login (§3.3).
+Rev 2 answers Gemmy's HOLD (#3279, #3284). Rev 3 records Chef's answers (#3311): the 30
+days slide with use (§3.3), and the first passkey needs **no code and no address check**
+(§6.3). Chef: "I'll take slightly less secure but lower friction over enterprise level
+security and software nobody uses." 
 
 ## 1. What it is
 
@@ -51,16 +52,15 @@ show "this device".
    exists, else `amr: ["pwd"]`.
 3. `POST /api/auth/validate` and `GET /api/users/me` return `secondFactor: true|false`.
 
-### 3.3 The window: 30 days from last use **[Chef?]**
+### 3.3 The window: 30 days from last use (Chef #3311)
 `rotateRefreshToken` refreshes the `mfa:{family}` TTL to 30 days each time it rotates that
 family. So the marker lives exactly as long as the family: a device in use is never asked
 again; a new login, or 30 days unused, asks once. Logout and reuse-detected revoke delete
 `mfa:{family}` in the same step as `revokeFamily`.
 
-(Rev 1 said both "35-day TTL" and "lives as long as the device is signed in". Those
-contradicted each other. The other option is a fixed 30 days from the passkey check, which
-asks monthly even on a phone used every day. I recommend sliding: it matches "low
-friction", and the window is still capped by 30 days of non-use plus instant sign-out.)
+(Rev 1 said both "35-day TTL" and "lives as long as the device is signed in", which
+contradicted each other. A fixed 30 days was the alternative; Chef chose sliding. The
+window is still capped by 30 days of non-use, and sign-out ends it within 15 s.)
 
 ### 3.4 Gated requests check Redis, not just the token
 `amr` in a 1-hour JWT alone would let a signed-out phone keep reading mail for up to 59
@@ -160,22 +160,27 @@ New userGeek collection `passkeys`: userId, credentialId (unique), publicKey, si
 transports, deviceName (user-editable), createdAt, lastUsedAt. A public key is not a
 secret; nothing here needs encrypting.
 
-### 6.3 First passkey: one-time enrollment code **[Chef?]**
-Rev 1 allowed the first passkey only from a LAN/Tailscale address. Gemmy showed that this
-depends on proxy details outside the repo (X-Forwarded-For handling in every nginx vhost,
-app backends that proxy `/api/auth/*` and so look "private", hairpin NAT showing the WAN
-address at home, Tailscale's 100.64/10 range not being "private", Tailscale not yet on
-Server). Each is a way for the check to let an attacker in or keep Chef out.
+### 6.3 First passkey: enroll first, no code (Chef #3311)
+The first passkey on an account is enrolled from any signed-in session, with no extra step.
+Rev 1's home-address check and rev 2's one-time code are both dropped: the check could be
+fooled or lock Chef out at home (Gemmy #3279), and Chef rejected the code as friction.
 
-Rev 2 uses a code instead:
-- `scripts/mintEnrollmentCode.js <username>` (pattern of `setUserRole.js`), run on Server,
-  prints a 10-minute, single-use code (12 characters from a 32-letter alphabet, 60 bits).
-  Stored only as a hash in Redis `enroll:{userId}`, TTL 600 s, consumed with `GETDEL`.
-- The enrollment sheet asks for that code when the account has no passkey yet.
-- **Chef runs the script himself** over SSH, from home or Tailscale. That is still "first
-  key from home or Tailscale" (#3277), enforced by who can reach Server's shell rather than
-  by an IP check. No agent mints a code for him: it would end up in Zulip.
-- A stolen password alone can't enroll a passkey.
+**The risk and how it is closed:** until the first passkey exists, someone holding only
+the password could register theirs. That window is closed by order, not by mechanism:
+- **Enroll-first rollout.** The gate ships while the inbox is still LAN/Tailscale only
+  (INBOX_SPEC §6 phase 0). Chef registers his passkey; only then does
+  `mail.clintgeek.com` get its public nginx vhost. Mail never faces the internet with an
+  account that has no passkey. This is a phase-0 "done" item.
+- **A notice on every new passkey.** basegeek sends a short email to the account's
+  address through the existing MailGeek relay ("A passkey named X was added on <device>
+  at <time>. Not you? Sign out every device and run the reset."). No action needed from
+  Chef when it was him. Failure to send is logged, never blocks the enrollment.
+- After the first passkey, §6.4 applies: later passkeys need a verified session or a
+  recovery code.
+
+Accepted cost (Chef #3311): an account that has no passkey yet can be claimed by a stolen
+password. Today that is only Chef's, for the minutes between the gate shipping and his
+enrollment, and the inbox is not public during them.
 
 ### 6.4 Later passkeys and deletion
 - Later passkeys (new phone): from a session that already passed §3.4, or with a recovery
@@ -200,14 +205,16 @@ that device's push subscriptions (INBOX_SPEC §4.4).
 - **Last resort**, everything lost: `scripts/resetSecondFactor.js <username>`, run on Server.
   It deletes that user's passkeys and recovery codes, **revokes every family in
   `families:{userId}`, and deletes their `mfa:` markers**. The user logs in again and
-  enrolls with a fresh code from §6.3.
+  enrolls a new passkey at once (§6.3: the account is unprotected until he does, so the
+  reset is run from home and followed straight away by enrollment).
 
 ## 8. Turning the policy on
 
 - **Mail:** a new app, so no sessions exist yet.
 - **Any app later:** existing tokens carry `amr: ["pwd"]`, so the next gated request gets
   `second_factor_required` and the person sees one passkey prompt. No one is logged out.
-  Someone with no passkey yet gets the enrollment sheet, which asks for a code.
+  Someone with no passkey yet gets the enrollment sheet. Before gating an app for
+  someone who has no passkey, have them enroll first (§6.3).
 - **Turning it off:** remove the app from the env list and recreate the container.
 
 ## 9. Safety details
@@ -229,8 +236,9 @@ that device's push subscriptions (INBOX_SPEC §4.4).
   reuse-revoke remove it.
 - Client: a `second_factor_required` 403 triggers no refresh and no logout; after verify,
   the next request carries the new token (header and cookie).
-- Enrollment: first passkey without a code refused; wrong, expired or reused code refused;
-  valid code works once. Second passkey needs a verified session or recovery code. Last
+- Enrollment: first passkey allowed from a password-only session; second passkey refused
+  from a password-only session, allowed from a verified session or with a recovery code.
+  Every new passkey sends the notice (relay mocked); a relay failure doesn't block it. Last
   passkey can't be deleted.
 - Challenges: reused, expired, or other-purpose challenge refused.
 - Sign counter: 0/0 accepted on repeat use; a non-zero counter going backwards refused.
@@ -247,8 +255,9 @@ that device's push subscriptions (INBOX_SPEC §4.4).
 ## 11. Decisions (Chef #3277, 2026-12-24)
 
 1. "Passcode" means **passkey** (Face ID / fingerprint / device PIN).
-2. First passkey from **home or Tailscale** is fine. Rev 2 enforces it with a one-time code
-   Chef mints on Server (§6.3) **[Chef?]**.
+2. First passkey from **home or Tailscale** is fine (#3277). Refined in #3311: no code and
+   no address check; enroll-first rollout plus a notice email instead (§6.3).
+4. **Sliding 30 days** (#3311, §3.3).
 3. **No gate on basegeek's admin pages yet.** (The gate's own settings are out of the admin
    pages' reach anyway, §4.)
 
