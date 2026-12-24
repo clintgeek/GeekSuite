@@ -184,9 +184,8 @@ anything on by itself.
 ## 6. Phases
 
 **Phase 0 — gates (no code shipped to the internet until these are done)**
-- 2FA on the basegeek login (TOTP), since this app exposes a full mailbox. basegeek has
-  none today. This is a suite-wide win, specced separately. Until it lands, the inbox is
-  LAN/Tailscale only.
+- The passkey gate in userGeek (`apps/basegeek/DOCS/PASSKEY_GATE_SPEC.md`), switched on for
+  this app only (Chef #3269, option A). Until it ships, the inbox is LAN/Tailscale only.
 
 **Phase 1 — read and triage, no sending**
 Sync, local mirror (§5), list, thread, read (safe rendering), search, push. Mark read/unread, flag, archive,
@@ -229,7 +228,7 @@ App identity, keyboard shortcuts on desktop, snooze, rules, quiet hours, per-sen
 1. Old Gmail mail: leave it in Gmail (my recommendation), or import some years into IONOS
    (quota permitting)?
 2. Hostname: `mail.clintgeek.com`?
-3. 2FA in basegeek as phase 0 — OK to spec that first?
+3. ~~2FA first?~~ Decided: passkey gate, mail only (#3269).
 
 ## 9. Sources
 - IONOS sender rule: https://www.ionos.com/help/email/general-topics/important-change-for-sending-emails-with-different-sender-addresses/
