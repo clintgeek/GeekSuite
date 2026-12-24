@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const axios = require('axios');
 
 const SSO_COOKIE = 'geek_token';
@@ -171,13 +172,28 @@ function sessionUnavailable(message = 'Authentication service unavailable', opti
 }
 
 /**
+ * The token is good but this app needs a passkey check this device has not
+ * passed (PASSKEY_GATE_SPEC §5). → 403 `second_factor_required`, which the
+ * client hands to <SecondFactorGate>; never a 401, which would log out.
+ */
+const AUTH_SECOND_FACTOR = 'second_factor';
+
+function secondFactorRequired(message = 'Confirm it is you with your passkey', options = {}) {
+  return new AuthValidationError(message, AUTH_SECOND_FACTOR, options);
+}
+
+/**
  * Which kind of failure is this?
  *
  * @param {*} error
- * @returns {'invalid'|'unavailable'}
+ * @returns {'invalid'|'unavailable'|'second_factor'}
  */
 function classifyValidationError(error) {
-  if (error?.authFailure === AUTH_INVALID || error?.authFailure === AUTH_UNAVAILABLE) {
+  if (
+    error?.authFailure === AUTH_INVALID
+    || error?.authFailure === AUTH_UNAVAILABLE
+    || error?.authFailure === AUTH_SECOND_FACTOR
+  ) {
     return error.authFailure;
   }
 
@@ -188,6 +204,103 @@ function classifyValidationError(error) {
   // socket hangup), a 5xx, or any other status: nobody vouched for or against
   // this token.
   return AUTH_UNAVAILABLE;
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// Validate for a named app (PASSKEY_GATE_SPEC §5)
+//
+// A backend that does not share basegeek's JWT secret or Redis (the inbox is
+// its own container) asks `POST /api/auth/validate` with `app` set. basegeek
+// runs the full check: signature, password change, signed-out family, and the
+// passkey marker when `app` is gated. The answers map one-to-one (Gemmy #3321
+// contract 1):
+//
+//   200 → the user, plus `family` and `secondFactor`
+//   401 → invalidSession()          the session is over
+//   403 second_factor_required → secondFactorRequired()
+//   anything else, or no answer → sessionUnavailable()   (deny, retry)
+//
+// Successes are cached up to 15 s, keyed by a hash of app + token (never the
+// token itself), so a device signed out from the list stops within 15 s.
+// Failures are never cached: a person who just passed the passkey check must
+// not wait 15 s to be let in.
+// ───────────────────────────────────────────────────────────────────────────
+
+const VALIDATE_CACHE_MS = 15000;
+const VALIDATE_CACHE_MAX = 500;
+const validateCache = new Map();
+
+function validateCacheKey(token, app) {
+  return crypto.createHash('sha256').update(`${app}\0${token}`).digest('hex');
+}
+
+/** For tests. */
+function clearValidateCache() {
+  validateCache.clear();
+}
+
+/**
+ * @param {string} token
+ * @param {string} app             e.g. 'mailgeek'
+ * @param {object} [options]
+ * @param {string} [options.baseGeekUrl]
+ * @param {number} [options.timeoutMs]
+ * @param {number} [options.cacheMs]   0 turns the cache off; capped at 15 s.
+ * @param {() => number} [options.now]
+ * @returns {Promise<object>} the normalized user, with `family` and `secondFactor`
+ */
+async function validateTokenForApp(token, app, options = {}) {
+  if (!token) throw invalidSession('Authentication token required');
+  if (!app) throw new TypeError('validateTokenForApp: app is required');
+
+  const now = options.now || Date.now;
+  const cacheMs = Math.min(
+    Number.isFinite(options.cacheMs) && options.cacheMs >= 0 ? options.cacheMs : VALIDATE_CACHE_MS,
+    VALIDATE_CACHE_MS,
+  );
+  const key = cacheMs > 0 ? validateCacheKey(token, app) : null;
+  if (key) {
+    const hit = validateCache.get(key);
+    if (hit && hit.expiresAt > now()) return hit.user;
+    if (hit) validateCache.delete(key);
+  }
+
+  const url = (options.baseGeekUrl || process.env.BASEGEEK_URL || DEFAULT_BASEGEEK_URL).replace(/\/$/, '');
+  const timeout = options.timeoutMs ?? resolveTimeoutMs();
+
+  let response;
+  try {
+    response = await axios.post(`${url}/api/auth/validate`, { token, app }, {
+      timeout,
+      validateStatus: () => true,
+    });
+  } catch (cause) {
+    throw sessionUnavailable('Authentication service unavailable', { cause });
+  }
+
+  const { status, data } = response;
+  if (status === 200 && data?.valid === true && data.user) {
+    const user = {
+      ...normalizeSsoUser({ user: data.user }),
+      family: data.family || null,
+      secondFactor: data.secondFactor === true,
+    };
+    if (key) {
+      if (validateCache.size >= VALIDATE_CACHE_MAX) {
+        // Oldest first: Map iterates in insertion order.
+        validateCache.delete(validateCache.keys().next().value);
+      }
+      validateCache.set(key, { user, expiresAt: now() + cacheMs });
+    }
+    return user;
+  }
+  if (status === 401) throw invalidSession();
+  if (status === 403 && (data?.error === 'second_factor_required' || data?.code === 'SECOND_FACTOR_REQUIRED')) {
+    throw secondFactorRequired();
+  }
+  // A 200 without a user, a 404 (wrong URL), a 429, a 5xx: nobody vouched
+  // for this token. Deny, retryably.
+  throw sessionUnavailable(`Authentication service answered ${status}`);
 }
 
 module.exports = {
@@ -203,4 +316,9 @@ module.exports = {
   AUTH_INVALID,
   AUTH_UNAVAILABLE,
   AUTH_RETRY_AFTER_SECONDS,
+  AUTH_SECOND_FACTOR,
+  secondFactorRequired,
+  validateTokenForApp,
+  clearValidateCache,
+  VALIDATE_CACHE_MS,
 };

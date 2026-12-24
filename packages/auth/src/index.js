@@ -44,3 +44,27 @@ export {
   ME_TIMEOUT_MS,
   REFRESH_WAIT_CAP_MS,
 } from './authClient.js';
+export { default as SecondFactorGate } from './SecondFactorGate.jsx';
+export {
+  SECOND_FACTOR_REQUIRED,
+  isSecondFactorRequired,
+  setSecondFactorHandler,
+  requestSecondFactor,
+  storeAccessToken,
+  resetSecondFactorStateForTests,
+} from './authClient.js';
+export {
+  getSecondFactorStatus,
+  enrollPasskey,
+  verifyWithPasskey,
+  verifyWithRecoveryCode,
+  regenerateRecoveryCodes,
+  listPasskeys,
+  renamePasskey,
+  deletePasskey,
+  listDevices,
+  signOutDevice,
+  guessDeviceName,
+  isCeremonyCancelled,
+  setWebAuthnForTests,
+} from './secondFactorClient.js';

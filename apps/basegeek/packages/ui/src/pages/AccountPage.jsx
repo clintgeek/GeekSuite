@@ -18,6 +18,7 @@ import { Check as CheckIcon } from '@mui/icons-material';
 import { useUser, useThemeMode } from '@geeksuite/user';
 import { GeekEmptyState, useToast } from '@geeksuite/ui';
 import Panel from '../signalbox/Panel';
+import SecurityPanel from '../components/SecurityPanel';
 import { Dymo } from '../signalbox/Labels';
 
 // ─── Option constants ───
@@ -491,6 +492,8 @@ export default function AccountPage() {
               </Box>
             )}
           </Panel>
+
+          <SecurityPanel number={4} />
 
         </Box>
       </Box>

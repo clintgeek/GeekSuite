@@ -1,6 +1,6 @@
 'use strict';
 
-const { attachUser, optionalUser, sendAuthUnavailable } = require('./attachUser.js');
+const { attachUser, optionalUser, sendAuthUnavailable, sendSecondFactorRequired } = require('./attachUser.js');
 const { authProxyHeaders, readCsrfHeader } = require('./authProxyHeaders.js');
 const { csrfGuard, normalizeOrigin } = require('./csrfGuard.js');
 const { createUserModel } = require('./createUserModel.js');
@@ -16,6 +16,10 @@ const {
   AUTH_INVALID,
   AUTH_UNAVAILABLE,
   AUTH_RETRY_AFTER_SECONDS,
+  AUTH_SECOND_FACTOR,
+  secondFactorRequired,
+  validateTokenForApp,
+  clearValidateCache,
 } = require('./tokenUtils.js');
 
 module.exports = {
@@ -40,4 +44,11 @@ module.exports = {
   AUTH_INVALID,
   AUTH_UNAVAILABLE,
   AUTH_RETRY_AFTER_SECONDS,
+  // The passkey gate (basegeek PASSKEY_GATE_SPEC §5): a backend that is not
+  // basegeek passes `app` to attachUser, or calls validateTokenForApp itself.
+  validateTokenForApp,
+  clearValidateCache,
+  secondFactorRequired,
+  sendSecondFactorRequired,
+  AUTH_SECOND_FACTOR,
 };

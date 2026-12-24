@@ -18,4 +18,5 @@ export const VALID_APPS = [
   'photogeek',
   'dashgeek',
   'geekpr',
+  'mailgeek',
 ];

@@ -27,6 +27,7 @@
     "@mui/icons-material": "^5.18.0",
     "@mui/material": "^5.18.0",
     "@mui/x-date-pickers": "^8.0.0",
+    "@simplewebauthn/browser": "^13.3.0",
     "axios": "^1.8.4",
     "date-fns": "^4.1.0",
     "graphql": "^16.13.2",

@@ -6,6 +6,7 @@ import { User } from '../models/user.js';
 import { VALID_APPS } from '../config/validApps.js';
 import { setThemeCookie } from '../lib/themeCookie.js';
 import { setCsrfCookie, clearCsrfCookie } from '../middleware/csrfToken.js';
+import { appRequiresSecondFactor } from '../config/secondFactorPolicy.js';
 
 // SSO Cookie Configuration
 // In local/dev we omit domain so cookies apply to localhost redirects.
@@ -22,7 +23,7 @@ const SSO_COOKIE_SAMESITE = 'lax'; // 'lax' allows cookies on top-level navigati
  * @param {string} token - JWT access token
  * @param {string} refreshToken - JWT refresh token
  */
-function setSSOCookies(res, token, refreshToken) {
+export function setSSOCookies(res, token, refreshToken) {
     const baseCookieOptions = {
         path: '/',
         httpOnly: true,
@@ -47,10 +48,26 @@ function setSSOCookies(res, token, refreshToken) {
 }
 
 /**
+ * Replace only the access-token cookie (the passkey verify call re-issues the
+ * access token for the same family; the refresh token is unchanged).
+ */
+export function setAccessCookie(res, token) {
+    const opts = {
+        path: '/',
+        httpOnly: true,
+        secure: SSO_COOKIE_SECURE,
+        sameSite: SSO_COOKIE_SAMESITE,
+        maxAge: 60 * 60 * 1000,
+    };
+    if (SSO_COOKIE_DOMAIN) opts.domain = SSO_COOKIE_DOMAIN;
+    res.cookie('geek_token', token, opts);
+}
+
+/**
  * Clear SSO cookies on logout
  * @param {Response} res - Express response object
  */
-function clearSSOCookies(res) {
+export function clearSSOCookies(res) {
     const cookieOptions = {
         path: '/',
         httpOnly: true,
@@ -121,7 +138,7 @@ router.post('/login', authLimiter, async (req, res) => {
 
         req.log.info({ identifier, app: app.toLowerCase() }, 'Attempting login');
 
-        const result = await authService.login(identifier, password, app.toLowerCase());
+        const result = await authService.login(identifier, password, app.toLowerCase(), authService.sessionInfo(req));
 
         req.log.info({ identifier, app: app.toLowerCase(), userId: result.user.id }, 'Login successful');
 
@@ -159,29 +176,58 @@ router.post('/login', authLimiter, async (req, res) => {
     }
 });
 
-// @desc    Validate token
-// @route   POST /api/auth/validate
+// @desc    Validate token (for other backends, e.g. mailgeek-inbox)
+// @route   POST /api/auth/validate   body: { token, app? }
 // @access  Public
+//
+// Answers (PASSKEY_GATE_SPEC §5, Gemmy #3321 contract 1):
+//   200 { valid: true, user, family, secondFactor }
+//   401 { valid: false }                       bad, expired, signed-out token
+//   403 { error: 'second_factor_required' }    `app` is gated and the family
+//                                              has not passed a passkey check
+//   503 AUTH_UNAVAILABLE + Retry-After: 5      a store did not answer; never
+//                                              401, which would log the user out
 router.post('/validate', async (req, res) => {
+    const { token, app } = req.body || {};
+    let result;
     try {
-        const { token } = req.body;
-        const result = await authService.validateToken(token);
-        res.json({
-            valid: true,
-            user: {
-                id: result.id,
-                username: result.username,
-                email: result.email,
-                app: result.app
-            }
-        });
+        result = await authService.validateToken(token);
     } catch (error) {
-        res.status(401).json({
+        if (error?.code === 'AUTH_UNAVAILABLE') {
+            req.log?.warn({ err: error.cause || error }, 'validate: store unavailable');
+            res.set('Retry-After', '5');
+            return res.status(503).json({
+                message: 'Sign-in service is busy. Try again in a moment.',
+                code: 'AUTH_UNAVAILABLE',
+            });
+        }
+        return res.status(401).json({
             message: error.message,
             code: 'TOKEN_VALIDATION_ERROR',
             valid: false
         });
     }
+
+    if (app !== undefined && app !== null && app !== '' && appRequiresSecondFactor(app) && !result.secondFactor) {
+        return res.status(403).json({
+            error: 'second_factor_required',
+            message: 'Confirm it is you with your passkey',
+            code: 'SECOND_FACTOR_REQUIRED',
+        });
+    }
+
+    res.json({
+        valid: true,
+        user: {
+            id: result.id,
+            username: result.username,
+            email: result.email,
+            app: result.app
+        },
+        userId: result.id,
+        family: result.family,
+        secondFactor: result.secondFactor
+    });
 });
 
 // @desc    Refresh token
@@ -201,7 +247,7 @@ router.post('/refresh', async (req, res) => {
             });
         }
 
-        const result = await authService.rotateRefreshToken(incomingRefreshToken, app);
+        const result = await authService.rotateRefreshToken(incomingRefreshToken, app, authService.sessionInfo(req));
 
         if (result.reuse) {
             req.log.warn({ family: result.family }, 'Refresh-token reuse detected');
@@ -323,8 +369,7 @@ router.post('/register', registerLimiter, async (req, res) => {
         await user.save();
 
         // Generate tokens — fresh family for new registration
-        const token = authService.generateToken(user, app);
-        const refreshToken = await authService.generateRefreshToken(user, app); // new family
+        const { token, refreshToken } = await authService.startSession(user, app, authService.sessionInfo(req));
 
         const responseData = {
             token,
@@ -387,8 +432,7 @@ router.post('/reset-password', authenticateToken, async (req, res) => {
         // password is not logged out by their own action. Without this the
         // caller's own refresh token also predates the stamp and they would be
         // bounced to the login screen on its next rotation.
-        const token = authService.generateToken(user, req.user.app || null);
-        const refreshToken = await authService.generateRefreshToken(user, req.user.app || null);
+        const { token, refreshToken } = await authService.startSession(user, req.user.app || null, authService.sessionInfo(req));
         setSSOCookies(res, token, refreshToken);
 
         res.json({

@@ -2,6 +2,8 @@ import jwt from 'jsonwebtoken';
 import { normalizeSsoUser, invalidSession, sessionUnavailable, optionalUser } from '@geeksuite/user/server';
 import { VALID_APPS } from '../config/validApps.js';
 import { User } from '../models/user.js';
+import { hasLiveSecondFactor } from '../services/secondFactorState.js';
+import { appRequiresSecondFactor, getSecondFactorPolicy } from '../config/secondFactorPolicy.js';
 
 /**
  * The token this request is presenting, cookie first.
@@ -311,4 +313,103 @@ export const requireAdmin = (req, res, next) => {
     if (err) return next(err);
     return requireRole('admin')(req, res, next);
   });
+};
+
+// ---------------------------------------------------------------------------
+// Second factor (PASSKEY_GATE_SPEC §3.4, §4, §5)
+// ---------------------------------------------------------------------------
+
+/**
+ * Paths that never need a passkey, even with SECOND_FACTOR_ALL_APPS=true:
+ * the calls that sign in, refresh, say who you are, list apps, report health,
+ * and clear the gate itself. Gating these would block the way out of the gate,
+ * and `@geeksuite/user` reads a 403 from /api/users/me as "logged out".
+ * Matched against the path as mounted under /api (req.originalUrl).
+ */
+// Named one by one (Gemmy #3359): a blanket '/api/auth/' prefix also let
+// reset-password through, and a new route under /api/auth must not be exempt
+// by accident.
+const EXEMPT_AUTH_PATHS = new Set([
+  '/api/auth/login',
+  '/api/auth/logout',
+  '/api/auth/refresh',
+  '/api/auth/register',
+  '/api/auth/validate',
+  '/api/auth/profile',
+]);
+
+export function isSecondFactorExempt(req) {
+  const raw = String(req.originalUrl || req.url || '').split('?')[0];
+  const path = raw.length > 1 ? raw.replace(/\/+$/, '') : raw;
+  if (EXEMPT_AUTH_PATHS.has(path)) return true;
+  if (path === '/api/auth/second-factor' || path.startsWith('/api/auth/second-factor/')) return true; // the gate's own way out
+  if (path === '/api/users/me' || path === '/api/users/bootstrap') return true;
+  if (path === '/api/health' || path.startsWith('/api/health/')) return true;
+  if ((path === '/api/apps' || path.startsWith('/api/apps/')) && req.method === 'GET') return true;
+  return false;
+}
+
+/** 403 the gate answers; the client's <SecondFactorGate> keys on `error`. */
+export function sendSecondFactorRequired(res) {
+  return res.status(403).json({
+    error: 'second_factor_required',
+    message: 'Confirm it is you with your passkey',
+    code: 'SECOND_FACTOR_REQUIRED',
+  });
+}
+
+/** 503 when the session store can't answer: never 401/403, which log out. */
+export function sendAuthUnavailable(res) {
+  res.set('Retry-After', '5');
+  return res.status(503).json({
+    message: 'Sign-in service is busy. Try again in a moment.',
+    code: 'AUTH_UNAVAILABLE',
+  });
+}
+
+/**
+ * Check req.user (an authenticated access token) for a live second factor.
+ * Calls next() when it passes; answers 403 or 503 otherwise.
+ */
+async function checkSecondFactor(req, res, next) {
+  let ok;
+  try {
+    ok = await hasLiveSecondFactor(req.user);
+  } catch (err) {
+    req.log?.warn?.({ err }, 'second-factor check: session store unavailable');
+    return sendAuthUnavailable(res);
+  }
+  if (!ok) return sendSecondFactorRequired(res);
+  return next();
+}
+
+/**
+ * requireSecondFactor(app) — for routes that belong to one app. Authenticates,
+ * then, when the policy gates `app`, requires a passkey-verified device.
+ * Routes of an ungated app pass straight through after authentication.
+ */
+export const requireSecondFactor = (app) => (req, res, next) => {
+  authenticateToken(req, res, (err) => {
+    if (err) return next(err);
+    if (!appRequiresSecondFactor(app)) return next();
+    return checkSecondFactor(req, res, next);
+  });
+};
+
+/**
+ * secondFactorAllApps — mounted in front of /api and /graphql. Does nothing
+ * unless SECOND_FACTOR_ALL_APPS=true; then every request that presents a
+ * session token on a non-exempt path must come from a verified device.
+ * Requests with no token are left to the routes' own auth (anonymous public
+ * reads keep working; protected routes still 401).
+ */
+export const secondFactorAllApps = (req, res, next) => {
+  if (!getSecondFactorPolicy().all) return next();
+  if (isSecondFactorExempt(req)) return next();
+  const token = readSessionToken(req);
+  if (!token) return next();
+  const result = verifyAccessToken(token);
+  if (!result.ok) return next(); // the route's own auth answers 401
+  req.user = result.decoded;
+  return checkSecondFactor(req, res, next);
 };

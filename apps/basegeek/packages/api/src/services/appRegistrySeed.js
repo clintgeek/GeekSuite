@@ -21,6 +21,7 @@ export const DEFAULT_APPS = [
   { name: 'thinggeek', displayName: 'thingGeek', description: 'Household inventory', icon: 'Inventory2', color: '#6fa89a', url: 'https://thinggeek.clintgeek.com', tag: 'household', sortOrder: 11 },
   { name: 'newsgeek', displayName: 'newsGeek', description: 'Local news briefing', icon: 'Newspaper', color: '#c9b28a', url: 'https://newsgeek.clintgeek.com', tag: 'reading', sortOrder: 12 },
   { name: 'geekday', displayName: 'geekDay', description: "One page per day: today's tasks beside a handwriting page.", icon: 'TodayOutlined', color: '#22324A', url: 'https://geekday.clintgeek.com', tag: 'productivity', sortOrder: 13 },
+  { name: 'mailgeek', displayName: 'mailGeek', description: 'Mail inbox (passkey required)', icon: 'Mail', color: '#7a9cc6', url: 'https://mail.clintgeek.com', tag: 'productivity', sortOrder: 14 },
   // Static bundle behind `serve`: no /api/health, so probe the root.
   { name: 'startgeek', displayName: 'startGeek', description: 'Start page & launcher', icon: 'RocketLaunch', color: '#e6b35a', url: 'https://start.clintgeek.com', healthEndpoint: '/', tag: 'launcher', sortOrder: 9 },
 ];
