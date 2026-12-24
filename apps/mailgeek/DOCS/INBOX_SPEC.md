@@ -1,7 +1,7 @@
 # MailGeek Inbox — Spec (DRAFT, awaiting Chef's approval)
 
 Written 2026-12-24 by Server Claude from Chef's brief in Zulip `#general > gmail`
-(#3223, #3226, #3233, #3237). Revision 2: per-domain identities, rallycenter.org, two storage designs. Nothing here is built. Gemmy reviews this before any build starts.
+(#3223, #3226, #3233, #3237). Revision 2: per-domain identities, rallycenter.org, two storage designs. Revision 3: quota known (#3253), Design A chosen. Nothing here is built. Gemmy reviews this before any build starts.
 
 ## 1. What it is
 
@@ -11,7 +11,7 @@ point ("I NEED custom software").
 
 - **Main address:** `clint@clintgeek.com`. Gmail is phased out.
 - **Mailbox:** IONOS stays the MX and the delivery inbox. The app reads over IMAP and sends
-  over IONOS SMTP. Whether IONOS is also the long-term store depends on its quota (§5).
+  over IONOS SMTP. IONOS is also the long-term store (Design A, §5).
 - **Everything forwards in:** Gmail, fussymonkey.dev and rallycenter.org forward to
   `clint@clintgeek.com`. One IMAP account to sync.
 - **Send-as:** replies go out from the right identity (clintgeek.com, fussymonkey.dev,
@@ -28,7 +28,7 @@ importing the Gmail archive (§8 open question).
 |---|---|---|
 | IMAP | `imap.ionos.com:993` advertises IDLE, MOVE, UIDPLUS, QUOTA, SPECIAL-USE, SORT, THREAD. **No CONDSTORE/QRESYNC**, so sync is UID-based, not mod-seq | live CAPABILITY, unauthenticated |
 | IMAP connection limit | Not published. Design uses at most 2 connections | — |
-| Mailbox size | IONOS lists Mail Basic at 2 GB or 100,000 messages and Mail Business at 50 GB; 70 MB attachments. **Chef's actual quota is unknown** (#3237). One IMAP `GETQUOTAROOT INBOX` after login answers it exactly | IONOS help |
+| Mailbox size | IONOS lists Mail Basic at 2 GB or 100,000 messages and Mail Business at 50 GB; 70 MB attachments. **clint@clintgeek.com: 12 GB quota, 756 MB used by ~11.5k messages** (~65 KB each; room for ~180k) | Chef #3253, IONOS panel |
 | SMTP rate | Mail Basic: 500/hour after the contract's first 30 days. Not a concern for one person | IONOS help |
 | **Sender rule** | Since 2024-01-29 IONOS only accepts a From whose domain matches the authenticated mailbox's domain. The local part is free. Aliases on other domains do not count | IONOS help |
 | clintgeek.com DNS | MX IONOS; SPF `include:_spf-us.ionos.com ~all`; DKIM s1/s2 CNAME to IONOS; DMARC `p=none` (CNAME to dmarc.ionos.com) | dig @1.1.1.1 |
@@ -147,8 +147,9 @@ basegeek SSO, the same cookie the rest of the suite uses, restricted to Chef's u
 
 ## 5. Storage: two designs, one code path
 
-The IONOS quota is unknown (#3237), so the spec carries both designs. They differ by one
-switch, not two builds.
+**Decision (rev 3): Design A.** The quota is 12 GB with 756 MB used (Chef #3253), well over
+the 10 GB bar. Design B and its expiry job are **not built**; they stay written down below
+only as the plan if the quota or usage changes.
 
 **Always built (phase 1): a local mirror.** On arrival, the sync worker saves every
 message's raw RFC 822 bytes as a file named by its SHA-256 (`/data/mail/ab/cd/<hash>.eml`)
@@ -156,13 +157,13 @@ and indexes it in SQLite (folder, UID, flags, headers, FTS text). Sent mail is m
 same way after the APPEND. This gives fast search and offline-ish reads, and a second copy
 of IONOS. The mirror directory sits on a disk Duplicati already backs up.
 
-**Design A — IONOS is the store** (quota comfortable, say ≥10 GB with room to grow)
+**Design A — IONOS is the store** ✅ chosen
 - IONOS keeps everything; the mirror is a copy. Losing the mirror loses nothing: rebuild
   from IONOS.
 - No deletes on IONOS except Chef's own (delete/Trash).
 - Cheapest to run. This is the default until the quota says otherwise.
 
-**Design B — our own archive** (quota small, e.g. 2 GB Mail Basic)
+**Design B — our own archive** ⏸ not needed; only if the quota shrinks or usage nears it
 - IONOS becomes the delivery inbox: it keeps the last N days (default 90) plus anything
   flagged or in Drafts.
 - An **expiry job** removes older messages from IONOS only when all of these hold for that
@@ -176,9 +177,9 @@ of IONOS. The mirror directory sits on a disk Duplicati already backs up.
 - The expiry job is a destructive action and ships behind its own flag, reviewed by Gemmy
   separately from the rest of the app.
 
-**How we decide:** in phase 0, one `GETQUOTAROOT INBOX` over IMAP gives the limit and the
-usage. ≥10 GB → A. Smaller → A until usage reaches 70% of the quota, then B's expiry job.
-Either way Gmail forwarding adds volume, so the admin view shows quota use and warns at 70%.
+**Alarm, not a switch:** the admin view reads `GETQUOTAROOT INBOX` on each sync and warns at
+70% (about 8.4 GB today). A warning reopens the storage question with Chef; it does not turn
+anything on by itself.
 
 ## 6. Phases
 
@@ -186,7 +187,6 @@ Either way Gmail forwarding adds volume, so the admin view shows quota use and w
 - 2FA on the basegeek login (TOTP), since this app exposes a full mailbox. basegeek has
   none today. This is a suite-wide win, specced separately. Until it lands, the inbox is
   LAN/Tailscale only.
-- Quota read over IMAP (`GETQUOTAROOT INBOX`) → design A or B (§5).
 
 **Phase 1 — read and triage, no sending**
 Sync, local mirror (§5), list, thread, read (safe rendering), search, push. Mark read/unread, flag, archive,
@@ -202,8 +202,7 @@ Done: each identity's test to Gmail shows SPF, DKIM and DMARC PASS; the sent cop
 Sent in the IONOS webmail too.
 
 **Phase 3 — cutover**
-Gmail auto-forward on; fussymonkey.dev and rallycenter.org forward in. If design B, turn
-on the expiry job after the restore drill passes. Watch
+Gmail auto-forward on; fussymonkey.dev and rallycenter.org forward in. Watch
 Junk and DMARC reports for 4 weeks, then tighten DMARC.
 Done: two weeks with no mail found only in Gmail.
 
@@ -218,8 +217,7 @@ App identity, keyboard shortcuts on desktop, snooze, rules, quiet hours, per-sen
   `apps/mailgeek/inbox/.env.production`, mode **600**, created by Chef, never in git,
   Zulip or the pod. Not editable from the UI. (Note: basegeek's own env file is 664 today;
   don't copy that.) The relay's mailbox password is separate and stays where it is.
-- **Least data:** the mirror holds mail Chef already has on IONOS (design A) or the only
-  long-term copy (design B). It sits on the server's disk, never on a share (Samba over
+- **Least data:** the mirror holds mail Chef already has on IONOS (Design A). It sits on the server's disk, never on a share (Samba over
   /mnt/Media is not a place for mail), files mode 600, owned by the container user. The send log records who/to/subject, never bodies, as the relay does.
 - **Image proxy** fetches only http(s), blocks private and LAN addresses (no SSRF into the
   house), caps size and time.
@@ -228,13 +226,10 @@ App identity, keyboard shortcuts on desktop, snooze, rules, quiet hours, per-sen
 
 ## 8. Open questions for Chef
 
-1. Quota: the IONOS panel number for clint@clintgeek.com, or a mode-600 file with that
-   login on Server so the app's first sync reads it (§5).
-2. Retention for design B, if it comes to that: 90 days on IONOS OK?
-3. Old Gmail mail: leave it in Gmail (my recommendation), or import some years into IONOS
+1. Old Gmail mail: leave it in Gmail (my recommendation), or import some years into IONOS
    (quota permitting)?
-4. Hostname: `mail.clintgeek.com`?
-5. 2FA in basegeek as phase 0 — OK to spec that first?
+2. Hostname: `mail.clintgeek.com`?
+3. 2FA in basegeek as phase 0 — OK to spec that first?
 
 ## 9. Sources
 - IONOS sender rule: https://www.ionos.com/help/email/general-topics/important-change-for-sending-emails-with-different-sender-addresses/
