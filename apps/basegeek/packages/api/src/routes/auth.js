@@ -224,6 +224,7 @@ router.post('/validate', async (req, res) => {
             email: result.email,
             app: result.app
         },
+        userId: result.id,
         family: result.family,
         secondFactor: result.secondFactor
     });

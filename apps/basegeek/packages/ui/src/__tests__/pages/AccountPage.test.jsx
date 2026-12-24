@@ -5,6 +5,10 @@ import AccountPage from '../../pages/AccountPage';
 import { renderWithProviders } from '../testUtils';
 import { useUser, useThemeMode } from '@geeksuite/user';
 
+// The Security panel has its own suite (components/SecurityPanel.test.jsx)
+// and talks to the network; it is not what these tests are about.
+vi.mock('../../components/SecurityPanel', () => ({ default: () => null }));
+
 vi.mock('@geeksuite/user', () => ({
   useUser: vi.fn(),
   useThemeMode: vi.fn(),

@@ -374,7 +374,7 @@ function getTokensFromUrl() {
   return { token, refreshToken };
 }
 
-function getBaseGeekUrl() {
+export function getBaseGeekUrl() {
   if (typeof import.meta !== 'undefined' && import.meta.env) {
     return (
       import.meta.env.VITE_BASEGEEK_URL ||
@@ -816,6 +816,77 @@ export function stopRefreshTimer() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Second factor (PASSKEY_GATE_SPEC §5, 2026-12-24)
+//
+// A gated app (mail) answers 403 { error: 'second_factor_required' } when this
+// device has not passed a passkey check. That is NOT an expired session: a
+// refresh would hand back another password-only token, and treating it as one
+// is the path to a suite-wide logout. So the interceptor passes it to whoever
+// registered a handler (<SecondFactorGate>), waits for the passkey ceremony,
+// and replays the request once with the token the ceremony returned.
+// ---------------------------------------------------------------------------
+
+export const SECOND_FACTOR_REQUIRED = 'second_factor_required';
+
+/** True when `status`/`data` is the gate's "confirm it's you" 403. */
+export function isSecondFactorRequired(status, data) {
+  if (status !== 403 || !data || typeof data !== 'object') return false;
+  return data.error === SECOND_FACTOR_REQUIRED || data.code === 'SECOND_FACTOR_REQUIRED';
+}
+
+let secondFactorHandler = null;
+let secondFactorPromise = null;
+
+/**
+ * Register the function that runs the passkey ceremony. It must resolve
+ * `true` once this device is verified (and the new token stored), `false`
+ * if the person cancelled. Returns an unregister function. One handler at a
+ * time: the last to register wins, and unregistering only clears your own.
+ */
+export function setSecondFactorHandler(fn) {
+  secondFactorHandler = typeof fn === 'function' ? fn : null;
+  const mine = secondFactorHandler;
+  return () => {
+    if (secondFactorHandler === mine) secondFactorHandler = null;
+  };
+}
+
+/**
+ * Ask for the second factor. Concurrent callers share one ceremony, so five
+ * gated requests in flight show one sheet, not five. Resolves false when no
+ * gate is mounted or the person cancelled; never rejects.
+ */
+export function requestSecondFactor() {
+  if (!secondFactorHandler) return Promise.resolve(false);
+  if (!secondFactorPromise) {
+    const handler = secondFactorHandler;
+    secondFactorPromise = Promise.resolve()
+      .then(() => handler())
+      .then((ok) => ok === true, () => false)
+      .finally(() => {
+        secondFactorPromise = null;
+      });
+  }
+  return secondFactorPromise;
+}
+
+/**
+ * Store an access token a ceremony returned. The client sends this copy as
+ * the Bearer header and every backend reads the header before the cookie, so
+ * without this write the old password-only token keeps winning and the gate
+ * loops (spec §5 change 2).
+ */
+export function storeAccessToken(token) {
+  if (token) saveTokens(token);
+}
+
+/** For tests only. */
+export function resetSecondFactorStateForTests() {
+  secondFactorHandler = null;
+  secondFactorPromise = null;
+}
+
 /**
  * Configure an Axios instance with request and response interceptors.
  * - Request interceptor: Adds the stored token to the Authorization header.
@@ -884,6 +955,22 @@ export function setupAxiosInterceptors(axiosInstance, onSessionExpired) {
         // gates on the specific codes.
         triggerCsrfReloadOnce();
         return Promise.reject(error);
+      }
+
+      // The gate's 403 never refreshes and never logs out (spec §5 change 1).
+      // Ask for the passkey once; replay with the token it stored.
+      if (originalRequest && error.response && isSecondFactorRequired(error.response.status, error.response.data)) {
+        if (originalRequest._secondFactorRetried) return Promise.reject(error);
+        const ok = await requestSecondFactor();
+        if (!ok) return Promise.reject(error);
+        originalRequest._secondFactorRetried = true;
+        const token = getStoredToken();
+        if (token) {
+          originalRequest.headers = originalRequest.headers || {};
+          originalRequest.headers['Authorization'] = `Bearer ${ token }`;
+        }
+        applyCsrfHeader(originalRequest);
+        return axiosInstance(originalRequest);
       }
 
       // Check if it's a 401/403 Auth error and we haven't already retried

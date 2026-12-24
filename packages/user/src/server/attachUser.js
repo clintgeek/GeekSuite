@@ -3,8 +3,10 @@
 const {
   getTokenFromRequest,
   validateToken,
+  validateTokenForApp,
   classifyValidationError,
   AUTH_UNAVAILABLE,
+  AUTH_SECOND_FACTOR,
   AUTH_RETRY_AFTER_SECONDS,
 } = require('./tokenUtils.js');
 
@@ -25,6 +27,12 @@ const {
  *   onCreateUser    – async (ssoUser) => fields – extra fields when creating a local user
  *   validateSession – async (token, ctx) => ssoUser|null. Override the default
  *                     HTTP call to basegeek. See below.
+ *   app             – this app's name, e.g. 'mailgeek'. When set (and no
+ *                     validateSession is given) the session is checked with
+ *                     basegeek's `POST /api/auth/validate` for that app, which
+ *                     enforces the passkey gate (PASSKEY_GATE_SPEC §5). A
+ *                     device that has not passed it gets 403
+ *                     `second_factor_required`, whatever `required` says.
  *
  * ## Why `validateSession` exists
  *
@@ -59,11 +67,14 @@ function attachUser(options = {}) {
     required = true,
     onCreateUser,
     validateSession,
+    app,
   } = options;
 
   const validate = typeof validateSession === 'function'
     ? validateSession
-    : (token, ctx) => validateToken(token, ctx.baseGeekUrl);
+    : app
+      ? (token, ctx) => validateTokenForApp(token, app, { baseGeekUrl: ctx.baseGeekUrl })
+      : (token, ctx) => validateToken(token, ctx.baseGeekUrl);
 
   return async (req, res, next) => {
     const token = getTokenFromRequest(req, cookieName);
@@ -108,8 +119,15 @@ function attachUser(options = {}) {
       // UNAUTHENTICATED, and the shared Apollo error link turns that into a
       // logout in every open tab. A 503 is retryable and tells the truth, and
       // no client treats it as a dead session.
-      if (classifyValidationError(error) === AUTH_UNAVAILABLE) {
+      const kind = classifyValidationError(error);
+      if (kind === AUTH_UNAVAILABLE) {
         return sendAuthUnavailable(res);
+      }
+
+      // Not a dead session and not anonymous: the client's gate asks for the
+      // passkey and replays. A 401 here would log the person out.
+      if (kind === AUTH_SECOND_FACTOR) {
+        return sendSecondFactorRequired(res);
       }
 
       if (!required) {
@@ -140,6 +158,15 @@ function sendAuthUnavailable(res) {
   });
 }
 
+/** The gate's 403. `@geeksuite/auth` recognises it by `error`. */
+function sendSecondFactorRequired(res) {
+  return res.status(403).json({
+    error: 'second_factor_required',
+    code: 'SECOND_FACTOR_REQUIRED',
+    message: 'Confirm it is you with your passkey',
+  });
+}
+
 /**
  * Convenience: optional auth version (doesn't reject missing token).
  *
@@ -151,7 +178,7 @@ function optionalUser(options = {}) {
   return attachUser({ ...options, required: false });
 }
 
-module.exports = { attachUser, optionalUser, sendAuthUnavailable };
+module.exports = { attachUser, optionalUser, sendAuthUnavailable, sendSecondFactorRequired };
 
 /**
  * Find or create a local user record from SSO identity.
