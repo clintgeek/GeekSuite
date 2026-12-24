@@ -43,6 +43,7 @@ export function makeFakeRedisClient() {
     },
 
     async set(key, value, opts = {}) {
+      if (opts.NX && store.has(key)) return null;
       _clearTimer(key);
       let timer = null;
       if (opts.EX) {
@@ -67,6 +68,56 @@ export function makeFakeRedisClient() {
 
     async get(key) {
       return store.get(key)?.value ?? null;
+    },
+
+    // TTL bookkeeping for the second-factor tests: expire() records the
+    // requested TTL (inspectable via _ttl) without scheduling deletion.
+    async expire(key, seconds) {
+      const entry = store.get(key);
+      if (!entry) return 0;
+      entry.ttl = seconds;
+      return 1;
+    },
+
+    _ttl(key) {
+      return store.get(key)?.ttl ?? null;
+    },
+
+    // Sorted sets, stored as a Map(member → score) in the entry value.
+    async zAdd(key, items) {
+      const entry = store.get(key) || { value: new Map(), timer: null };
+      if (!(entry.value instanceof Map)) entry.value = new Map();
+      let added = 0;
+      for (const { score, value } of items) {
+        if (!entry.value.has(value)) added++;
+        entry.value.set(value, score);
+      }
+      store.set(key, entry);
+      return added;
+    },
+
+    async zRem(key, member) {
+      const entry = store.get(key);
+      if (!entry || !(entry.value instanceof Map)) return 0;
+      return entry.value.delete(member) ? 1 : 0;
+    },
+
+    async zRemRangeByScore(key, min, max) {
+      const entry = store.get(key);
+      if (!entry || !(entry.value instanceof Map)) return 0;
+      let n = 0;
+      for (const [m, sc] of entry.value) {
+        if (sc >= min && sc <= max) { entry.value.delete(m); n++; }
+      }
+      return n;
+    },
+
+    async zRangeWithScores(key, _start, _stop) {
+      const entry = store.get(key);
+      if (!entry || !(entry.value instanceof Map)) return [];
+      return [...entry.value.entries()]
+        .sort((a, b) => a[1] - b[1])
+        .map(([value, score]) => ({ value, score }));
     },
 
     async del(key) {

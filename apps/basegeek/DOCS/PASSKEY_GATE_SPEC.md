@@ -257,8 +257,8 @@ that device's push subscriptions (INBOX_SPEC §4.4).
 1. "Passcode" means **passkey** (Face ID / fingerprint / device PIN).
 2. First passkey from **home or Tailscale** is fine (#3277). Refined in #3311: no code and
    no address check; enroll-first rollout plus a notice email instead (§6.3).
-4. **Sliding 30 days** (#3311, §3.3).
-3. **No gate on basegeek's admin pages yet.** (The gate's own settings are out of the admin
+3. **Sliding 30 days** (#3311, §3.3).
+4. **No gate on basegeek's admin pages yet.** (The gate's own settings are out of the admin
    pages' reach anyway, §4.)
 
 ## 12. Follow-ups (not in this build)

@@ -5,6 +5,9 @@ import bcrypt from 'bcryptjs';
 import { VALID_APPS } from '../config/validApps.js';
 import logger from '../lib/logger.js';
 import * as refreshTokenStore from './refreshTokenStore.js';
+import { hasLiveSecondFactor } from './secondFactorState.js';
+
+export { hasLiveSecondFactor };
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   throw new Error('JWT_SECRET must be set and at least 32 characters long');
@@ -55,8 +58,15 @@ export function normalizeClaimApp(app) {
   return VALID_APPS.includes(id) ? id : null;
 }
 
-// Token generation with app context
-export const generateToken = (user, app = null) => {
+// Token generation with app context.
+//
+// `family` (PASSKEY_GATE_SPEC §3.1) names the signed-in device the token
+// belongs to: the refresh-token family. `amr` lists how this session proved
+// itself: ["pwd"] always, plus "passkey" once that family has passed a
+// passkey or recovery-code check. Both are optional so older call sites (and
+// tokens minted before this change) keep working; a token without `family`
+// can never pass a second-factor gate.
+export const generateToken = (user, app = null, { family = null, amr = null } = {}) => {
   if (!user || !user._id) {
     throw new Error('Invalid user object provided for token generation');
   }
@@ -67,8 +77,38 @@ export const generateToken = (user, app = null) => {
     email: user.email,
     app
   };
+  if (family) payload.family = family;
+  if (Array.isArray(amr) && amr.length) payload.amr = amr;
   return jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
 };
+
+/** The `amr` for a family: passkey only while its marker exists. */
+export async function amrForFamily(family) {
+  if (!family) return ['pwd'];
+  const marker = await refreshTokenStore.getMfa(family);
+  return marker ? ['pwd', 'passkey'] : ['pwd'];
+}
+
+/**
+ * An access token for a family, with `amr` read from Redis. Used everywhere a
+ * token is issued for an existing family (rotation, passkey verify).
+ */
+export async function issueAccessToken(user, app, family) {
+  const amr = await amrForFamily(family);
+  return generateToken(user, app, { family, amr });
+}
+
+/**
+ * A new device session: a fresh family, its refresh token, and an access
+ * token that names it. Login, register and reset-password all start here.
+ * @returns {Promise<{ token: string, refreshToken: string, family: string }>}
+ */
+export async function startSession(user, app = null, info = null) {
+  const family = randomUUID();
+  const refreshToken = await generateRefreshToken(user, app, family, info);
+  const token = generateToken(user, app, { family, amr: ['pwd'] });
+  return { token, refreshToken, family };
+}
 
 /**
  * Generate a refresh token with jti + family, and register it in Redis.
@@ -77,7 +117,7 @@ export const generateToken = (user, app = null) => {
  * @param {string} [family] - family UUID; supply the same one when rotating, omit for new login
  * @returns {Promise<string>} signed JWT refresh token
  */
-export const generateRefreshToken = async (user, app = null, family = null) => {
+export const generateRefreshToken = async (user, app = null, family = null, info = null) => {
   if (!user || !user._id) {
     throw new Error('Invalid user object provided for refresh token generation');
   }
@@ -99,8 +139,33 @@ export const generateRefreshToken = async (user, app = null, family = null) => {
     ttlSeconds,
   });
 
+  // Device list (PASSKEY_GATE_SPEC §3.5): the family is live until this
+  // refresh token would expire. Best-effort: a device-list write failing must
+  // not fail a login that otherwise succeeded.
+  try {
+    await refreshTokenStore.trackFamily(String(user._id), tokenFamily, Date.now() + ttlSeconds * 1000, info);
+  } catch (err) {
+    logger.warn({ err, family: tokenFamily }, 'Could not record family in device list');
+  }
+
   return token;
 };
+
+/**
+ * End a device session: revoke the family, drop its passkey marker and its
+ * device-list row. Used by logout, reuse detection, password-change refusal,
+ * "sign out this device" and the reset script.
+ */
+export async function endFamily(family, userId = null) {
+  if (!family) return;
+  await refreshTokenStore.revokeFamily(family, FAMILY_REVOKE_TTL_SECONDS);
+  await refreshTokenStore.deleteMfa(family);
+  try {
+    await refreshTokenStore.untrackFamily(userId ? String(userId) : null, family);
+  } catch (err) {
+    logger.warn({ err, family }, 'Could not remove family from device list');
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Rotation + reuse detection
@@ -138,7 +203,7 @@ export const rotateRefreshToken = async (oldRefreshToken, app = null) => {
     if (!isRevoked) {
       // Family was still active → this is a reuse event; revoke it
       logger.warn({ userId, family }, 'Refresh-token reuse detected — revoking family');
-      await refreshTokenStore.revokeFamily(family, FAMILY_REVOKE_TTL_SECONDS);
+      await endFamily(family, userId);
     }
     // Either way, reject
     return { reuse: true, family };
@@ -171,7 +236,7 @@ export const rotateRefreshToken = async (oldRefreshToken, app = null) => {
   if (changedAt && typeof decoded.iat === 'number') {
     if (Math.floor(changedAt.getTime() / 1000) > decoded.iat) {
       logger.warn({ userId: String(user._id), family }, 'Refresh token predates a password change — revoking family');
-      await refreshTokenStore.revokeFamily(family, FAMILY_REVOKE_TTL_SECONDS);
+      await endFamily(family, user._id);
       return { reuse: true, family, reason: 'password_changed' };
     }
   }
@@ -184,9 +249,12 @@ export const rotateRefreshToken = async (oldRefreshToken, app = null) => {
   // a valid, app-less token (see middleware/auth.js).
   const claimApp = normalizeClaimApp(app);
 
-  // Issue new token pair (same family)
-  const token = generateToken(user, claimApp);
+  // Issue new token pair (same family). The passkey marker slides with the
+  // family (PASSKEY_GATE_SPEC §3.3, Chef #3311): a device in use stays
+  // verified; 30 days unused and it asks again.
   const refreshToken = await generateRefreshToken(user, claimApp, family);
+  await refreshTokenStore.touchMfa(family, parseTokenTtlSeconds(REFRESH_TOKEN_EXPIRES_IN));
+  const token = await issueAccessToken(user, claimApp, family);
 
   return {
     token,
@@ -215,7 +283,7 @@ export const revokeRefreshTokenFromCookie = async (refreshToken) => {
     // Decode without verification (we just need the family claim)
     const decoded = jwt.decode(refreshToken);
     if (decoded && decoded.family) {
-      await refreshTokenStore.revokeFamily(decoded.family, FAMILY_REVOKE_TTL_SECONDS);
+      await endFamily(decoded.family, decoded.userId);
     }
   } catch {
     // Tolerate malformed tokens — logout should always succeed
@@ -275,8 +343,7 @@ export const login = async (identifier, password, app) => {
     }
 
     // Generate tokens — fresh family for each login
-    const token = generateToken(user, app);
-    const refreshToken = await generateRefreshToken(user, app); // new family
+    const { token, refreshToken } = await startSession(user, app);
 
     return {
       token,
@@ -293,25 +360,62 @@ export const login = async (identifier, password, app) => {
   }
 };
 
-// Validate token
+/**
+ * Validate an access token for another backend (POST /api/auth/validate).
+ *
+ * Throws a plain Error for a token that is bad (caller → 401). Redis and
+ * Mongo failures carry `code: 'AUTH_UNAVAILABLE'` (caller → 503, never 401:
+ * a slow store must not log anyone out).
+ */
 export const validateToken = async (token) => {
+  const decoded = jwt.verify(token, JWT_SECRET);
+
+  let user;
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    const user = await User.findById(decoded.id);
-
-    if (!user) {
-      throw new Error('User not found');
-    }
-
-    return {
-      id: user._id,
-      username: user.username,
-      email: user.email,
-      app: decoded.app
-    };
-  } catch (error) {
-    throw error;
+    user = await User.findById(decoded.id);
+  } catch (err) {
+    const e = new Error('User store unavailable');
+    e.code = 'AUTH_UNAVAILABLE';
+    e.cause = err;
+    throw e;
   }
+  if (!user) {
+    throw new Error('User not found');
+  }
+
+  // A password change ends every session (Gemmy #3321 contract 2), the same
+  // rule localSessionValidator and rotateRefreshToken apply. `iat` is whole
+  // seconds, so the stamp is truncated the same way.
+  const changedAt = user.passwordChangedAt;
+  if (changedAt && typeof decoded.iat === 'number') {
+    if (Math.floor(changedAt.getTime() / 1000) > decoded.iat) {
+      throw new Error('Token predates a password change');
+    }
+  }
+
+  let familyRevoked = false;
+  let secondFactor = false;
+  try {
+    if (decoded.family) familyRevoked = await refreshTokenStore.isFamilyRevoked(decoded.family);
+    secondFactor = familyRevoked ? false : await hasLiveSecondFactor(decoded);
+  } catch (err) {
+    const e = new Error('Session store unavailable');
+    e.code = 'AUTH_UNAVAILABLE';
+    e.cause = err;
+    throw e;
+  }
+  if (familyRevoked) {
+    throw new Error('Session signed out');
+  }
+
+  return {
+    id: user._id,
+    username: user.username,
+    email: user.email,
+    app: decoded.app,
+    family: decoded.family || null,
+    secondFactor
+  };
 };
 
 // Get user profile
@@ -345,6 +449,11 @@ export default {
   login,
   validateToken,
   generateToken,
+  startSession,
+  issueAccessToken,
+  amrForFamily,
+  hasLiveSecondFactor,
+  endFamily,
   generateRefreshToken,
   rotateRefreshToken,
   revokeRefreshTokenFromCookie,

@@ -18,6 +18,7 @@ import redisRoutes from './routes/redis.js';
 import postgresRoutes from './routes/postgres.js';
 import influxRoutes from './routes/influx.js';
 import authRoutes from './routes/auth.js';
+import secondFactorRoutes from './routes/secondFactor.js';
 import userRoutes from './routes/user.js';
 import aiRoutes from './routes/aiRoutes.js';
 import openaiProxyRoutes from './routes/openaiProxy.js';
@@ -45,8 +46,9 @@ import { ApolloServer } from '@apollo/server';
 import { expressMiddleware } from '@as-integrations/express4';
 import { typeDefs, resolvers } from './graphql/index.js';
 import { csrfGuard } from '@geeksuite/user/server';
+import { getSecondFactorPolicy } from './config/secondFactorPolicy.js';
 import { csrfTokenGuard, ensureCsrfCookie } from './middleware/csrfToken.js';
-import { gatewaySession } from './middleware/auth.js';
+import { gatewaySession, secondFactorAllApps } from './middleware/auth.js';
 import { clientErrorResponse, corsOriginError } from './middleware/errorStatus.js';
 
 
@@ -223,7 +225,21 @@ if (process.env.NODE_ENV === 'development') {
   app.use(morgan('dev'));
 }
 
+// Second-factor policy (PASSKEY_GATE_SPEC §4). Parsed now so a bad env value
+// stops the boot instead of quietly leaving the gate off.
+try {
+  const sfPolicy = getSecondFactorPolicy();
+  logger.info({ all: sfPolicy.all, apps: sfPolicy.apps }, 'Second-factor policy loaded');
+} catch (err) {
+  logger.error({ err }, 'Invalid second-factor policy in env');
+  process.exit(1);
+}
+// Only acts when SECOND_FACTOR_ALL_APPS=true; exempt paths always pass.
+app.use('/api', secondFactorAllApps);
+app.use('/graphql', secondFactorAllApps);
+
 // Routes
+app.use('/api/auth/second-factor', secondFactorRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 // `/api/notes` (routes/noteGeek.js) was mounted here until 2026-11-15: a

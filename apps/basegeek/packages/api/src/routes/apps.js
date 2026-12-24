@@ -63,12 +63,22 @@ router.post('/', requireAdmin, async (req, res) => {
   }
 });
 
+const UPDATABLE_APP_FIELDS = ['displayName', 'description', 'icon', 'color', 'url', 'healthEndpoint', 'enabled', 'tag', 'sortOrder'];
+
 // PUT /api/apps/:name — update an app [admin]
 router.put('/:name', requireAdmin, async (req, res) => {
   try {
+    // Field allowlist: raw req.body used to reach findOneAndUpdate, so an
+    // admin request could write any field, operators included. The passkey
+    // policy no longer lives here (config/secondFactorPolicy.js), but the
+    // registry should only ever take the fields it shows.
+    const update = {};
+    for (const key of UPDATABLE_APP_FIELDS) {
+      if (req.body && Object.prototype.hasOwnProperty.call(req.body, key)) update[key] = req.body[key];
+    }
     const app = await App.findOneAndUpdate(
       { name: req.params.name.toLowerCase() },
-      req.body,
+      { $set: update },
       { new: true, runValidators: true }
     );
     if (!app) return res.status(404).json({ message: 'App not found' });

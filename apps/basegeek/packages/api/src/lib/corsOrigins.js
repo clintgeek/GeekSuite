@@ -38,6 +38,7 @@ export const productionOrigins = [
   'https://babelgeek.clintgeek.com',  // BabelGeek production
   'https://geekpr.clintgeek.com',  // geekPR — autonomous PR reviewer
   'https://start.clintgeek.com',  // StartGeek production
+  'https://mail.clintgeek.com',   // MailGeek inbox (passkey-gated)
   'https://clintgeek.com',        // Portfolio (for portal link)
 ];
 

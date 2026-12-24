@@ -1,5 +1,6 @@
 import express from 'express';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { hasLiveSecondFactor } from '../services/authService.js';
 import { User } from '../models/user.js';
 import logger from '../lib/logger.js';
 import { setThemeCookie } from '../lib/themeCookie.js';
@@ -84,6 +85,15 @@ router.get('/me', authenticateToken, async (req, res) => {
         if (!user) {
             return res.status(404).json({ message: 'User not found', code: 'USER_NOT_FOUND' });
         }
+        // Additive (PASSKEY_GATE_SPEC §3.2): has this device passed a passkey
+        // check? null when the session store didn't answer: /me must keep
+        // working (it is exempt from the gate), so "unknown" is not "no".
+        let secondFactor = null;
+        try {
+            secondFactor = await hasLiveSecondFactor(req.user);
+        } catch (sfErr) {
+            req.log.warn({ err: sfErr }, 'secondFactor lookup failed');
+        }
         res.json({
             user: {
                 ...formatIdentity(user),
@@ -91,7 +101,8 @@ router.get('/me', authenticateToken, async (req, res) => {
                 role: user.role || 'user',
                 profile: user.profile,
                 preferences: user.preferences,
-            }
+            },
+            secondFactor
         });
     } catch (err) {
         req.log.error({ err }, 'Get user error');
