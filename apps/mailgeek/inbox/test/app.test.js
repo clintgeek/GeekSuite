@@ -52,13 +52,13 @@ const authAs = (who) => (req, res, next) => {
   if (who === 'none') return res.status(401).json({ message: 'Authentication token required' });
   if (who === 'second_factor') return res.status(403).json({ error: 'second_factor_required', code: 'SECOND_FACTOR_REQUIRED' });
   if (who === 'down') { res.set('Retry-After', '5'); return res.status(503).json({ code: 'AUTH_UNAVAILABLE' }); }
-  req.user = { id: who, username: 'u', email: 'u@x' };
+  req.user = { id: who, username: 'u', email: 'u@x', family: req.headers['x-test-family'] ?? 'fam-1' };
   req.geek = { user: req.user, localUser: null };
   return next();
 };
 
-function build({ gated = OWNER, session = OWNER, mailbox = fakeMailbox(), fetchImpl } = {}) {
-  const app = createApp({ mailbox, config, logger: quiet, authGated: authAs(gated), authSession: authAs(session), fetchImpl });
+function build({ gated = OWNER, session = OWNER, mailbox = fakeMailbox(), fetchImpl, push = null, checkEndpoint } = {}) {
+  const app = createApp({ mailbox, config, logger: quiet, authGated: authAs(gated), authSession: authAs(session), fetchImpl, push, checkEndpoint });
   return { app, mailbox };
 }
 
@@ -238,4 +238,92 @@ test('search: empty, blank or repeated q → 400, nothing searched', async () =>
     assert.equal(r.body.error, 'empty_query');
   }
   assert.equal(mailbox.calls.length, 0);
+});
+
+// ── push routes (INBOX_SPEC §4.4) ──
+import { createPushStore } from '../src/pushStore.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const SUB = { endpoint: 'https://push.example/abc', keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } };
+function pushDeps() {
+  const store = createPushStore(fs.mkdtempSync(path.join(os.tmpdir(), 'mg-app-')));
+  const sends = [];
+  const pusher = { async send(p, o) { sends.push([p, o]); return { sent: 1, dropped: 0, failed: 0 }; } };
+  return { store, pusher, sends, publicKey: 'PUBKEY' };
+}
+const okEndpoint = async (u) => u;
+
+test('push routes: 401 without a session, 403 without passkey or for a non-owner; store untouched', async () => {
+  const routes = [['get', '/api/push/key'], ['get', '/api/push/subscriptions'], ['post', '/api/push/subscriptions'], ['delete', '/api/push/subscriptions/x'], ['post', '/api/push/test']];
+  for (const [gated, status] of [['none', 401], ['second_factor', 403], ['intruder', 403]]) {
+    const push = pushDeps();
+    const { app } = build({ gated, push, checkEndpoint: okEndpoint });
+    for (const [m, u] of routes) {
+      const r = await request(app)[m](u).set('Origin', 'https://mail.clintgeek.com').send({ subscription: SUB });
+      assert.equal(r.status, status, `${gated} ${m} ${u}`);
+    }
+    assert.equal(push.store.list().length, 0);
+    assert.equal(push.sends.length, 0);
+  }
+});
+
+test('push off → 503 push_not_configured', async () => {
+  const { app } = build();
+  const r = await request(app).get('/api/push/key');
+  assert.equal(r.status, 503);
+  assert.equal(r.body.error, 'push_not_configured');
+});
+
+test('subscribe binds to this device, lists it, deletes it', async () => {
+  const push = pushDeps();
+  const { app } = build({ push, checkEndpoint: okEndpoint });
+  assert.equal((await request(app).get('/api/push/key')).body.publicKey, 'PUBKEY');
+  const r = await request(app).post('/api/push/subscriptions').send({ subscription: SUB, label: 'Pixel\r\n 9' });
+  assert.equal(r.status, 201);
+  assert.equal(push.store.list()[0].family, 'fam-1');
+  assert.equal(push.store.list()[0].label, 'Pixel   9');
+  const mine = await request(app).get('/api/push/subscriptions');
+  assert.equal(mine.body.subscriptions[0].thisDevice, true);
+  assert.equal(mine.body.subscriptions[0].endpoint, undefined);
+  const other = await request(app).get('/api/push/subscriptions').set('x-test-family', 'fam-2');
+  assert.equal(other.body.subscriptions[0].thisDevice, false);
+  assert.equal((await request(app).delete(`/api/push/subscriptions/${r.body.id}`)).status, 204);
+  assert.equal((await request(app).delete(`/api/push/subscriptions/${r.body.id}`)).status, 404);
+});
+
+test('subscribe refuses bad shapes, a session with no device, and non-public endpoints', async () => {
+  const push = pushDeps();
+  const deny = async () => { const e = new Error('endpoint_not_public'); e.code = 'endpoint_not_public'; throw e; };
+  const { app } = build({ push, checkEndpoint: deny });
+  for (const body of [{}, { subscription: { endpoint: SUB.endpoint } }, { subscription: { ...SUB, keys: { p256dh: '<script>', auth: 'x' } } }]) {
+    assert.equal((await request(app).post('/api/push/subscriptions').send(body)).status, 400);
+  }
+  const r = await request(app).post('/api/push/subscriptions').send({ subscription: SUB });
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error, 'endpoint_not_public');
+  const nofam = await request(app).post('/api/push/subscriptions').set('x-test-family', '').send({ subscription: SUB });
+  assert.equal(nofam.body.error, 'no_device_session');
+  assert.equal(push.store.list().length, 0);
+});
+
+test('push writes from a foreign origin are refused by the CSRF guard', async () => {
+  const push = pushDeps();
+  const { app } = build({ push, checkEndpoint: okEndpoint });
+  for (const [m, u] of [['post', '/api/push/subscriptions'], ['delete', '/api/push/subscriptions/x'], ['post', '/api/push/test']]) {
+    const r = await request(app)[m](u).set('Cookie', 'geek_token=t').set('Origin', 'https://evil.example').send({ subscription: SUB });
+    assert.equal(r.status, 403, `${m} ${u}`);
+  }
+  assert.equal(push.store.list().length, 0);
+  assert.equal(push.sends.length, 0);
+});
+
+test('test push goes only to the asking device, at most once per 10 s', async () => {
+  const push = pushDeps();
+  const { app } = build({ push, checkEndpoint: okEndpoint });
+  const r = await request(app).post('/api/push/test');
+  assert.equal(r.status, 200);
+  assert.equal(push.sends[0][1].onlyFamily, 'fam-1');
+  assert.equal((await request(app).post('/api/push/test')).status, 429);
 });

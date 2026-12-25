@@ -1,0 +1,17 @@
+# MailGeek inbox: new-mail push (INBOX_SPEC §4.4). An OVERRIDE, applied only
+# once the two secret files exist (mode 600, never in git):
+#   docker compose -p mailgeek-inbox -f docker-compose.yml -f docker-compose.push.yml up -d
+# Without this file the inbox runs exactly as before, with push off.
+# Undo: the same command without `-f docker-compose.push.yml`.
+services:
+  mailgeek-inbox:
+    environment:
+      DATA_DIR: /data
+      VAPID_KEYS_FILE: /run/secrets/vapid_keys
+      INBOX_SERVICE_KEY_FILE: /run/secrets/inbox_service_key
+    volumes:
+      # Subscriptions + the INBOX watch mark. Server's own disk, never the
+      # /mnt/Media share (INBOX_SPEC §7). Owned by uid 1000 (the node user), mode 700.
+      - ${MAILGEEK_INBOX_DATA:-/home/crocker/.local/share/mailgeek-inbox}:/data
+      - ${VAPID_KEYS_HOST_FILE:-/home/crocker/.config/mailgeek/vapid.json}:/run/secrets/vapid_keys:ro
+      - ${INBOX_SERVICE_KEY_HOST_FILE:-/home/crocker/.config/mailgeek/inbox-service.key}:/run/secrets/inbox_service_key:ro

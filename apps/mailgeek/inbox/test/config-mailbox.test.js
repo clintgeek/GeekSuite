@@ -166,3 +166,17 @@ test('searchMessages: no hits → no fetch; empty query → no IMAP at all', asy
   assert.equal(out.total, 0);
   assert.equal(c.log.some((x) => x[0] === 'fetch'), false);
 });
+
+test('push config: off without VAPID_KEYS_FILE; on needs both files; fails closed otherwise', () => {
+  const base = { MAILGEEK_OWNER_USER_ID: 'o', IMAP_USER: 'u', IMAP_PASS_FILE: '/p' };
+  const secrets = { '/p': 'pw', '/v': JSON.stringify({ publicKey: 'pub', privateKey: 'priv' }), '/bad': 'nope', '/k': 'service-key' };
+  const readSecret = (p) => { if (!(p in secrets)) throw new ConfigError('missing'); return secrets[p]; };
+  assert.equal(loadConfig(base, { readSecret }).push, null);
+  const on = loadConfig({ ...base, VAPID_KEYS_FILE: '/v', INBOX_SERVICE_KEY_FILE: '/k' }, { readSecret });
+  assert.equal(on.push.vapid.publicKey, 'pub');
+  assert.equal(on.push.serviceKey, 'service-key');
+  assert.equal(on.dataDir, '/data');
+  assert.throws(() => loadConfig({ ...base, VAPID_KEYS_FILE: '/v' }, { readSecret }), ConfigError);
+  assert.throws(() => loadConfig({ ...base, VAPID_KEYS_FILE: '/bad', INBOX_SERVICE_KEY_FILE: '/k' }, { readSecret }), ConfigError);
+  assert.throws(() => loadConfig({ ...base, VAPID_KEYS_FILE: '/missing', INBOX_SERVICE_KEY_FILE: '/k' }, { readSecret }), ConfigError);
+});

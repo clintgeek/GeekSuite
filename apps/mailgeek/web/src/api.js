@@ -32,3 +32,28 @@ export async function searchMessages(folder, q) {
   const { data } = await api.get(`/folders/${enc(folder)}/search`, { params: { q } });
   return data;
 }
+
+// ── push (INBOX_SPEC §4.4) ──
+export async function getPushKey() {
+  const { data } = await api.get('/push/key');
+  return data.publicKey;
+}
+
+export async function listPushDevices() {
+  const { data } = await api.get('/push/subscriptions');
+  return data.subscriptions || [];
+}
+
+export async function addPushDevice(subscription, label) {
+  const { data } = await api.post('/push/subscriptions', { subscription, label });
+  return data;
+}
+
+export async function removePushDevice(id) {
+  await api.delete(`/push/subscriptions/${enc(id)}`);
+}
+
+export async function sendTestPush() {
+  const { data } = await api.post('/push/test');
+  return data;
+}

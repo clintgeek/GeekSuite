@@ -1157,6 +1157,9 @@ importers:
       mailparser:
         specifier: ^3.15.10
         version: 3.15.10
+      web-push:
+        specifier: ^3.6.7
+        version: 3.6.7
     devDependencies:
       '@geeksuite/eslint-config':
         specifier: workspace:*

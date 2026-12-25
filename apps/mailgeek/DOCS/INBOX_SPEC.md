@@ -183,6 +183,18 @@ and nothing remote fetched.
 - VAPID: its own key pair for mail.clintgeek.com (not the TodoGeek pair).
 - Quiet hours and per-sender mute come later (phase 4).
 
+**As built (2026-12-25, branch `mailgeek-push`):**
+- *Revoked-device check.* The worker holds no user token, so it can't call basegeek's
+  `/api/auth/validate`. basegeek has a service route instead:
+  `POST /api/internal/families/live` `{ userId, families }` → `{ live }`. A family counts as live
+  only if it's in the user's device list and not revoked. The caller sends a Bearer inbox service key,
+  and basegeek keeps only its SHA-256 (`INBOX_SERVICE_KEY_SHA256`). An unset hash, a wrong key or a
+  store failure means no answer, and the worker then sends nothing (fails closed).
+- *Storage.* Subscriptions and the INBOX UID mark live in `/data/push.json` (mode 600, atomic
+  replace) until the SQLite mirror slice; they move there then.
+- *Switching it on* is the override `inbox/docker-compose.push.yml` (VAPID key file, service key
+  file, data dir). Without it, push is off and the inbox runs as before.
+
 ### 4.5 Login
 basegeek SSO, the same cookie the rest of the suite uses, behind the passkey gate
 (PASSKEY_GATE_SPEC §5: every API request validated through basegeek, 15 s cache).

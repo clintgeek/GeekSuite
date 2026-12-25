@@ -14,6 +14,8 @@ export default defineConfig({
       manifest: false,
       workbox: {
         cleanupOutdatedCaches: true,
+        // New-mail notifications (INBOX_SPEC §4.4): public/push-sw.js.
+        importScripts: ['push-sw.js'],
         clientsClaim: true,
         skipWaiting: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],

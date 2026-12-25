@@ -20,8 +20,10 @@ import ImageNotSupportedIcon from '@mui/icons-material/ImageNotSupported';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import { SecondFactorGate, getMe, loginRedirect, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
 import { getMessage, listFolders, listMessages, searchMessages, setSeen } from './api.js';
-import { addressLine, senderName, shortDate } from './format.js';
+import { addressLine, parseMessageLink, senderName, shortDate } from './format.js';
 import MessageBody from './MessageBody.jsx';
+import NotificationsDialog from './Notifications.jsx';
+import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
 
 const APP = 'mailgeek';
 
@@ -189,6 +191,7 @@ function Inbox({ user }) {
   }, []);
 
   React.useEffect(() => { loadFolders(); }, [loadFolders]);
+  const [notifOpen, setNotifOpen] = React.useState(false);
   React.useEffect(() => { setOpen(null); setMessage(null); setSearch(null); loadPage(folder, 1, false); }, [folder, loadPage]);
 
   const runSearch = async (q) => {
@@ -230,6 +233,18 @@ function Inbox({ user }) {
       setMsgLoading(false);
     }
   };
+
+  // A tapped notification opens /?folder=INBOX&uid=N: open that message once, then tidy the URL.
+  const deepLinked = React.useRef(false);
+  React.useEffect(() => {
+    if (deepLinked.current) return;
+    deepLinked.current = true;
+    const link = parseMessageLink(window.location.search);
+    if (!link) return;
+    window.history.replaceState(null, '', '/');
+    openMessage({ uid: link.uid });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const markUnread = async () => {
     if (!open) return;
@@ -274,8 +289,10 @@ function Inbox({ user }) {
         <Toolbar variant="dense" sx={{ gap: 2 }}>
           <Typography variant="subtitle1" component="div" sx={{ fontWeight: 700, flex: 1 }}>MailGeek</Typography>
           <Typography variant="caption" color="text.secondary" noWrap>{user?.email || user?.username}</Typography>
+          <Tooltip title="Notifications"><IconButton edge="end" onClick={() => setNotifOpen(true)} aria-label="Notifications"><NotificationsNoneIcon /></IconButton></Tooltip>
         </Toolbar>
       </AppBar>
+      <NotificationsDialog open={notifOpen} onClose={() => setNotifOpen(false)} />
       {wide ? (
         <Box sx={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(300px, 380px) 1fr' }}>
           <Box sx={{ borderRight: 1, borderColor: 'divider', minHeight: 0 }}>{list}</Box>

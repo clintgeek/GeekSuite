@@ -2,7 +2,9 @@ import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import MessageBody, { IFRAME_SANDBOX } from '../MessageBody.jsx';
 import { MessageListView, MessageReader } from '../App.jsx';
-import { senderName, shortDate, addressLine } from '../format.js';
+import { NotificationsView } from '../Notifications.jsx';
+import { pushSupport, deviceLabel, urlBase64ToUint8Array } from '../pushHelpers.js';
+import { senderName, shortDate, addressLine, parseMessageLink } from '../format.js';
 
 vi.mock('@geeksuite/auth', () => ({
   SecondFactorGate: ({ children }) => children,
@@ -88,6 +90,41 @@ describe('search', () => {
     render(<MessageListView {...base} items={[]} total={0} search={{ query: 'zzz', total: 0, truncated: false }} onSearch={() => {}} onClearSearch={() => {}} />);
     expect(screen.getByRole('status')).toHaveTextContent('Nothing matches “zzz”.');
     expect(screen.queryByText('No messages.')).toBeNull();
+  });
+});
+
+describe('notifications', () => {
+  const base = { busy: false, error: '', info: '', onEnable: vi.fn(), onTest: vi.fn(), onRemove: vi.fn() };
+
+  it('offers to turn on, lists devices, marks this one, removes by tap', () => {
+    const onRemove = vi.fn();
+    const devices = [{ id: 'a', label: 'Android phone', thisDevice: true, createdAt: '2026-12-25T00:00:00Z' }, { id: 'b', label: 'Mac', thisDevice: false }];
+    render(<NotificationsView {...base} support={{ ok: true }} devices={devices} onRemove={onRemove} />);
+    expect(screen.getByText('Android phone (this device)')).toBeInTheDocument();
+    expect(screen.getByText('Send a test')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Remove Mac'));
+    expect(onRemove).toHaveBeenCalledWith(devices[1]);
+  });
+
+  it('on iOS outside the Home Screen, explains instead of offering a button', () => {
+    render(<NotificationsView {...base} support={{ ok: false, reason: 'ios-home-screen' }} devices={[]} />);
+    expect(screen.getByText(/add MailGeek to your Home Screen/)).toBeInTheDocument();
+    expect(screen.queryByText('Turn on for this device')).toBeNull();
+  });
+
+  it('detects support, labels devices, decodes the VAPID key', () => {
+    expect(pushSupport({ navigator: { userAgent: 'iPhone' } })).toEqual({ ok: false, reason: 'ios-home-screen' });
+    expect(pushSupport({ navigator: { serviceWorker: {} }, PushManager: {}, Notification: {} })).toEqual({ ok: true });
+    expect(deviceLabel('Mozilla/5.0 (Linux; Android 14) Mobile')).toBe('Android phone');
+    expect(Array.from(urlBase64ToUint8Array('AQID_-8'))).toEqual([1, 2, 3, 255, 239]);
+  });
+
+  it('a notification link opens only an Inbox message with a sane UID', () => {
+    expect(parseMessageLink('?folder=INBOX&uid=42')).toEqual({ uid: 42 });
+    expect(parseMessageLink('?folder=Spam&uid=42')).toBeNull();
+    expect(parseMessageLink('?folder=INBOX&uid=-1')).toBeNull();
+    expect(parseMessageLink('?folder=INBOX&uid=abc')).toBeNull();
+    expect(parseMessageLink('')).toBeNull();
   });
 });
 

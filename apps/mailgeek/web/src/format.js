@@ -17,3 +17,11 @@ export function shortDate(iso, now = new Date()) {
   if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
   return d.toLocaleDateString([], { year: '2-digit', month: 'numeric', day: 'numeric' });
 }
+
+/** `?folder=INBOX&uid=N` from a notification → { uid }, or null. Inbox only. */
+export function parseMessageLink(search) {
+  const q = new URLSearchParams(search || '');
+  const uid = Number(q.get('uid'));
+  if (q.get('folder') !== 'INBOX' || !Number.isInteger(uid) || uid <= 0 || uid >= 2 ** 32) return null;
+  return { uid };
+}

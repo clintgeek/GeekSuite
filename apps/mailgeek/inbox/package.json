@@ -18,7 +18,8 @@
     "express": "^4.22.1",
     "imapflow": "^2.15.2",
     "jsdom": "^28.1.0",
-    "mailparser": "^3.15.10"
+    "mailparser": "^3.15.10",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
     "@geeksuite/eslint-config": "workspace:*",

@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { renderMessage } from './message.js';
 import { cleanQuery } from './mailbox.js';
+import { checkPushEndpoint, EndpointError } from './netcheck.js';
 
 const require = createRequire(import.meta.url);
 const userServer = require('@geeksuite/user/server');
@@ -37,11 +38,16 @@ function forwardSetCookie(res, headers) {
  * @param {Function} [deps.authGated]     middleware: session + passkey for mailgeek (tests inject)
  * @param {Function} [deps.authSession]   middleware: session only, for /api/me (tests inject)
  * @param {typeof fetch} [deps.fetchImpl] upstream for the auth proxy (tests inject)
+ * @param {{ store: any, pusher: any, publicKey: string } | null} [deps.push] null = push off
+ * @param {(url: string) => Promise<string>} [deps.checkEndpoint] (tests inject)
  */
 export function createApp(deps) {
   const { mailbox, config } = deps;
   const logger = deps.logger || console;
   const fetchImpl = deps.fetchImpl || fetch;
+  const push = deps.push || null;
+  const checkEndpoint = deps.checkEndpoint || checkPushEndpoint;
+  let lastTestPush = 0;
   const authGated = deps.authGated || userServer.attachUser({ app: APP_ID, baseGeekUrl: config.baseGeekUrl });
   const authSession = deps.authSession || userServer.attachUser({ baseGeekUrl: config.baseGeekUrl });
 
@@ -153,6 +159,62 @@ export function createApp(deps) {
     try {
       await mailbox.setSeen(req.params.folder, uid, req.body.seen);
       return res.json({ uid, seen: req.body.seen });
+    } catch (err) { return next(err); }
+  });
+
+  // ── push (INBOX_SPEC §4.4): subscriptions are bound to the device (basegeek family) ──
+  const pushOff = (res) => res.status(503).json({ error: 'push_not_configured' });
+  const b64url = (v, min, max) => typeof v === 'string' && v.length >= min && v.length <= max && /^[A-Za-z0-9_-]+=*$/.test(v);
+
+  api.get('/push/key', (req, res) => (push ? res.json({ publicKey: push.publicKey }) : pushOff(res)));
+
+  api.get('/push/subscriptions', (req, res) => {
+    if (!push) return pushOff(res);
+    const mine = req.user?.family || null;
+    return res.json({
+      subscriptions: push.store.list().map((s) => ({ id: s.id, label: s.label, createdAt: s.createdAt, thisDevice: Boolean(mine) && s.family === mine })),
+    });
+  });
+
+  api.post('/push/subscriptions', async (req, res, next) => {
+    if (!push) return pushOff(res);
+    const family = req.user?.family;
+    if (!family) return res.status(400).json({ error: 'no_device_session' });
+    const sub = req.body?.subscription;
+    if (!sub || typeof sub !== 'object' || !b64url(sub.keys?.p256dh, 80, 100) || !b64url(sub.keys?.auth, 16, 32)) {
+      return res.status(400).json({ error: 'bad_subscription' });
+    }
+    const label = typeof req.body?.label === 'string'
+      ? req.body.label.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 60) // eslint-disable-line no-control-regex
+      : '';
+    try {
+      const endpoint = await checkEndpoint(sub.endpoint);
+      const row = push.store.add({ endpoint, keys: sub.keys, family, label: label || 'Device' });
+      return res.status(201).json({ id: row.id, label: row.label });
+    } catch (err) {
+      if (err instanceof EndpointError || err?.code?.startsWith?.('endpoint_') || err?.code === 'bad_endpoint') {
+        return res.status(400).json({ error: err.code });
+      }
+      if (err?.code === 'too_many_subscriptions') return res.status(409).json({ error: err.code });
+      return next(err);
+    }
+  });
+
+  api.delete('/push/subscriptions/:id', (req, res) => {
+    if (!push) return pushOff(res);
+    return push.store.remove(String(req.params.id)) ? res.status(204).end() : res.status(404).json({ error: 'not_found' });
+  });
+
+  /** One test push to this device only; at most one every 10 s. */
+  api.post('/push/test', async (req, res, next) => {
+    if (!push) return pushOff(res);
+    const family = req.user?.family;
+    if (!family) return res.status(400).json({ error: 'no_device_session' });
+    if (Date.now() - lastTestPush < 10000) return res.status(429).json({ error: 'slow_down' });
+    lastTestPush = Date.now();
+    try {
+      const out = await push.pusher.send([{ title: 'MailGeek', body: 'Notifications are on for this device.', url: '/', tag: 'mailgeek-test' }], { onlyFamily: family });
+      return res.json(out);
     } catch (err) { return next(err); }
   });
 

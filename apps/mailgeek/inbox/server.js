@@ -3,6 +3,10 @@ import { createLogger } from '@geeksuite/logger';
 import { loadConfig, ConfigError } from './src/config.js';
 import { createImapMailbox } from './src/mailbox.js';
 import { createApp } from './src/app.js';
+import webpush from 'web-push';
+import { createPushStore } from './src/pushStore.js';
+import { createPusher, createFamilyCheck, planPushes } from './src/push.js';
+import { createInboxWatcher } from './src/watcher.js';
 
 const logger = createLogger({ name: 'mailgeek-inbox' });
 
@@ -18,7 +22,30 @@ try {
 }
 
 const mailbox = createImapMailbox(config.imap, { logger });
-const app = createApp({ mailbox, config, logger });
+
+// Push (INBOX_SPEC §4.4): only when VAPID keys and the service key are mounted.
+let pusher = null;
+let watcher = null;
+let pushStore = null;
+if (config.push) {
+  pushStore = createPushStore(config.dataDir);
+  const liveFamilies = createFamilyCheck({ baseGeekUrl: config.baseGeekUrl, serviceKey: config.push.serviceKey, userId: config.ownerUserId });
+  pusher = createPusher({ store: pushStore, webpush, vapid: config.push.vapid, liveFamilies, logger });
+  watcher = createInboxWatcher({
+    imap: config.imap,
+    store: pushStore,
+    logger,
+    onNew: async (msgs, { quiet }) => {
+      const out = await pusher.send(planPushes(msgs, { quiet }));
+      if (msgs.length) logger.info({ new: msgs.length, ...out }, 'watcher: new mail');
+    },
+  });
+  watcher.start();
+} else {
+  logger.info('inbox: push is off (no VAPID_KEYS_FILE)');
+}
+
+const app = createApp({ mailbox, config, logger, push: pusher ? { store: pushStore, pusher, publicKey: config.push.vapid.publicKey } : null });
 const server = app.listen(config.port, config.host, () => {
   logger.info({ port: config.port, host: config.host, imapHost: config.imap.host }, 'inbox: listening');
 });
@@ -26,6 +53,7 @@ const server = app.listen(config.port, config.host, () => {
 const shutdown = async () => {
   server.close();
   await mailbox.close();
+  if (watcher) await watcher.stop();
   process.exit(0);
 };
 process.on('SIGTERM', shutdown);

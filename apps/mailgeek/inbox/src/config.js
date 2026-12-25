@@ -34,6 +34,7 @@ export function loadConfig(env = process.env, deps = {}) {
   if (!imapUser) throw new ConfigError('IMAP_USER is not set');
 
   const port = Number(env.PORT || 1860);
+  const push = loadPushConfig(env, readSecret);
   const imapPort = Number(env.IMAP_PORT || 993);
   return {
     port,
@@ -44,6 +45,8 @@ export function loadConfig(env = process.env, deps = {}) {
     allowedOrigins: String(env.ALLOWED_ORIGINS || env.PUBLIC_ORIGIN || 'https://mail.clintgeek.com')
       .split(',').map((s) => s.trim()).filter(Boolean),
     staticDir: env.STATIC_DIR || '',
+    dataDir: env.DATA_DIR || '/data',
+    push,
     imap: {
       host: env.IMAP_HOST || 'imap.ionos.com',
       port: imapPort,
@@ -52,6 +55,30 @@ export function loadConfig(env = process.env, deps = {}) {
       // Read lazily so a bad file is a clear startup error, not a leaked value.
       pass: readSecret(env.IMAP_PASS_FILE, 'IMAP password'),
     },
+  };
+}
+
+/**
+ * Push is optional: no VAPID_KEYS_FILE → push off (routes answer 503
+ * push_not_configured, no watcher). With it, the inbox service key is
+ * required too: a push that can't check for signed-out devices never starts.
+ */
+function loadPushConfig(env, readSecret) {
+  if (!env.VAPID_KEYS_FILE) return null;
+  let keys;
+  try {
+    keys = JSON.parse(readSecret(env.VAPID_KEYS_FILE, 'VAPID keys'));
+  } catch (err) {
+    if (err instanceof ConfigError) throw err;
+    throw new ConfigError('VAPID keys file is not JSON');
+  }
+  if (typeof keys?.publicKey !== 'string' || typeof keys?.privateKey !== 'string' || !keys.publicKey || !keys.privateKey) {
+    throw new ConfigError('VAPID keys file needs publicKey and privateKey');
+  }
+  if (!env.INBOX_SERVICE_KEY_FILE) throw new ConfigError('INBOX_SERVICE_KEY_FILE is required when push is on');
+  return {
+    vapid: { publicKey: keys.publicKey, privateKey: keys.privateKey, subject: env.VAPID_SUBJECT || 'https://mail.clintgeek.com' },
+    serviceKey: readSecret(env.INBOX_SERVICE_KEY_FILE, 'Inbox service key'),
   };
 }
 
