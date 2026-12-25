@@ -54,16 +54,17 @@ export function createInboxWatcher(deps) {
     if (!box) return;
     const uidValidity = String(box.uidValidity);
     const mark = store.getWatch();
-    const top = Math.max(0, Number(box.uidNext || 1) - 1);
 
     if (!mark || mark.uidValidity !== uidValidity) {
       // First run, or the server renumbered the folder: set the mark, push nothing.
-      store.setWatch({ uidValidity, lastUid: top });
+      // uidNext is only trustworthy here (from SELECT/EXAMINE): over IDLE,
+      // ImapFlow updates `exists` on '* N EXISTS' but never uidNext (Gemmy #3559).
+      store.setWatch({ uidValidity, lastUid: Math.max(0, Number(box.uidNext || 1) - 1) });
       logger.info?.({ rebuild: Boolean(mark) }, 'watcher: mark set');
       await onNew([], { quiet: true });
       return;
     }
-    if (top <= mark.lastUid) return;
+    if (!box.exists) return;
 
     const found = [];
     for await (const msg of c.fetch(`${mark.lastUid + 1}:*`, { uid: true, envelope: true, flags: true, internalDate: true }, { uid: true })) {

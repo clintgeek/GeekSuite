@@ -43,11 +43,16 @@ test('store: file is mode 600, one row per endpoint, capped, survives a restart'
   const a = s.add({ endpoint: 'https://p/1', keys: KEYS, family: 'fam-a', label: 'Phone' });
   s.add({ endpoint: 'https://p/1', keys: KEYS, family: 'fam-a2', label: 'Phone again' });
   assert.equal(s.list().length, 1);
+  // Renew on the same device: a new endpoint replaces that device's old row.
+  s.add({ endpoint: 'https://p/1-renewed', keys: KEYS, family: 'fam-a2', label: 'Phone' });
+  assert.deepEqual(s.list().map((x) => x.endpoint), ['https://p/1-renewed']);
+  s.remove(s.list()[0].id);
+  s.add({ endpoint: 'https://p/1', keys: KEYS, family: 'fam-a2', label: 'Phone again' });
   assert.equal(s.list()[0].family, 'fam-a2');
   assert.notEqual(s.list()[0].id, a.id);
   assert.equal(fs.statSync(path.join(dir, 'push.json')).mode & 0o777, 0o600);
-  for (let i = 2; i <= MAX_SUBSCRIPTIONS; i++) s.add({ endpoint: `https://p/${i}`, keys: KEYS, family: 'f', label: '' });
-  assert.throws(() => s.add({ endpoint: 'https://p/x', keys: KEYS, family: 'f' }), { code: 'too_many_subscriptions' });
+  for (let i = 2; i <= MAX_SUBSCRIPTIONS; i++) s.add({ endpoint: `https://p/${i}`, keys: KEYS, family: `f${i}`, label: '' });
+  assert.throws(() => s.add({ endpoint: 'https://p/x', keys: KEYS, family: 'f-new' }), { code: 'too_many_subscriptions' });
   s.setWatch({ uidValidity: 7, lastUid: 99 });
   const again = createPushStore(dir);
   assert.equal(again.list().length, MAX_SUBSCRIPTIONS);
@@ -186,9 +191,10 @@ function fakeImap({ uidValidity = 1, uidNext = 11, uids = [] } = {}) {
     on(ev, fn) { handlers[ev] = fn; },
     emit(ev) { return handlers[ev]?.(); },
     async connect() { c.usable = true; },
-    async mailboxOpen(p, o) { c.opened = [p, o]; c.mailbox = { uidValidity: BigInt(uidValidity), uidNext }; },
+    async mailboxOpen(p, o) { c.opened = [p, o]; c.mailbox = { uidValidity: BigInt(uidValidity), uidNext, exists: uids.length }; },
     async *fetch(range, query, opts) {
       c.fetched = [range, opts];
+      (c.fetches ||= []).push(range);
       const lo = Number(range.split(':')[0]);
       const list = c.uids.filter((u) => u >= lo);
       // IMAP quirk: N:* always returns the last message, even below N.
@@ -227,12 +233,15 @@ test('watcher: new UIDs above the mark go out once; the N:* quirk is ignored', a
   w.start();
   await new Promise((r) => setImmediate(r));
   assert.equal(calls.length, 0);
+  // Real ImapFlow over IDLE: '* N EXISTS' bumps mailbox.exists, never uidNext.
   c.uids.push(101, 102);
-  c.mailbox.uidNext = 103;
+  c.mailbox.exists = 4;
   await c.emit('exists');
   await w.check();
   assert.deepEqual(calls, [[[101, 102], false]]);
-  assert.deepEqual(c.fetched, ['101:*', { uid: true }]);
+  assert.deepEqual(c.fetched[1], { uid: true });
+  // Start-up and the EXISTS both fetch from the mark; the next check moves on.
+  assert.deepEqual(c.fetches, ['101:*', '101:*', '103:*']);
   assert.equal(store.getWatch().lastUid, 102);
   await w.stop();
 });

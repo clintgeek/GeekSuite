@@ -286,6 +286,7 @@ test('subscribe binds to this device, lists it, deletes it', async () => {
   assert.equal(push.store.list()[0].label, 'Pixel   9');
   const mine = await request(app).get('/api/push/subscriptions');
   assert.equal(mine.body.subscriptions[0].thisDevice, true);
+  assert.equal(mine.headers['cache-control'], 'no-store');
   assert.equal(mine.body.subscriptions[0].endpoint, undefined);
   const other = await request(app).get('/api/push/subscriptions').set('x-test-family', 'fam-2');
   assert.equal(other.body.subscriptions[0].thisDevice, false);

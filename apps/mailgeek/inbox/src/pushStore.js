@@ -36,10 +36,12 @@ export function createPushStore(dir) {
   return {
     list() { return load().subscriptions.map((s) => ({ ...s })); },
 
-    /** Same endpoint again replaces the old row (a re-subscribe), keeping one per device. */
+    /** Same endpoint or same device (family) again replaces the old row. */
     add({ endpoint, keys, family, label }, now = new Date()) {
       const s = load();
-      const others = s.subscriptions.filter((x) => x.endpoint !== endpoint);
+      // One row per device: a re-subscribe (same endpoint) or a renew on the
+      // same device (same family, new endpoint) replaces the old row.
+      const others = s.subscriptions.filter((x) => x.endpoint !== endpoint && x.family !== family);
       if (others.length >= MAX_SUBSCRIPTIONS) {
         const err = new Error('too_many_subscriptions');
         err.code = 'too_many_subscriptions';

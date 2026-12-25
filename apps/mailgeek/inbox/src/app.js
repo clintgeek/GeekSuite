@@ -171,6 +171,7 @@ export function createApp(deps) {
   api.get('/push/subscriptions', (req, res) => {
     if (!push) return pushOff(res);
     const mine = req.user?.family || null;
+    res.setHeader('Cache-Control', 'no-store');
     return res.json({
       subscriptions: push.store.list().map((s) => ({ id: s.id, label: s.label, createdAt: s.createdAt, thisDevice: Boolean(mine) && s.family === mine })),
     });
