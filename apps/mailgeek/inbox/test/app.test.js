@@ -202,3 +202,11 @@ test('unknown /api path → 404 JSON, after auth', async () => {
   const r = await request(app2).get('/api/nope');
   assert.equal(r.status, 404);
 });
+
+// Gemmy #3457: any .clintgeek.com cookie with a stray % threw URIError in the
+// cookie parser and took every route down, health included.
+test('a malformed cookie does not break the app', async () => {
+  const { app } = build({ gated: 'none', session: 'none' });
+  const r = await request(app).get('/api/health').set('Cookie', 'bad=%E0%A4%A; geek_token=x');
+  assert.equal(r.status, 200);
+});

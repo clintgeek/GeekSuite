@@ -69,7 +69,12 @@ export function createApp(deps) {
       req.cookies = {};
       for (const part of String(req.headers.cookie || '').split(';')) {
         const i = part.indexOf('=');
-        if (i > 0) req.cookies[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+        if (i <= 0) continue;
+        const raw = part.slice(i + 1).trim();
+        // A stray % in any .clintgeek.com cookie must not take the app down.
+        let value = raw;
+        try { value = decodeURIComponent(raw); } catch { /* keep raw */ }
+        req.cookies[part.slice(0, i).trim()] = value;
       }
     }
     next();
