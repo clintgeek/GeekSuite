@@ -7,6 +7,7 @@ import webpush from 'web-push';
 import { createPushStore } from './src/pushStore.js';
 import { createPusher, createFamilyCheck, planPushes } from './src/push.js';
 import { createInboxWatcher } from './src/watcher.js';
+import { createNudger } from './src/nudge.js';
 
 const logger = createLogger({ name: 'mailgeek-inbox' });
 
@@ -60,7 +61,9 @@ if (config.mirror) {
   logger.info('inbox: mirror is off (MIRROR not on); search uses IMAP');
 }
 
-const app = createApp({ mailbox, config, logger, mirror: mirrorSync ? { store: mirrorStore, isReady: (f) => mirrorSync.isReady(f) } : null, push: pusher ? { store: pushStore, pusher, publicKey: config.push.vapid.publicKey } : null });
+const nudge = mirrorSync ? createNudger(() => mirrorSync.sync(), { logger }) : null;
+
+const app = createApp({ mailbox, config, logger, onTriageWrite: nudge ? () => nudge.nudge() : undefined, mirror: mirrorSync ? { store: mirrorStore, isReady: (f) => mirrorSync.isReady(f) } : null, push: pusher ? { store: pushStore, pusher, publicKey: config.push.vapid.publicKey } : null });
 const server = app.listen(config.port, config.host, () => {
   logger.info({ port: config.port, host: config.host, imapHost: config.imap.host }, 'inbox: listening');
 });
@@ -69,6 +72,7 @@ const shutdown = async () => {
   server.close();
   await mailbox.close();
   if (watcher) await watcher.stop();
+  if (nudge) nudge.stop();
   if (mirrorSync) await mirrorSync.stop();
   if (mirrorStore) mirrorStore.close();
   process.exit(0);

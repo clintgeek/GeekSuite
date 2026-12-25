@@ -75,12 +75,12 @@ const authAs = (who) => (req, res, next) => {
 };
 
 /** The real app with a real triage on a fake IMAP client. */
-function build({ gated = OWNER, imap = fakeImap() } = {}) {
+function build({ gated = OWNER, imap = fakeImap(), onTriageWrite } = {}) {
   const made = [];
   const triage = createTriage(IMAP, { logger: quiet, idleCloseMs: 0, createClient: (opts) => { made.push(opts); return imap.client; } });
   const mailboxCalls = [];
   const mailbox = new Proxy({}, { get: (t, prop) => async (...a) => { mailboxCalls.push([prop, ...a]); } });
-  const app = createApp({ mailbox, config, logger: quiet, authGated: authAs(gated), authSession: authAs(gated), triage });
+  const app = createApp({ mailbox, config, logger: quiet, authGated: authAs(gated), authSession: authAs(gated), triage, onTriageWrite });
   return { app, imap, triage, made, mailboxCalls };
 }
 
@@ -368,4 +368,34 @@ test('without IMAP settings and without an injected triage, the routes are simpl
   const app = createApp({ mailbox, config, logger: quiet, authGated: authAs(OWNER), authSession: authAs(OWNER) });
   const r = await request(app).post(url('INBOX', 7, 'move')).send({ to: 'trash' });
   assert.equal(r.status, 404);
+});
+
+test('onWrite fires after a successful move (both folders) and flag (one), once each', async () => {
+  const calls = [];
+  const { app } = build({ onTriageWrite: (f) => calls.push(f) });
+  await request(app).post(url('INBOX', 7, 'move')).send({ to: 'archive' }).expect(200);
+  await request(app).post(url('INBOX', 7, 'flag')).send({ flagged: true }).expect(200);
+  await request(app).post(url('INBOX', 7, 'seen')).send({ seen: true }).expect(200);
+  assert.deepEqual(calls, [['INBOX', 'Archiv'], ['INBOX'], ['INBOX']]);
+});
+
+test('onWrite does not fire for a failed write: 404, 501, 400', async () => {
+  const calls = [];
+  const hook = (f) => calls.push(f);
+  const a = build({ onTriageWrite: hook });
+  await request(a.app).post(url('INBOX', 8, 'flag')).send({ flagged: true }).expect(404); // uid not there
+  await request(a.app).post(url('Nope', 7, 'move')).send({ to: 'trash' }).expect(404);
+  await request(a.app).post(url('INBOX', 7, 'move')).send({ to: 'bogus' }).expect(400);
+  const b = build({ onTriageWrite: hook, imap: fakeImap({ capabilities: ['IMAP4rev1'] }) });
+  await request(b.app).post(url('INBOX', 7, 'move')).send({ to: 'trash' }).expect(501);
+  assert.deepEqual(calls, []);
+});
+
+test('a throwing or rejecting onWrite never breaks the response', async () => {
+  for (const hook of [() => { throw new Error('boom'); }, () => Promise.reject(new Error('boom'))]) {
+    const { app } = build({ onTriageWrite: hook });
+    const r = await request(app).post(url('INBOX', 7, 'move')).send({ to: 'trash' });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, { ok: true, folder: 'Papierkorb' });
+  }
 });

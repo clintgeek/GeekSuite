@@ -44,6 +44,7 @@ function forwardSetCookie(res, headers) {
  * @param {(url: string) => Promise<string>} [deps.checkEndpoint] (tests inject)
  * @param {{ store: any, isReady: (folder: string) => boolean } | null} [deps.mirror] null = IMAP search only
  * @param {ReturnType<typeof createTriage>} [deps.triage] flag and move writes (tests inject)
+ * @param {(folders: string[]) => void} [deps.onTriageWrite] called after a successful triage write (mirror nudge)
  */
 export function createApp(deps) {
   const { mailbox, config } = deps;
@@ -227,7 +228,7 @@ export function createApp(deps) {
   });
 
   // Triage (read/unread, flag, move, Not junk): the only write routes on mail.
-  if (triage) api.use(createTriageRouter(triage));
+  if (triage) api.use(createTriageRouter(triage, { onWrite: deps.onTriageWrite, logger }));
 
   app.use('/api', api);
   app.use('/api', (req, res) => res.status(404).json({ error: 'not_found' }));

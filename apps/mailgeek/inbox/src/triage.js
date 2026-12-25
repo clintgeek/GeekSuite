@@ -189,8 +189,23 @@ export function createTriage(imap, deps = {}) {
  * The triage routes, to be mounted inside the `api` router (after the auth
  * gate and the owner pin; the app-wide CSRF guard covers them).
  * @param {ReturnType<typeof createTriage>} triage
+ * @param {{ onWrite?: (folders: string[]) => void, logger?: any }} [opts]
+ *   onWrite runs after a successful write with the folder(s) it touched (the
+ *   mirror nudge). It is fire-and-forget: a throw is logged and never reaches
+ *   the response.
  */
-export function createTriageRouter(triage) {
+export function createTriageRouter(triage, opts = {}) {
+  const { onWrite } = opts;
+  const logger = opts.logger || console;
+  const notify = (folders) => {
+    if (!onWrite) return;
+    try {
+      Promise.resolve(onWrite(folders)).catch((err) => logger.warn?.({ err: { message: err?.message } }, 'triage: onWrite failed'));
+    } catch (err) {
+      logger.warn?.({ err: { message: err?.message } }, 'triage: onWrite failed');
+    }
+  };
+
   const router = express.Router();
 
   const route = (path, handler) => router.post(`/folders/:folder/messages/:uid/${path}`, async (req, res, next) => {
@@ -198,7 +213,9 @@ export function createTriageRouter(triage) {
     if (!uid) return res.status(400).json({ error: 'bad_uid' });
     try {
       const out = await handler(req.params.folder, uid, req.body || {}, res);
-      return out ? res.json(out) : undefined;
+      if (!out) return undefined;
+      notify([...new Set([req.params.folder, out.folder].filter(Boolean))]);
+      return res.json(out);
     } catch (err) {
       if (err instanceof TriageError) return res.status(err.status).json({ error: err.code });
       return next(err);
