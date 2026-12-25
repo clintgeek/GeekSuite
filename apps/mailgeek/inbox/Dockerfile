@@ -20,7 +20,10 @@ WORKDIR /app
 RUN npm install -g pnpm@10
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY packages ./packages
-COPY apps/mailgeek/inbox ./apps/mailgeek/inbox
+# Only what the server runs: never the whole folder, which on Server also
+# holds .env.production (Gemmy #3457).
+COPY apps/mailgeek/inbox/package.json apps/mailgeek/inbox/server.js ./apps/mailgeek/inbox/
+COPY apps/mailgeek/inbox/src ./apps/mailgeek/inbox/src
 RUN pnpm install --frozen-lockfile --prod --filter mailgeek-inbox...
 WORKDIR /app/apps/mailgeek/inbox
 COPY --from=build /app/apps/mailgeek/inbox/public ./public

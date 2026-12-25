@@ -1,3 +1,6 @@
 **/node_modules
 **/.git
 apps/*/data
+# Never bake env files into an image (Gemmy #3457). Examples are harmless.
+**/.env*
+!**/.env.example
