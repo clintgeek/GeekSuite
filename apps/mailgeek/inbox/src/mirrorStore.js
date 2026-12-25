@@ -77,6 +77,7 @@ export function openMirrorStore(dir) {
     uids: db.prepare('SELECT uid, id FROM messages WHERE folder = ?'),
     delOne: db.prepare('DELETE FROM messages WHERE id = ?'),
     count: db.prepare('SELECT COUNT(*) AS n FROM messages WHERE folder = ?'),
+    newest: db.prepare('SELECT uid FROM messages WHERE folder = ? ORDER BY uid DESC LIMIT ?'),
   };
 
   const tx = (fn) => {
@@ -173,6 +174,16 @@ export function openMirrorStore(dir) {
         }
       });
       return gone;
+    },
+
+    /** UIDs already held for the folder (a Set). */
+    knownUids(folderPath) {
+      return new Set(q.uids.all(folderPath).map((r) => r.uid));
+    },
+
+    /** The newest `n` UIDs held for the folder, highest first. */
+    newestUids(folderPath, n) {
+      return q.newest.all(folderPath, Math.max(0, Number(n) || 0)).map((r) => r.uid);
     },
 
     countFolder(folderPath) {
