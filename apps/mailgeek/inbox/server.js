@@ -8,6 +8,8 @@ import { createPushStore } from './src/pushStore.js';
 import { createPusher, createFamilyCheck, planPushes } from './src/push.js';
 import { createInboxWatcher } from './src/watcher.js';
 import { createNudger } from './src/nudge.js';
+import { loadSendConfig } from './src/sendConfig.js';
+import { createSender } from './src/send.js';
 
 const logger = createLogger({ name: 'mailgeek-inbox' });
 
@@ -63,7 +65,35 @@ if (config.mirror) {
 
 const nudge = mirrorSync ? createNudger(() => mirrorSync.sync(), { logger }) : null;
 
-const app = createApp({ mailbox, config, logger, onTriageWrite: nudge ? () => nudge.nudge() : undefined, mirror: mirrorSync ? { store: mirrorStore, isReady: (f) => mirrorSync.isReady(f) } : null, push: pusher ? { store: pushStore, pusher, publicKey: config.push.vapid.publicKey } : null });
+// Sending (SENDING_SPEC §2, §9): off unless docker-compose.send.yml sets
+// SEND=on and mounts a valid identities.json. A bad setup turns sending off
+// (503) with one error line; it never stops the reader.
+const sendConfig = loadSendConfig(process.env);
+let sender;
+if (sendConfig.state === 'on') {
+  const { openSendStore } = await import('./src/sendStore.js');
+  const { createTransportFactory, createSentCopier } = await import('./src/sendTransport.js');
+  const sendStore = openSendStore(sendConfig.dir);
+  sender = createSender({
+    sendConfig,
+    store: sendStore,
+    transportFor: createTransportFactory(),
+    copier: createSentCopier(config.imap, { logger }),
+    mailbox,
+    logger,
+  });
+  sender.recover(); // before any route is served: `sending` → `uncertain`, never resent
+  sender.start();
+  logger.info({ identities: sendConfig.identities.map((i) => i.id) }, 'inbox: sending on');
+} else if (sendConfig.state === 'misconfigured') {
+  sender = createSender({ sendConfig, logger });
+  logger.error({ reason: sendConfig.reason }, 'inbox: sending is OFF (misconfigured); reading is unaffected');
+} else {
+  sender = createSender({ sendConfig, logger });
+  logger.info('inbox: sending is off');
+}
+
+const app = createApp({ sender, mailbox, config, logger, onTriageWrite: nudge ? () => nudge.nudge() : undefined, mirror: mirrorSync ? { store: mirrorStore, isReady: (f) => mirrorSync.isReady(f) } : null, push: pusher ? { store: pushStore, pusher, publicKey: config.push.vapid.publicKey } : null });
 const server = app.listen(config.port, config.host, () => {
   logger.info({ port: config.port, host: config.host, imapHost: config.imap.host }, 'inbox: listening');
 });
@@ -75,6 +105,7 @@ const shutdown = async () => {
   if (nudge) nudge.stop();
   if (mirrorSync) await mirrorSync.stop();
   if (mirrorStore) mirrorStore.close();
+  sender.stop();
   process.exit(0);
 };
 process.on('SIGTERM', shutdown);

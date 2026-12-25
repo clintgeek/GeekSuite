@@ -1,0 +1,27 @@
+# MailGeek inbox: SENDING (SENDING_SPEC §9). An OVERRIDE, applied on top of the
+# push override (which mounts /data). NOT APPLIED until its own two-key
+# enablement proposal is approved; until then the send routes answer
+# 503 sending_off and nothing else changes.
+#   docker compose -p mailgeek-inbox -f docker-compose.yml -f docker-compose.push.yml \
+#     [-f docker-compose.mirror.yml] -f docker-compose.send.yml up -d
+# Needs, on the host, mode 600, never in git (Chef's files; nobody else writes them):
+#   ~/.config/mailgeek/identities.json   paths to password files, never passwords
+#   the password file(s) it names, mounted below at the same in-container path
+#     the identities file gives as `smtp.passFile`.
+# Send state lives in /data/send (send.db 600, outbox/ 700), independent of
+# /data/mirror. A missing or invalid identities file turns sending OFF (503)
+# and logs one reason; reading mail is unaffected.
+# Undo: the same command without `-f docker-compose.send.yml`. /data/send is
+# kept for the record.
+services:
+  mailgeek-inbox:
+    environment:
+      SEND: "on"
+      DATA_DIR: /data
+      IDENTITIES_FILE: /run/secrets/identities.json
+    volumes:
+      - ${MAILGEEK_IDENTITIES_HOST_FILE:-/home/crocker/.config/mailgeek/identities.json}:/run/secrets/identities.json:ro
+      # clintgeek.com sends with the existing IMAP login; its passFile in
+      # identities.json is /run/secrets/imap_pass (already mounted by
+      # docker-compose.yml). Other identities add their own read-only mount
+      # here, e.g. /run/secrets/smtp_<id>.pass, when Chef places the file.
