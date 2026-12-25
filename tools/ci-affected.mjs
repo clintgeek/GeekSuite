@@ -62,8 +62,17 @@ export const CI_APPS = [
     fe: `apps/${app}/frontend`,
     web: `apps/${app}/frontend`,
   })),
-  // MailGeek is a relay with no frontend: nothing to build or PWA-audit.
-  { app: 'mailgeek', be: 'apps/mailgeek/backend', be_cmd: 'npm test', fe: '', web: '' },
+  // MailGeek is two services in one app folder: the relay (backend/) and the
+  // inbox (inbox/ + its PWA in web/). One row runs all three suites and the
+  // PWA build. `web` stays '' until the inbox PWA has its PNG icons and a
+  // harness entry; until then it is not PWA-audited (INBOX_SPEC follow-up).
+  {
+    app: 'mailgeek',
+    be: 'apps/mailgeek/backend',
+    be_cmd: 'npm test && cd ../inbox && pnpm test && cd ../web && npx vitest run && npm run build',
+    fe: '',
+    web: '',
+  },
   { app: 'startgeek', be: 'apps/startgeek', be_cmd: 'pnpm test', fe: '', web: 'apps/startgeek' },
 ].map((row) => ({ mongo: '', ...row }));
 

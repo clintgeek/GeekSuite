@@ -46,8 +46,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ -n "$APP_INPUT" ]; then
-            if ! printf '%s' "$APP_INPUT" | grep -Eq '^[a-z0-9-]+$' || [ ! -f "apps/$APP_INPUT/Dockerfile" ]; then
-              echo "::error::'$APP_INPUT' is not an app with apps/<app>/Dockerfile"
+            if ! printf '%s' "$APP_INPUT" | grep -Eq '^[a-z0-9-]+$' || { [ ! -f "apps/$APP_INPUT/Dockerfile" ] && [ "$APP_INPUT" != mailgeek-inbox ]; }; then
+              echo "::error::'$APP_INPUT' is not an app with apps/<app>/Dockerfile (or mailgeek-inbox)"
               exit 1
             fi
             echo "apps=$(jq -cn --arg a "$APP_INPUT" '[$a]')" >> "$GITHUB_OUTPUT"
@@ -60,6 +60,9 @@ jobs:
             affected=$(node tools/ci-affected.mjs --for release --base "$base" | sed -n 's/^apps=//p')
             # Apps with root-level Dockerfiles (mirror build.sh APPS)
             apps=$(for d in apps/*/Dockerfile; do basename "$(dirname "$d")"; done | jq -R . | jq -sc --argjson hit "$affected" '[.[] | select(. as $a | $hit | index($a))]')
+            # MailGeek ships a second image, the inbox, from the same app
+            # folder: whatever rebuilds the relay rebuilds the inbox too.
+            apps=$(printf '%s' "$apps" | jq -c 'if index("mailgeek") then . + ["mailgeek-inbox"] else . end')
             echo "apps: $apps"
             echo "apps=$apps" >> "$GITHUB_OUTPUT"
           fi
@@ -86,10 +89,17 @@ jobs:
       - name: Short SHA
         id: sha
         run: echo "short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Dockerfile
+        id: df
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          if [ "$APP" = mailgeek-inbox ]; then f=apps/mailgeek/inbox/Dockerfile; else f="apps/$APP/Dockerfile"; fi
+          echo "file=$f" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
         with:
           context: .
-          file: apps/${{ matrix.app }}/Dockerfile
+          file: ${{ steps.df.outputs.file }}
           push: true
           tags: |
             ghcr.io/${{ github.repository_owner }}/${{ matrix.app }}:latest
