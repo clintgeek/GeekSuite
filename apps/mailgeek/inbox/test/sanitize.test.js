@@ -173,3 +173,22 @@ test('a hostile style attribute does not break the rest of the document', () => 
   assert.equal(doc.querySelectorAll('p').length, 2);
   assert.equal(doc.querySelector('p').hasAttribute('style'), false);
 });
+
+// Gemmy #3457: css-tree decodes \3c and \3e inside strings, so the decoded
+// stylesheet held a literal </style>. Serialized as RAWTEXT, it closed the
+// style element and let a <meta refresh> (not blocked by CSP or sandbox)
+// steer the reader frame away.
+test('a CSS-escaped </style> cannot break out of the style element', () => {
+  const evil = String.raw`<style>p{content:"\3c/style\3e<meta http-equiv=refresh content=0;url=https://evil.example><script>alert(1)</script>"}</style><p>hi</p>`;
+  const { html } = sanitizeMailHtml(evil, { publicOrigin: ORIGIN });
+  const doc = parse(html);
+  assert.equal(doc.querySelectorAll('meta[http-equiv="refresh" i]').length, 0);
+  assert.equal(doc.querySelectorAll('script').length, 0);
+  for (const s of doc.querySelectorAll('style')) assert.doesNotMatch(s.textContent, /</);
+  assert.ok(!/evil\.example/.test(html));
+});
+
+test('cleanCss never returns a raw < (stylesheet or style attribute)', () => {
+  assert.equal(cleanCss(String.raw`p{content:"\3c/style\3e"}`, 'stylesheet'), '');
+  assert.doesNotMatch(cleanCss(String.raw`content:"\3c b\3e"; color: red`, 'declarationList'), /</);
+});

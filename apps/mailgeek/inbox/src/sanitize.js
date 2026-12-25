@@ -83,6 +83,10 @@ export function cleanCss(text, kind) {
   // Anything that slipped past the structured pass (escapes, odd nodes).
   const out = csstree.generate(ast);
   if (CSS_BANNED.test(out)) return '';
+  // css-tree decodes escapes, so "\3c/style\3e" comes out as a literal
+  // </style>. Valid CSS never needs a raw <; refuse it rather than lean on
+  // DOMPurify's own markup probe running after this hook (Gemmy #3457).
+  if (out.includes('<')) return '';
   return out;
 }
 
