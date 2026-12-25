@@ -1,0 +1,181 @@
+// MailGeek inbox HTTP app (slice 2: read-only). Everything under /api except
+// health and the auth proxy needs a basegeek session that passed the passkey
+// gate for `mailgeek` (PASSKEY_GATE_SPEC §5) AND belongs to the one owner
+// (INBOX_SPEC §4.5). Pulled out of server.js so tests drive it with supertest.
+
+import express from 'express';
+import path from 'node:path';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import { renderMessage } from './message.js';
+
+const require = createRequire(import.meta.url);
+const userServer = require('@geeksuite/user/server');
+
+export const APP_ID = 'mailgeek';
+const UPSTREAM_TIMEOUT_MS = 8000;
+
+/** Folder paths travel URL-encoded in one segment; UIDs are positive integers. */
+function parseUid(raw) {
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 && n < 2 ** 32 ? n : null;
+}
+
+function forwardSetCookie(res, headers) {
+  const cookies = typeof headers.getSetCookie === 'function'
+    ? headers.getSetCookie()
+    : (headers.get('set-cookie') ? [headers.get('set-cookie')] : []);
+  if (cookies.length) res.setHeader('Set-Cookie', cookies);
+}
+
+/**
+ * @param {object} deps
+ * @param {ReturnType<import('./mailbox.js').createImapMailbox>} deps.mailbox
+ * @param {object} deps.config            from loadConfig()
+ * @param {any} [deps.logger]
+ * @param {Function} [deps.authGated]     middleware: session + passkey for mailgeek (tests inject)
+ * @param {Function} [deps.authSession]   middleware: session only, for /api/me (tests inject)
+ * @param {typeof fetch} [deps.fetchImpl] upstream for the auth proxy (tests inject)
+ */
+export function createApp(deps) {
+  const { mailbox, config } = deps;
+  const logger = deps.logger || console;
+  const fetchImpl = deps.fetchImpl || fetch;
+  const authGated = deps.authGated || userServer.attachUser({ app: APP_ID, baseGeekUrl: config.baseGeekUrl });
+  const authSession = deps.authSession || userServer.attachUser({ baseGeekUrl: config.baseGeekUrl });
+
+  const ownerOnly = (req, res, next) => {
+    const id = String(req.user?.id || req.user?._id || req.user?.userId || '');
+    if (!id || id !== config.ownerUserId) {
+      return res.status(403).json({ error: 'not_owner', message: 'This mailbox belongs to someone else.' });
+    }
+    return next();
+  };
+
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Frame-Options', 'DENY');
+    next();
+  });
+
+  app.use((req, res, next) => {
+    // csrfGuard reads req.cookies; a tiny parser keeps cookie-parser out.
+    if (!req.cookies) {
+      req.cookies = {};
+      for (const part of String(req.headers.cookie || '').split(';')) {
+        const i = part.indexOf('=');
+        if (i > 0) req.cookies[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+      }
+    }
+    next();
+  });
+  app.use(userServer.csrfGuard({ allowedOrigins: config.allowedOrigins, logger, appName: APP_ID }));
+  app.use(express.json({ limit: '16kb' }));
+
+  app.get('/api/health', (req, res) => res.json({ status: 'healthy', service: 'mailgeek-inbox' }));
+
+  // ── auth proxy: the suite client calls /api/auth/* on its own origin ──
+  const proxy = (upstreamPath, bodyFor) => async (req, res) => {
+    try {
+      const upstream = await fetchImpl(`${config.baseGeekUrl}${upstreamPath}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...userServer.authProxyHeaders(req) },
+        body: JSON.stringify(bodyFor(req)),
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      });
+      const data = await upstream.json().catch(() => ({}));
+      forwardSetCookie(res, upstream.headers);
+      return res.status(upstream.status).json(data);
+    } catch {
+      res.set('Retry-After', '5');
+      return res.status(503).json({ message: 'Sign-in service is busy. Try again in a moment.', code: 'AUTH_UNAVAILABLE' });
+    }
+  };
+  app.post('/api/auth/refresh', proxy('/api/auth/refresh', (req) => ({ refreshToken: req.body?.refreshToken, app: APP_ID })));
+  app.post('/api/auth/logout', proxy('/api/auth/logout', () => ({})));
+
+  // Session only (no passkey) so a new device can learn who it is and then be
+  // asked for the passkey by the API calls below; still owner-only.
+  app.get('/api/me', authSession, ownerOnly, userServer.meHandler());
+
+  const api = express.Router();
+  api.use(authGated, ownerOnly);
+
+  api.get('/folders', async (req, res, next) => {
+    try {
+      res.json({ folders: await mailbox.listFolders() });
+    } catch (err) { next(err); }
+  });
+
+  api.get('/folders/:folder/messages', async (req, res, next) => {
+    try {
+      const out = await mailbox.listMessages(req.params.folder, { page: req.query.page, pageSize: req.query.pageSize });
+      res.json(out);
+    } catch (err) { next(err); }
+  });
+
+  api.get('/folders/:folder/messages/:uid', async (req, res, next) => {
+    const uid = parseUid(req.params.uid);
+    if (!uid) return res.status(400).json({ error: 'bad_uid' });
+    try {
+      const raw = await mailbox.fetchSource(req.params.folder, uid);
+      if (!raw) return res.status(404).json({ error: 'not_found' });
+      const msg = await renderMessage(raw.source, { publicOrigin: config.publicOrigin });
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ uid, folder: req.params.folder, seen: raw.seen, flagged: raw.flagged, ...msg });
+    } catch (err) { return next(err); }
+  });
+
+  api.post('/folders/:folder/messages/:uid/seen', async (req, res, next) => {
+    const uid = parseUid(req.params.uid);
+    if (!uid) return res.status(400).json({ error: 'bad_uid' });
+    if (typeof req.body?.seen !== 'boolean') return res.status(400).json({ error: 'seen_must_be_boolean' });
+    try {
+      await mailbox.setSeen(req.params.folder, uid, req.body.seen);
+      return res.json({ uid, seen: req.body.seen });
+    } catch (err) { return next(err); }
+  });
+
+  app.use('/api', api);
+  app.use('/api', (req, res) => res.status(404).json({ error: 'not_found' }));
+
+  // ── the PWA ──
+  const staticDir = config.staticDir && fs.existsSync(config.staticDir) ? config.staticDir : null;
+  if (staticDir) {
+    app.use(express.static(staticDir, {
+      index: false,
+      setHeaders(res, filePath) {
+        if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else {
+          res.setHeader('Cache-Control', 'no-cache');
+        }
+      },
+    }));
+    // SPA fallback for page routes only: anything that looks like a file
+    // 404s, so a stale hashed asset is never answered with index.html.
+    app.get(/^\/(?!api\/).*/, (req, res) => {
+      if (/\/[^/?]+\.[^/]+$/.test(req.path)) return res.status(404).end();
+      res.setHeader('Cache-Control', 'no-cache');
+      return res.sendFile(path.join(staticDir, 'index.html'));
+    });
+  }
+
+  // Errors: never echo IMAP or parser messages (they can carry addresses).
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, next) => {
+    const code = err?.code || err?.name || 'error';
+    logger.error?.({ code, path: req.path }, 'inbox: request failed');
+    if (err?.mailboxMissing || /NONEXISTENT|Mailbox doesn't exist/i.test(String(err?.responseText || ''))) {
+      return res.status(404).json({ error: 'no_such_folder' });
+    }
+    return res.status(502).json({ error: 'mail_server_error', message: 'Could not reach the mail server. Try again.' });
+  });
+
+  return app;
+}
