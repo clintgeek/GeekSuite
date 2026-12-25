@@ -1,0 +1,21 @@
+{
+  "name": "mailgeek-inbox",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MailGeek inbox: Chef's mail reader (IMAP mirror, safe rendering, push). Separate from the relay. Part of GeekSuite.",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "css-tree": "~3.1.0",
+    "dompurify": "^3.4.14",
+    "jsdom": "^28.1.0"
+  },
+  "devDependencies": {
+    "@geeksuite/eslint-config": "workspace:*",
+    "eslint": "^9.39.2"
+  }
+}

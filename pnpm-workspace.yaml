@@ -2,6 +2,7 @@ packages:
     - "apps/*"
     - "apps/*/frontend"
     - "apps/*/backend"
+    - "apps/*/inbox"
     - "apps/*/web"
     - "apps/*/api"
     - "apps/*/packages/*"

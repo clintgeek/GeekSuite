@@ -1,0 +1,203 @@
+// Safe rendering for mail HTML (INBOX_SPEC §4.2 items 1–3, 6).
+//
+// The output is a whole document meant for
+//   <iframe sandbox="allow-popups allow-popups-to-escape-sandbox" srcdoc=…>
+// and is never inserted into the app's own DOM. Defence in depth: this
+// sanitizer, then the CSP <meta> it puts first in <head>, then the sandbox.
+//
+// Nothing remote survives unless the caller rewrites it: every <img src> goes
+// through `rewriteImage`, which returns a URL on our own /img/ path (signed,
+// short-lived; see imageToken.js) or null for the placeholder.
+
+import createDOMPurify from 'dompurify';
+import { JSDOM } from 'jsdom';
+import * as csstree from 'css-tree';
+
+export const PUBLIC_ORIGIN_DEFAULT = 'https://mail.clintgeek.com';
+
+/** 1×1 transparent GIF: what a blocked image becomes. */
+export const PLACEHOLDER_IMAGE =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+const LINK_SCHEMES = /^(?:https?|mailto|tel):/i;
+const RASTER_DATA_URI = /^data:image\/(?:png|jpe?g|gif|webp|avif);base64,[a-z0-9+/=\s]+$/i;
+
+// Tags that never survive, on top of what the html profile already drops
+// (script, svg, math are outside the profile).
+const FORBID_TAGS = [
+  'form', 'input', 'button', 'textarea', 'select', 'option', 'optgroup', 'fieldset',
+  'base', 'meta', 'link', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet',
+  'portal', 'template', 'noscript', 'video', 'audio', 'source', 'track', 'picture',
+  'dialog', 'slot',
+];
+// Attributes that can fetch, navigate or name another window.
+const FORBID_ATTR = [
+  'srcset', 'background', 'poster', 'action', 'formaction', 'ping', 'lowsrc', 'dynsrc',
+  'longdesc', 'usemap', 'target', 'xmlns', 'download', 'cite',
+];
+
+const CSS_BANNED = /url\s*\(|image-set\s*\(|@import|expression\s*\(|behavior|-moz-binding|\\/i;
+
+/**
+ * Clean CSS text. `kind` is 'stylesheet' (a <style> block) or
+ * 'declarationList' (a style="" attribute). Declarations that could fetch or
+ * run anything are removed; @import, @font-face and @namespace rules go
+ * whole. Returns '' when the CSS can't be parsed: unparseable CSS is dropped,
+ * never passed through.
+ */
+export function cleanCss(text, kind) {
+  if (typeof text !== 'string' || !text.trim()) return '';
+  // Mail clients wrap <style> bodies in <!-- -->. Those are harmless CDO/CDC
+  // tokens; take them out so they don't cost the message all its CSS.
+  if (kind === 'stylesheet') text = text.replace(/<!--|-->/g, ' ');
+  let ast;
+  let parseFailed = false;
+  try {
+    ast = csstree.parse(text, {
+      context: kind,
+      parseValue: true,
+      onParseError: () => { parseFailed = true; },
+    });
+  } catch {
+    return '';
+  }
+  if (parseFailed) return '';
+
+  csstree.walk(ast, {
+    visit: 'Atrule',
+    enter(node, item, list) {
+      const name = String(node.name || '').toLowerCase();
+      if (list && ['import', 'font-face', 'namespace', 'document', '-moz-document'].includes(name)) {
+        list.remove(item);
+      }
+    },
+  });
+  csstree.walk(ast, {
+    visit: 'Declaration',
+    enter(node, item, list) {
+      if (!list) return;
+      const decl = csstree.generate(node);
+      if (CSS_BANNED.test(decl)) list.remove(item);
+    },
+  });
+  // Anything that slipped past the structured pass (escapes, odd nodes).
+  const out = csstree.generate(ast);
+  if (CSS_BANNED.test(out)) return '';
+  return out;
+}
+
+let purifier = null;
+function getPurifier() {
+  if (!purifier) {
+    const { window } = new JSDOM('');
+    purifier = createDOMPurify(window);
+  }
+  return purifier;
+}
+
+/**
+ * Sanitize one message's HTML into a srcdoc-ready document.
+ *
+ * @param {string} html  the message's HTML part, as decoded by mailparser
+ * @param {object} [opts]
+ * @param {(url: string, kind: 'remote'|'cid') => string|null} [opts.rewriteImage]
+ *        returns a same-origin /img/ URL to load the image, or null to block it
+ * @param {string} [opts.publicOrigin]  origin allowed in img-src (default mail.clintgeek.com)
+ * @returns {{ html: string, blockedImages: number, remoteImages: number }}
+ */
+export function sanitizeMailHtml(html, opts = {}) {
+  const rewriteImage = typeof opts.rewriteImage === 'function' ? opts.rewriteImage : () => null;
+  const origin = String(opts.publicOrigin || PUBLIC_ORIGIN_DEFAULT).replace(/\/+$/, '');
+  const imgPrefix = `${origin}/img/`;
+  const DOMPurify = getPurifier();
+  let blockedImages = 0;
+  let remoteImages = 0;
+
+  const imageFor = (raw) => {
+    const value = String(raw || '').trim();
+    if (RASTER_DATA_URI.test(value)) return value;
+    let kind = null;
+    if (/^cid:/i.test(value)) kind = 'cid';
+    else if (/^https?:\/\//i.test(value)) kind = 'remote';
+    if (kind === 'remote') remoteImages += 1;
+    if (kind) {
+      const rewritten = rewriteImage(value, kind);
+      // Only our own /img/ path may come back; anything else is a caller bug.
+      if (typeof rewritten === 'string' && rewritten.startsWith(imgPrefix)) return rewritten;
+    }
+    blockedImages += 1;
+    return PLACEHOLDER_IMAGE;
+  };
+
+  DOMPurify.removeAllHooks();
+  DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
+    const name = data.attrName;
+    if (name === 'style') {
+      const css = cleanCss(data.attrValue, 'declarationList');
+      if (css) data.attrValue = css;
+      else data.keepAttr = false;
+      return;
+    }
+    if (name === 'src' && node.nodeName === 'IMG') {
+      // forceKeepAttr skips DOMPurify's own write-back, so set it here.
+      const value = imageFor(data.attrValue);
+      node.setAttribute('src', value);
+      data.attrValue = value;
+      data.forceKeepAttr = true;
+      return;
+    }
+    if (name === 'src') {
+      data.keepAttr = false;
+      return;
+    }
+    if (name === 'href' && node.nodeName !== 'A' && node.nodeName !== 'AREA') {
+      data.keepAttr = false;
+    }
+  });
+  DOMPurify.addHook('uponSanitizeElement', (node, data) => {
+    if (data.tagName === 'style') {
+      const css = cleanCss(node.textContent || '', 'stylesheet');
+      node.textContent = css;
+    }
+  });
+  DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+    if (node.nodeName === 'A' || node.nodeName === 'AREA') {
+      const href = node.getAttribute('href');
+      if (href !== null && !LINK_SCHEMES.test(href.trim())) node.removeAttribute('href');
+      if (node.hasAttribute('href')) {
+        node.setAttribute('target', '_blank');
+        node.setAttribute('rel', 'noopener noreferrer');
+      }
+    }
+    if (node.nodeName === 'IMG' && !node.hasAttribute('src')) {
+      blockedImages += 1;
+      node.setAttribute('src', PLACEHOLDER_IMAGE);
+    }
+  });
+
+  let body;
+  try {
+    body = DOMPurify.sanitize(String(html || ''), {
+      USE_PROFILES: { html: true },
+      FORBID_TAGS,
+      FORBID_ATTR,
+      ADD_TAGS: ['style'],
+      ALLOWED_URI_REGEXP: LINK_SCHEMES,
+      ALLOW_DATA_ATTR: false,
+      ALLOW_UNKNOWN_PROTOCOLS: false,
+      FORCE_BODY: true,
+      WHOLE_DOCUMENT: false,
+      SANITIZE_NAMED_PROPS: true,
+    });
+  } finally {
+    DOMPurify.removeAllHooks();
+  }
+
+  const csp = `default-src 'none'; img-src data: ${imgPrefix}; style-src 'unsafe-inline'`;
+  const doc =
+    '<!doctype html><html><head>' +
+    `<meta http-equiv="Content-Security-Policy" content="${csp}">` +
+    '<meta charset="utf-8"><meta name="referrer" content="no-referrer">' +
+    '</head><body>' + body + '</body></html>';
+  return { html: doc, blockedImages, remoteImages };
+}
