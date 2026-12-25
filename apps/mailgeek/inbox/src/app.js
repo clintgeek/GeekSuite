@@ -11,6 +11,7 @@ import { renderMessage } from './message.js';
 import { cleanQuery } from './mailbox.js';
 import { toFtsMatch } from './ftsQuery.js';
 import { checkPushEndpoint, EndpointError } from './netcheck.js';
+import { createTriage, createTriageRouter } from './triage.js';
 
 const require = createRequire(import.meta.url);
 const userServer = require('@geeksuite/user/server');
@@ -42,6 +43,7 @@ function forwardSetCookie(res, headers) {
  * @param {{ store: any, pusher: any, publicKey: string } | null} [deps.push] null = push off
  * @param {(url: string) => Promise<string>} [deps.checkEndpoint] (tests inject)
  * @param {{ store: any, isReady: (folder: string) => boolean } | null} [deps.mirror] null = IMAP search only
+ * @param {ReturnType<typeof createTriage>} [deps.triage] flag and move writes (tests inject)
  */
 export function createApp(deps) {
   const { mailbox, config } = deps;
@@ -50,6 +52,7 @@ export function createApp(deps) {
   const push = deps.push || null;
   const mirror = deps.mirror || null;
   const checkEndpoint = deps.checkEndpoint || checkPushEndpoint;
+  const triage = deps.triage || (config.imap ? createTriage(config.imap, { logger }) : null);
   let lastTestPush = 0;
   const authGated = deps.authGated || userServer.attachUser({ app: APP_ID, baseGeekUrl: config.baseGeekUrl });
   const authSession = deps.authSession || userServer.attachUser({ baseGeekUrl: config.baseGeekUrl });
@@ -232,6 +235,10 @@ export function createApp(deps) {
       return res.json(out);
     } catch (err) { return next(err); }
   });
+
+  // Triage (flag, move, Not junk). Mounted after the routes above, so the
+  // older /seen route keeps answering until the mirror slice retires it.
+  if (triage) api.use(createTriageRouter(triage));
 
   app.use('/api', api);
   app.use('/api', (req, res) => res.status(404).json({ error: 'not_found' }));
