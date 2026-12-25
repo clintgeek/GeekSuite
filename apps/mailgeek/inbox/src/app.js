@@ -12,6 +12,7 @@ import { cleanQuery } from './mailbox.js';
 import { toFtsMatch } from './ftsQuery.js';
 import { checkPushEndpoint, EndpointError } from './netcheck.js';
 import { createTriage, createTriageRouter } from './triage.js';
+import { createSender, createSendRouter } from './send.js';
 
 const require = createRequire(import.meta.url);
 const userServer = require('@geeksuite/user/server');
@@ -45,6 +46,7 @@ function forwardSetCookie(res, headers) {
  * @param {{ store: any, isReady: (folder: string) => boolean } | null} [deps.mirror] null = IMAP search only
  * @param {ReturnType<typeof createTriage>} [deps.triage] flag and move writes (tests inject)
  * @param {(folders: string[]) => void} [deps.onTriageWrite] called after a successful triage write (mirror nudge)
+ * @param {ReturnType<typeof createSender>} [deps.sender] sending (SENDING_SPEC); absent = off (503 sending_off)
  */
 export function createApp(deps) {
   const { mailbox, config } = deps;
@@ -54,6 +56,7 @@ export function createApp(deps) {
   const mirror = deps.mirror || null;
   const checkEndpoint = deps.checkEndpoint || checkPushEndpoint;
   const triage = deps.triage || (config.imap ? createTriage(config.imap, { logger }) : null);
+  const sender = deps.sender || createSender({ sendConfig: { state: 'off' }, logger });
   let lastTestPush = 0;
   const authGated = deps.authGated || userServer.attachUser({ app: APP_ID, baseGeekUrl: config.baseGeekUrl });
   const authSession = deps.authSession || userServer.attachUser({ baseGeekUrl: config.baseGeekUrl });
@@ -94,7 +97,10 @@ export function createApp(deps) {
     next();
   });
   app.use(userServer.csrfGuard({ allowedOrigins: config.allowedOrigins, logger, appName: APP_ID }));
-  app.use(express.json({ limit: '16kb' }));
+  // 16 kB for every route but POST /api/send, which mounts its own 28 MB
+  // parser AFTER the auth gate and the owner pin (SENDING_SPEC §4 [G4]).
+  const smallJson = express.json({ limit: '16kb' });
+  app.use((req, res, next) => (req.method === 'POST' && /^\/api\/send\/?$/i.test(req.path) ? next() : smallJson(req, res, next)));
 
   app.get('/api/health', (req, res) => res.json({ status: 'healthy', service: 'mailgeek-inbox' }));
 
@@ -230,6 +236,10 @@ export function createApp(deps) {
   // Triage (read/unread, flag, move, Not junk): the only write routes on mail.
   if (triage) api.use(createTriageRouter(triage, { onWrite: deps.onTriageWrite, logger }));
 
+  // Sending: answers 503 sending_off / sending_misconfigured unless the
+  // send override is applied and identities.json is valid.
+  api.use(createSendRouter(sender));
+
   app.use('/api', api);
   app.use('/api', (req, res) => res.status(404).json({ error: 'not_found' }));
 
@@ -258,6 +268,11 @@ export function createApp(deps) {
   // Errors: never echo IMAP or parser messages (they can carry addresses).
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {
+    // Body parser refusals are the client's: a too-large or broken JSON body.
+    if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'too_large' });
+    if (err?.type === 'entity.parse.failed' || err?.type === 'encoding.unsupported' || err?.type === 'charset.unsupported') {
+      return res.status(400).json({ error: 'bad_json' });
+    }
     const code = err?.code || err?.name || 'error';
     logger.error?.({ code, path: req.path }, 'inbox: request failed');
     if (err?.mailboxMissing || /NONEXISTENT|Mailbox doesn't exist/i.test(String(err?.responseText || ''))) {
