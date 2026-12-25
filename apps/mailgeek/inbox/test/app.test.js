@@ -42,6 +42,7 @@ function fakeMailbox(overrides = {}) {
     async listMessages(folder, opts) { calls.push(['listMessages', folder, opts]); return { total: 1, page: 1, pageSize: 50, messages: [{ uid: 7, subject: 'Hello there' }] }; },
     async fetchSource(folder, uid) { calls.push(['fetchSource', folder, uid]); return uid === 7 ? { source: RAW, seen: false, flagged: false } : null; },
     async setSeen(folder, uid, seen) { calls.push(['setSeen', folder, uid, seen]); },
+    async searchMessages(folder, q) { calls.push(['searchMessages', folder, q]); return { query: q, total: 1, truncated: false, messages: [{ uid: 7, subject: 'Hello there' }] }; },
     ...overrides,
   };
 }
@@ -209,4 +210,32 @@ test('a malformed cookie does not break the app', async () => {
   const { app } = build({ gated: 'none', session: 'none' });
   const r = await request(app).get('/api/health').set('Cookie', 'bad=%E0%A4%A; geek_token=x');
   assert.equal(r.status, 200);
+});
+
+test('search: no session 401, no passkey 403, not owner 403, and IMAP untouched', async () => {
+  for (const [gated, status] of [['none', 401], ['second_factor', 403], ['intruder', 403]]) {
+    const { app, mailbox } = build({ gated });
+    const r = await request(app).get('/api/folders/INBOX/search?q=hello');
+    assert.equal(r.status, status, gated);
+    assert.equal(mailbox.calls.length, 0, gated);
+  }
+});
+
+test('search: owner gets results, query cleaned, no-store', async () => {
+  const { app, mailbox } = build();
+  const r = await request(app).get('/api/folders/Sent%20Items/search').query({ q: '  hello\r\nthere ' });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.messages[0].uid, 7);
+  assert.equal(r.headers['cache-control'], 'no-store');
+  assert.deepEqual(mailbox.calls, [['searchMessages', 'Sent Items', 'hello there']]);
+});
+
+test('search: empty, blank or repeated q → 400, nothing searched', async () => {
+  const { app, mailbox } = build();
+  for (const qs of ['', '?q=', '?q=%20%0d%0a', '?q=a&q=b']) {
+    const r = await request(app).get(`/api/folders/INBOX/search${qs}`);
+    assert.equal(r.status, 400, qs);
+    assert.equal(r.body.error, 'empty_query');
+  }
+  assert.equal(mailbox.calls.length, 0);
 });

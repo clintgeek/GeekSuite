@@ -8,6 +8,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { renderMessage } from './message.js';
+import { cleanQuery } from './mailbox.js';
 
 const require = createRequire(import.meta.url);
 const userServer = require('@geeksuite/user/server');
@@ -122,6 +123,15 @@ export function createApp(deps) {
       const out = await mailbox.listMessages(req.params.folder, { page: req.query.page, pageSize: req.query.pageSize });
       res.json(out);
     } catch (err) { next(err); }
+  });
+
+  api.get('/folders/:folder/search', async (req, res, next) => {
+    const q = cleanQuery(req.query.q);
+    if (!q) return res.status(400).json({ error: 'empty_query' });
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json(await mailbox.searchMessages(req.params.folder, q));
+    } catch (err) { return next(err); }
   });
 
   api.get('/folders/:folder/messages/:uid', async (req, res, next) => {

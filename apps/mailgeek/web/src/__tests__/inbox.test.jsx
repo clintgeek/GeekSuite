@@ -56,6 +56,41 @@ describe('list and reader', () => {
   });
 });
 
+describe('search', () => {
+  const items = [{ uid: 9, subject: 'Invoice 12', from: [{ name: 'Shop', address: 's@x' }], date: null, seen: true }];
+  const base = { folder: 'INBOX', folders: [{ path: 'INBOX', name: 'INBOX' }], onFolder: () => {}, loading: false, error: '', onOpen: () => {}, onMore: () => {}, onRefresh: () => {} };
+
+  it('runs the typed query on submit, and an empty submit clears', () => {
+    const onSearch = vi.fn();
+    const onClear = vi.fn();
+    render(<MessageListView {...base} items={[]} total={0} search={null} onSearch={onSearch} onClearSearch={onClear} />);
+    const box = screen.getByLabelText('Search this folder');
+    fireEvent.change(box, { target: { value: '  invoice ' } });
+    fireEvent.submit(screen.getByRole('search'));
+    expect(onSearch).toHaveBeenCalledWith('invoice');
+    fireEvent.change(box, { target: { value: '   ' } });
+    fireEvent.submit(screen.getByRole('search'));
+    expect(onClear).toHaveBeenCalled();
+    expect(screen.queryByLabelText('Clear search')).toBeNull();
+  });
+
+  it('shows the match count, the cap, a clear button, and no "Load older"', () => {
+    const onClear = vi.fn();
+    render(<MessageListView {...base} items={items} total={1} search={{ query: 'invoice', total: 140, truncated: true }} onSearch={() => {}} onClearSearch={onClear} />);
+    expect(screen.getByRole('status')).toHaveTextContent('140 matches for “invoice”, newest 1 shown.');
+    expect(screen.getByText('Invoice 12')).toBeInTheDocument();
+    expect(screen.queryByText('Load older')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Clear search'));
+    expect(onClear).toHaveBeenCalled();
+  });
+
+  it('says plainly when nothing matches', () => {
+    render(<MessageListView {...base} items={[]} total={0} search={{ query: 'zzz', total: 0, truncated: false }} onSearch={() => {}} onClearSearch={() => {}} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Nothing matches “zzz”.');
+    expect(screen.queryByText('No messages.')).toBeNull();
+  });
+});
+
 describe('format', () => {
   it('names senders and dates sensibly', () => {
     expect(senderName([{ name: '', address: 'a@x' }])).toBe('a@x');

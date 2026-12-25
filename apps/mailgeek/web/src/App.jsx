@@ -9,15 +9,17 @@
 import React from 'react';
 import {
   Alert, AppBar, Box, Button, CircularProgress, Divider, IconButton, List, ListItemButton,
-  MenuItem, Select, Stack, Toolbar, Tooltip, Typography, useMediaQuery,
+  InputAdornment, MenuItem, Select, Stack, TextField, Toolbar, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
+import SearchIcon from '@mui/icons-material/Search';
+import CloseIcon from '@mui/icons-material/Close';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import MarkEmailUnreadIcon from '@mui/icons-material/MarkEmailUnread';
 import ImageNotSupportedIcon from '@mui/icons-material/ImageNotSupported';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import { SecondFactorGate, getMe, loginRedirect, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
-import { getMessage, listFolders, listMessages, setSeen } from './api.js';
+import { getMessage, listFolders, listMessages, searchMessages, setSeen } from './api.js';
 import { addressLine, senderName, shortDate } from './format.js';
 import MessageBody from './MessageBody.jsx';
 
@@ -36,7 +38,35 @@ function Centered({ children }) {
   return <Box sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 6 }}>{children}</Box>;
 }
 
-export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid }) {
+/** Search box: Enter (or the search key on a phone keyboard) runs it; × clears. */
+export function SearchBox({ active, onSearch, onClear }) {
+  const [text, setText] = React.useState('');
+  React.useEffect(() => { if (!active) setText(''); }, [active]);
+  const submit = (e) => {
+    e.preventDefault();
+    const q = text.trim();
+    if (q) onSearch(q); else onClear();
+  };
+  return (
+    <Box component="form" role="search" onSubmit={submit} sx={{ px: 3, pb: 2 }}>
+      <TextField
+        size="small" fullWidth type="search" value={text} onChange={(e) => setText(e.target.value)}
+        placeholder="Search this folder" inputProps={{ 'aria-label': 'Search this folder', maxLength: 200, enterKeyHint: 'search' }}
+        InputProps={{
+          startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>,
+          endAdornment: active ? (
+            <InputAdornment position="end">
+              <IconButton size="small" onClick={onClear} aria-label="Clear search"><CloseIcon fontSize="small" /></IconButton>
+            </InputAdornment>
+          ) : null,
+        }}
+      />
+    </Box>
+  );
+}
+
+export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onSearch, onClearSearch }) {
+  const searching = Boolean(search);
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
       <Stack direction="row" alignItems="center" spacing={2} sx={{ px: 3, py: 2 }}>
@@ -49,6 +79,13 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
         </Select>
         <Tooltip title="Refresh"><span><IconButton onClick={onRefresh} disabled={loading} aria-label="Refresh"><RefreshIcon /></IconButton></span></Tooltip>
       </Stack>
+      {onSearch && <SearchBox active={searching} onSearch={onSearch} onClear={onClearSearch} />}
+      {searching && !loading && !error && (
+        <Typography variant="caption" color="text.secondary" sx={{ px: 3, pb: 2 }} role="status">
+          {search.total === 0 ? `Nothing matches “${search.query}”.`
+            : `${search.total} match${search.total === 1 ? '' : 'es'} for “${search.query}”${search.truncated ? `, newest ${items.length} shown` : ''}.`}
+        </Typography>
+      )}
       <Divider />
       {error && <Alert severity="error" sx={{ m: 3 }}>{error}</Alert>}
       <List disablePadding sx={{ overflowY: 'auto', flex: 1 }}>
@@ -65,11 +102,11 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
             </Box>
           </ListItemButton>
         ))}
-        {!loading && !error && items.length === 0 && (
+        {!loading && !error && items.length === 0 && !searching && (
           <Typography color="text.secondary" sx={{ p: 6, textAlign: 'center' }}>No messages.</Typography>
         )}
         {loading && <Box sx={{ p: 6, display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
-        {!loading && items.length < total && (
+        {!loading && !searching && items.length < total && (
           <Box sx={{ p: 4, textAlign: 'center' }}><Button onClick={onMore}>Load older</Button></Box>
         )}
       </List>
@@ -130,6 +167,7 @@ function Inbox({ user }) {
   const [message, setMessage] = React.useState(null);
   const [msgLoading, setMsgLoading] = React.useState(false);
   const [msgError, setMsgError] = React.useState('');
+  const [search, setSearch] = React.useState(null); // { query, total, truncated }
 
   const loadFolders = React.useCallback(async () => {
     try { setFolders(await listFolders()); } catch { /* list shows its own error */ }
@@ -151,7 +189,28 @@ function Inbox({ user }) {
   }, []);
 
   React.useEffect(() => { loadFolders(); }, [loadFolders]);
-  React.useEffect(() => { setOpen(null); setMessage(null); loadPage(folder, 1, false); }, [folder, loadPage]);
+  React.useEffect(() => { setOpen(null); setMessage(null); setSearch(null); loadPage(folder, 1, false); }, [folder, loadPage]);
+
+  const runSearch = async (q) => {
+    setListLoading(true);
+    setListError('');
+    setOpen(null);
+    setMessage(null);
+    try {
+      const out = await searchMessages(folder, q);
+      setSearch({ query: out.query, total: out.total, truncated: out.truncated });
+      setItems(out.messages);
+      setTotal(out.messages.length);
+    } catch (err) {
+      setSearch({ query: q, total: 0, truncated: false });
+      setItems([]);
+      setListError(errorText(err));
+    } finally {
+      setListLoading(false);
+    }
+  };
+
+  const clearSearch = () => { setSearch(null); setOpen(null); setMessage(null); loadPage(folder, 1, false); };
 
   const openMessage = async (m) => {
     setOpen({ uid: m.uid });
@@ -191,8 +250,11 @@ function Inbox({ user }) {
       error={listError}
       onOpen={openMessage}
       onMore={() => loadPage(folder, page + 1, true)}
-      onRefresh={() => { loadFolders(); loadPage(folder, 1, false); }}
+      onRefresh={() => { loadFolders(); if (search) runSearch(search.query); else loadPage(folder, 1, false); }}
       selectedUid={open?.uid}
+      search={search}
+      onSearch={runSearch}
+      onClearSearch={clearSearch}
     />
   );
   const reader = (

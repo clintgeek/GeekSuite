@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadConfig, readSecretFile, ConfigError } from '../src/config.js';
-import { createImapMailbox, sortFolders, summarize } from '../src/mailbox.js';
+import { createImapMailbox, sortFolders, summarize, cleanQuery, SEARCH_LIMIT, QUERY_MAX } from '../src/mailbox.js';
 
 const base = { MAILGEEK_OWNER_USER_ID: 'owner-1', IMAP_USER: 'clint@clintgeek.com', IMAP_PASS_FILE: '/x' };
 const readSecret = () => 'not-a-real-password';
@@ -122,4 +122,47 @@ test('lock is released when the operation throws', async () => {
   const mb = createImapMailbox(imapCfg, { createClient: () => c, logger: { warn() {} } });
   await assert.rejects(mb.fetchSource('INBOX', 5));
   assert.equal(c.log.filter((x) => x === 'release').length, 1);
+});
+
+test('cleanQuery strips control characters, collapses space, caps length', () => {
+  assert.equal(cleanQuery('  a\r\nb\u0000c\t '), 'a b c');
+  assert.equal(cleanQuery(['x']), '');
+  assert.equal(cleanQuery(undefined), '');
+  assert.equal(cleanQuery('x'.repeat(500)).length, QUERY_MAX);
+});
+
+test('searchMessages: OR over from/to/subject/body, newest first, capped, read-only', async () => {
+  const c = fakeImap({ exists: 300 });
+  const all = Array.from({ length: SEARCH_LIMIT + 20 }, (_, i) => i + 1);
+  c.search = async (criteria, opts) => { c.log.push(['search', criteria, opts]); return [...all]; };
+  c.fetch = async function* (range, query, opts) {
+    c.log.push(['fetchUids', range, opts]);
+    for (const uid of range.split(',').map(Number)) yield { uid, envelope: { subject: `m${uid}` }, flags: new Set() };
+  };
+  const mb = createImapMailbox(imapCfg, { createClient: () => c, logger: { warn() {} } });
+  const out = await mb.searchMessages('INBOX', ' invoice\r\n ');
+  const s = c.log.find((x) => x[0] === 'search');
+  assert.deepEqual(s[1], { or: [{ from: 'invoice' }, { to: 'invoice' }, { subject: 'invoice' }, { body: 'invoice' }] });
+  assert.deepEqual(s[2], { uid: true });
+  const f = c.log.find((x) => x[0] === 'fetchUids');
+  assert.deepEqual(f[2], { uid: true });
+  assert.equal(out.total, SEARCH_LIMIT + 20);
+  assert.equal(out.truncated, true);
+  assert.equal(out.messages.length, SEARCH_LIMIT);
+  assert.equal(out.messages[0].uid, SEARCH_LIMIT + 20);
+  assert.ok(c.log.filter((x) => x[0] === 'lock').every((x) => x[2] === true));
+  assert.equal(c.log.filter((x) => x === 'release').length, 1);
+});
+
+test('searchMessages: no hits → no fetch; empty query → no IMAP at all', async () => {
+  const c = fakeImap({ exists: 3 });
+  c.search = async () => false;
+  let made = 0;
+  const mb = createImapMailbox(imapCfg, { createClient: () => { made++; return c; }, logger: { warn() {} } });
+  const none = await mb.searchMessages('INBOX', '\u0001  ');
+  assert.equal(none.total, 0);
+  assert.equal(made, 0);
+  const out = await mb.searchMessages('INBOX', 'zzz');
+  assert.equal(out.total, 0);
+  assert.equal(c.log.some((x) => x[0] === 'fetch'), false);
 });

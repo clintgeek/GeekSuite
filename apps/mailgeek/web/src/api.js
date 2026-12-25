@@ -27,3 +27,8 @@ export async function getMessage(folder, uid) {
 export async function setSeen(folder, uid, seen) {
   await api.post(`/folders/${enc(folder)}/messages/${uid}/seen`, { seen });
 }
+
+export async function searchMessages(folder, q) {
+  const { data } = await api.get(`/folders/${enc(folder)}/search`, { params: { q } });
+  return data;
+}

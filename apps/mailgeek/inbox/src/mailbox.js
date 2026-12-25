@@ -6,6 +6,18 @@
 import { ImapFlow } from 'imapflow';
 
 export const PAGE_SIZE_MAX = 100;
+export const SEARCH_LIMIT = 100;
+export const QUERY_MAX = 200;
+
+/**
+ * A search box's text, made safe for IMAP SEARCH: control characters gone,
+ * whitespace collapsed, length capped. Returns '' when nothing is left.
+ */
+export function cleanQuery(raw) {
+  if (typeof raw !== 'string') return '';
+  // eslint-disable-next-line no-control-regex
+  return raw.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, QUERY_MAX);
+}
 
 const SPECIAL_ORDER = ['\\Inbox', '\\Flagged', '\\Drafts', '\\Sent', '\\Archive', '\\Junk', '\\Trash'];
 
@@ -123,6 +135,28 @@ export function createImapMailbox(imap, deps = {}) {
         if (!msg || !msg.source) return null;
         const flags = msg.flags instanceof Set ? msg.flags : new Set(msg.flags || []);
         return { source: msg.source, seen: flags.has('\\Seen'), flagged: flags.has('\\Flagged') };
+      });
+    },
+
+    /**
+     * Server-side IMAP SEARCH (sender, recipients, subject or body contains q),
+     * newest SEARCH_LIMIT results. IONOS does the matching; no local mirror yet.
+     */
+    async searchMessages(path, q) {
+      const query = cleanQuery(q);
+      if (!query) return { query, total: 0, truncated: false, messages: [] };
+      return withMailbox(path, async (c) => {
+        const found = await c.search({ or: [{ from: query }, { to: query }, { subject: query }, { body: query }] }, { uid: true });
+        const uids = (Array.isArray(found) ? found : []).sort((a, b) => b - a);
+        const pick = uids.slice(0, SEARCH_LIMIT);
+        const out = [];
+        if (pick.length) {
+          for await (const msg of c.fetch(pick.join(','), { uid: true, envelope: true, flags: true, size: true, internalDate: true }, { uid: true })) {
+            out.push(summarize(msg));
+          }
+        }
+        out.sort((a, b) => b.uid - a.uid);
+        return { query, total: uids.length, truncated: uids.length > pick.length, messages: out };
       });
     },
 
