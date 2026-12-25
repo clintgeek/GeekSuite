@@ -27,8 +27,8 @@ importing the Gmail archive (old Gmail mail stays in Gmail, Chef #3257).
 | Item | Finding | Source |
 |---|---|---|
 | IMAP | `imap.ionos.com:993` advertises IDLE, MOVE, UIDPLUS, QUOTA, SPECIAL-USE, SORT, THREAD. **No CONDSTORE/QRESYNC**, so sync is UID-based, not mod-seq | live CAPABILITY, unauthenticated |
-| IMAP connection limit | Not published. As built (2026-12-25) the inbox holds up to 3: reader, INBOX watcher, mirror sync. No IONOS complaint seen | — |
-| Mailbox size | IONOS lists Mail Basic at 2 GB or 100,000 messages and Mail Business at 50 GB; 70 MB attachments. **clint@clintgeek.com: 12 GB quota, 756 MB used by ~11.5k messages** (~65 KB each; room for ~180k) per the panel (Chef #3253). **But on 2026-12-25 IMAP for this login reported 1 MB used and 24 messages in 5 folders** (QUOTA + LIST). Unexplained; asked Chef | Chef #3253, IONOS panel; IMAP QUOTA |
+| IMAP connection limit | Not published. As built (2026-12-25) the inbox holds up to 4: reader, INBOX watcher, mirror sync, and triage (opened on a write, including mark-read; closed after 60 s idle). No IONOS complaint seen | — |
+| Mailbox size | IONOS lists Mail Basic at 2 GB or 100,000 messages and Mail Business at 50 GB; 70 MB attachments. **clint@clintgeek.com: 12 GB quota, 756 MB used by ~11.5k messages** (~65 KB each; room for ~180k) per the panel (Chef #3253). On 2026-12-25 IMAP reported 1 MB used and 24 messages in 5 folders (QUOTA + LIST). **Explained:** the panel figure was taken before Chef deleted the junk from the mailbox, which he did before the mirror started (Chef #3814). Nothing is missing; the mirror holding 24 is correct | Chef #3253, IONOS panel; IMAP QUOTA |
 | SMTP rate | Mail Basic: 500/hour after the contract's first 30 days. Not a concern for one person | IONOS help |
 | **Sender rule** | Since 2024-01-29 IONOS only accepts a From whose domain matches the authenticated mailbox's domain. The local part is free. Aliases on other domains do not count | IONOS help |
 | clintgeek.com DNS | MX IONOS; SPF `include:_spf-us.ionos.com ~all`; DKIM s1/s2 CNAME to IONOS; DMARC `p=none` (CNAME to dmarc.ionos.com) | dig @1.1.1.1 |
@@ -159,7 +159,7 @@ and nothing remote fetched.
   flags on demand. UIDVALIDITY change = drop that folder's cache and refetch.
 - IDLE on INBOX; re-issue IDLE every 25 minutes; back off on errors; one health line.
 - **Full RFC 822 bytes are fetched on arrival** and stored in the mirror (§5); that is what
-  makes FTS5 search work. The first sync runs as a background backfill (expected ~11.5k messages; actually 24 on 2026-12-25, see §2),
+  makes FTS5 search work. The first sync runs as a background backfill (24 messages on 2026-12-25 after Chef's junk cleanup, see §2),
   newest first, so the app is usable while it fills. (Rev 3 also said "bodies fetched on
   first open". That contradicted §5 and is gone.)
 
