@@ -293,7 +293,7 @@ App identity, keyboard shortcuts on desktop, snooze, rules, quiet hours, per-sen
 - **Owner pin:** `MAILGEEK_OWNER_USER_ID` (§4.5), fails closed.
 - **Lost device:** signing it out in basegeek stops mail within 15 s and drops its push
   subscriptions (§4.4).
-- **CSRF:** every write route is CSRF-protected (cookie session + same-site + token).
+- **CSRF:** every write route goes through the suite's app-wide `csrfGuard` (packages/user): when a request carries the session cookie, its `Origin` (or, failing that, the origin of its `Referer`) must be on the allow-list, or it is refused with 403 `csrf_origin_rejected`. A request with neither header passes the guard: browsers always send one of them on a cross-site write, so only non-browser clients omit both. No CSRF token, same as SENDING_SPEC. (Corrected 2026-12-25, Box Copilot #3853.)
 - **Rate limits** on send (per hour) so a stolen session can't spam from Chef's domain.
 
 ## 8. Open questions for Chef
