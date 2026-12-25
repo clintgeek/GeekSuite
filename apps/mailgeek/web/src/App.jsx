@@ -21,6 +21,7 @@ import AttachFileIcon from '@mui/icons-material/AttachFile';
 import { SecondFactorGate, getMe, loginRedirect, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
 import { getMessage, listFolders, listMessages, searchMessages, setSeen } from './api.js';
 import { addressLine, parseMessageLink, senderName, shortDate } from './format.js';
+import { createRequestGuard } from './requestGuard.js';
 import MessageBody from './MessageBody.jsx';
 import NotificationsDialog from './Notifications.jsx';
 import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
@@ -156,7 +157,7 @@ export function MessageReader({ message, loading, error, onBack, onMarkUnread, s
   );
 }
 
-function Inbox({ user }) {
+export function Inbox({ user }) {
   const wide = useMediaQuery('(min-width:900px)');
   const [folders, setFolders] = React.useState([{ path: 'INBOX', name: 'INBOX' }]);
   const [folder, setFolder] = React.useState('INBOX');
@@ -175,17 +176,24 @@ function Inbox({ user }) {
     try { setFolders(await listFolders()); } catch { /* list shows its own error */ }
   }, []);
 
+  // One guard for everything that fills the list: a slow page or search that
+  // finishes after a newer one never overwrites it (Boss, triage gate).
+  const listGuard = React.useRef(null);
+  if (!listGuard.current) listGuard.current = createRequestGuard();
+
   const loadPage = React.useCallback(async (f, p, append) => {
     setListLoading(true);
     setListError('');
     try {
-      const out = await listMessages(f, p);
+      const res = await listGuard.current.run((signal) => listMessages(f, p, signal));
+      if (res.stale) return;
+      const out = res.value;
       setTotal(out.total);
       setPage(p);
       setItems((prev) => (append ? [...prev, ...out.messages] : out.messages));
+      setListLoading(false);
     } catch (err) {
       setListError(errorText(err));
-    } finally {
       setListLoading(false);
     }
   }, []);
@@ -200,15 +208,17 @@ function Inbox({ user }) {
     setOpen(null);
     setMessage(null);
     try {
-      const out = await searchMessages(folder, q);
+      const res = await listGuard.current.run((signal) => searchMessages(folder, q, signal));
+      if (res.stale) return;
+      const out = res.value;
       setSearch({ query: out.query, total: out.total, truncated: out.truncated });
       setItems(out.messages);
       setTotal(out.messages.length);
+      setListLoading(false);
     } catch (err) {
       setSearch({ query: q, total: 0, truncated: false });
       setItems([]);
       setListError(errorText(err));
-    } finally {
       setListLoading(false);
     }
   };

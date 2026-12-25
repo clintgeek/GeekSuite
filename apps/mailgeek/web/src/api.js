@@ -14,8 +14,8 @@ export async function listFolders() {
   return data.folders || [];
 }
 
-export async function listMessages(folder, page = 1) {
-  const { data } = await api.get(`/folders/${enc(folder)}/messages`, { params: { page, pageSize: 50 } });
+export async function listMessages(folder, page = 1, signal) {
+  const { data } = await api.get(`/folders/${enc(folder)}/messages`, { params: { page, pageSize: 50 }, signal });
   return data;
 }
 
@@ -28,8 +28,8 @@ export async function setSeen(folder, uid, seen) {
   await api.post(`/folders/${enc(folder)}/messages/${uid}/seen`, { seen });
 }
 
-export async function searchMessages(folder, q) {
-  const { data } = await api.get(`/folders/${enc(folder)}/search`, { params: { q } });
+export async function searchMessages(folder, q, signal) {
+  const { data } = await api.get(`/folders/${enc(folder)}/search`, { params: { q }, signal });
   return data;
 }
 
