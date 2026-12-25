@@ -1157,6 +1157,9 @@ importers:
       mailparser:
         specifier: ^3.15.10
         version: 3.15.10
+      nodemailer:
+        specifier: ^6.10.1
+        version: 6.10.1
       web-push:
         specifier: ^3.6.7
         version: 3.6.7
