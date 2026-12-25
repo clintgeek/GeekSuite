@@ -8,7 +8,7 @@
  */
 import React from 'react';
 import {
-  Alert, AppBar, Box, Button, CircularProgress, Divider, IconButton, List, ListItemButton,
+  Alert, AppBar, Badge, Box, Button, CircularProgress, Divider, IconButton, List, ListItemButton,
   InputAdornment, MenuItem, Select, Snackbar, Stack, TextField, Toolbar, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
@@ -32,11 +32,14 @@ import { SecondFactorGate, getMe, loginRedirect, startRefreshTimer, stopRefreshT
 import { api, getMessage, listFolders, listIdentities, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
 import { createSendClient } from './sendClient.js';
 import Compose from './Compose.jsx';
+import SendProblems from './SendProblems.jsx';
+import { dismiss, loadDismissed, problemRows } from './sendProblems.js';
 import { addressLine, parseMessageLink, senderName, shortDate } from './format.js';
 import { createRequestGuard } from './requestGuard.js';
 import MessageBody from './MessageBody.jsx';
 import NotificationsDialog from './Notifications.jsx';
 import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
+import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
 
 const APP = 'mailgeek';
 
@@ -236,6 +239,18 @@ export function Inbox({ user }) {
   }, []);
   const canSend = identities.length > 0;
   const startCompose = (start) => setCompose({ key: Date.now(), ...start });
+  // Sends that need a look (may have gone out, refused, copy not saved). Read
+  // when sending is on and again whenever a compose closes.
+  const [sendRows, setSendRows] = React.useState([]);
+  const [dismissed, setDismissed] = React.useState(() => loadDismissed());
+  const [problemsOpen, setProblemsOpen] = React.useState(false);
+  const loadSendRows = React.useCallback(() => {
+    Promise.resolve().then(() => sendClient.recent()).then((rows) => setSendRows(rows || [])).catch(() => {});
+  }, [sendClient]);
+  React.useEffect(() => { if (canSend) loadSendRows(); }, [canSend, loadSendRows]);
+  const problems = React.useMemo(() => (canSend ? problemRows(sendRows, { dismissed, identities }) : []), [canSend, sendRows, dismissed, identities]);
+  const closeCompose = () => { setCompose(null); loadSendRows(); };
+  React.useEffect(() => { if (problems.length === 0) setProblemsOpen(false); }, [problems.length]);
 
   const loadFolders = React.useCallback(async () => {
     try { setFolders(await listFolders()); } catch { /* list shows its own error */ }
@@ -409,6 +424,13 @@ export function Inbox({ user }) {
         <Toolbar variant="dense" sx={{ gap: 2 }}>
           <Typography variant="subtitle1" component="div" sx={{ fontWeight: 700, flex: 1 }}>MailGeek</Typography>
           <Typography variant="caption" color="text.secondary" noWrap>{user?.email || user?.username}</Typography>
+          {problems.length > 0 && (
+            <Tooltip title="Sending problems">
+              <IconButton onClick={() => setProblemsOpen(true)} aria-label={`Sending problems (${problems.length})`} color="warning">
+                <Badge badgeContent={problems.length} color="warning"><ReportProblemOutlinedIcon /></Badge>
+              </IconButton>
+            </Tooltip>
+          )}
           {canSend && <Tooltip title="New message"><IconButton onClick={() => startCompose({ mode: 'new' })} aria-label="New message"><EditOutlinedIcon /></IconButton></Tooltip>}
           <Tooltip title="Notifications"><IconButton edge="end" onClick={() => setNotifOpen(true)} aria-label="Notifications"><NotificationsNoneIcon /></IconButton></Tooltip>
         </Toolbar>
@@ -425,10 +447,16 @@ export function Inbox({ user }) {
           start={compose}
           identities={identities}
           client={sendClient}
-          onClose={() => setCompose(null)}
-          onSent={(out) => { setCompose(null); setSentNote(out.copyPending ? 'Sent. The copy in Sent is still being saved.' : 'Sent.'); }}
+          onClose={closeCompose}
+          onSent={(out) => { closeCompose(); setSentNote(out.copyPending ? 'Sent. The copy in Sent is still being saved.' : 'Sent.'); }}
         />
       )}
+      <SendProblems
+        open={problemsOpen && problems.length > 0}
+        problems={problems}
+        onDismiss={(id) => setDismissed(dismiss(id))}
+        onClose={() => setProblemsOpen(false)}
+      />
       <NotificationsDialog open={notifOpen} onClose={() => setNotifOpen(false)} />
       {wide ? (
         <Box sx={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(300px, 380px) 1fr' }}>
