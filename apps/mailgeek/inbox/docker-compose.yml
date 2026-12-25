@@ -13,9 +13,10 @@ services:
     dns:
       - 1.1.1.1
       - 8.8.8.8
-    # IMAP_USER, MAILGEEK_OWNER_USER_ID. Mode 600, created on the box, never in git.
+    # IMAP_USER, MAILGEEK_OWNER_USER_ID: kept next to the IMAP password file,
+    # outside the repo tree, mode 600, never in git (Chef #3491).
     env_file:
-      - .env.production
+      - ${MAILGEEK_INBOX_ENV_FILE:-/home/crocker/.config/mailgeek/inbox.env}
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
