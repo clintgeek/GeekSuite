@@ -28,6 +28,22 @@ export async function setSeen(folder, uid, seen) {
   await api.post(`/folders/${enc(folder)}/messages/${uid}/seen`, { seen });
 }
 
+export async function setFlagged(folder, uid, flagged) {
+  await api.post(`/folders/${enc(folder)}/messages/${uid}/flag`, { flagged });
+}
+
+/** to: 'inbox' | 'archive' | 'junk' | 'trash' (the server picks the folder). Resolves { ok, folder }. */
+export async function moveMessage(folder, uid, to) {
+  const { data } = await api.post(`/folders/${enc(folder)}/messages/${uid}/move`, { to });
+  return data;
+}
+
+/** Only from the Junk folder; goes to the Inbox. */
+export async function notJunk(folder, uid) {
+  const { data } = await api.post(`/folders/${enc(folder)}/messages/${uid}/not-junk`, {});
+  return data;
+}
+
 export async function searchMessages(folder, q, signal) {
   const { data } = await api.get(`/folders/${enc(folder)}/search`, { params: { q }, signal });
   return data;

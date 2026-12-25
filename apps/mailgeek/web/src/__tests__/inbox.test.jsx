@@ -52,7 +52,7 @@ describe('list and reader', () => {
 
   it('reader says how many images were blocked', () => {
     render(<MessageReader message={{ subject: 'S', from: [{ name: 'A', address: 'a@x' }], to: [], cc: [], date: null, html: null, text: 't', blockedImages: 3, attachments: [] }}
-      loading={false} error="" showBack onBack={() => {}} onMarkUnread={() => {}} />);
+      loading={false} error="" showBack onBack={() => {}} />);
     expect(screen.getByText(/3 images blocked/)).toBeInTheDocument();
     expect(screen.getByLabelText('Back to list')).toBeInTheDocument();
   });

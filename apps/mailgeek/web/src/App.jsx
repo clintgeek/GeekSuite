@@ -9,17 +9,24 @@
 import React from 'react';
 import {
   Alert, AppBar, Box, Button, CircularProgress, Divider, IconButton, List, ListItemButton,
-  InputAdornment, MenuItem, Select, Stack, TextField, Toolbar, Tooltip, Typography, useMediaQuery,
+  InputAdornment, MenuItem, Select, Snackbar, Stack, TextField, Toolbar, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import CloseIcon from '@mui/icons-material/Close';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import MarkEmailUnreadIcon from '@mui/icons-material/MarkEmailUnread';
+import MarkEmailReadIcon from '@mui/icons-material/MarkEmailRead';
+import FlagIcon from '@mui/icons-material/Flag';
+import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined';
+import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
+import ReportGmailerrorredIcon from '@mui/icons-material/ReportGmailerrorred';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import MarkunreadMailboxOutlinedIcon from '@mui/icons-material/MarkunreadMailboxOutlined';
 import ImageNotSupportedIcon from '@mui/icons-material/ImageNotSupported';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import { SecondFactorGate, getMe, loginRedirect, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
-import { getMessage, listFolders, listMessages, searchMessages, setSeen } from './api.js';
+import { getMessage, listFolders, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
 import { addressLine, parseMessageLink, senderName, shortDate } from './format.js';
 import { createRequestGuard } from './requestGuard.js';
 import MessageBody from './MessageBody.jsx';
@@ -35,6 +42,16 @@ function errorText(err) {
   if (s === 503) return 'Sign-in service is busy. Try again in a moment.';
   if (!err?.response) return 'Offline or the server is unreachable.';
   return 'Something went wrong.';
+}
+
+/** A failed triage action, in words. 501: the server has no MOVE and we refuse to fake one. */
+function triageErrorText(err) {
+  const s = err?.response?.status;
+  if (s === 501) return "This mail server doesn't support moving messages.";
+  if (s === 404) return 'That message is no longer there. Refresh the list.';
+  if (s === 409) return 'This mailbox has no folder for that.';
+  if (!err?.response) return 'Offline or the server is unreachable.';
+  return errorText(err);
 }
 
 function Centered({ children }) {
@@ -97,6 +114,7 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
             <Box sx={{ minWidth: 0, flex: 1 }}>
               <Stack direction="row" spacing={2} alignItems="baseline">
                 <Typography noWrap sx={{ flex: 1, fontWeight: m.seen ? 400 : 700 }}>{senderName(m.from)}</Typography>
+                {m.flagged && <FlagIcon fontSize="inherit" color="error" titleAccess="Flagged" sx={{ flexShrink: 0, alignSelf: 'center' }} />}
                 <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>{shortDate(m.date)}</Typography>
               </Stack>
               <Typography noWrap variant="body2" sx={{ fontWeight: m.seen ? 400 : 600 }} color={m.seen ? 'text.secondary' : 'text.primary'}>
@@ -117,14 +135,39 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
   );
 }
 
-export function MessageReader({ message, loading, error, onBack, onMarkUnread, showBack }) {
+const TAP = { width: 44, height: 44 };
+
+function ActionButton({ label, onClick, disabled, children }) {
+  return (
+    <Tooltip title={label} describeChild>
+      <span><IconButton onClick={onClick} disabled={disabled} aria-label={label} sx={TAP}>{children}</IconButton></span>
+    </Tooltip>
+  );
+}
+
+/**
+ * The open message. `can` says which moves make sense in this folder:
+ * { archive, junk, notJunk, trash }. There is no "delete forever": Trash is a move.
+ */
+export function MessageReader({ message, loading, error, onBack, showBack, can = {}, busy = false, onToggleRead, onToggleFlag, onMove, onNotJunk }) {
   return (
     <Box sx={{ p: 3, minWidth: 0 }}>
-      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
-        {showBack && <IconButton onClick={onBack} aria-label="Back to list"><ArrowBackIcon /></IconButton>}
+      <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mb: 2 }}>
+        {showBack && <IconButton onClick={onBack} aria-label="Back to list" sx={TAP}><ArrowBackIcon /></IconButton>}
         <Box sx={{ flex: 1 }} />
         {message && (
-          <Tooltip title="Mark unread"><IconButton onClick={onMarkUnread} aria-label="Mark unread"><MarkEmailUnreadIcon /></IconButton></Tooltip>
+          <>
+            <ActionButton label={message.seen ? 'Mark unread' : 'Mark read'} onClick={onToggleRead} disabled={busy}>
+              {message.seen ? <MarkEmailUnreadIcon /> : <MarkEmailReadIcon />}
+            </ActionButton>
+            <ActionButton label={message.flagged ? 'Unflag' : 'Flag'} onClick={onToggleFlag} disabled={busy}>
+              {message.flagged ? <FlagIcon color="error" /> : <FlagOutlinedIcon />}
+            </ActionButton>
+            {can.archive && <ActionButton label="Archive" onClick={() => onMove('archive')} disabled={busy}><ArchiveOutlinedIcon /></ActionButton>}
+            {can.junk && <ActionButton label="Junk" onClick={() => onMove('junk')} disabled={busy}><ReportGmailerrorredIcon /></ActionButton>}
+            {can.notJunk && <ActionButton label="Not junk" onClick={onNotJunk} disabled={busy}><MarkunreadMailboxOutlinedIcon /></ActionButton>}
+            {can.trash && <ActionButton label="Trash" onClick={() => onMove('trash')} disabled={busy}><DeleteOutlineIcon /></ActionButton>}
+          </>
         )}
       </Stack>
       {loading && <Box sx={{ p: 6, display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
@@ -171,6 +214,8 @@ export function Inbox({ user }) {
   const [msgLoading, setMsgLoading] = React.useState(false);
   const [msgError, setMsgError] = React.useState('');
   const [search, setSearch] = React.useState(null); // { query, total, truncated }
+  const [busy, setBusy] = React.useState(false);
+  const [toast, setToast] = React.useState('');
 
   const loadFolders = React.useCallback(async () => {
     try { setFolders(await listFolders()); } catch { /* list shows its own error */ }
@@ -232,7 +277,7 @@ export function Inbox({ user }) {
     setMsgLoading(true);
     try {
       const full = await getMessage(folder, m.uid);
-      setMessage(full);
+      setMessage(full.seen ? full : { ...full, seen: true });
       if (!full.seen) {
         setSeen(folder, m.uid, true).catch(() => {});
         setItems((prev) => prev.map((x) => (x.uid === m.uid ? { ...x, seen: true } : x)));
@@ -256,12 +301,50 @@ export function Inbox({ user }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const markUnread = async () => {
-    if (!open) return;
-    await setSeen(folder, open.uid, false).catch(() => {});
-    setItems((prev) => prev.map((x) => (x.uid === open.uid ? { ...x, seen: false } : x)));
-    setOpen(null);
-    setMessage(null);
+  const patchOpen = (uid, patch) => {
+    setItems((prev) => prev.map((x) => (x.uid === uid ? { ...x, ...patch } : x)));
+    setMessage((prev) => (prev && prev.uid === uid ? { ...prev, ...patch } : prev));
+  };
+  const closeReader = () => { setOpen(null); setMessage(null); };
+
+  // One triage write at a time; on failure the screen is left as it was.
+  const triage = async (fn) => {
+    if (!open || busy) return;
+    setBusy(true);
+    try {
+      await fn(open.uid);
+    } catch (err) {
+      setToast(triageErrorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const removeFromList = (uid) => {
+    setItems((prev) => prev.filter((x) => x.uid !== uid));
+    setTotal((t) => Math.max(0, t - 1));
+    closeReader();
+  };
+
+  const toggleRead = () => triage(async (uid) => {
+    const next = !message?.seen;
+    await setSeen(folder, uid, next);
+    patchOpen(uid, { seen: next });
+    if (!next) closeReader(); // marking unread leaves the message, as it always has
+  });
+  const toggleFlag = () => triage(async (uid) => {
+    const next = !message?.flagged;
+    await setFlagged(folder, uid, next);
+    patchOpen(uid, { flagged: next });
+  });
+  const move = (to) => triage(async (uid) => { await moveMessage(folder, uid, to); removeFromList(uid); });
+  const markNotJunk = () => triage(async (uid) => { await notJunk(folder, uid); removeFromList(uid); });
+
+  const special = folders.find((f) => f.path === folder)?.specialUse;
+  const can = {
+    archive: special !== '\\Archive',
+    junk: special !== '\\Junk',
+    notJunk: special === '\\Junk',
+    trash: special !== '\\Trash',
   };
 
   const list = (
@@ -289,7 +372,12 @@ export function Inbox({ user }) {
       error={msgError}
       showBack={!wide}
       onBack={() => { setOpen(null); setMessage(null); }}
-      onMarkUnread={markUnread}
+      can={can}
+      busy={busy}
+      onToggleRead={toggleRead}
+      onToggleFlag={toggleFlag}
+      onMove={move}
+      onNotJunk={markNotJunk}
     />
   );
 
@@ -302,6 +390,9 @@ export function Inbox({ user }) {
           <Tooltip title="Notifications"><IconButton edge="end" onClick={() => setNotifOpen(true)} aria-label="Notifications"><NotificationsNoneIcon /></IconButton></Tooltip>
         </Toolbar>
       </AppBar>
+      <Snackbar open={Boolean(toast)} autoHideDuration={5000} onClose={() => setToast('')} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
+        <Alert severity="error" onClose={() => setToast('')} variant="filled" sx={{ width: '100%' }}>{toast}</Alert>
+      </Snackbar>
       <NotificationsDialog open={notifOpen} onClose={() => setNotifOpen(false)} />
       {wide ? (
         <Box sx={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(300px, 380px) 1fr' }}>
