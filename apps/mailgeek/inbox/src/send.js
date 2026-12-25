@@ -17,7 +17,7 @@ import express from 'express';
 import { simpleParser } from 'mailparser';
 import {
   SendError, validateSendRequest, parseHeaders, pickIdentity, replyRecipients, threadingFor,
-  applyFooter, footerLine, forwardedAttachments, buildMessage, newMessageId,
+  applyFooter, footerLine, forwardedAttachments, buildMessage, newMessageId, mailRef,
 } from './sendMessage.js';
 import { smtpCode } from './sendTransport.js';
 import { domainOf, UUID_RE, IN_PROGRESS } from './sendConfig.js';
@@ -187,8 +187,15 @@ export function createSender(deps) {
   }
 
   /** One pass of the Sent-copy retries. Never touches SMTP. */
-  async function runDueCopies() {
-    if (state !== 'on') return { tried: 0 };
+  let copying = null; // the pass in flight; a tick during it joins it, never a second APPEND
+  function runDueCopies() {
+    if (state !== 'on') return Promise.resolve({ tried: 0 });
+    if (copying) return copying;
+    copying = copyPass().finally(() => { copying = null; });
+    return copying;
+  }
+
+  async function copyPass() {
     let tried = 0;
     for (const row of store.dueCopies()) {
       tried += 1;
@@ -311,11 +318,10 @@ export function createSendRouter(sender) {
 
   router.get('/send/draft', offGate, async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
-    const uid = String(req.query.uid || '');
-    const folder = typeof req.query.folder === 'string' ? req.query.folder : '';
-    if (!folder || !/^[0-9]{1,10}$/.test(uid) || Number(uid) <= 0 || Number(uid) >= 2 ** 32) return res.status(400).json({ error: 'bad_reference' });
     try {
-      return res.json(await sender.draft({ folder, uid: Number(uid) }, { all: req.query.mode === 'all' }));
+      // Same folder/UID rules as POST /api/send's references (length cap, no CR/LF/NUL).
+      const ref = mailRef({ folder: typeof req.query.folder === 'string' ? req.query.folder : '', uid: String(req.query.uid || '') }, 'bad_reference');
+      return res.json(await sender.draft(ref, { all: req.query.mode === 'all' }));
     } catch (err) { return fail(res, next)(err); }
   });
 

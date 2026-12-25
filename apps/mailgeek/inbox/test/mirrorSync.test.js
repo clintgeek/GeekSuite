@@ -291,3 +291,33 @@ test('isReady stays false when a backfill is stopped part-way', async () => {
     assert.equal(sync.isReady('INBOX'), false);
   } finally { t.done(); }
 });
+
+test('syncFresh during a pass waits for it and then runs a new pass (a plain sync() would just join it)', async () => {
+  const t = setup();
+  try {
+    const inboxPasses = () => t.srv.log.locks.filter((l) => l.path === 'INBOX').length;
+    const a = t.sync.sync();
+    const b = t.sync.sync();
+    await Promise.all([a, b]);
+    assert.equal(inboxPasses(), 1, 'baseline: sync() during a pass joins it');
+
+    t.srv.addMsg('INBOX', 1);
+    const running = t.sync.sync();
+    t.srv.addMsg('INBOX', 2); // a write lands after the running pass started
+    const fresh = t.sync.syncFresh();
+    await Promise.all([running, fresh]);
+    assert.equal(inboxPasses(), 3, 'syncFresh ran its own pass after the one in flight');
+    assert.deepEqual([...t.store.knownUids('INBOX')].map(Number).sort((x, y) => x - y), [1, 2]);
+  } finally { t.done(); }
+});
+
+test('syncFresh after stop() runs nothing', async () => {
+  const t = setup();
+  try {
+    t.sync.start();
+    await t.sync.stop();
+    const before = t.srv.log.locks.length;
+    assert.deepEqual(await t.sync.syncFresh(), []);
+    assert.equal(t.srv.log.locks.length, before);
+  } finally { t.done(); }
+});

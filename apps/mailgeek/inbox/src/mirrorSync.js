@@ -186,6 +186,15 @@ export function createMirrorSync(deps) {
       if (c) await c.logout().catch(() => {});
     },
     sync,
+    /**
+     * A pass that starts AFTER this call: waits out any pass in flight (it may
+     * have read a folder before a triage write) and then runs a new one.
+     */
+    async syncFresh() {
+      if (running) await running.catch(() => {});
+      if (halted) return [];
+      return sync();
+    },
     /** True once a pass has mirrored every message the server had in `folder`. */
     isReady(folder) { return ready.has(folder); },
     status() { return { connected: Boolean(client?.usable), running: Boolean(running), last }; },

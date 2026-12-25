@@ -45,7 +45,7 @@ function fakeSmtp(behave = async () => ({ response: '250 2.0.0 Ok: queued', mess
 }
 
 /** ImapFlow stand-in for the Sent copier. */
-function fakeImap({ failAppend = 0, failFlags = false } = {}) {
+function fakeImap({ failAppend = 0, failFlags = false, appendGate = null } = {}) {
   const log = [];
   let appendFailures = failAppend;
   const client = () => ({
@@ -61,6 +61,7 @@ function fakeImap({ failAppend = 0, failFlags = false } = {}) {
     },
     async append(folder, raw, flags) {
       log.push(['append', folder, Buffer.from(raw), flags]);
+      if (appendGate) await appendGate();
       if (appendFailures > 0) { appendFailures -= 1; throw Object.assign(new Error('NO [OVERQUOTA]'), { code: 'NO' }); }
       return { destination: folder, uid: 1 };
     },
@@ -615,4 +616,36 @@ test('send/ is 700, send.db and its -wal/-shm are 600, outbox/ is 700', async ()
     if (fs.existsSync(p)) assert.equal(fs.statSync(p).mode & 0o777, 0o600, f);
   }
   assert.ok(fs.existsSync(path.join(sendDir, 'send.db')));
+});
+
+test('retry ticks never overlap: a tick during a slow Sent copy joins it, no second APPEND', { timeout: 3000 }, async () => {
+  const waiting = [];
+  let slow = false;
+  const release = () => { slow = false; waiting.splice(0).forEach((r) => r()); };
+  const imap = fakeImap({ failAppend: 1, appendGate: () => (slow ? new Promise((r) => { waiting.push(r); }) : null) });
+  const s = build({ smtp: fakeSmtp(), imap });
+  const b = body();
+  assert.equal((await post(s.app, b)).body.state, 'copy_pending');
+  s.clock.t += RETRY.quick[0];
+  slow = true;
+  const first = s.sender.runDueCopies();
+  await new Promise((r) => setImmediate(r));
+  while (!waiting.length) await new Promise((r) => setImmediate(r));
+  const second = s.sender.runDueCopies(); // the next 10 s tick, while the APPEND hangs
+  for (let i = 0; i < 20; i += 1) await new Promise((r) => setImmediate(r)); // let a second pass reach APPEND, if one runs
+  release();
+  await Promise.all([first, second]);
+  assert.equal(s.imap.appends().length, 2, 'one failed inline copy + exactly one retry');
+  assert.equal(s.store.get(b.clientId).state, 'done');
+  assert.equal(s.smtp.calls.length, 1);
+});
+
+test('GET /api/send/draft: folder names get the same checks as POST /api/send (CR/LF/NUL, length)', async () => {
+  const s = build();
+  for (const folder of ['IN\r\nBOX', 'IN\u0000BOX', 'x'.repeat(1001)]) {
+    const r = await request(s.app).get('/api/send/draft').query({ folder, uid: '7' });
+    assert.equal(r.status, 400, JSON.stringify(folder).slice(0, 30));
+    assert.equal(r.body.error, 'bad_reference');
+  }
+  assert.ok(!s.mailbox.calls.some((c) => c[0] === 'fetchSource' && c[1] !== 'INBOX'), 'a bad folder never reaches IMAP');
 });

@@ -63,17 +63,18 @@ if (config.mirror) {
   logger.info('inbox: mirror is off (MIRROR not on); search uses IMAP');
 }
 
-const nudge = mirrorSync ? createNudger(() => mirrorSync.sync(), { logger }) : null;
+const nudge = mirrorSync ? createNudger(() => mirrorSync.syncFresh(), { logger }) : null;
 
 // Sending (SENDING_SPEC §2, §9): off unless docker-compose.send.yml sets
 // SEND=on and mounts a valid identities.json. A bad setup turns sending off
 // (503) with one error line; it never stops the reader.
 const sendConfig = loadSendConfig(process.env);
 let sender;
+let sendStore = null;
 if (sendConfig.state === 'on') {
   const { openSendStore } = await import('./src/sendStore.js');
   const { createTransportFactory, createSentCopier } = await import('./src/sendTransport.js');
-  const sendStore = openSendStore(sendConfig.dir);
+  sendStore = openSendStore(sendConfig.dir);
   sender = createSender({
     sendConfig,
     store: sendStore,
@@ -106,6 +107,7 @@ const shutdown = async () => {
   if (mirrorSync) await mirrorSync.stop();
   if (mirrorStore) mirrorStore.close();
   sender.stop();
+  if (sendStore) sendStore.close();
   process.exit(0);
 };
 process.on('SIGTERM', shutdown);

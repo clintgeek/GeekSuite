@@ -202,7 +202,7 @@ function recipient(v) {
   return { name: name.trim(), address };
 }
 
-function mailRef(v, code) {
+export function mailRef(v, code) {
   if (v === undefined || v === null) return null;
   if (typeof v !== 'object') reject(code);
   const { folder } = v;
