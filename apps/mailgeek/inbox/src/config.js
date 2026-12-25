@@ -46,6 +46,9 @@ export function loadConfig(env = process.env, deps = {}) {
       .split(',').map((s) => s.trim()).filter(Boolean),
     staticDir: env.STATIC_DIR || '',
     dataDir: env.DATA_DIR || '/data',
+    // Local mirror + FTS5 search (INBOX_SPEC §5). Off unless MIRROR=on; it
+    // needs Node 22.5+ (node:sqlite) and a private DATA_DIR on local disk.
+    mirror: loadMirrorConfig(env),
     push,
     imap: {
       host: env.IMAP_HOST || 'imap.ionos.com',
@@ -83,3 +86,14 @@ function loadPushConfig(env, readSecret) {
 }
 
 export { readSecretFile };
+
+/** MIRROR=on → { dir }; unset/off → null; anything else is a startup error. */
+export function loadMirrorConfig(env) {
+  const v = String(env.MIRROR || '').trim().toLowerCase();
+  if (!v || v === 'off') return null;
+  if (v !== 'on') throw new ConfigError('MIRROR must be "on" or "off"');
+  if (!env.DATA_DIR) throw new ConfigError('MIRROR=on needs DATA_DIR (a local-disk data directory)');
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  if (major < 22 || (major === 22 && minor < 5)) throw new ConfigError('MIRROR=on needs Node 22.5+ (node:sqlite)');
+  return { dir: `${String(env.DATA_DIR).replace(/\/+$/, '')}/mirror` };
+}

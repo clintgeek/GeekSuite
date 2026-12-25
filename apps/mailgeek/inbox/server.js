@@ -45,7 +45,22 @@ if (config.push) {
   logger.info('inbox: push is off (no VAPID_KEYS_FILE)');
 }
 
-const app = createApp({ mailbox, config, logger, push: pusher ? { store: pushStore, pusher, publicKey: config.push.vapid.publicKey } : null });
+// Mirror (INBOX_SPEC §5): loaded only when on, so node:sqlite is never
+// imported by a build that doesn't use it.
+let mirrorSync = null;
+let mirrorStore = null;
+if (config.mirror) {
+  const { openMirrorStore } = await import('./src/mirrorStore.js');
+  const { createMirrorSync } = await import('./src/mirrorSync.js');
+  mirrorStore = openMirrorStore(config.mirror.dir);
+  mirrorSync = createMirrorSync({ imap: config.imap, store: mirrorStore, logger });
+  mirrorSync.start();
+  logger.info('inbox: mirror on');
+} else {
+  logger.info('inbox: mirror is off (MIRROR not on); search uses IMAP');
+}
+
+const app = createApp({ mailbox, config, logger, mirror: mirrorSync ? { store: mirrorStore, isReady: (f) => mirrorSync.isReady(f) } : null, push: pusher ? { store: pushStore, pusher, publicKey: config.push.vapid.publicKey } : null });
 const server = app.listen(config.port, config.host, () => {
   logger.info({ port: config.port, host: config.host, imapHost: config.imap.host }, 'inbox: listening');
 });
@@ -54,6 +69,8 @@ const shutdown = async () => {
   server.close();
   await mailbox.close();
   if (watcher) await watcher.stop();
+  if (mirrorSync) await mirrorSync.stop();
+  if (mirrorStore) mirrorStore.close();
   process.exit(0);
 };
 process.on('SIGTERM', shutdown);

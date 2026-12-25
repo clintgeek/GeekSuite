@@ -1,0 +1,12 @@
+# MailGeek inbox: local mirror + FTS5 search (INBOX_SPEC §5). An OVERRIDE,
+# applied on top of the push override (which mounts /data):
+#   docker compose -p mailgeek-inbox -f docker-compose.yml -f docker-compose.push.yml -f docker-compose.mirror.yml up -d
+# The mirror lives in /data/mirror (Server's own disk, mode 700, files 600).
+# IONOS stays the store of record; the mirror is rebuildable from it.
+# Undo: the same command without `-f docker-compose.mirror.yml` (search goes
+# back to IMAP); `rm -r ~/.local/share/mailgeek-inbox/mirror` drops the copy.
+services:
+  mailgeek-inbox:
+    environment:
+      MIRROR: "on"
+      DATA_DIR: /data

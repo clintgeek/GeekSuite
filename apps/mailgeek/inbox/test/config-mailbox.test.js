@@ -180,3 +180,13 @@ test('push config: off without VAPID_KEYS_FILE; on needs both files; fails close
   assert.throws(() => loadConfig({ ...base, VAPID_KEYS_FILE: '/bad', INBOX_SERVICE_KEY_FILE: '/k' }, { readSecret }), ConfigError);
   assert.throws(() => loadConfig({ ...base, VAPID_KEYS_FILE: '/missing', INBOX_SERVICE_KEY_FILE: '/k' }, { readSecret }), ConfigError);
 });
+
+test('mirror: off by default, on with DATA_DIR, refuses bad values or a missing DATA_DIR', () => {
+  const readSecret = () => 'pw';
+  const env = { MAILGEEK_OWNER_USER_ID: 'owner-1', IMAP_USER: 'u@x', IMAP_PASS_FILE: '/x' };
+  assert.equal(loadConfig(env, { readSecret }).mirror, null);
+  assert.equal(loadConfig({ ...env, MIRROR: 'off' }, { readSecret }).mirror, null);
+  assert.deepEqual(loadConfig({ ...env, MIRROR: 'on', DATA_DIR: '/data/' }, { readSecret }).mirror, { dir: '/data/mirror' });
+  assert.throws(() => loadConfig({ ...env, MIRROR: 'on' }, { readSecret }), /DATA_DIR/);
+  assert.throws(() => loadConfig({ ...env, MIRROR: 'yes', DATA_DIR: '/data' }, { readSecret }), ConfigError);
+});

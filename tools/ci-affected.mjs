@@ -72,9 +72,11 @@ export const CI_APPS = [
     be_cmd: 'npm test && cd ../inbox && pnpm test && cd ../web && npx vitest run && npm run build',
     fe: '',
     web: '',
+    // The inbox's mirror uses node:sqlite (Node 22.5+); its image is node:24.
+    node: '24',
   },
   { app: 'startgeek', be: 'apps/startgeek', be_cmd: 'pnpm test', fe: '', web: 'apps/startgeek' },
-].map((row) => ({ mongo: '', ...row }));
+].map((row) => ({ mongo: '', node: '20', ...row }));
 
 export const APP_NAMES = CI_APPS.map((a) => a.app);
 

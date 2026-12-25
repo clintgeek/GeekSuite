@@ -3,7 +3,7 @@
 # Separate from the relay image on purpose (§4: they share a folder, nothing else).
 
 # ---------- build the PWA ----------
-FROM node:20-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 RUN npm install -g pnpm@10
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
@@ -15,7 +15,7 @@ WORKDIR /app/apps/mailgeek/web
 RUN pnpm run build
 
 # ---------- runtime ----------
-FROM node:20-alpine AS prod
+FROM node:24-alpine AS prod
 WORKDIR /app
 RUN npm install -g pnpm@10
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
