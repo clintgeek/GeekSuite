@@ -73,3 +73,10 @@ export async function sendTestPush() {
   const { data } = await api.post('/push/test');
   return data;
 }
+
+// ── sending (SENDING_SPEC §4) ──
+/** The From choices. Rejects (503) while sending is off: the app then shows no Compose. */
+export async function listIdentities() {
+  const { data } = await api.get('/send/identities');
+  return data.identities || [];
+}

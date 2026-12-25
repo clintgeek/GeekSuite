@@ -25,8 +25,13 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import MarkunreadMailboxOutlinedIcon from '@mui/icons-material/MarkunreadMailboxOutlined';
 import ImageNotSupportedIcon from '@mui/icons-material/ImageNotSupported';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
+import ReplyIcon from '@mui/icons-material/Reply';
+import ReplyAllIcon from '@mui/icons-material/ReplyAll';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { SecondFactorGate, getMe, loginRedirect, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
-import { getMessage, listFolders, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
+import { api, getMessage, listFolders, listIdentities, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
+import { createSendClient } from './sendClient.js';
+import Compose from './Compose.jsx';
 import { addressLine, parseMessageLink, senderName, shortDate } from './format.js';
 import { createRequestGuard } from './requestGuard.js';
 import MessageBody from './MessageBody.jsx';
@@ -149,7 +154,7 @@ function ActionButton({ label, onClick, disabled, children }) {
  * The open message. `can` says which moves make sense in this folder:
  * { archive, junk, notJunk, trash }. There is no "delete forever": Trash is a move.
  */
-export function MessageReader({ message, loading, error, onBack, showBack, can = {}, busy = false, onToggleRead, onToggleFlag, onMove, onNotJunk }) {
+export function MessageReader({ message, loading, error, onBack, showBack, can = {}, busy = false, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll }) {
   return (
     <Box sx={{ p: 3, minWidth: 0 }}>
       <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mb: 2 }}>
@@ -157,6 +162,8 @@ export function MessageReader({ message, loading, error, onBack, showBack, can =
         <Box sx={{ flex: 1 }} />
         {message && (
           <>
+            {onReply && <ActionButton label="Reply" onClick={onReply}><ReplyIcon /></ActionButton>}
+            {onReplyAll && <ActionButton label="Reply all" onClick={onReplyAll}><ReplyAllIcon /></ActionButton>}
             <ActionButton label={message.seen ? 'Mark unread' : 'Mark read'} onClick={onToggleRead} disabled={busy}>
               {message.seen ? <MarkEmailUnreadIcon /> : <MarkEmailReadIcon />}
             </ActionButton>
@@ -216,6 +223,19 @@ export function Inbox({ user }) {
   const [search, setSearch] = React.useState(null); // { query, total, truncated }
   const [busy, setBusy] = React.useState(false);
   const [toast, setToast] = React.useState('');
+  const [sentNote, setSentNote] = React.useState('');
+  // Sending: the From choices, or [] when sending is off or unreachable (then
+  // no Compose, Reply or Reply all is shown at all).
+  const [identities, setIdentities] = React.useState([]);
+  const [compose, setCompose] = React.useState(null); // { key, mode, folder?, uid?, subject? }
+  const sendClient = React.useMemo(() => createSendClient(api), []);
+  React.useEffect(() => {
+    let alive = true;
+    listIdentities().then((list) => alive && setIdentities(list)).catch(() => alive && setIdentities([]));
+    return () => { alive = false; };
+  }, []);
+  const canSend = identities.length > 0;
+  const startCompose = (start) => setCompose({ key: Date.now(), ...start });
 
   const loadFolders = React.useCallback(async () => {
     try { setFolders(await listFolders()); } catch { /* list shows its own error */ }
@@ -378,6 +398,8 @@ export function Inbox({ user }) {
       onToggleFlag={toggleFlag}
       onMove={move}
       onNotJunk={markNotJunk}
+      onReply={canSend && message ? () => startCompose({ mode: 'reply', folder, uid: open?.uid, subject: message.subject }) : undefined}
+      onReplyAll={canSend && message ? () => startCompose({ mode: 'all', folder, uid: open?.uid, subject: message.subject }) : undefined}
     />
   );
 
@@ -387,12 +409,26 @@ export function Inbox({ user }) {
         <Toolbar variant="dense" sx={{ gap: 2 }}>
           <Typography variant="subtitle1" component="div" sx={{ fontWeight: 700, flex: 1 }}>MailGeek</Typography>
           <Typography variant="caption" color="text.secondary" noWrap>{user?.email || user?.username}</Typography>
+          {canSend && <Tooltip title="New message"><IconButton onClick={() => startCompose({ mode: 'new' })} aria-label="New message"><EditOutlinedIcon /></IconButton></Tooltip>}
           <Tooltip title="Notifications"><IconButton edge="end" onClick={() => setNotifOpen(true)} aria-label="Notifications"><NotificationsNoneIcon /></IconButton></Tooltip>
         </Toolbar>
       </AppBar>
       <Snackbar open={Boolean(toast)} autoHideDuration={5000} onClose={() => setToast('')} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
         <Alert severity="error" onClose={() => setToast('')} variant="filled" sx={{ width: '100%' }}>{toast}</Alert>
       </Snackbar>
+      <Snackbar open={Boolean(sentNote)} autoHideDuration={4000} onClose={() => setSentNote('')} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
+        <Alert severity="success" onClose={() => setSentNote('')} variant="filled" sx={{ width: '100%' }}>{sentNote}</Alert>
+      </Snackbar>
+      {compose && (
+        <Compose
+          key={compose.key}
+          start={compose}
+          identities={identities}
+          client={sendClient}
+          onClose={() => setCompose(null)}
+          onSent={(out) => { setCompose(null); setSentNote(out.copyPending ? 'Sent. The copy in Sent is still being saved.' : 'Sent.'); }}
+        />
+      )}
       <NotificationsDialog open={notifOpen} onClose={() => setNotifOpen(false)} />
       {wide ? (
         <Box sx={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(300px, 380px) 1fr' }}>

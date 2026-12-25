@@ -13,6 +13,7 @@ const msg = (uid, subject, extra = {}) => ({ uid, subject, from: [{ name: 'Ann',
 const LISTS = { INBOX: [msg(1, 'First'), msg(2, 'Second')], Spam: [msg(5, 'Junky')] };
 
 vi.mock('../api.js', () => ({
+  api: {}, listIdentities: vi.fn(async () => { throw Object.assign(new Error('off'), { response: { status: 503 } }); }),
   listFolders: vi.fn(async () => FOLDERS),
   listMessages: vi.fn(async (folder) => ({ total: LISTS[folder]?.length || 0, messages: LISTS[folder] || [] })),
   getMessage: vi.fn(async (folder, uid) => ({ ...(Object.values(LISTS).flat().find((m) => m.uid === uid)), folder })),

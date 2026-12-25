@@ -130,6 +130,7 @@ const ROUTES = [
   ['get', '/api/send'],
   ['get', `/api/send/${'0b9c5a4e-1f2d-4c3b-8a7e-6d5c4b3a2f10'}`],
   ['get', '/api/send/draft?folder=INBOX&uid=7'],
+  ['get', '/api/send/identities'],
 ];
 
 test('no session → 401 on every send route; SMTP and IMAP never touched', async () => {
@@ -560,6 +561,17 @@ test('GET /api/send/:clientId: no-store, metadata only, strict UUID', async () =
   const list = await request(s.app).get('/api/send');
   assert.equal(list.status, 200);
   assert.equal(list.headers['cache-control'], 'no-store');
+});
+
+test('GET /api/send/identities: id, address and name only; no-store; not taken for a clientId', async () => {
+  const s = build();
+  const r = await request(s.app).get('/api/send/identities');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers['cache-control'], 'no-store');
+  assert.ok(Array.isArray(r.body.identities) && r.body.identities.length > 0);
+  for (const i of r.body.identities) assert.deepEqual(Object.keys(i).sort(), ['address', 'id', 'name']);
+  assert.ok(!/pass|secret|\/run\//i.test(JSON.stringify(r.body)));
+  assert.equal(s.smtp.calls.length, 0);
 });
 
 test('GET /api/send/draft: reply-all with Chef\'s own addresses removed; footer preview when via Gmail', async () => {

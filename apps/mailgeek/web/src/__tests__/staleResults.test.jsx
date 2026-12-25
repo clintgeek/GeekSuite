@@ -5,6 +5,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 
 const pending = [];
 vi.mock('../api.js', () => ({
+  api: {}, listIdentities: vi.fn(async () => { throw Object.assign(new Error('off'), { response: { status: 503 } }); }),
   listFolders: vi.fn(async () => [{ path: 'INBOX', name: 'INBOX' }]),
   listMessages: vi.fn(async () => ({ total: 0, messages: [] })),
   getMessage: vi.fn(),

@@ -236,6 +236,12 @@ export function createSender(deps) {
       return publicRow(row);
     },
 
+    /** The From choices: id, address and name only (never a password path). */
+    publicIdentities() {
+      if (state !== 'on') return [];
+      return identities.map((i) => ({ id: i.id, address: i.address, name: i.name }));
+    },
+
     recent() {
       if (state === 'off') throw new SendError(503, 'sending_off');
       if (state !== 'on') throw new SendError(503, 'sending_misconfigured');
@@ -323,6 +329,13 @@ export function createSendRouter(sender) {
       const ref = mailRef({ folder: typeof req.query.folder === 'string' ? req.query.folder : '', uid: String(req.query.uid || '') }, 'bad_reference');
       return res.json(await sender.draft(ref, { all: req.query.mode === 'all' }));
     } catch (err) { return fail(res, next)(err); }
+  });
+
+  // The From choices for a new message (a reply gets them from /send/draft).
+  // Also how the web app learns that sending is on: off answers 503.
+  router.get('/send/identities', offGate, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ identities: sender.publicIdentities() });
   });
 
   router.get('/send/:clientId', offGate, (req, res, next) => {
