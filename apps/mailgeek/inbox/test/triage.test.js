@@ -316,12 +316,13 @@ test('seen on the triage router: boolean only, \\Seen by UID under a write lock'
   assert.equal((await request(bare).post('/folders/Nope/messages/7/seen').send({ seen: true })).status, 404);
 });
 
-test('in the app, /seen is still answered by the older route (mailbox), not twice', async () => {
+test('in the app, /seen is answered by triage only (old mailbox route retired)', async () => {
   const { app, imap, mailboxCalls } = build();
   const r = await request(app).post(url('INBOX', 7, 'seen')).send({ seen: true });
   assert.equal(r.status, 200);
-  assert.deepEqual(mailboxCalls, [['setSeen', 'INBOX', 7, true]]);
-  assert.equal(imap.log.length, 0);
+  assert.deepEqual(r.body, { ok: true });
+  assert.deepEqual(mailboxCalls, []);
+  assert.deepEqual(imap.log.find((l) => l[0] === 'messageFlagsAdd'), ['messageFlagsAdd', '7', ['\\Seen'], { uid: true }]);
 });
 
 test('IMAP errors become 502 without leaking the server text; the lock is released', async () => {

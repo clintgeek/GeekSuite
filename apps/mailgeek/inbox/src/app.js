@@ -169,16 +169,6 @@ export function createApp(deps) {
     } catch (err) { return next(err); }
   });
 
-  api.post('/folders/:folder/messages/:uid/seen', async (req, res, next) => {
-    const uid = parseUid(req.params.uid);
-    if (!uid) return res.status(400).json({ error: 'bad_uid' });
-    if (typeof req.body?.seen !== 'boolean') return res.status(400).json({ error: 'seen_must_be_boolean' });
-    try {
-      await mailbox.setSeen(req.params.folder, uid, req.body.seen);
-      return res.json({ uid, seen: req.body.seen });
-    } catch (err) { return next(err); }
-  });
-
   // ── push (INBOX_SPEC §4.4): subscriptions are bound to the device (basegeek family) ──
   const pushOff = (res) => res.status(503).json({ error: 'push_not_configured' });
   const b64url = (v, min, max) => typeof v === 'string' && v.length >= min && v.length <= max && /^[A-Za-z0-9_-]+=*$/.test(v);
@@ -236,8 +226,7 @@ export function createApp(deps) {
     } catch (err) { return next(err); }
   });
 
-  // Triage (flag, move, Not junk). Mounted after the routes above, so the
-  // older /seen route keeps answering until the mirror slice retires it.
+  // Triage (read/unread, flag, move, Not junk): the only write routes on mail.
   if (triage) api.use(createTriageRouter(triage));
 
   app.use('/api', api);

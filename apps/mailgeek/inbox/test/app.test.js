@@ -142,15 +142,6 @@ test('missing message → 404; bad uid → 400', async () => {
   }
 });
 
-test('mark read/unread takes a boolean only', async () => {
-  const { app, mailbox } = build();
-  const ok = await request(app).post('/api/folders/INBOX/messages/7/seen').send({ seen: false });
-  assert.equal(ok.status, 200);
-  assert.deepEqual(mailbox.calls.at(-1), ['setSeen', 'INBOX', 7, false]);
-  const bad = await request(app).post('/api/folders/INBOX/messages/7/seen').send({ seen: 'yes' });
-  assert.equal(bad.status, 400);
-});
-
 test('a write from a foreign origin is refused by the CSRF guard', async () => {
   const { app, mailbox } = build();
   const r = await request(app)
