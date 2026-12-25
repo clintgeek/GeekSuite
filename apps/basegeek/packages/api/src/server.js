@@ -28,6 +28,7 @@ import ambientRoutes from './routes/ambient.js';
 import backdropRoutes from './routes/backdrops.js';
 import calendarRoutes from './routes/calendar.js';
 import mailgeekRoutes from './routes/mailgeek.js';
+import internalFamiliesRoutes from './routes/internalFamilies.js';
 import { connectAIGeekDB, getAIGeekConnection } from './config/database.js';
 import { userGeekConn } from './models/user.js';
 import { requireConnection } from './lib/requireConnection.js';
@@ -280,6 +281,8 @@ app.use('/api/postgres', postgresRoutes);
 app.use('/api/influx', influxRoutes);
 // MailGeek relay admin — admin only (the router applies `requireAdmin` itself).
 app.use('/api/mailgeek', mailgeekRoutes);
+// MailGeek inbox push worker: is a device still signed in? Service key only (route file).
+app.use('/api/internal/families', internalFamiliesRoutes);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
