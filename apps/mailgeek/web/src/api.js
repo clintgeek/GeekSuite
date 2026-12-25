@@ -1,0 +1,29 @@
+// The inbox API on this origin. The suite interceptors add the token, refresh
+// on 401, and on 403 second_factor_required ask <SecondFactorGate> for the
+// passkey and replay the request once.
+import axios from 'axios';
+import { setupAxiosInterceptors } from '@geeksuite/auth';
+
+export const api = axios.create({ baseURL: '/api', timeout: 30000, withCredentials: true });
+setupAxiosInterceptors(api);
+
+const enc = encodeURIComponent;
+
+export async function listFolders() {
+  const { data } = await api.get('/folders');
+  return data.folders || [];
+}
+
+export async function listMessages(folder, page = 1) {
+  const { data } = await api.get(`/folders/${enc(folder)}/messages`, { params: { page, pageSize: 50 } });
+  return data;
+}
+
+export async function getMessage(folder, uid) {
+  const { data } = await api.get(`/folders/${enc(folder)}/messages/${uid}`);
+  return data;
+}
+
+export async function setSeen(folder, uid, seen) {
+  await api.post(`/folders/${enc(folder)}/messages/${uid}/seen`, { seen });
+}

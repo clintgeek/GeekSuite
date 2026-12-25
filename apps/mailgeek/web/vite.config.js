@@ -1,0 +1,43 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import { VitePWA } from 'vite-plugin-pwa';
+import path from 'path';
+
+// MailGeek inbox PWA (INBOX_SPEC slice 2: read-only). Built into
+// ../inbox/public and served by the inbox backend.
+export default defineConfig({
+  plugins: [
+    react(),
+    VitePWA({
+      injectRegister: false,
+      registerType: 'autoUpdate',
+      manifest: false,
+      workbox: {
+        cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        navigateFallback: 'index.html',
+        navigateFallbackDenylist: [/^\/api\//, /\/[^/?]+\.[^/]+$/],
+        runtimeCaching: [
+          // Mail is never cached by the service worker: every /api call is live.
+          { urlPattern: ({ url }) => url.pathname.startsWith('/api/'), handler: 'NetworkOnly', options: { cacheName: 'api-bypass' } },
+        ],
+      },
+    }),
+  ],
+  server: {
+    port: 1861,
+    host: '0.0.0.0',
+    proxy: { '/api': { target: 'http://localhost:1860', changeOrigin: true } },
+  },
+  build: { outDir: '../inbox/public', emptyOutDir: true, sourcemap: false },
+  define: {
+    'import.meta.env.VITE_BASEGEEK_URL': JSON.stringify('https://basegeek.clintgeek.com'),
+  },
+  resolve: {
+    alias: { '@geeksuite/ui': path.resolve(__dirname, '../../../packages/ui/src/index.js') },
+    // MANDATORY (MUI dedupe landmine): one copy of MUI, Emotion and React.
+    dedupe: ['@mui/material', '@mui/icons-material', '@emotion/react', '@emotion/styled', 'react', 'react-dom'],
+  },
+});

@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "MailGeek",
+  "short_name": "Mail",
+  "description": "Chef's mail — part of GeekSuite",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1f2a37",
+  "theme_color": "#1f2a37",
+  "scope": "/",
+  "icons": [
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icons/icon-maskable.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

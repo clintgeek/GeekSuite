@@ -1,0 +1,263 @@
+/**
+ * MailGeek inbox, slice 2: read-only. Phone first: a list, tap → the message,
+ * back → the list. Wider screens show both side by side.
+ *
+ * Session: getMe() on load (session only); null → basegeek login. The API
+ * calls then hit the passkey gate; <SecondFactorGate> asks for the passkey and
+ * the interceptor replays the call.
+ */
+import React from 'react';
+import {
+  Alert, AppBar, Box, Button, CircularProgress, Divider, IconButton, List, ListItemButton,
+  MenuItem, Select, Stack, Toolbar, Tooltip, Typography, useMediaQuery,
+} from '@mui/material';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import MarkEmailUnreadIcon from '@mui/icons-material/MarkEmailUnread';
+import ImageNotSupportedIcon from '@mui/icons-material/ImageNotSupported';
+import AttachFileIcon from '@mui/icons-material/AttachFile';
+import { SecondFactorGate, getMe, loginRedirect, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
+import { getMessage, listFolders, listMessages, setSeen } from './api.js';
+import { addressLine, senderName, shortDate } from './format.js';
+import MessageBody from './MessageBody.jsx';
+
+const APP = 'mailgeek';
+
+function errorText(err) {
+  const s = err?.response?.status;
+  if (s === 403 && err.response.data?.error === 'not_owner') return 'This mailbox belongs to someone else.';
+  if (s === 502) return 'Could not reach the mail server. Try again.';
+  if (s === 503) return 'Sign-in service is busy. Try again in a moment.';
+  if (!err?.response) return 'Offline or the server is unreachable.';
+  return 'Something went wrong.';
+}
+
+function Centered({ children }) {
+  return <Box sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 6 }}>{children}</Box>;
+}
+
+export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid }) {
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
+      <Stack direction="row" alignItems="center" spacing={2} sx={{ px: 3, py: 2 }}>
+        <Select size="small" value={folder} onChange={(e) => onFolder(e.target.value)} sx={{ flex: 1, minWidth: 0 }} inputProps={{ 'aria-label': 'Folder' }}>
+          {folders.map((f) => (
+            <MenuItem key={f.path} value={f.path}>
+              {f.path === 'INBOX' ? 'Inbox' : f.name || f.path}{f.unseen ? ` (${f.unseen})` : ''}
+            </MenuItem>
+          ))}
+        </Select>
+        <Tooltip title="Refresh"><span><IconButton onClick={onRefresh} disabled={loading} aria-label="Refresh"><RefreshIcon /></IconButton></span></Tooltip>
+      </Stack>
+      <Divider />
+      {error && <Alert severity="error" sx={{ m: 3 }}>{error}</Alert>}
+      <List disablePadding sx={{ overflowY: 'auto', flex: 1 }}>
+        {items.map((m) => (
+          <ListItemButton key={m.uid} onClick={() => onOpen(m)} selected={m.uid === selectedUid} divider sx={{ alignItems: 'flex-start', py: 3, minHeight: 64 }}>
+            <Box sx={{ minWidth: 0, flex: 1 }}>
+              <Stack direction="row" spacing={2} alignItems="baseline">
+                <Typography noWrap sx={{ flex: 1, fontWeight: m.seen ? 400 : 700 }}>{senderName(m.from)}</Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>{shortDate(m.date)}</Typography>
+              </Stack>
+              <Typography noWrap variant="body2" sx={{ fontWeight: m.seen ? 400 : 600 }} color={m.seen ? 'text.secondary' : 'text.primary'}>
+                {m.subject || '(no subject)'}
+              </Typography>
+            </Box>
+          </ListItemButton>
+        ))}
+        {!loading && !error && items.length === 0 && (
+          <Typography color="text.secondary" sx={{ p: 6, textAlign: 'center' }}>No messages.</Typography>
+        )}
+        {loading && <Box sx={{ p: 6, display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
+        {!loading && items.length < total && (
+          <Box sx={{ p: 4, textAlign: 'center' }}><Button onClick={onMore}>Load older</Button></Box>
+        )}
+      </List>
+    </Box>
+  );
+}
+
+export function MessageReader({ message, loading, error, onBack, onMarkUnread, showBack }) {
+  return (
+    <Box sx={{ p: 3, minWidth: 0 }}>
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+        {showBack && <IconButton onClick={onBack} aria-label="Back to list"><ArrowBackIcon /></IconButton>}
+        <Box sx={{ flex: 1 }} />
+        {message && (
+          <Tooltip title="Mark unread"><IconButton onClick={onMarkUnread} aria-label="Mark unread"><MarkEmailUnreadIcon /></IconButton></Tooltip>
+        )}
+      </Stack>
+      {loading && <Box sx={{ p: 6, display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
+      {error && <Alert severity="error">{error}</Alert>}
+      {message && !loading && (
+        <>
+          <Typography variant="h6" component="h1" sx={{ wordBreak: 'break-word', mb: 2 }}>{message.subject || '(no subject)'}</Typography>
+          <Typography variant="body2" sx={{ wordBreak: 'break-word' }}><b>{senderName(message.from)}</b> {message.from?.[0]?.address && message.from[0].name ? `<${message.from[0].address}>` : ''}</Typography>
+          <Typography variant="caption" color="text.secondary" component="div" sx={{ wordBreak: 'break-word' }}>
+            To {addressLine(message.to)}{message.cc?.length ? ` · Cc ${addressLine(message.cc)}` : ''}
+          </Typography>
+          <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 3 }}>
+            {message.date ? new Date(message.date).toLocaleString() : ''}
+          </Typography>
+          {message.blockedImages > 0 && (
+            <Alert icon={<ImageNotSupportedIcon fontSize="inherit" />} severity="info" sx={{ mb: 3 }}>
+              {message.blockedImages} image{message.blockedImages === 1 ? '' : 's'} blocked. Loading images comes in a later update.
+            </Alert>
+          )}
+          {message.attachments?.length > 0 && (
+            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 3, color: 'text.secondary' }}>
+              <AttachFileIcon fontSize="small" />
+              <Typography variant="caption">{message.attachments.map((a) => a.filename || 'attachment').join(', ')}</Typography>
+            </Stack>
+          )}
+          <MessageBody html={message.html} text={message.text} />
+        </>
+      )}
+    </Box>
+  );
+}
+
+function Inbox({ user }) {
+  const wide = useMediaQuery('(min-width:900px)');
+  const [folders, setFolders] = React.useState([{ path: 'INBOX', name: 'INBOX' }]);
+  const [folder, setFolder] = React.useState('INBOX');
+  const [items, setItems] = React.useState([]);
+  const [total, setTotal] = React.useState(0);
+  const [page, setPage] = React.useState(1);
+  const [listLoading, setListLoading] = React.useState(true);
+  const [listError, setListError] = React.useState('');
+  const [open, setOpen] = React.useState(null); // { uid }
+  const [message, setMessage] = React.useState(null);
+  const [msgLoading, setMsgLoading] = React.useState(false);
+  const [msgError, setMsgError] = React.useState('');
+
+  const loadFolders = React.useCallback(async () => {
+    try { setFolders(await listFolders()); } catch { /* list shows its own error */ }
+  }, []);
+
+  const loadPage = React.useCallback(async (f, p, append) => {
+    setListLoading(true);
+    setListError('');
+    try {
+      const out = await listMessages(f, p);
+      setTotal(out.total);
+      setPage(p);
+      setItems((prev) => (append ? [...prev, ...out.messages] : out.messages));
+    } catch (err) {
+      setListError(errorText(err));
+    } finally {
+      setListLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => { loadFolders(); }, [loadFolders]);
+  React.useEffect(() => { setOpen(null); setMessage(null); loadPage(folder, 1, false); }, [folder, loadPage]);
+
+  const openMessage = async (m) => {
+    setOpen({ uid: m.uid });
+    setMessage(null);
+    setMsgError('');
+    setMsgLoading(true);
+    try {
+      const full = await getMessage(folder, m.uid);
+      setMessage(full);
+      if (!full.seen) {
+        setSeen(folder, m.uid, true).catch(() => {});
+        setItems((prev) => prev.map((x) => (x.uid === m.uid ? { ...x, seen: true } : x)));
+      }
+    } catch (err) {
+      setMsgError(errorText(err));
+    } finally {
+      setMsgLoading(false);
+    }
+  };
+
+  const markUnread = async () => {
+    if (!open) return;
+    await setSeen(folder, open.uid, false).catch(() => {});
+    setItems((prev) => prev.map((x) => (x.uid === open.uid ? { ...x, seen: false } : x)));
+    setOpen(null);
+    setMessage(null);
+  };
+
+  const list = (
+    <MessageListView
+      folder={folder}
+      folders={folders}
+      onFolder={setFolder}
+      items={items}
+      total={total}
+      loading={listLoading}
+      error={listError}
+      onOpen={openMessage}
+      onMore={() => loadPage(folder, page + 1, true)}
+      onRefresh={() => { loadFolders(); loadPage(folder, 1, false); }}
+      selectedUid={open?.uid}
+    />
+  );
+  const reader = (
+    <MessageReader
+      message={message}
+      loading={msgLoading}
+      error={msgError}
+      showBack={!wide}
+      onBack={() => { setOpen(null); setMessage(null); }}
+      onMarkUnread={markUnread}
+    />
+  );
+
+  return (
+    <Box sx={{ height: '100dvh', display: 'flex', flexDirection: 'column' }}>
+      <AppBar position="static" color="default" elevation={0} sx={{ borderBottom: 1, borderColor: 'divider' }}>
+        <Toolbar variant="dense" sx={{ gap: 2 }}>
+          <Typography variant="subtitle1" component="div" sx={{ fontWeight: 700, flex: 1 }}>MailGeek</Typography>
+          <Typography variant="caption" color="text.secondary" noWrap>{user?.email || user?.username}</Typography>
+        </Toolbar>
+      </AppBar>
+      {wide ? (
+        <Box sx={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(300px, 380px) 1fr' }}>
+          <Box sx={{ borderRight: 1, borderColor: 'divider', minHeight: 0 }}>{list}</Box>
+          <Box sx={{ overflowY: 'auto', minHeight: 0 }}>{open ? reader : (
+            <Typography color="text.secondary" sx={{ p: 8, textAlign: 'center' }}>Pick a message.</Typography>
+          )}</Box>
+        </Box>
+      ) : (
+        <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>{open ? reader : list}</Box>
+      )}
+    </Box>
+  );
+}
+
+export default function App() {
+  const [state, setState] = React.useState({ phase: 'loading', user: null, error: '' });
+
+  React.useEffect(() => {
+    let alive = true;
+    getMe()
+      .then((user) => {
+        if (!alive) return;
+        if (!user) { loginRedirect(APP); return; }
+        setState({ phase: 'ready', user, error: '' });
+        startRefreshTimer();
+      })
+      .catch((err) => alive && setState({ phase: 'error', user: null, error: err?.message || 'Could not check your session.' }));
+    return () => { alive = false; stopRefreshTimer(); };
+  }, []);
+
+  if (state.phase === 'loading') return <Centered><CircularProgress aria-label="Loading" /></Centered>;
+  if (state.phase === 'error') {
+    return (
+      <Centered>
+        <Stack spacing={3} alignItems="center">
+          <Alert severity="error">{state.error}</Alert>
+          <Button variant="contained" onClick={() => window.location.reload()}>Try again</Button>
+        </Stack>
+      </Centered>
+    );
+  }
+  return (
+    <SecondFactorGate appName="MailGeek">
+      <Inbox user={state.user} />
+    </SecondFactorGate>
+  );
+}

@@ -1,0 +1,48 @@
+# MailGeek inbox — Chef's mail reader. NOT the relay (../docker-compose.yml).
+services:
+  mailgeek-inbox:
+    image: ghcr.io/clintgeek/mailgeek-inbox:latest
+    container_name: mailgeek-inbox
+    restart: unless-stopped
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+    networks:
+      - datageek_network
+    # Container-DNS landmine: pin resolvers so a Tailscale DNS change can't
+    # strand the IMAP connection.
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    # IMAP_USER, MAILGEEK_OWNER_USER_ID. Mode 600, created on the box, never in git.
+    env_file:
+      - .env.production
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 1860
+      BASEGEEK_URL: http://basegeek:8987
+      PUBLIC_ORIGIN: https://mail.clintgeek.com
+      IMAP_PASS_FILE: /run/secrets/imap_pass
+    # The IMAP password, as a file (mode 600 on the host). Read-only mount.
+    volumes:
+      - ${IMAP_PASS_HOST_FILE:-/home/crocker/.config/mailgeek/ionos-clint.pass}:/run/secrets/imap_pass:ro
+    # nginx (container NGINX, its own bridge network) reaches apps on the
+    # box's LAN address, as it does basegeek on :8987. Every route but health
+    # is behind the session + passkey + owner pin. NEVER 0.0.0.0, never a
+    # router forward: the public way in is nginx's mail.clintgeek.com vhost.
+    ports:
+      - "192.168.1.17:1860:1860"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:1860/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  datageek_network:
+    external: true
