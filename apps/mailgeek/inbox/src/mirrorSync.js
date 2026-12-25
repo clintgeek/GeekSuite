@@ -66,6 +66,7 @@ export function createMirrorSync(deps) {
   let running = null;
   let stopped = true;
   let last = null;
+  const ready = new Set(); // folders whose last pass fetched everything the server had
   let halted = false; // set by stop(): a pass in flight finishes its batch and quits
 
   async function connection() {
@@ -113,6 +114,8 @@ export function createMirrorSync(deps) {
         }
       }
 
+      if (halted) ready.delete(folder); else ready.add(folder);
+
       const window = store.newestUids(folder, FLAG_WINDOW);
       if (window.length) {
         for await (const msg of c.fetch(window.join(','), { uid: true, flags: true }, { uid: true })) {
@@ -135,6 +138,7 @@ export function createMirrorSync(deps) {
       try {
         results.push(await syncFolder(c, folder));
       } catch (err) {
+        ready.delete(folder);
         logger.warn?.({ folder, err: { message: err?.message, code: err?.code } }, 'mirror: folder sync failed');
         results.push({ folder, error: true });
       }
@@ -182,6 +186,8 @@ export function createMirrorSync(deps) {
       if (c) await c.logout().catch(() => {});
     },
     sync,
+    /** True once a pass has mirrored every message the server had in `folder`. */
+    isReady(folder) { return ready.has(folder); },
     status() { return { connected: Boolean(client?.usable), running: Boolean(running), last }; },
   };
 }

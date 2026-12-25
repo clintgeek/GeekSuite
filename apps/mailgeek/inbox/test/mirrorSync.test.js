@@ -258,3 +258,36 @@ test('extractText reads plain and html-only mail, and returns empty on garbage',
   assert.doesNotMatch(html, /<b>/);
   assert.equal(typeof await extractText(Buffer.from([0xff, 0xfe, 0x00])), 'string');
 });
+
+test('isReady: false before a pass, true after a full one, false again when the folder fails', async () => {
+  const t = setup();
+  try {
+    t.srv.addMsg('INBOX', 1);
+    assert.equal(t.sync.isReady('INBOX'), false);
+    await t.sync.sync();
+    assert.equal(t.sync.isReady('INBOX'), true);
+    assert.equal(t.sync.isReady('Sent'), true);
+    t.srv.log.failOn = 'INBOX';
+    await t.sync.sync();
+    assert.equal(t.sync.isReady('INBOX'), false);
+    assert.equal(t.sync.isReady('Sent'), true);
+  } finally { t.done(); }
+});
+
+test('isReady stays false when a backfill is stopped part-way', async () => {
+  const t = setup();
+  try {
+    for (let uid = 1; uid <= BATCH * 2; uid += 1) t.srv.addMsg('INBOX', uid);
+    let stopping;
+    const sync = createMirrorSync({
+      imap: {}, store: t.store, logger: quiet, createClient: t.srv.createClient,
+      extractText: async () => { if (!stopping) stopping = sync.stop(); return ''; },
+      setInterval: () => 0, clearInterval: () => {},
+    });
+    sync.start();
+    await new Promise((r) => setTimeout(r, 50));
+    await stopping;
+    assert.ok(t.store.countFolder('INBOX') < BATCH * 2);
+    assert.equal(sync.isReady('INBOX'), false);
+  } finally { t.done(); }
+});

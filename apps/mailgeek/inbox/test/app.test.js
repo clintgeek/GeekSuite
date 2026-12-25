@@ -57,8 +57,8 @@ const authAs = (who) => (req, res, next) => {
   return next();
 };
 
-function build({ gated = OWNER, session = OWNER, mailbox = fakeMailbox(), fetchImpl, push = null, checkEndpoint } = {}) {
-  const app = createApp({ mailbox, config, logger: quiet, authGated: authAs(gated), authSession: authAs(session), fetchImpl, push, checkEndpoint });
+function build({ gated = OWNER, session = OWNER, mailbox = fakeMailbox(), fetchImpl, push = null, checkEndpoint, mirror = null } = {}) {
+  const app = createApp({ mailbox, config, logger: quiet, authGated: authAs(gated), authSession: authAs(session), fetchImpl, push, checkEndpoint, mirror });
   return { app, mailbox };
 }
 
@@ -238,6 +238,85 @@ test('search: empty, blank or repeated q → 400, nothing searched', async () =>
     assert.equal(r.body.error, 'empty_query');
   }
   assert.equal(mailbox.calls.length, 0);
+});
+
+// ── search on the local mirror (T5) ──
+import { openMirrorStore } from '../src/mirrorStore.js';
+import nodePath from 'node:path';
+
+function mirrorWith(readyFolders) {
+  const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'app-mirror-'));
+  const store = openMirrorStore(nodePath.join(dir, 'data'));
+  store.syncFolderState('INBOX', 1);
+  store.upsert('INBOX', { uid: 41, subject: 'Mirror hit', from: [{ name: 'Ann', address: 'ann@x' }], date: '2026-12-01T00:00:00Z', bodyText: 'hello from the index AND more' });
+  store.upsert('INBOX', { uid: 42, subject: 'Other', bodyText: 'unrelated' });
+  const searched = [];
+  const real = store.search.bind(store);
+  store.search = (match, opts) => { searched.push(match); return real(match, opts); };
+  return { mirror: { store, isReady: (f) => readyFolders.includes(f) }, searched, done: () => { store.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
+}
+
+test('search: a ready folder is answered from the mirror, IMAP untouched', async () => {
+  const m = mirrorWith(['INBOX']);
+  try {
+    const { app, mailbox } = build({ mirror: m.mirror });
+    const r = await request(app).get('/api/folders/INBOX/search').query({ q: 'hello index' });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.source, 'mirror');
+    assert.equal(r.body.query, 'hello index');
+    assert.deepEqual(r.body.messages.map((x) => x.uid), [41]);
+    assert.equal(r.headers['cache-control'], 'no-store');
+    assert.deepEqual(mailbox.calls, []);
+    assert.deepEqual(m.searched, ['"hello" "index"*']);
+  } finally { m.done(); }
+});
+
+test('search: FTS5 operators typed in the box search as text on the mirror', async () => {
+  const m = mirrorWith(['INBOX']);
+  try {
+    const { app } = build({ mirror: m.mirror });
+    for (const q of ['AND', 'subject:x', '"(', 'NEAR(a b)', '*']) {
+      const r = await request(app).get('/api/folders/INBOX/search').query({ q });
+      assert.equal(r.status, 200, q);
+      assert.equal(r.body.source, 'mirror', q);
+    }
+  } finally { m.done(); }
+});
+
+test('search: a folder not fully synced yet falls back to IMAP', async () => {
+  const m = mirrorWith(['INBOX']);
+  try {
+    const { app, mailbox } = build({ mirror: m.mirror });
+    const r = await request(app).get('/api/folders/Sent/search').query({ q: 'hello' });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.source, 'imap');
+    assert.deepEqual(mailbox.calls, [['searchMessages', 'Sent', 'hello']]);
+    assert.deepEqual(m.searched, []);
+  } finally { m.done(); }
+});
+
+test('search: a failing mirror falls back to IMAP instead of erroring', async () => {
+  const m = mirrorWith(['INBOX']);
+  try {
+    m.mirror.store.search = () => { throw new Error('database disk image is malformed'); };
+    const { app, mailbox } = build({ mirror: m.mirror });
+    const r = await request(app).get('/api/folders/INBOX/search').query({ q: 'hello' });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.source, 'imap');
+    assert.equal(mailbox.calls.length, 1);
+  } finally { m.done(); }
+});
+
+test('search with a mirror: 401 / 403 before the index is touched', async () => {
+  const m = mirrorWith(['INBOX']);
+  try {
+    for (const [gated, status] of [['none', 401], ['second_factor', 403], ['intruder', 403]]) {
+      const { app } = build({ gated, mirror: m.mirror });
+      const r = await request(app).get('/api/folders/INBOX/search?q=hello');
+      assert.equal(r.status, status, gated);
+    }
+    assert.deepEqual(m.searched, []);
+  } finally { m.done(); }
 });
 
 // ── push routes (INBOX_SPEC §4.4) ──

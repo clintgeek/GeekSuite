@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { renderMessage } from './message.js';
 import { cleanQuery } from './mailbox.js';
+import { toFtsMatch } from './ftsQuery.js';
 import { checkPushEndpoint, EndpointError } from './netcheck.js';
 
 const require = createRequire(import.meta.url);
@@ -40,12 +41,14 @@ function forwardSetCookie(res, headers) {
  * @param {typeof fetch} [deps.fetchImpl] upstream for the auth proxy (tests inject)
  * @param {{ store: any, pusher: any, publicKey: string } | null} [deps.push] null = push off
  * @param {(url: string) => Promise<string>} [deps.checkEndpoint] (tests inject)
+ * @param {{ store: any, isReady: (folder: string) => boolean } | null} [deps.mirror] null = IMAP search only
  */
 export function createApp(deps) {
   const { mailbox, config } = deps;
   const logger = deps.logger || console;
   const fetchImpl = deps.fetchImpl || fetch;
   const push = deps.push || null;
+  const mirror = deps.mirror || null;
   const checkEndpoint = deps.checkEndpoint || checkPushEndpoint;
   let lastTestPush = 0;
   const authGated = deps.authGated || userServer.attachUser({ app: APP_ID, baseGeekUrl: config.baseGeekUrl });
@@ -134,9 +137,20 @@ export function createApp(deps) {
   api.get('/folders/:folder/search', async (req, res, next) => {
     const q = cleanQuery(req.query.q);
     if (!q) return res.status(400).json({ error: 'empty_query' });
+    res.setHeader('Cache-Control', 'no-store');
+    // Local FTS5 mirror once the folder is fully synced; IONOS SEARCH otherwise
+    // (first backfill still running, mirror off, or the index fails).
+    const folder = req.params.folder;
+    if (mirror && mirror.isReady(folder)) {
+      try {
+        const out = mirror.store.search(toFtsMatch(q), { folder });
+        return res.json({ query: q, ...out, source: 'mirror' });
+      } catch (err) {
+        logger.warn?.({ err: { message: err?.message } }, 'search: mirror failed, using IMAP');
+      }
+    }
     try {
-      res.setHeader('Cache-Control', 'no-store');
-      return res.json(await mailbox.searchMessages(req.params.folder, q));
+      return res.json({ ...(await mailbox.searchMessages(folder, q)), source: 'imap' });
     } catch (err) { return next(err); }
   });
 
