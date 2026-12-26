@@ -27,6 +27,7 @@ import ImageNotSupportedIcon from '@mui/icons-material/ImageNotSupported';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import ReplyIcon from '@mui/icons-material/Reply';
 import ReplyAllIcon from '@mui/icons-material/ReplyAll';
+import ForwardIcon from '@mui/icons-material/Forward';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { SecondFactorGate, getMe, loginRedirect, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
 import { api, getMessage, listFolders, listIdentities, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
@@ -157,7 +158,7 @@ function ActionButton({ label, onClick, disabled, children }) {
  * The open message. `can` says which moves make sense in this folder:
  * { archive, junk, notJunk, trash }. There is no "delete forever": Trash is a move.
  */
-export function MessageReader({ message, loading, error, onBack, showBack, can = {}, busy = false, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll }) {
+export function MessageReader({ message, loading, error, onBack, showBack, can = {}, busy = false, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward }) {
   return (
     <Box sx={{ p: 3, minWidth: 0 }}>
       <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mb: 2 }}>
@@ -167,6 +168,7 @@ export function MessageReader({ message, loading, error, onBack, showBack, can =
           <>
             {onReply && <ActionButton label="Reply" onClick={onReply}><ReplyIcon /></ActionButton>}
             {onReplyAll && <ActionButton label="Reply all" onClick={onReplyAll}><ReplyAllIcon /></ActionButton>}
+            {onForward && <ActionButton label="Forward" onClick={onForward}><ForwardIcon /></ActionButton>}
             <ActionButton label={message.seen ? 'Mark unread' : 'Mark read'} onClick={onToggleRead} disabled={busy}>
               {message.seen ? <MarkEmailUnreadIcon /> : <MarkEmailReadIcon />}
             </ActionButton>
@@ -228,7 +230,7 @@ export function Inbox({ user }) {
   const [toast, setToast] = React.useState('');
   const [sentNote, setSentNote] = React.useState('');
   // Sending: the From choices, or [] when sending is off or unreachable (then
-  // no Compose, Reply or Reply all is shown at all).
+  // no Compose, Reply, Reply all or Forward is shown at all).
   const [identities, setIdentities] = React.useState([]);
   const [compose, setCompose] = React.useState(null); // { key, mode, folder?, uid?, subject? }
   const sendClient = React.useMemo(() => createSendClient(api), []);
@@ -415,6 +417,7 @@ export function Inbox({ user }) {
       onNotJunk={markNotJunk}
       onReply={canSend && message ? () => startCompose({ mode: 'reply', folder, uid: open?.uid, subject: message.subject }) : undefined}
       onReplyAll={canSend && message ? () => startCompose({ mode: 'all', folder, uid: open?.uid, subject: message.subject }) : undefined}
+      onForward={canSend && message ? () => startCompose({ mode: 'forward', folder, uid: open?.uid, subject: message.subject, message }) : undefined}
     />
   );
 
