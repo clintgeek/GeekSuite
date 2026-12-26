@@ -16,28 +16,39 @@ Pull from here when planning the next pass; update as work lands or priorities s
 
 ## 1. In Flight
 
-### MailGeek — go live (built 2026-12-06, `apps/mailgeek/DOCS/CONTEXT.md`)
+### MailGeek — what is live, and what is left (checked 2026-12-26)
 
-The code is on main; nothing sends through it yet. In order:
+Specs: `apps/mailgeek/DOCS/CONTEXT.md` (relay), `INBOX_SPEC.md`, `SENDING_SPEC.md`,
+`DRAFTS_SPEC.md`, `SUITE_FIT_SPEC.md`. Shipped slices: `WORK_LOG_2026-12.md`.
 
-1. `apps/mailgeek/.env.production`: the upstream account (`UPSTREAM_SMTP_*`,
-   `MAIL_FROM_ADDRESS`, the same mailbox BookGeek uses today) and a new `MAILGEEK_ADMIN_KEY`.
-2. `cd apps/mailgeek && docker compose pull mailgeek && docker compose up -d mailgeek`;
-   `curl http://127.0.0.1:1850/api/health`.
-3. basegeek `.env.production`: `MAILGEEK_URL=http://mailgeek:1850`, `MAILGEEK_ADMIN_KEY`;
-   `docker compose up -d --no-deps basegeek`. Open basegeek → Mail, send a test message.
-   **This is the first real proof: no real message has gone through the upstream yet.**
-4. Create client `bookgeek`; put `MAILGEEK_URL` and `MAILGEEK_KEY` in BookGeek's env;
-   `compose up -d`; send a book to a Kindle. Then remove BookGeek's `SMTP_*` and its
-   direct path.
-5. Create client `zulip`; point `/mnt/Media/Docker/zulip/docker-compose.yml` at
-   `192.168.1.17:2525` (no TLS, username `zulip`). Restarting Zulip cuts the agents'
-   channel for a minute: Chef's call on timing.
-6. Then the callers that have no mail today: basegeek password reset and security notices,
-   box alerts (backups, Watchtower), NoteGeek meeting notes, FitnessGeek reports.
+Live, checked with `docker ps` and env names (names only) on 2026-12-26:
+- **Inbox** (`mailgeek-inbox`, mail.clintgeek.com): read, search on the local mirror
+  (`MIRROR`), triage, push, send (`SEND`), drafts (`DRAFTS`), images, Airmail, suite shell.
+- **Relay** (`mailgeek`, port 1850 HTTP / 2525 SMTP): running and healthy, with its
+  `UPSTREAM_SMTP_*` account and `MAILGEEK_ADMIN_KEY`.
+- **basegeek** has `MAILGEEK_URL` and `MAILGEEK_KEY`: the client key its passkey enrollment
+  notices send with (`secondFactorService.js`).
 
-Open: TLS on the SMTP door (the key crosses the LAN in the clear); a queue with retries
-(today the caller is told and must retry).
+Not done (each checked the same day):
+1. **basegeek's Mail admin page is not wired.** basegeek has no `MAILGEEK_ADMIN_KEY`, and
+   `routes/mailgeek.js` needs it beside `MAILGEEK_URL`, so the page answers 503
+   `MAILGEEK_NOT_CONFIGURED`. Fix: add the relay's admin key to basegeek's `.env.production`
+   by name and recreate basegeek (`compose up -d --no-deps basegeek`, not a restart).
+2. **A real message through the relay.** The relay's log since its 2026-12-26 restart shows
+   no sends, and no earlier proof is recorded. Once step 1 is done, send one from basegeek → Mail.
+3. **BookGeek** still sends directly: its container has `SMTP_*` and no `MAILGEEK_*`. Create
+   client `bookgeek`, set `MAILGEEK_URL` and `MAILGEEK_KEY`, send a book to a Kindle, then
+   remove `SMTP_*` and the direct path in `emailService.js`.
+4. **Zulip** still sends straight to the upstream provider. Create client `zulip` and point
+   `/mnt/Media/Docker/zulip/docker-compose.yml` at `192.168.1.17:2525` (no TLS, username
+   `zulip`). Restarting Zulip cuts the agents' channel for a minute: Chef's call on timing.
+5. Callers with no mail today: basegeek password reset and security notices, box alerts
+   (backups, Watchtower), NoteGeek meeting notes, FitnessGeek reports.
+6. Chef-owned inbox steps: G3 password files, G4 Gmail cutover, DMARC.
+
+Note: the inbox sends through its own SMTP login (`SENDING_SPEC.md`), not through the relay.
+Open on the relay: TLS on the SMTP door (the key crosses the LAN in the clear); a queue
+with retries (today the caller is told and must retry).
 
 - ~~**Suite-wide Documentation & Backlog Consolidation**~~ — **done 2026-09** (every step checked in `ARCHIVE/THE_STEPS.md`); `THE_PLAN.md` and `THE_STEPS.md` were archived 2026-11-15 and the folder index is `DOCS/README.md`. Was: (Stream 1–4): Establishing canonical Sage session files (`THE_CONTEXT.md`, `THE_PLAN.md`, `THE_STEPS.md`), tracking `GRAPHQL.md`, moving completed sprint docs to `ARCHIVE/`, and updating `README.md`.
 - **Mobile Harness CI Ratchet**: Maintaining 0 findings across **150** scenes in `.github/workflows/mobile-harness.yml`. (Was written as 139; corrected 2026-09-16.)
@@ -64,6 +75,7 @@ Open: TLS on the SMTP door (the key crosses the LAN in the clear); a queue with 
   - Two devices putting first ink on the same new day at the same moment make two notes (`createNote` has no idempotency key).
   - Week page: no adding tasks; ink pictures are seven note fetches per week and do not show a page's template; no More menu.
   - The CI tablet shard is advisory and runs dark portrait + light landscape; GeekDay's scenes are portrait-only, so CI does not gate its light-portrait run. Run it locally before a UI push.
+  - **Two tablet-dark harness scenes fail on main** (seen 2026-12-26, not caused by MailGeek): `03-day-load-failed` never shows `[data-testid="agenda-error"]` and `22-week-load-failed` never shows `[data-testid="week-error"]`. Both already fail in main CI run 51839168614 at `062d97d4`, and nothing in GeekDay, the shared packages or the harness has changed since. The tablet shard is advisory, so nothing goes red.
   - Templates (reworked 2026-11-21, `TEMPLATES_SPEC.md` §2a): a template is now a locked white sheet in the drawing. Open: Chef's test on the Lenovo; sketches templated with the 2026-11-20 build show no template until it is re-added (T10); list and week thumbnails show a sheet as an outline or not at all; a sketch keeps a few kB per template it ever had (assets are outside tldraw's undo, so they are never deleted); on a phone a sheet's labels are about 9 px until zoomed in. User-made templates are out of scope so far.
 ---
 

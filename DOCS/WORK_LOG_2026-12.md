@@ -25,6 +25,56 @@ how far the suite was considered. Live 11:18Z, `f08f5176..7ae538de`, two-key app
   proposal with a decline line on its own number. `9f691db6` stays unpushed.
 - Not checked by eye on a phone yet: Chef's look at the bar, theme toggle, a toast, the title.
 
+## 2026-12-25 — MailGeek inbox: search, push, triage, send, drafts, Airmail, images
+
+Chef's standing orders #3873 ("mailgeek to fully functional") and #3935. Each slice was
+reviewed by a second agent and pushed on a two-key approval; Watchtower deployed
+`mailgeek-inbox`. Specs: `INBOX_SPEC.md`, `PARALLEL_TASKS_2026-12-25.md`, `SENDING_SPEC.md`,
+`DRAFTS_SPEC.md`, `DESIGN.md`.
+
+- **Search** (`dba68820`, approve #3547): IMAP SEARCH in a folder.
+- **New-mail push** (`02013904`, `cb16982a`): the watcher fetches on EXISTS, not on a stale
+  uidNext (Gemmy #3559).
+- **Local mirror** (T5: `5820865e`, `de1e6243`, `62b24e76`, `6b1f7099`, approve #3684): a
+  SQLite FTS5 index and raw store synced read-only from the provider; search runs on it, with
+  IMAP as fallback; Node 24 image; behind `MIRROR=on`. Stale-results guard on list and
+  search (T2, `fc812f31`).
+- **Triage** (T3: `954e015a`, `80018567`, `f2bf0b9c`, `dfc11a83`): flag, move, Not junk; the
+  old `/seen` route retired; a triage write nudges the mirror.
+- **Send** (`92929eca`, `9ca08952`, `062d97d4`, `48a2c5e6`, approve #3824): config, store,
+  message builder, SMTP transport, Sent copy and retries, behind `SEND`. A send that breaks
+  off with no reply is uncertain, not failed (`46300bb8`); a list of sends that need a look
+  (`7897decd`, approve #3934).
+- **Compose** (`1422ac91`, `a3f94791`, `cc4ff9f5`, approve #3886): one clientId per compose,
+  so a retry never sends a second email; From, To, Cc, Subject, body, Reply, Reply all. G1
+  (`d574f10a`, approve #4000; `14c58207`, approve #4040): Forward, Bcc, attachments; Forward
+  picks the From the original arrived at.
+- **Drafts** (`0e5345ea`, `11cbe6c8`, `ac5fd682`, `9470e561`, approve #4135; switched on
+  with approve #4145): saved to the mailbox's Drafts folder, autosave, status line, local
+  copy, Edit and Discard. Spec rev 2.2 is as built (`d9513625`).
+- **Airmail** (`8f0d8abe`): the redesign, look and layout only (Chef #4168: "AIRMAIL. I love it").
+- **Images** (`6067f9e3`, `fa36f9b1`, approve #4340): none shown by default (Chef #4168); cid:
+  inline, remote images through a signed `/img/` proxy, a per-sender allowlist, a bar with
+  Show images and Always for the sender. Review follow-ups `f08f5176` (approve #4454, 2026-12-26).
+- Facts corrected in `INBOX_SPEC.md` along the way: four IMAP connections with triage, the
+  mailbox-size gap (Chef #3814), the CSRF line matching `csrfGuard` (`2374582b`, `cc4ff9f5`).
+- The relay (`mailgeek`) was started the same day, 15:51Z. No real message through it is
+  recorded yet (`SUITE_TODO.md` §1).
+
+## 2026-12-24 — MailGeek inbox: specs, safe rendering, read-only inbox
+
+- Specs: `INBOX_SPEC.md` revs 1–3 (identities per domain, 12 GB quota, Design A) and the
+  basegeek passkey gate (`3b3af1e0` → `36cfbd4c`; Chef #3311: sliding 30 days, enroll first),
+  revised for Gemmy's HOLD (#3279, #3284).
+- Safe-rendering sanitizer and a bad-mail corpus (`67417290`, INBOX_SPEC §4.2).
+- Read-only IMAP API, owner-pinned behind the passkey gate (slice 2a, `e4a53e11`), and the
+  read-only PWA, image and compose (slice 2b, `53ed2d2d`).
+- Review fixes: `cleanCss` refuses any raw `<` (`e95d3fbd`); a malformed cookie no longer
+  breaks every route (`196f6de8`); env files are never baked into an image (`a4c6e90d`); the
+  compose file reads its env from `~/.config/mailgeek/inbox.env` (`af56dc3f`).
+- basegeek got `MAILGEEK_URL` and `MAILGEEK_KEY` (a relay client key, for passkey notices) the
+  same day. Not `MAILGEEK_ADMIN_KEY`, so its Mail admin page is still unwired (`SUITE_TODO.md` §1).
+
 ## 2026-12-06 — MailGeek: one outgoing mail relay (built, not yet live)
 
 `apps/mailgeek/DOCS/CONTEXT.md`. Chef, Zulip `#mailgeek > kickoff`: one delivery core with
