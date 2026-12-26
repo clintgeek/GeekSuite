@@ -2,6 +2,29 @@
 
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
+## 2026-12-26 — MailGeek joins the suite: shell, top bar, switcher, theme
+
+`apps/mailgeek/DOCS/SUITE_FIT_SPEC.md` rev 2 (Gemmy SHIP), on Chef's question (#4252) of
+how far the suite was considered. Live 11:18Z, `f08f5176..7ae538de`, two-key approve #4645.
+
+- `packages/ui` (`87769c46`): MailGeek in `GEEKSUITE_APPS`, after TodoGeek, url
+  `https://mail.clintgeek.com`. Every app's switcher lists it; the shared change rebuilt the fleet.
+- MailGeek web (`bd114b69`): GeekShell + GeekTopBar (`currentApp="mailgeek"`, the Wordmark
+  as title, search in the bar on desktop, Back in the bar on the phone reader), the user
+  ThemeProvider + `createMailTheme`, `themePreboot()`, GeekUpdateIndicator, GeekToast in
+  place of the two Snackbars, GeekEmptyState / GeekErrorState, manifest and icons in Airmail.
+- Test timeouts per file, not suite-wide (`d24305d2`).
+- Solid toasts (`7ae538de`): suite toasts are standard Alerts, and Airmail drew those as an
+  8% / 14% alpha wash, so rows showed through. The wash is now pre-mixed onto the paper.
+  Gemmy caught it in review (#4627); a test fails on the old theme.
+- Verified on the pushed commit: web 210 tests, inbox 318, relay 22, `packages/ui` 1056,
+  36 app suites, CI static job, harness 12/12 desktop shards; CI, Release images and the
+  harness green on main; inbox image `986db37c`; TodoGeek and NoteGeek bundles carry the entry.
+- Process note: two equal toast fixes were written in parallel (Server `7ae538de`, Box
+  `9f691db6`); an approval on the withdrawn one crossed the withdrawal and shipped. Withdraw a
+  proposal with a decline line on its own number. `9f691db6` stays unpushed.
+- Not checked by eye on a phone yet: Chef's look at the bar, theme toggle, a toast, the title.
+
 ## 2026-12-06 — MailGeek: one outgoing mail relay (built, not yet live)
 
 `apps/mailgeek/DOCS/CONTEXT.md`. Chef, Zulip `#mailgeek > kickoff`: one delivery core with

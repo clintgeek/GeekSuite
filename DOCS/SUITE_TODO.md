@@ -196,6 +196,19 @@ Open: TLS on the SMTP door (the key crosses the LAN in the clear); a queue with 
 
 ## 5. Features & Fixes
 
+### MailGeek — after the suite fit (live 2026-12-26, `7ae538de`)
+
+Small, found in review of `apps/mailgeek/DOCS/SUITE_FIT_SPEC.md`; none blocked the push.
+
+- **Toast over the phone reader's action row.** On the phone reader a toast sits over the
+  bottom row (reply, archive, delete) until it times out or is dismissed. S12 only clears the
+  list's floating button (`useGeekToastClearance`); the reader's dock needs the same clearance.
+- **Search box empties after Back** (Gemmy #4627). On the phone, open a message from search
+  results and tap Back: `MailTopBar`'s `searchOpen` is still true, so `SearchBox` remounts
+  empty with focus, while the list still shows the results and Clear. Keep the query, or close it.
+- **No harness scenes.** MailGeek is not in `tools/mobile-harness`, so CI never draws it.
+  Add list, reader, compose, switcher and toast scenes, phone and desktop, light and dark.
+
 ### FitnessGeek body data — deferred from `DOCS/FITNESSGEEK_BODY_DATA_PLAN.md` §5
 
 Wanted, not built on the 2026-09-22 overnight run:
