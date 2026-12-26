@@ -4,14 +4,19 @@
  *
  * Look and layout: the Airmail identity, apps/mailgeek/DOCS/DESIGN.md.
  *
+ * Suite fit (DOCS/SUITE_FIT_SPEC.md): the frame is the suite's. GeekShell and
+ * GeekTopBar (app switcher, account menu, suite theme), GeekToastProvider for
+ * toasts, GeekEmptyState / GeekErrorState. What is inside the frame is Airmail.
+ *
  * Session: getMe() on load (session only); null → basegeek login. The API
  * calls then hit the passkey gate; <SecondFactorGate> asks for the passkey and
  * the interceptor replays the call.
  */
 import React from 'react';
+import { createPortal } from 'react-dom';
 import {
-  Alert, AppBar, Badge, Box, Button, CircularProgress, Fab, IconButton, InputBase, List, ListItemButton,
-  MenuItem, Select, Skeleton, Snackbar, Stack, Toolbar, Tooltip, Typography, useMediaQuery,
+  Alert, Badge, Box, Button, CircularProgress, Fab, IconButton, InputBase, List, ListItemButton,
+  MenuItem, Select, Skeleton, Stack, Tooltip, Typography,
 } from '@mui/material';
 import { alpha, keyframes } from '@mui/material/styles';
 import SearchIcon from '@mui/icons-material/Search';
@@ -36,7 +41,9 @@ import DraftsOutlinedIcon from '@mui/icons-material/DraftsOutlined';
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import MailOutlineIcon from '@mui/icons-material/MailOutline';
-import { SecondFactorGate, getMe, loginRedirect, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
+import { SecondFactorGate, getMe, loginRedirect, logout, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
+import { useThemeMode, useUser } from '@geeksuite/user';
+import { GeekErrorState, GeekShell, GeekToastProvider, GeekTopBar, useGeekShell, useGeekToastClearance, useToast } from '@geeksuite/ui';
 import { addImageSender, api, getMessage, listFolders, getSendSetup, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
 import { createSendClient } from './sendClient.js';
 import { createDraftClient } from './draftClient.js';
@@ -96,7 +103,7 @@ function Wordmark() {
 }
 
 /** Search box: Enter (or the search key on a phone keyboard) runs it; × clears. */
-export function SearchBox({ active, onSearch, onClear }) {
+export function SearchBox({ active, onSearch, onClear, autoFocus = false, onEscape, sx }) {
   const a = useAirmail();
   const [text, setText] = React.useState('');
   React.useEffect(() => { if (!active) setText(''); }, [active]);
@@ -106,9 +113,10 @@ export function SearchBox({ active, onSearch, onClear }) {
     if (q) onSearch(q); else onClear();
   };
   return (
-    <Box component="form" role="search" onSubmit={submit} sx={{ px: '16px', pb: '12px' }}>
+    <Box component="form" role="search" onSubmit={submit} sx={sx}>
       <InputBase
-        fullWidth type="search" value={text} onChange={(e) => setText(e.target.value)}
+        fullWidth type="search" value={text} onChange={(e) => setText(e.target.value)} autoFocus={autoFocus}
+        onKeyDown={onEscape ? (e) => { if (e.key === 'Escape') { e.stopPropagation(); onEscape(); } } : undefined}
         placeholder="Search this folder" inputProps={{ 'aria-label': 'Search this folder', maxLength: 200, enterKeyHint: 'search' }}
         startAdornment={<SearchIcon fontSize="small" sx={{ mr: '8px', color: a.ink2 }} />}
         endAdornment={active ? (
@@ -172,7 +180,7 @@ function ListSkeleton() {
 }
 
 /** `fabSpace`: leave room under the last row for the phone's New message button. */
-export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onSearch, onClearSearch, fabSpace = false }) {
+export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false }) {
   const a = useAirmail();
   const searching = Boolean(search);
   return (
@@ -212,15 +220,22 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
         </Select>
         <Tooltip title="Refresh"><span><IconButton onClick={onRefresh} disabled={loading} aria-label="Refresh" sx={{ ...TAP, color: a.ink2 }}><RefreshIcon /></IconButton></span></Tooltip>
       </Stack>
-      {onSearch && <SearchBox active={searching} onSearch={onSearch} onClear={onClearSearch} />}
+      {/* The search field itself is in the top bar; what it found, and the way out, stay with the list. */}
       {searching && !loading && !error && (
-        <Typography variant="caption" sx={{ px: '16px', pb: '8px', color: a.ink2, fontSize: '0.75rem' }} role="status">
-          {search.total === 0 ? `Nothing matches “${search.query}”.`
-            : `${search.total} match${search.total === 1 ? '' : 'es'} for “${search.query}”${search.truncated ? `, newest ${items.length} shown` : ''}.`}
-        </Typography>
+        <Stack direction="row" alignItems="center" sx={{ pl: '16px', pr: '8px', pb: '4px', gap: '4px' }}>
+          <Typography variant="caption" sx={{ flex: 1, minWidth: 0, color: a.ink2, fontSize: '0.75rem' }} role="status">
+            {search.total === 0 ? `Nothing matches “${search.query}”.`
+              : `${search.total} match${search.total === 1 ? '' : 'es'} for “${search.query}”${search.truncated ? `, newest ${items.length} shown` : ''}.`}
+          </Typography>
+          {onClearSearch && <IconButton onClick={onClearSearch} aria-label="Clear search" sx={{ ...TAP, color: a.ink2 }}><CloseIcon fontSize="small" /></IconButton>}
+        </Stack>
       )}
       <Box aria-hidden sx={{ height: '1px', bgcolor: a.rule, flexShrink: 0 }} />
-      {error && <Alert severity="error" sx={{ m: '12px' }}>{error}</Alert>}
+      {/* With mail on screen a failure is a note above it; it never hides what is already loaded. */}
+      {error && items.length > 0 && <Alert severity="error" sx={{ m: '12px' }}>{error}</Alert>}
+      {error && items.length === 0 && !loading && (
+        <GeekErrorState title="Could not load this folder." description={error} onRetry={onRefresh} />
+      )}
       <List disablePadding sx={{ overflowY: 'auto', flex: 1, overscrollBehavior: 'contain', pb: fabSpace ? 'calc(88px + env(safe-area-inset-bottom))' : 0 }}>
         {items.map((m) => {
           const unread = !m.seen;
@@ -281,7 +296,7 @@ function ActionButton({ label, onClick, disabled, children, color }) {
  * under the thumb, and only Back, read and flag stay at the top. Without it
  * (a wide screen) every action is in the one bar above the letter.
  */
-export function MessageReader({ message, loading, error, onBack, showBack, can = {}, busy = false, dock = false, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit, imagesBusy = false, onShowImages, onAlwaysImages }) {
+export function MessageReader({ message, loading, error, onRetry, onBack, showBack, can = {}, busy = false, dock = false, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit, imagesBusy = false, onShowImages, onAlwaysImages }) {
   const a = useAirmail();
   const answer = message && (
     <>
@@ -321,7 +336,7 @@ export function MessageReader({ message, loading, error, onBack, showBack, can =
       </Stack>
       <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', px: { xs: '16px', md: '32px' }, pt: { xs: '16px', md: '24px' }, pb: '16px' }}>
         {loading && <Box sx={{ p: '24px', display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
-        {error && <Alert severity="error">{error}</Alert>}
+        {error && !loading && <GeekErrorState title="Could not open this message." description={error} onRetry={onRetry} />}
         {message && !loading && (
           <Box sx={{ maxWidth: 820, mx: 'auto', ...riseIn }}>
             <Typography component="h1" sx={{ fontFamily: SERIF, fontWeight: 700, fontSize: { xs: '1.375rem', md: '1.625rem' }, lineHeight: 1.25, letterSpacing: '-0.01em', wordBreak: 'break-word', mb: '16px' }}>
@@ -381,9 +396,125 @@ export function MessageReader({ message, loading, error, onBack, showBack, can =
   );
 }
 
-export function Inbox({ user }) {
-  const wide = useMediaQuery('(min-width:900px)');
+const iconSx = { fontSize: 20 };
+
+function accountName(user) {
+  return user?.displayName || user?.name || user?.username || user?.email?.split('@')[0] || '';
+}
+
+/**
+ * The suite top bar, with MailGeek's own controls in its slots (SUITE_FIT_SPEC §3).
+ *
+ *   desktop:       wordmark · search · problems, notifications, New message · theme, switcher, account
+ *   phone, list:   wordmark · search toggle, problems · switcher, account (notifications, theme and sign out in its menu)
+ *   phone, reader: Back · wordmark · problems, New message · switcher, account
+ *
+ * On a phone the search toggle swaps the wordmark for the field; Back or
+ * clearing brings the wordmark back. The theme toggle folds into the account
+ * menu by itself below the shell's breakpoint.
+ */
+function MailTopBar({ user, reading, problemCount, onProblems, onNotifications, canSend, onCompose, search, onSearch, onClearSearch, onBack, onSignOut }) {
   const a = useAirmail();
+  const { isMobile } = useGeekShell();
+  const { theme: mode, toggleTheme } = useThemeMode();
+  const [searchOpen, setSearchOpen] = React.useState(false);
+  const searching = Boolean(search);
+  const phoneSearch = isMobile && !reading && searchOpen;
+
+  // Closing phone search hands focus back to the toggle, a new element by then.
+  const toggleRef = React.useRef(null);
+  const wasSearching = React.useRef(phoneSearch);
+  React.useEffect(() => {
+    if (wasSearching.current && !phoneSearch && isMobile && !reading) toggleRef.current?.focus();
+    wasSearching.current = phoneSearch;
+  }, [phoneSearch, isMobile, reading]);
+
+  const closeSearch = () => { setSearchOpen(false); if (searching) onClearSearch(); };
+  const field = (props) => (
+    <SearchBox active={searching} onSearch={onSearch} onClear={() => { setSearchOpen(false); onClearSearch(); }} {...props} />
+  );
+
+  const problemsButton = problemCount > 0 && (
+    <Tooltip title="Sending problems">
+      <IconButton onClick={onProblems} aria-label={`Sending problems (${problemCount})`} color="warning" sx={TAP}>
+        <Badge badgeContent={problemCount} color="warning"><ReportProblemOutlinedIcon /></Badge>
+      </IconButton>
+    </Tooltip>
+  );
+  const name = accountName(user);
+  const account = {
+    name: name || undefined,
+    secondary: user?.email && user.email !== name ? user.email : undefined,
+    initials: (name || 'M').charAt(0).toUpperCase(),
+    extraItems: isMobile
+      ? [{ id: 'notifications', label: 'Notifications', icon: <NotificationsNoneIcon sx={iconSx} />, onClick: onNotifications }]
+      : undefined,
+    onSignOut,
+  };
+
+  let leading;
+  let mobileActions = null;
+  if (phoneSearch) {
+    leading = <IconButton onClick={closeSearch} aria-label="Close search" sx={{ ...TAP, ml: '-8px', color: a.ink }}><ArrowBackIcon /></IconButton>;
+  } else if (isMobile && reading) {
+    leading = <IconButton onClick={onBack} aria-label="Back to list" sx={{ ...TAP, ml: '-8px', color: a.ink }}><ArrowBackIcon /></IconButton>;
+    mobileActions = (
+      <>
+        {problemsButton}
+        {canSend && <Tooltip title="New message"><IconButton onClick={onCompose} aria-label="New message" sx={{ ...TAP, color: a.accent }}><EditOutlinedIcon /></IconButton></Tooltip>}
+      </>
+    );
+  } else {
+    mobileActions = (
+      <>
+        <Tooltip title="Search"><IconButton ref={toggleRef} onClick={() => setSearchOpen(true)} aria-label="Search mail" aria-expanded="false" sx={{ ...TAP, color: a.ink2 }}><SearchIcon /></IconButton></Tooltip>
+        {problemsButton}
+      </>
+    );
+  }
+
+  return (
+    <GeekTopBar
+      elevation={0}
+      currentApp={APP}
+      leading={leading}
+      title={phoneSearch ? field({ autoFocus: true, onEscape: closeSearch }) : <Wordmark />}
+      search={isMobile ? undefined : field({ sx: { maxWidth: 520, mx: 'auto' } })}
+      themeMode={mode}
+      onThemeToggle={toggleTheme}
+      actions={(
+        <>
+          {problemsButton}
+          <Tooltip title="Notifications"><IconButton onClick={onNotifications} aria-label="Notifications" sx={{ ...TAP, color: a.ink2 }}><NotificationsNoneIcon /></IconButton></Tooltip>
+          {canSend && (
+            <Button variant="contained" onClick={onCompose} aria-label="New message" startIcon={<EditOutlinedIcon />} sx={{ minHeight: 40, mx: '4px', px: '16px', borderRadius: '20px', whiteSpace: 'nowrap' }}>
+              New message
+            </Button>
+          )}
+        </>
+      )}
+      mobileActions={mobileActions}
+      account={account}
+      sx={{
+        bgcolor: a.paper, color: a.ink, backgroundImage: 'none', boxShadow: 'none', border: 0,
+        '& .MuiToolbar-root': { pl: '16px', pr: '8px', gap: '4px' },
+        '& [data-geek-topbar="theme"], & [data-geek-topbar="switcher"]': { color: a.ink2 },
+        // The field takes the width while phone search is open.
+        ...(phoneSearch ? { '& [data-geek-topbar="switcher"], & [data-geek-topbar="account"]': { display: 'none' } } : null),
+      }}
+    />
+  );
+}
+
+/**
+ * The mailbox. It owns the state the top bar shows, so it draws the bar
+ * itself, into the slot the shell holds for it (`barSlot`).
+ */
+function Mailbox({ user, barSlot }) {
+  const wide = !useGeekShell().isMobile;
+  const a = useAirmail();
+  const { notify } = useToast();
+  const toastError = (text) => notify(text, { tone: 'error', duration: 5000 });
   const [folders, setFolders] = React.useState([{ path: 'INBOX', name: 'INBOX' }]);
   const [folder, setFolder] = React.useState('INBOX');
   const [items, setItems] = React.useState([]);
@@ -401,8 +532,6 @@ export function Inbox({ user }) {
   // Folder and UID together: the same UID can exist in two folders.
   const openKey = React.useRef(null);
   openKey.current = open?.uid ? `${folder}\u0000${open.uid}` : null;
-  const [toast, setToast] = React.useState('');
-  const [sentNote, setSentNote] = React.useState('');
   // Sending: the From choices, or [] when sending is off or unreachable (then
   // no Compose, Reply, Reply all or Forward is shown at all).
   const [identities, setIdentities] = React.useState([]);
@@ -536,7 +665,7 @@ export function Inbox({ user }) {
       const full = await getMessage(folder, uid, { images: true });
       if (openKey.current === key) setMessage((prev) => (prev ? { ...full, seen: prev.seen, flagged: prev.flagged } : prev));
     } catch {
-      setToast(always ? 'Could not remember this sender. Try again.' : 'Could not load the images. Try again.');
+      toastError(always ? 'Could not remember this sender. Try again.' : 'Could not load the images. Try again.');
     } finally {
       setImagesBusy(false);
     }
@@ -567,7 +696,7 @@ export function Inbox({ user }) {
     try {
       await fn(open.uid);
     } catch (err) {
-      setToast(triageErrorText(err));
+      toastError(triageErrorText(err));
     } finally {
       setBusy(false);
     }
@@ -600,7 +729,7 @@ export function Inbox({ user }) {
     try {
       startCompose({ mode: 'draft', draft: await drafts.client.open(folder, open.uid) });
     } catch {
-      setToast('Could not open the draft. Try again.');
+      toastError('Could not open the draft. Try again.');
     } finally {
       setBusy(false);
     }
@@ -626,7 +755,6 @@ export function Inbox({ user }) {
       onRefresh={() => { loadFolders(); if (search) runSearch(search.query); else loadPage(folder, 1, false); }}
       selectedUid={open?.uid}
       search={search}
-      onSearch={runSearch}
       onClearSearch={clearSearch}
       fabSpace={canSend && !wide}
     />
@@ -636,9 +764,8 @@ export function Inbox({ user }) {
       message={message}
       loading={msgLoading}
       error={msgError}
-      showBack={!wide}
+      onRetry={() => openMessage({ uid: open?.uid })}
       dock={!wide}
-      onBack={() => { setOpen(null); setMessage(null); }}
       can={can}
       busy={busy}
       onToggleRead={toggleRead}
@@ -658,38 +785,37 @@ export function Inbox({ user }) {
   // New message: under the thumb on the phone's list (a floating button), in
   // the top bar everywhere else. Exactly one of the two is ever drawn.
   const fab = canSend && !wide && !open;
-  const toastSx = { bottom: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 24 } };
+  // Toasts rise above the floating button while it is on screen.
+  const fabRef = React.useRef(null);
+  useGeekToastClearance(fabRef, fab);
+
+  const signOut = async () => {
+    stopRefreshTimer();
+    await logout();
+    loginRedirect(APP);
+  };
 
   return (
-    <Box sx={{ height: '100dvh', display: 'flex', flexDirection: 'column', position: 'relative', bgcolor: wide ? a.desk : a.paper, color: a.ink }}>
-      <AppBar position="static" color="default" elevation={0} sx={{ bgcolor: a.paper, color: a.ink, backgroundImage: 'none', border: 0, pt: 'env(safe-area-inset-top)', flexShrink: 0 }}>
-        <Toolbar disableGutters sx={{ minHeight: '56px !important', pl: '16px', pr: '8px', gap: '4px' }}>
-          <Wordmark />
-          <Typography noWrap sx={{ display: { xs: 'none', sm: 'block' }, minWidth: 0, mr: '8px', fontSize: '0.8125rem', color: a.ink2 }}>{user?.email || user?.username}</Typography>
-          {problems.length > 0 && (
-            <Tooltip title="Sending problems">
-              <IconButton onClick={() => setProblemsOpen(true)} aria-label={`Sending problems (${problems.length})`} color="warning" sx={TAP}>
-                <Badge badgeContent={problems.length} color="warning"><ReportProblemOutlinedIcon /></Badge>
-              </IconButton>
-            </Tooltip>
-          )}
-          <Tooltip title="Notifications"><IconButton onClick={() => setNotifOpen(true)} aria-label="Notifications" sx={{ ...TAP, color: a.ink2 }}><NotificationsNoneIcon /></IconButton></Tooltip>
-          {canSend && !fab && (wide ? (
-            <Button variant="contained" onClick={() => startCompose({ mode: 'new' })} aria-label="New message" startIcon={<EditOutlinedIcon />} sx={{ minHeight: 40, ml: '8px', mr: '8px', px: '16px', borderRadius: '20px', whiteSpace: 'nowrap' }}>
-              New message
-            </Button>
-          ) : (
-            <Tooltip title="New message"><IconButton onClick={() => startCompose({ mode: 'new' })} aria-label="New message" sx={{ ...TAP, color: a.accent }}><EditOutlinedIcon /></IconButton></Tooltip>
-          ))}
-        </Toolbar>
-        <AirmailStripe />
-      </AppBar>
-      <Snackbar open={Boolean(toast)} autoHideDuration={5000} onClose={() => setToast('')} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }} sx={toastSx}>
-        <Alert severity="error" onClose={() => setToast('')} variant="filled" sx={{ width: '100%' }}>{toast}</Alert>
-      </Snackbar>
-      <Snackbar open={Boolean(sentNote)} autoHideDuration={4000} onClose={() => setSentNote('')} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }} sx={toastSx}>
-        <Alert severity="success" onClose={() => setSentNote('')} variant="filled" sx={{ width: '100%' }}>{sentNote}</Alert>
-      </Snackbar>
+    <>
+      {barSlot && createPortal(
+        <MailTopBar
+          user={user}
+          reading={Boolean(open)}
+          problemCount={problems.length}
+          onProblems={() => setProblemsOpen(true)}
+          onNotifications={() => setNotifOpen(true)}
+          canSend={canSend}
+          onCompose={() => startCompose({ mode: 'new' })}
+          search={search}
+          onSearch={runSearch}
+          onClearSearch={clearSearch}
+          onBack={closeReader}
+          onSignOut={signOut}
+        />,
+        barSlot,
+      )}
+      <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative', bgcolor: wide ? a.desk : a.paper, color: a.ink }}>
+      <AirmailStripe />
       {compose && (
         <Compose
           key={compose.key}
@@ -697,7 +823,7 @@ export function Inbox({ user }) {
           identities={identities}
           client={sendClient}
           onClose={closeCompose}
-          onSent={(out) => { closeCompose(); setSentNote(out.copyPending ? 'Sent. The copy in Sent is still being saved.' : 'Sent.'); }}
+          onSent={(out) => { closeCompose(); notify(out.copyPending ? 'Sent. The copy in Sent is still being saved.' : 'Sent.', { tone: 'success' }); }}
           drafts={drafts}
         />
       )}
@@ -738,17 +864,35 @@ export function Inbox({ user }) {
         <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{open ? reader : list}</Box>
       )}
       {fab && (
-        <Fab color="primary" aria-label="New message" onClick={() => startCompose({ mode: 'new' })}
+        <Fab ref={fabRef} color="primary" aria-label="New message" onClick={() => startCompose({ mode: 'new' })}
           sx={{ position: 'absolute', right: 16, bottom: 'calc(16px + env(safe-area-inset-bottom))' }}>
           <EditOutlinedIcon />
         </Fab>
       )}
-    </Box>
+      </Box>
+    </>
+  );
+}
+
+/**
+ * The suite frame around the mailbox: GeekShell with a top bar and no nav
+ * (folders stay in the list header), and the suite's toasts inside it so they
+ * follow the shell. The bar's slot is handed to the mailbox, which fills it.
+ */
+export function Inbox({ user }) {
+  const [barSlot, setBarSlot] = React.useState(null);
+  return (
+    <GeekShell topBar={<Box ref={setBarSlot} data-mail-topbar sx={{ flexShrink: 0 }} />}>
+      <GeekToastProvider>
+        <Mailbox user={user} barSlot={barSlot} />
+      </GeekToastProvider>
+    </GeekShell>
   );
 }
 
 export default function App() {
   const [state, setState] = React.useState({ phase: 'loading', user: null, error: '' });
+  const { bootstrap } = useUser();
 
   React.useEffect(() => {
     let alive = true;
@@ -758,19 +902,20 @@ export default function App() {
         if (!user) { loginRedirect(APP); return; }
         setState({ phase: 'ready', user, error: '' });
         startRefreshTimer();
+        // The suite account: where the theme setting lives. Without it the
+        // theme still follows the suite cookie.
+        bootstrap().catch(() => {});
       })
-      .catch((err) => alive && setState({ phase: 'error', user: null, error: err?.message || 'Could not check your session.' }));
+      .catch((err) => alive && setState({ phase: 'error', user: null, error: err?.message || '' }));
     return () => { alive = false; stopRefreshTimer(); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (state.phase === 'loading') return <Centered><CircularProgress aria-label="Loading" /></Centered>;
   if (state.phase === 'error') {
     return (
       <Centered>
-        <Stack spacing={3} alignItems="center">
-          <Alert severity="error">{state.error}</Alert>
-          <Button variant="contained" onClick={() => window.location.reload()}>Try again</Button>
-        </Stack>
+        <GeekErrorState title="Could not check your session." error={state.error} onRetry={() => window.location.reload()} />
       </Centered>
     );
   }

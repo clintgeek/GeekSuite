@@ -6,6 +6,7 @@
 import React from 'react';
 import { Box } from '@mui/material';
 import { alpha } from '@mui/material/styles';
+import { GeekEmptyState } from '@geeksuite/ui';
 import { stripe, useAirmail } from './theme/airmail.js';
 
 export function AirmailStripe({ sx }) {
@@ -54,14 +55,20 @@ export function Postmark({ size = 96 }) {
   );
 }
 
-/** An empty or waiting screen: the postmark, one line, and optionally a second. */
+/**
+ * An empty or waiting screen: the suite's empty state, with the postmark as
+ * its ornament and the copy set the Airmail way (sans, not a heading).
+ */
 export function EmptyState({ title, hint }) {
   const a = useAirmail();
   return (
-    <Box sx={{ display: 'grid', justifyItems: 'center', gap: 3, px: 6, py: 12, textAlign: 'center' }}>
-      <Postmark size={72} />
-      <Box sx={{ color: a.ink, fontWeight: 600, fontSize: '0.9375rem' }}>{title}</Box>
-      {hint && <Box sx={{ color: a.ink2, fontSize: '0.875rem', mt: -2 }}>{hint}</Box>}
-    </Box>
+    <GeekEmptyState
+      icon={<Postmark size={72} />}
+      title={title}
+      description={hint}
+      titleSx={{ fontFamily: 'inherit', fontSize: '0.9375rem', fontWeight: 600, lineHeight: 1.5, letterSpacing: 0, color: a.ink, mb: hint ? '4px' : 0 }}
+      descriptionSx={{ color: a.ink2 }}
+      sx={{ py: '48px', px: '24px' }}
+    />
   );
 }

@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import MessageBody, { IFRAME_SANDBOX } from '../MessageBody.jsx';
-import { MessageListView, MessageReader } from '../App.jsx';
+import { MessageListView, MessageReader, SearchBox } from '../App.jsx';
 import { NotificationsView } from '../Notifications.jsx';
 import { pushSupport, deviceLabel, urlBase64ToUint8Array } from '../pushHelpers.js';
 import { senderName, shortDate, addressLine, parseMessageLink } from '../format.js';
@@ -65,7 +65,8 @@ describe('search', () => {
   it('runs the typed query on submit, and an empty submit clears', () => {
     const onSearch = vi.fn();
     const onClear = vi.fn();
-    render(<MessageListView {...base} items={[]} total={0} search={null} onSearch={onSearch} onClearSearch={onClear} />);
+    // The field lives in the top bar now (SUITE_FIT_SPEC D1), so it is rendered on its own.
+    render(<SearchBox active={false} onSearch={onSearch} onClear={onClear} />);
     const box = screen.getByLabelText('Search this folder');
     fireEvent.change(box, { target: { value: '  invoice ' } });
     fireEvent.submit(screen.getByRole('search'));

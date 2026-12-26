@@ -123,13 +123,18 @@ navigation breakpoint).
 
 **Phone (below 900px) — one column, one thing at a time.**
 
-- Top bar, 56px plus the top safe-area inset: wordmark, sending problems (only
-  when there are any), notifications. The stripe sits under it.
+- Top bar: the suite's (`GeekTopBar`, 60px plus the top safe-area inset; see
+  "The suite frame" below). Wordmark, the search toggle, sending problems
+  (only when there are any), the app switcher, the account. The stripe sits
+  under it.
 - List: folder title (the whole title row opens the folder menu), refresh,
-  search pill, then 68px rows: stamp, sender and date, subject.
+  then 68px rows: stamp, sender and date, subject. Search is the toggle in the
+  bar: it swaps the wordmark for the search pill; Back or clearing brings the
+  wordmark back. What a search found, and Clear search, stay above the rows.
 - **New message is a 56px button floating bottom right**, over the list, above
   the bottom safe-area inset. The list keeps 88px clear under its last row.
-- Open message: Back, mark read/unread and flag at the top; **answering and
+- Open message: Back is in the top bar (the only Back); mark read/unread and
+  flag at the top of the letter; **answering and
   filing in a bar at the bottom** — Reply, Reply all, Forward, Archive, Junk
   (or Not junk), Trash — each 44×44, spread across the width. While a message
   is open, New message is the pencil in the top bar (the floating button would
@@ -145,10 +150,33 @@ navigation breakpoint).
   at 820px.
 - All message actions are in one bar on the letter: answer on the left, mark
   and file on the right.
-- New message is a labelled button at the right end of the top bar; the
-  account's address is shown beside it (hidden on a phone, where there is no
-  room for it).
+- The top bar holds the search pill, sending problems (only when there are
+  any), notifications and New message as a labelled button, then the suite's
+  theme toggle, app switcher and account. The account's address is in the
+  account menu.
 - Compose is a 760px dialog.
+
+## The suite frame
+
+MailGeek looks like Airmail and behaves like a suite app (SUITE_FIT_SPEC.md).
+The frame is shared and is used as it comes, never restyled in `packages/ui`:
+
+- `GeekShell` with a top bar and no nav: folders stay in the list header.
+- `GeekTopBar` with MailGeek's controls in its slots. The wordmark is the
+  title. On a phone the theme toggle folds into the account menu, which also
+  holds Notifications and Sign out. `currentApp="mailgeek"` is passed
+  explicitly because the host is `mail.`.
+- Light or dark is the suite setting (`@geeksuite/user`), not the phone's, and
+  the first paint already has it (`themePreboot`).
+- Toasts are the suite's (`GeekToastProvider`); they rise above the floating
+  button while it shows.
+- Empty screens are `GeekEmptyState` with the postmark; a screen that failed
+  to load is `GeekErrorState` with Try again. A failure with mail already on
+  screen stays a note above the rows.
+- "Updating…" after a deploy is `GeekUpdateIndicator`.
+
+What stays MailGeek's own: the palette, the stripe, the stamp, the serif
+letterhead and the postmark.
 
 ## Phone-first decisions
 

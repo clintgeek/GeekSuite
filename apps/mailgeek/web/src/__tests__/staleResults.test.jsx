@@ -24,6 +24,8 @@ const { Inbox } = await import('../App.jsx');
 const hit = (uid, subject) => ({ uid, subject, from: [{ name: 'Ann', address: 'ann@x' }], date: '2026-12-24T10:00:00Z', seen: true });
 
 it('an older search that lands late does not overwrite the newer results', async () => {
+  // A wide screen: the search field is in the bar there. On a phone it is behind the bar's search toggle (SUITE_FIT_SPEC §3).
+  globalThis.setViewportWidth(1280);
   render(<Inbox user={{ id: 'u' }} />);
   const box = screen.getByLabelText('Search this folder');
   const search = async (q) => {

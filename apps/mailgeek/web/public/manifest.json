@@ -5,8 +5,8 @@
   "description": "Chef's mail — part of GeekSuite",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#1f2a37",
-  "theme_color": "#1f2a37",
+  "background_color": "#FFFDF9",
+  "theme_color": "#FFFDF9",
   "scope": "/",
   "icons": [
     { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },

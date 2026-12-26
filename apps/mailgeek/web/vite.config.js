@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import { themePreboot } from '@geeksuite/user/vite';
 import path from 'path';
 
 // MailGeek inbox PWA (INBOX_SPEC slice 2: read-only). Built into
@@ -8,6 +9,8 @@ import path from 'path';
 export default defineConfig({
   plugins: [
     react(),
+    // First paint in the suite theme (the geek_theme cookie), not the OS one.
+    themePreboot(),
     VitePWA({
       injectRegister: false,
       registerType: 'autoUpdate',
