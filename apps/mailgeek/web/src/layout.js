@@ -10,10 +10,13 @@ import React from 'react';
 export const STACK_MIN_WIDTH = 600;
 /** The suite shell's phone breakpoint (`max-width: 899.95px`): side by side from here. */
 export const SIDE_MIN_WIDTH = 900;
+/** Side by side also needs this much height, so a big phone on its side
+ *  (932×430) keeps one pane; the shortest landscape tablet is 1024×768. */
+export const SIDE_MIN_HEIGHT = 500;
 
 export function layoutFor({ width, height }) {
   if (width >= STACK_MIN_WIDTH && height > width) return 'stacked';
-  return width >= SIDE_MIN_WIDTH ? 'side' : 'phone';
+  return width >= SIDE_MIN_WIDTH && height >= SIDE_MIN_HEIGHT ? 'side' : 'phone';
 }
 
 const sizeNow = () => ({ width: window.innerWidth, height: window.innerHeight });

@@ -56,6 +56,9 @@ describe('which layout a screen gets', () => {
   it.each([
     [390, 844, 'phone'], // phone upright
     [844, 390, 'phone'], // phone on its side: still one pane
+    [932, 430, 'phone'], // a big phone on its side: wide enough, too short (Gemmy #4922)
+    [1024, 499, 'phone'],
+    [1024, 768, 'side'], // the shortest landscape tablet
     [STACK_MIN_WIDTH - 1, 1000, 'phone'],
     [STACK_MIN_WIDTH, 1000, 'stacked'],
     [800, 1280, 'stacked'], // tablet upright
