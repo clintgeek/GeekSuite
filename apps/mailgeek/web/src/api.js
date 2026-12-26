@@ -96,3 +96,40 @@ export async function getSendSetup() {
   const { data } = await api.get('/send/identities');
   return { identities: data.identities || [], drafts: data.drafts === true };
 }
+
+// ── many messages at once ──
+/** Most UIDs the server takes in one bulk call (inbox/src/triage.js BULK_MAX). */
+export const BULK_MAX = 500;
+
+/**
+ * One action on many messages of one folder. `body` is what the server's bulk
+ * route takes besides the UIDs: { action: 'seen', seen }, { action: 'flag',
+ * flagged }, { action: 'move', to } or { action: 'not-junk' }.
+ *
+ * Resolves { done: number[], failed: { uid, error }[] }, and every UID asked
+ * for is in exactly one of the two: a UID the server said nothing about counts
+ * as failed. Rejects only when the first call fails (then nothing is known to
+ * have changed); a later call failing fails the UIDs that were never sent.
+ */
+export async function bulkAction(folder, uids, body) {
+  const done = [];
+  const failed = [];
+  for (let i = 0; i < uids.length; i += BULK_MAX) {
+    const part = uids.slice(i, i + BULK_MAX);
+    let data;
+    try {
+      ({ data } = await api.post(`/folders/${enc(folder)}/bulk`, { ...body, uids: part }));
+    } catch (err) {
+      if (i === 0) throw err;
+      failed.push(...uids.slice(i).map((uid) => ({ uid, error: 'not_tried' })));
+      break;
+    }
+    const asked = new Set(part);
+    const ok = (Array.isArray(data?.done) ? data.done : []).filter((uid) => asked.has(uid));
+    const bad = (Array.isArray(data?.failed) ? data.failed : []).filter((f) => asked.has(f?.uid) && !ok.includes(f.uid));
+    const told = new Set([...ok, ...bad.map((f) => f.uid)]);
+    done.push(...ok);
+    failed.push(...bad, ...part.filter((uid) => !told.has(uid)).map((uid) => ({ uid, error: 'unknown' })));
+  }
+  return { done, failed };
+}

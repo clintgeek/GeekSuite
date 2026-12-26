@@ -41,10 +41,11 @@ import DraftsOutlinedIcon from '@mui/icons-material/DraftsOutlined';
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import MailOutlineIcon from '@mui/icons-material/MailOutline';
+import ChecklistIcon from '@mui/icons-material/Checklist';
 import { SecondFactorGate, getMe, loginRedirect, logout, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
 import { useThemeMode, useUser } from '@geeksuite/user';
 import { GeekErrorState, GeekShell, GeekToastProvider, GeekTopBar, useGeekShell, useGeekToastClearance, useToast } from '@geeksuite/ui';
-import { addImageSender, api, getMessage, listFolders, getSendSetup, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
+import { addImageSender, api, bulkAction, getMessage, listFolders, getSendSetup, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
 import { createSendClient } from './sendClient.js';
 import { createDraftClient } from './draftClient.js';
 import { createLocalDrafts } from './localDrafts.js';
@@ -55,6 +56,8 @@ import { addressLine, parseMessageLink, senderName, shortDate } from './format.j
 import { createRequestGuard } from './requestGuard.js';
 import MessageBody from './MessageBody.jsx';
 import ImagesBar from './ImagesBar.jsx';
+import { BulkDock, SelectMark, SelectionBar } from './Selection.jsx';
+import { BULK_ACTIONS, bulkErrorText, bulkSummary, goneUids, keptUids } from './bulk.js';
 import NotificationsDialog from './Notifications.jsx';
 import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
 import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
@@ -179,12 +182,34 @@ function ListSkeleton() {
   );
 }
 
-/** `fabSpace`: leave room under the last row for the phone's New message button. */
-export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false }) {
+/**
+ * `fabSpace`: leave room under the last row for the phone's New message button.
+ *
+ * `selection` turns on picking several messages (without it the list is as it
+ * always was): { active, selected: Set<uid>, busy, can, readNext, flagNext,
+ * onStart, onToggle(uid), onAll, onNone, onDone, onAction(kind), dockRef, dockAtTop }. A row's
+ * stamp picks it; while `active`, so does the row itself, and nothing opens.
+ */
+export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection }) {
   const a = useAirmail();
   const searching = Boolean(search);
+  const picking = Boolean(selection?.active);
+  // The actions sit under the thumb on a phone, and under the count on a wide
+  // screen, where the foot of the list is where toasts land.
+  const dock = picking && (
+    <BulkDock
+      count={selection.selected.size} busy={selection.busy} can={selection.can} top={Boolean(selection.dockAtTop)}
+      readNext={selection.readNext} flagNext={selection.flagNext} onAction={selection.onAction} dockRef={selection.dockRef}
+    />
+  );
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%', bgcolor: a.paper, color: a.ink }}>
+      {picking ? (
+        <SelectionBar
+          count={selection.selected.size} shown={items.length} total={total} searching={searching} busy={selection.busy}
+          onAll={selection.onAll} onNone={selection.onNone} onDone={selection.onDone}
+        />
+      ) : (
       <Stack direction="row" alignItems="center" sx={{ pl: '16px', pr: '8px', pt: '8px', pb: '4px', gap: '8px' }}>
         <Select
           variant="standard" disableUnderline value={folder} onChange={(e) => onFolder(e.target.value)} inputProps={{ 'aria-label': 'Folder' }}
@@ -218,8 +243,12 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
             );
           })}
         </Select>
+        {selection && items.length > 0 && (
+          <Tooltip title="Select messages"><IconButton onClick={selection.onStart} aria-label="Select messages" sx={{ ...TAP, color: a.ink2 }}><ChecklistIcon /></IconButton></Tooltip>
+        )}
         <Tooltip title="Refresh"><span><IconButton onClick={onRefresh} disabled={loading} aria-label="Refresh" sx={{ ...TAP, color: a.ink2 }}><RefreshIcon /></IconButton></span></Tooltip>
       </Stack>
+      )}
       {/* The search field itself is in the top bar; what it found, and the way out, stay with the list. */}
       {searching && !loading && !error && (
         <Stack direction="row" alignItems="center" sx={{ pl: '16px', pr: '8px', pb: '4px', gap: '4px' }}>
@@ -230,43 +259,65 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
           {onClearSearch && <IconButton onClick={onClearSearch} aria-label="Clear search" sx={{ ...TAP, color: a.ink2 }}><CloseIcon fontSize="small" /></IconButton>}
         </Stack>
       )}
+      {picking && selection.dockAtTop && dock}
       <Box aria-hidden sx={{ height: '1px', bgcolor: a.rule, flexShrink: 0 }} />
       {/* With mail on screen a failure is a note above it; it never hides what is already loaded. */}
       {error && items.length > 0 && <Alert severity="error" sx={{ m: '12px' }}>{error}</Alert>}
       {error && items.length === 0 && !loading && (
         <GeekErrorState title="Could not load this folder." description={error} onRetry={onRefresh} />
       )}
-      <List disablePadding sx={{ overflowY: 'auto', flex: 1, overscrollBehavior: 'contain', pb: fabSpace ? 'calc(88px + env(safe-area-inset-bottom))' : 0 }}>
+      <List disablePadding sx={{ overflowY: 'auto', flex: 1, overscrollBehavior: 'contain', pb: fabSpace && !picking ? 'calc(88px + env(safe-area-inset-bottom))' : 0 }}>
         {items.map((m) => {
           const unread = !m.seen;
           const selected = m.uid === selectedUid;
+          const picked = Boolean(selection?.selected.has(m.uid));
+          const lit = selected || picked;
+          const who = senderName(m.from);
           return (
-            <ListItemButton
-              key={m.uid} onClick={() => onOpen(m)} selected={selected}
+            // The row is the stamp (which picks the message) and the rest (which opens it).
+            // The grounds and the hairline belong to the row, so the two read as one.
+            <Box
+              component="li" key={m.uid}
               sx={{
-                m: 0, borderRadius: 0, px: '16px', py: '10px', gap: '12px', minHeight: 68, alignItems: 'center', position: 'relative',
-                bgcolor: unread ? alpha(a.accent, a.tint.unread) : 'transparent',
+                display: 'flex', alignItems: 'stretch', position: 'relative', listStyle: 'none',
+                bgcolor: lit ? alpha(a.accent, a.tint.selected) : unread ? alpha(a.accent, a.tint.unread) : 'transparent',
                 // The hairline starts where the text does, so the stamps read as one column.
-                '&::after': { content: '""', position: 'absolute', left: 68, right: 0, bottom: 0, height: '1px', bgcolor: a.rule },
-                '@media (hover: hover)': { '&:hover': { bgcolor: alpha(a.accent, unread ? a.tint.unread + 0.04 : 0.04) } },
-                '&.Mui-selected, &.Mui-selected:hover': { bgcolor: alpha(a.accent, a.tint.selected), color: a.ink },
-                '&.Mui-selected::before': { content: '""', position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, bgcolor: a.accent },
-                '&.Mui-focusVisible': { outline: `2px solid ${a.accent}`, outlineOffset: -2 },
+                '&::after': { content: '""', position: 'absolute', left: 68, right: 0, bottom: 0, height: '1px', bgcolor: a.rule, pointerEvents: 'none' },
+                ...(selected && { '&::before': { content: '""', position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, bgcolor: a.accent, pointerEvents: 'none' } }),
               }}
             >
-              <Stamp name={senderName(m.from)} unread={unread} />
-              <Box sx={{ minWidth: 0, flex: 1 }}>
-                <Stack direction="row" alignItems="baseline" sx={{ gap: '8px' }}>
-                  <Typography noWrap sx={{ flex: 1, fontSize: '0.9375rem', lineHeight: 1.4, color: a.ink, fontWeight: unread ? 700 : 400 }}>{senderName(m.from)}</Typography>
-                  {m.flagged && <FlagIcon titleAccess="Flagged" sx={{ flexShrink: 0, alignSelf: 'center', fontSize: 16, color: a.red }} />}
-                  <Typography sx={{ flexShrink: 0, fontSize: '0.75rem', lineHeight: 1.4, fontVariantNumeric: 'tabular-nums', color: unread ? a.accent : a.ink2, fontWeight: unread ? 700 : 400 }}>{shortDate(m.date)}</Typography>
-                </Stack>
-                <Typography noWrap sx={{ fontSize: '0.875rem', lineHeight: 1.45, fontWeight: unread ? 600 : 400, color: unread ? a.ink : a.ink2 }}>
-                  {m.subject || '(no subject)'}
-                </Typography>
-                {unread && <Box component="span" sx={visuallyHidden}>Unread</Box>}
-              </Box>
-            </ListItemButton>
+              {selection && (
+                <SelectMark
+                  checked={picked} disabled={selection.busy} name={who} unread={unread}
+                  label={`Select: ${who}, ${m.subject || '(no subject)'}`}
+                  onToggle={() => selection.onToggle(m.uid)}
+                />
+              )}
+              <ListItemButton
+                onClick={() => (picking ? selection.onToggle(m.uid) : onOpen(m))} selected={selected} disabled={picking && selection.busy}
+                sx={{
+                  m: 0, borderRadius: 0, pl: selection ? 0 : '16px', pr: '16px', py: '10px', gap: '12px', minHeight: 68, minWidth: 0, flex: 1, alignItems: 'center',
+                  bgcolor: 'transparent',
+                  '@media (hover: hover)': { '&:hover': { bgcolor: alpha(a.accent, 0.04) } },
+                  '&.Mui-selected, &.Mui-selected:hover': { bgcolor: 'transparent', color: a.ink },
+                  '&.Mui-focusVisible': { outline: `2px solid ${a.accent}`, outlineOffset: -2, bgcolor: 'transparent' },
+                  '&.Mui-disabled': { opacity: 1 },
+                }}
+              >
+                {!selection && <Stamp name={who} unread={unread} />}
+                <Box sx={{ minWidth: 0, flex: 1 }}>
+                  <Stack direction="row" alignItems="baseline" sx={{ gap: '8px' }}>
+                    <Typography noWrap sx={{ flex: 1, fontSize: '0.9375rem', lineHeight: 1.4, color: a.ink, fontWeight: unread ? 700 : 400 }}>{who}</Typography>
+                    {m.flagged && <FlagIcon titleAccess="Flagged" sx={{ flexShrink: 0, alignSelf: 'center', fontSize: 16, color: a.red }} />}
+                    <Typography sx={{ flexShrink: 0, fontSize: '0.75rem', lineHeight: 1.4, fontVariantNumeric: 'tabular-nums', color: unread ? a.accent : a.ink2, fontWeight: unread ? 700 : 400 }}>{shortDate(m.date)}</Typography>
+                  </Stack>
+                  <Typography noWrap sx={{ fontSize: '0.875rem', lineHeight: 1.45, fontWeight: unread ? 600 : 400, color: unread ? a.ink : a.ink2 }}>
+                    {m.subject || '(no subject)'}
+                  </Typography>
+                  {unread && <Box component="span" sx={visuallyHidden}>Unread</Box>}
+                </Box>
+              </ListItemButton>
+            </Box>
           );
         })}
         {!loading && !error && items.length === 0 && !searching && <EmptyState title="No messages." hint="Nothing has landed in this folder." />}
@@ -276,6 +327,7 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
           <Box sx={{ p: '16px', textAlign: 'center' }}><Button variant="outlined" onClick={onMore} sx={{ minHeight: 44, px: '20px', borderRadius: '22px' }}>Load older</Button></Box>
         )}
       </List>
+      {picking && !selection.dockAtTop && dock}
     </Box>
   );
 }
@@ -529,6 +581,24 @@ function Mailbox({ user, barSlot }) {
   const [search, setSearch] = React.useState(null); // { query, total, truncated }
   const [busy, setBusy] = React.useState(false);
   const [imagesBusy, setImagesBusy] = React.useState(false);
+  // Picking several messages in the list. The UIDs are this folder's: the
+  // selection ends with the folder and with a search, and drops whatever a
+  // reload no longer shows.
+  const [selecting, setSelecting] = React.useState(false);
+  const [selected, setSelected] = React.useState(() => new Set());
+  const [bulkBusy, setBulkBusy] = React.useState(false);
+  const dockRef = React.useRef(null);
+  const folderNow = React.useRef(folder);
+  folderNow.current = folder;
+  const stopSelecting = React.useCallback(() => { setSelecting(false); setSelected((prev) => (prev.size ? new Set() : prev)); }, []);
+  React.useEffect(() => {
+    setSelected((prev) => {
+      if (prev.size === 0) return prev;
+      const shown = new Set(items.map((m) => m.uid));
+      const next = new Set([...prev].filter((uid) => shown.has(uid)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [items]);
   // Folder and UID together: the same UID can exist in two folders.
   const openKey = React.useRef(null);
   openKey.current = open?.uid ? `${folder}\u0000${open.uid}` : null;
@@ -608,13 +678,14 @@ function Mailbox({ user, barSlot }) {
 
   React.useEffect(() => { loadFolders(); }, [loadFolders]);
   const [notifOpen, setNotifOpen] = React.useState(false);
-  React.useEffect(() => { setOpen(null); setMessage(null); setSearch(null); loadPage(folder, 1, false); }, [folder, loadPage]);
+  React.useEffect(() => { setOpen(null); setMessage(null); setSearch(null); stopSelecting(); loadPage(folder, 1, false); }, [folder, loadPage, stopSelecting]);
 
   const runSearch = async (q) => {
     setListLoading(true);
     setListError('');
     setOpen(null);
     setMessage(null);
+    stopSelecting();
     try {
       const res = await listGuard.current.run((signal) => searchMessages(folder, q, signal));
       if (res.stale) return;
@@ -631,7 +702,7 @@ function Mailbox({ user, barSlot }) {
     }
   };
 
-  const clearSearch = () => { setSearch(null); setOpen(null); setMessage(null); loadPage(folder, 1, false); };
+  const clearSearch = () => { setSearch(null); setOpen(null); setMessage(null); stopSelecting(); loadPage(folder, 1, false); };
 
   const openMessage = async (m) => {
     setOpen({ uid: m.uid });
@@ -721,6 +792,67 @@ function Mailbox({ user, barSlot }) {
   const move = (to) => triage(async (uid) => { await moveMessage(folder, uid, to); removeFromList(uid); });
   const markNotJunk = () => triage(async (uid) => { await notJunk(folder, uid); removeFromList(uid); });
 
+  const toggleSelected = (uid) => {
+    if (bulkBusy) return;
+    setSelecting(true);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(uid)) next.add(uid);
+      return next;
+    });
+  };
+
+  // One action on everything picked. The folder and the UIDs are fixed before
+  // the call: an answer that comes back after a folder change is still said,
+  // and changes nothing on the screen it no longer belongs to. Only what the
+  // server says was done is shown as done; what failed stays picked.
+  const runBulk = async (kind) => {
+    const action = BULK_ACTIONS[kind];
+    if (!action || bulkBusy || selected.size === 0) return;
+    const from = folder;
+    const wasSearch = search?.query;
+    const uids = [...selected].sort((x, y) => x - y);
+    setBulkBusy(true);
+    try {
+      const out = await bulkAction(from, uids, action.body);
+      if (folderNow.current === from) {
+        const done = new Set(out.done);
+        const drop = new Set(action.moves ? [...out.done, ...goneUids(out.failed)] : goneUids(out.failed));
+        if (action.patch && done.size > 0) {
+          setItems((prev) => prev.map((x) => (done.has(x.uid) ? { ...x, ...action.patch } : x)));
+          setMessage((prev) => (prev && done.has(prev.uid) ? { ...prev, ...action.patch } : prev));
+        }
+        if (drop.size > 0) {
+          setItems((prev) => prev.filter((x) => !drop.has(x.uid)));
+          setTotal((t) => Math.max(0, t - drop.size));
+          setOpen((prev) => (prev && drop.has(prev.uid) ? null : prev));
+          setMessage((prev) => (prev && drop.has(prev.uid) ? null : prev));
+        }
+        if (action.moves) {
+          const kept = keptUids(out.failed);
+          if (kept.length > 0) setSelected(new Set(kept)); else stopSelecting();
+        }
+      }
+      loadFolders();
+      const said = bulkSummary(kind, out);
+      notify(said.text, said.failed ? { tone: 'error', duration: 7000 } : { tone: 'success' });
+    } catch (err) {
+      const said = bulkErrorText(err);
+      if (!said.unknown) {
+        toastError(`${said.text} Nothing was changed.`);
+      } else {
+        // The call may have gone through in part: show what the server has now.
+        toastError(`${said.text} Some messages may have changed, so the list was reloaded.`);
+        if (folderNow.current === from) {
+          loadFolders();
+          if (wasSearch) runSearch(wasSearch); else loadPage(from, 1, false);
+        }
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const special = folders.find((f) => f.path === folder)?.specialUse;
   // In Drafts, with drafts on, a message is edited, not replied to (§8).
   const inDrafts = Boolean(drafts) && special === '\\Drafts';
@@ -741,6 +873,7 @@ function Mailbox({ user, barSlot }) {
     trash: special !== '\\Trash',
   };
 
+  const picked = items.filter((m) => selected.has(m.uid));
   const list = (
     <MessageListView
       folder={folder}
@@ -757,6 +890,22 @@ function Mailbox({ user, barSlot }) {
       search={search}
       onClearSearch={clearSearch}
       fabSpace={canSend && !wide}
+      selection={{
+        active: selecting,
+        selected,
+        busy: bulkBusy,
+        can,
+        readNext: picked.some((m) => !m.seen) || picked.length === 0 ? 'read' : 'unread',
+        flagNext: picked.length > 0 && picked.every((m) => m.flagged) ? 'unflag' : 'flag',
+        onStart: () => setSelecting(true),
+        onToggle: toggleSelected,
+        onAll: () => { if (!bulkBusy) setSelected(new Set(items.map((m) => m.uid))); },
+        onNone: () => { if (!bulkBusy) setSelected(new Set()); },
+        onDone: stopSelecting,
+        onAction: runBulk,
+        dockRef,
+        dockAtTop: wide,
+      }}
     />
   );
   const reader = (
@@ -784,10 +933,12 @@ function Mailbox({ user, barSlot }) {
 
   // New message: under the thumb on the phone's list (a floating button), in
   // the top bar everywhere else. Exactly one of the two is ever drawn.
-  const fab = canSend && !wide && !open;
+  const fab = canSend && !wide && !open && !selecting;
   // Toasts rise above the floating button while it is on screen.
   const fabRef = React.useRef(null);
   useGeekToastClearance(fabRef, fab);
+  // And above the bulk actions while those are at the foot of the phone's list.
+  useGeekToastClearance(dockRef, selecting && !wide && !open);
 
   const signOut = async () => {
     stopRefreshTimer();

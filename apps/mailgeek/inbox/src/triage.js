@@ -20,6 +20,9 @@ export const MOVE_TARGETS = Object.freeze({
 
 const IDLE_CLOSE_MS = 60_000;
 
+/** Most messages one bulk call may name. Keeps the IMAP command line short. */
+export const BULK_MAX = 500;
+
 /** A refusal with an HTTP status; `code` is the only text the client sees. */
 export class TriageError extends Error {
   constructor(status, code) {
@@ -115,10 +118,11 @@ export function createTriage(imap, deps = {}) {
   }
 
   /**
-   * Run one action: the folder must be in the folder list (else 404) and the
-   * message must be in it (else 404). `fn` runs under a write lock.
+   * The frame every action runs in: the folder must be in the folder list
+   * (else 404), `prepare` may refuse before anything is locked, and `body`
+   * runs under a write lock on the folder.
    */
-  async function act(folder, uid, fn, prepare) {
+  async function withSource(folder, prepare, body) {
     busy += 1;
     clearTimeout(idleTimer);
     try {
@@ -129,9 +133,7 @@ export function createTriage(imap, deps = {}) {
       const plan = prepare ? prepare(c, all, source) : null;
       const lock = await c.getMailboxLock(source.path, { readOnly: false });
       try {
-        const found = await c.fetchOne(String(uid), { uid: true }, { uid: true });
-        if (!found) throw new TriageError(404, 'not_found');
-        return await fn(c, plan);
+        return await body(c, plan);
       } finally {
         lock.release();
       }
@@ -139,6 +141,80 @@ export function createTriage(imap, deps = {}) {
       busy -= 1;
       armIdleClose();
     }
+  }
+
+  /** Run one action on one message; the message must be in the folder (else 404). */
+  async function act(folder, uid, fn, prepare) {
+    return withSource(folder, prepare, async (c, plan) => {
+      const found = await c.fetchOne(String(uid), { uid: true }, { uid: true });
+      if (!found) throw new TriageError(404, 'not_found');
+      return fn(c, plan);
+    });
+  }
+
+  /** Which of these UIDs the locked folder holds right now. */
+  async function present(c, uids) {
+    const found = await c.search({ uid: uids.join(',') }, { uid: true });
+    if (!Array.isArray(found)) throw new TriageError(502, 'lookup_failed');
+    const asked = new Set(uids);
+    return new Set(found.filter((u) => asked.has(u)));
+  }
+
+  /**
+   * Run one action on many messages, under one lock. Nothing is assumed: the
+   * answer names the UIDs the action was done for and, one by one, the UIDs
+   * it was not done for and why. A UID that is not in the folder is a
+   * `not_found` failure; it does not stop the others.
+   *
+   * `fn(c, uids, plan)` gets only UIDs that are in the folder and resolves
+   * { done: number[], failed: { uid, error }[] }.
+   */
+  async function actMany(folder, uids, fn, prepare) {
+    return withSource(folder, prepare, async (c, plan) => {
+      const here = await present(c, uids);
+      const failed = uids.filter((u) => !here.has(u)).map((uid) => ({ uid, error: 'not_found' }));
+      const todo = uids.filter((u) => here.has(u));
+      let done = [];
+      if (todo.length > 0) {
+        const out = await fn(c, todo, plan);
+        done = out.done;
+        failed.push(...out.failed);
+      }
+      failed.sort((x, y) => x.uid - y.uid);
+      return { ok: failed.length === 0, done, failed, ...(plan && done.length > 0 ? { folder: plan.path } : null) };
+    });
+  }
+
+  async function setFlagMany(folder, uids, flag, on) {
+    return actMany(folder, uids, async (c, todo) => {
+      const fn = on ? c.messageFlagsAdd.bind(c) : c.messageFlagsRemove.bind(c);
+      const ok = await fn(todo.join(','), [flag], { uid: true });
+      return ok ? { done: todo, failed: [] } : { done: [], failed: todo.map((uid) => ({ uid, error: 'write_failed' })) };
+    });
+  }
+
+  /**
+   * One MOVE for the whole set, then a second look at the folder: a message
+   * counts as moved only when it is no longer there. A server may move part
+   * of a set and then fail, so the look happens even after an error, and the
+   * error is passed on only when nothing moved at all.
+   */
+  async function doMoveMany(c, todo, target) {
+    let thrown = null;
+    try {
+      await c.messageMove(todo.join(','), target.path, { uid: true });
+    } catch (err) {
+      thrown = err;
+    }
+    let left;
+    try {
+      left = await present(c, todo);
+    } catch (err) {
+      throw thrown || err;
+    }
+    const done = todo.filter((u) => !left.has(u));
+    if (thrown && done.length === 0) throw thrown;
+    return { done, failed: todo.filter((u) => left.has(u)).map((uid) => ({ uid, error: 'move_failed' })) };
   }
 
   async function setFlag(folder, uid, flag, on) {
@@ -181,8 +257,43 @@ export function createTriage(imap, deps = {}) {
       return act(folder, uid, (c, target) => doMove(c, uid, target), (c, all, source) => planMove(c, all, source, '\\Inbox', { onlyFrom: '\\Junk' }));
     },
 
+    // The same actions for many messages at once. Each resolves
+    // { ok, done: number[], failed: { uid, error }[], folder? }; `ok` is true
+    // only when nothing failed. The same refusals as above apply to the whole
+    // call (unknown folder, no target, same folder, no MOVE) before any write.
+    setSeenMany: (folder, uids, seen) => setFlagMany(folder, uids, '\\Seen', seen),
+    setFlaggedMany: (folder, uids, flagged) => setFlagMany(folder, uids, '\\Flagged', flagged),
+
+    /** @param {'inbox'|'archive'|'junk'|'trash'} to never a folder name */
+    async moveMany(folder, uids, to) {
+      const specialUse = Object.hasOwn(MOVE_TARGETS, to) ? MOVE_TARGETS[to] : null;
+      if (!specialUse) throw new TriageError(400, 'bad_target');
+      return actMany(folder, uids, doMoveMany, (c, all, source) => planMove(c, all, source, specialUse));
+    },
+
+    /** Only out of the Junk folder, only to INBOX. */
+    async notJunkMany(folder, uids) {
+      return actMany(folder, uids, doMoveMany, (c, all, source) => planMove(c, all, source, '\\Inbox', { onlyFrom: '\\Junk' }));
+    },
+
     close,
   };
+}
+
+/**
+ * The UIDs of a bulk call: an array of 1 to BULK_MAX valid UIDs. Repeats are
+ * dropped. Resolves { uids } in ascending order, or { error } for a 400.
+ */
+export function parseUids(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) return { error: 'no_uids' };
+  if (raw.length > BULK_MAX) return { error: 'too_many_uids' };
+  const seen = new Set();
+  for (const one of raw) {
+    const uid = parseUid(one);
+    if (!uid) return { error: 'bad_uid' };
+    seen.add(uid);
+  }
+  return { uids: [...seen].sort((x, y) => x - y) };
 }
 
 /**
@@ -233,6 +344,35 @@ export function createTriageRouter(triage, opts = {}) {
     typeof body.to === 'string' && Object.hasOwn(MOVE_TARGETS, body.to) ? triage.move(folder, uid, body.to) : bad(res, 'bad_target')
   ));
   route('not-junk', (folder, uid) => triage.notJunk(folder, uid));
+
+  // Many messages, one call: { action, uids, ...what the single route takes }.
+  // 200 means the call ran, not that every message changed: the body says
+  // which did (`done`) and which did not (`failed`). A refusal of the whole
+  // call is a 4xx/5xx with nothing changed, as on the single routes.
+  const BULK = {
+    seen: (folder, uids, body) => (typeof body.seen === 'boolean' ? triage.setSeenMany(folder, uids, body.seen) : 'seen_must_be_boolean'),
+    flag: (folder, uids, body) => (typeof body.flagged === 'boolean' ? triage.setFlaggedMany(folder, uids, body.flagged) : 'flagged_must_be_boolean'),
+    move: (folder, uids, body) => (typeof body.to === 'string' && Object.hasOwn(MOVE_TARGETS, body.to) ? triage.moveMany(folder, uids, body.to) : 'bad_target'),
+    'not-junk': (folder, uids) => triage.notJunkMany(folder, uids),
+  };
+  router.post('/folders/:folder/bulk', async (req, res, next) => {
+    const body = req.body || {};
+    const run = typeof body.action === 'string' && Object.hasOwn(BULK, body.action) ? BULK[body.action] : null;
+    if (!run) return res.status(400).json({ error: 'bad_action' });
+    const parsed = parseUids(body.uids);
+    if (parsed.error) return res.status(400).json({ error: parsed.error });
+    try {
+      const started = run(req.params.folder, parsed.uids, body);
+      if (typeof started === 'string') return res.status(400).json({ error: started });
+      const out = await started;
+      // One nudge for the whole call, and none when nothing changed.
+      if (out.done.length > 0) notify([...new Set([req.params.folder, out.folder].filter(Boolean))]);
+      return res.json(out);
+    } catch (err) {
+      if (err instanceof TriageError) return res.status(err.status).json({ error: err.code });
+      return next(err);
+    }
+  });
 
   return router;
 }

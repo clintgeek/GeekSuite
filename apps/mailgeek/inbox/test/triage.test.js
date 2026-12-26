@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import express from 'express';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
-import { createTriage, createTriageRouter, parseUid, MOVE_TARGETS } from '../src/triage.js';
+import { createTriage, createTriageRouter, parseUid, parseUids, BULK_MAX, MOVE_TARGETS } from '../src/triage.js';
 
 const OWNER = 'owner-123';
 const config = {
@@ -35,8 +35,13 @@ const FORBIDDEN = /delete|expunge/i;
  * ImapFlow stand-in. Every property read that turns out to be a call is logged
  * by name, including methods this fake does not have: calling one of those
  * throws, so an unexpected IMAP command can never pass silently.
+ *
+ * `live`: a move really takes the message out of the folder (bulk moves look
+ * again after moving). `stuck`: UIDs a live move leaves behind. `searchAnswer`:
+ * what search resolves, in place of the UIDs that are there.
  */
-function fakeImap({ folders = FOLDERS, uids = [7], capabilities = ['IMAP4rev1', 'MOVE', 'UIDPLUS'], fail = {} } = {}) {
+function fakeImap({ folders = FOLDERS, uids = [7], capabilities = ['IMAP4rev1', 'MOVE', 'UIDPLUS'], fail = {}, live = false, stuck = [], searchAnswer } = {}) {
+  const setOf = (range) => String(range).split(',').map(Number);
   const log = [];
   const handlers = {};
   const impl = {
@@ -48,9 +53,15 @@ function fakeImap({ folders = FOLDERS, uids = [7], capabilities = ['IMAP4rev1', 
     async list() { return folders; },
     async getMailboxLock() { return { release() { log.push(['release']); } }; },
     async fetchOne(range) { return uids.includes(Number(range)) ? { uid: Number(range) } : false; },
+    async search(query) { return searchAnswer !== undefined ? searchAnswer : setOf(query.uid).filter((u) => uids.includes(u)); },
     async messageFlagsAdd() { return true; },
     async messageFlagsRemove() { return true; },
-    async messageMove(range, path) { return { path: 'x', destination: path, uidMap: new Map([[Number(range), 99]]) }; },
+    async messageMove(range, path) {
+      if (live) {
+        for (const u of setOf(range)) if (!stuck.includes(u) && uids.includes(u)) uids.splice(uids.indexOf(u), 1);
+      }
+      return { path: 'x', destination: path, uidMap: new Map([[Number(range), 99]]) };
+    },
   };
   const client = new Proxy(impl, {
     get(target, prop) {
@@ -85,6 +96,7 @@ function build({ gated = OWNER, imap = fakeImap(), onTriageWrite } = {}) {
 }
 
 const url = (folder, uid, action) => `/api/folders/${encodeURIComponent(folder)}/messages/${uid}/${action}`;
+const bulkUrl = (folder) => `/api/folders/${encodeURIComponent(folder)}/bulk`;
 const WRITES = [
   ['INBOX', 'flag', { flagged: true }],
   ['INBOX', 'move', { to: 'trash' }],
@@ -289,11 +301,21 @@ test('no path ever calls messageDelete, expunge or any delete, on the fake or in
   const bare = express().use(express.json()).use(createTriageRouter(createTriage(IMAP, { logger: quiet, idleCloseMs: 0, createClient: () => imap.client })));
   await request(bare).post('/folders/INBOX/messages/7/seen').send({ seen: true });
   await request(bare).post('/folders/INBOX/messages/7/seen').send({ seen: false });
+  for (const [folder, body] of [
+    ['INBOX', { action: 'seen', seen: true }], ['INBOX', { action: 'seen', seen: false }],
+    ['INBOX', { action: 'flag', flagged: true }], ['INBOX', { action: 'flag', flagged: false }],
+    ['INBOX', { action: 'move', to: 'archive' }], ['INBOX', { action: 'move', to: 'junk' }], ['INBOX', { action: 'move', to: 'trash' }],
+    ['Papierkorb', { action: 'move', to: 'trash' }], ['Papierkorb', { action: 'move', to: 'inbox' }],
+    ['Spam', { action: 'not-junk' }], ['INBOX', { action: 'not-junk' }], ['Nope', { action: 'move', to: 'trash' }],
+    ['INBOX', { action: 'trash' }], ['INBOX', { action: 'remove' }],
+  ]) {
+    await request(app).post(bulkUrl(folder)).send({ ...body, uids: [7, 8, 9] });
+  }
 
   const used = [...new Set(imap.names())].sort();
   assert.deepEqual(used.filter((n) => FORBIDDEN.test(n)), []);
   // The whole IMAP surface triage uses. A new command here needs a reviewer's eyes.
-  assert.deepEqual(used, ['connect', 'fetchOne', 'getMailboxLock', 'list', 'messageFlagsAdd', 'messageFlagsRemove', 'messageMove', 'release']);
+  assert.deepEqual(used, ['connect', 'fetchOne', 'getMailboxLock', 'list', 'messageFlagsAdd', 'messageFlagsRemove', 'messageMove', 'release', 'search']);
 
   // And the source itself: outside comments, no delete or expunge at all.
   const src = fs.readFileSync(new URL('../src/triage.js', import.meta.url), 'utf8')
@@ -398,4 +420,236 @@ test('a throwing or rejecting onWrite never breaks the response', async () => {
     assert.equal(r.status, 200);
     assert.deepEqual(r.body, { ok: true, folder: 'Papierkorb' });
   }
+});
+
+// ── many messages in one call ──
+
+const BULK_WRITES = [
+  ['INBOX', { action: 'seen', seen: true, uids: [7] }],
+  ['INBOX', { action: 'flag', flagged: true, uids: [7] }],
+  ['INBOX', { action: 'move', to: 'trash', uids: [7] }],
+  ['Spam', { action: 'not-junk', uids: [7] }],
+];
+
+test('bulk: no session → 401, not the owner or no passkey → 403, foreign origin → 403; IMAP never touched', async () => {
+  for (const [who, status] of [['none', 401], ['someone-else', 403], ['second_factor', 403]]) {
+    const { app, imap, made } = build({ gated: who });
+    for (const [folder, body] of BULK_WRITES) {
+      const r = await request(app).post(bulkUrl(folder)).send(body);
+      assert.equal(r.status, status, `${who} ${body.action}`);
+    }
+    assert.equal(made.length, 0);
+    assert.equal(imap.log.length, 0);
+  }
+  const { app, made } = build();
+  for (const [folder, body] of BULK_WRITES) {
+    const r = await request(app).post(bulkUrl(folder)).set('Origin', 'https://evil.example').set('Cookie', 'geek_token=abc').send(body);
+    assert.equal(r.status, 403, body.action);
+  }
+  assert.equal(made.length, 0);
+});
+
+test('parseUids: an array of 1 to BULK_MAX valid UIDs, repeats dropped, ascending', () => {
+  assert.deepEqual(parseUids([9, '7', 7, 8]), { uids: [7, 8, 9] });
+  assert.deepEqual(parseUids([]), { error: 'no_uids' });
+  for (const bad of [undefined, null, '7', 7, { 0: 7, length: 1 }]) assert.deepEqual(parseUids(bad), { error: 'no_uids' });
+  for (const bad of [0, -1, 'abc', 1.5, '1e3', 4294967296, null, [7], {}]) assert.deepEqual(parseUids([7, bad]), { error: 'bad_uid' }, String(bad));
+  const many = Array.from({ length: BULK_MAX + 1 }, (_, i) => i + 1);
+  assert.deepEqual(parseUids(many), { error: 'too_many_uids' });
+  assert.equal(parseUids(many.slice(1)).uids.length, BULK_MAX);
+});
+
+test('bulk: a bad action, bad UIDs or a bad value → 400 before any IMAP work', async () => {
+  const { app, made } = build();
+  const cases = [
+    [{ uids: [7] }, 'bad_action'],
+    [{ action: 'trash', uids: [7] }, 'bad_action'],
+    [{ action: 'constructor', uids: [7] }, 'bad_action'],
+    [{ action: 'move', to: 'trash' }, 'no_uids'],
+    [{ action: 'move', to: 'trash', uids: [] }, 'no_uids'],
+    [{ action: 'move', to: 'trash', uids: [7, 'x'] }, 'bad_uid'],
+    [{ action: 'move', to: 'trash', uids: Array.from({ length: BULK_MAX + 1 }, (_, i) => i + 1) }, 'too_many_uids'],
+    [{ action: 'move', to: 'Papierkorb', uids: [7] }, 'bad_target'],
+    [{ action: 'move', uids: [7] }, 'bad_target'],
+    [{ action: 'seen', seen: 'yes', uids: [7] }, 'seen_must_be_boolean'],
+    [{ action: 'flag', flagged: 1, uids: [7] }, 'flagged_must_be_boolean'],
+  ];
+  for (const [body, error] of cases) {
+    const r = await request(app).post(bulkUrl('INBOX')).send(body);
+    assert.equal(r.status, 400, JSON.stringify(body).slice(0, 80));
+    assert.equal(r.body.error, error);
+  }
+  assert.equal(made.length, 0);
+});
+
+test('bulk seen and flag: one lock, one command for the whole set, by UID', async () => {
+  const imap = fakeImap({ uids: [7, 8, 9] });
+  const { app } = build({ imap });
+  const r = await request(app).post(bulkUrl('INBOX')).send({ action: 'seen', seen: true, uids: [9, 7, 8, 7] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { ok: true, done: [7, 8, 9], failed: [] });
+  assert.deepEqual(imap.log.find((l) => l[0] === 'getMailboxLock'), ['getMailboxLock', 'INBOX', { readOnly: false }]);
+  assert.deepEqual(imap.log.filter((l) => /^messageFlags/.test(l[0])), [['messageFlagsAdd', '7,8,9', ['\\Seen'], { uid: true }]]);
+  await request(app).post(bulkUrl('INBOX')).send({ action: 'seen', seen: false, uids: [7] }).expect(200);
+  await request(app).post(bulkUrl('INBOX')).send({ action: 'flag', flagged: true, uids: [7, 8] }).expect(200);
+  await request(app).post(bulkUrl('INBOX')).send({ action: 'flag', flagged: false, uids: [8] }).expect(200);
+  assert.deepEqual(imap.log.filter((l) => /^messageFlags/.test(l[0])).slice(1), [
+    ['messageFlagsRemove', '7', ['\\Seen'], { uid: true }],
+    ['messageFlagsAdd', '7,8', ['\\Flagged'], { uid: true }],
+    ['messageFlagsRemove', '8', ['\\Flagged'], { uid: true }],
+  ]);
+  assert.equal(imap.names().filter((n) => n === 'getMailboxLock').length, imap.names().filter((n) => n === 'release').length);
+});
+
+test('bulk: a UID that is not in the folder fails by name and does not stop the others', async () => {
+  const imap = fakeImap({ uids: [7, 9] });
+  const { app } = build({ imap });
+  const r = await request(app).post(bulkUrl('INBOX')).send({ action: 'flag', flagged: true, uids: [7, 8, 9, 10] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { ok: false, done: [7, 9], failed: [{ uid: 8, error: 'not_found' }, { uid: 10, error: 'not_found' }] });
+  assert.deepEqual(imap.log.find((l) => l[0] === 'messageFlagsAdd'), ['messageFlagsAdd', '7,9', ['\\Flagged'], { uid: true }]);
+});
+
+test('bulk: when none of the UIDs is there, nothing is written and nothing is nudged', async () => {
+  const calls = [];
+  const imap = fakeImap({ uids: [7] });
+  const { app } = build({ imap, onTriageWrite: (f) => calls.push(f) });
+  const r = await request(app).post(bulkUrl('INBOX')).send({ action: 'move', to: 'trash', uids: [1, 2] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { ok: false, done: [], failed: [{ uid: 1, error: 'not_found' }, { uid: 2, error: 'not_found' }] });
+  assert.ok(!imap.names().some((n) => /^message/.test(n)));
+  assert.deepEqual(calls, []);
+});
+
+test('bulk: the server answering only some of what was asked never widens the set', async () => {
+  // A search that answers with UIDs nobody asked about must not put them in play.
+  const imap = fakeImap({ uids: [7, 8], searchAnswer: [7, 4000, 4001] });
+  const { app } = build({ imap });
+  const r = await request(app).post(bulkUrl('INBOX')).send({ action: 'flag', flagged: true, uids: [7, 8] });
+  assert.deepEqual(r.body, { ok: false, done: [7], failed: [{ uid: 8, error: 'not_found' }] });
+  assert.deepEqual(imap.log.find((l) => l[0] === 'messageFlagsAdd')[1], '7');
+});
+
+test('bulk move: one MOVE by special-use target, then a second look; the answer names the folder', async () => {
+  const imap = fakeImap({ uids: [7, 8, 9], live: true });
+  const { app } = build({ imap });
+  const r = await request(app).post(bulkUrl('INBOX')).send({ action: 'move', to: 'trash', uids: [7, 8] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { ok: true, done: [7, 8], failed: [], folder: 'Papierkorb' });
+  assert.deepEqual(imap.log.filter((l) => l[0] === 'messageMove'), [['messageMove', '7,8', 'Papierkorb', { uid: true }]]);
+  assert.equal(imap.names().filter((n) => n === 'search').length, 2);
+  // 9 was not asked for and is still there.
+  const again = await request(app).post(bulkUrl('INBOX')).send({ action: 'move', to: 'archive', uids: [7, 9] });
+  assert.deepEqual(again.body, { ok: false, done: [9], failed: [{ uid: 7, error: 'not_found' }], folder: 'Archiv' });
+});
+
+test('bulk move: a message still in the folder afterwards is reported as not moved', async () => {
+  const calls = [];
+  const imap = fakeImap({ uids: [7, 8, 9], live: true, stuck: [8] });
+  const { app } = build({ imap, onTriageWrite: (f) => calls.push(f) });
+  const r = await request(app).post(bulkUrl('INBOX')).send({ action: 'move', to: 'archive', uids: [7, 8, 9] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { ok: false, done: [7, 9], failed: [{ uid: 8, error: 'move_failed' }], folder: 'Archiv' });
+  assert.deepEqual(calls, [['INBOX', 'Archiv']]);
+});
+
+test('bulk move: nothing moved → every one failed, no folder in the answer, no nudge', async () => {
+  const calls = [];
+  const imap = fakeImap({ uids: [7, 8], live: true, stuck: [7, 8] });
+  const { app } = build({ imap, onTriageWrite: (f) => calls.push(f) });
+  const r = await request(app).post(bulkUrl('INBOX')).send({ action: 'move', to: 'junk', uids: [7, 8] });
+  assert.deepEqual(r.body, { ok: false, done: [], failed: [{ uid: 7, error: 'move_failed' }, { uid: 8, error: 'move_failed' }] });
+  assert.deepEqual(calls, []);
+});
+
+test('bulk move: an IMAP error after part of the set moved still reports what moved', async () => {
+  const err = Object.assign(new Error('NO [CANNOT] someone@example.test over quota'), { code: 'NO' });
+  const imap = fakeImap({ uids: [7, 8], live: true });
+  // The move goes through for 7, then the command fails.
+  const real = imap.client.messageMove;
+  let first = true;
+  const client = new Proxy(imap.client, {
+    get(target, prop) {
+      if (prop !== 'messageMove') return target[prop];
+      return async (range, path, opts) => {
+        if (!first) return real(range, path, opts);
+        first = false;
+        await real('7', path, opts);
+        throw err;
+      };
+    },
+  });
+  const triage = createTriage(IMAP, { logger: quiet, idleCloseMs: 0, createClient: () => client });
+  const bare = express().use(express.json()).use(createTriageRouter(triage));
+  const r = await request(bare).post('/folders/INBOX/bulk').send({ action: 'move', to: 'trash', uids: [7, 8] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { ok: false, done: [7], failed: [{ uid: 8, error: 'move_failed' }], folder: 'Papierkorb' });
+  assert.doesNotMatch(JSON.stringify(r.body), /example\.test|quota|CANNOT/);
+});
+
+test('bulk: IMAP errors with nothing done become 502 without the server text; the lock is released', async () => {
+  const err = Object.assign(new Error('NO [CANNOT] someone@example.test over quota'), { code: 'NO' });
+  const imap = fakeImap({ uids: [7, 8], live: true, fail: { messageMove: err, messageFlagsAdd: err } });
+  const { app } = build({ imap });
+  for (const body of [{ action: 'move', to: 'trash' }, { action: 'flag', flagged: true }]) {
+    const r = await request(app).post(bulkUrl('INBOX')).send({ ...body, uids: [7, 8] });
+    assert.equal(r.status, 502, body.action);
+    assert.doesNotMatch(JSON.stringify(r.body), /example\.test|quota|CANNOT/);
+  }
+  const refused = build({ imap: fakeImap({ searchAnswer: false }) });
+  const r = await request(refused.app).post(bulkUrl('INBOX')).send({ action: 'flag', flagged: true, uids: [7] });
+  assert.equal(r.status, 502);
+  assert.equal(r.body.error, 'lookup_failed');
+  assert.ok(!refused.imap.names().some((n) => /^message/.test(n)));
+  for (const i of [imap, refused.imap]) {
+    assert.equal(i.names().filter((n) => n === 'getMailboxLock').length, i.names().filter((n) => n === 'release').length);
+  }
+});
+
+test('bulk: a flag write the server turns down fails every message, by name', async () => {
+  const { client } = fakeImap({ uids: [7, 8] });
+  const triage = createTriage(IMAP, { logger: quiet, idleCloseMs: 0, createClient: () => new Proxy(client, { get: (t, p) => (p === 'messageFlagsAdd' ? async () => false : t[p]) }) });
+  const bare = express().use(express.json()).use(createTriageRouter(triage));
+  const r = await request(bare).post('/folders/INBOX/bulk').send({ action: 'flag', flagged: true, uids: [7, 8] });
+  assert.deepEqual(r.body, { ok: false, done: [], failed: [{ uid: 7, error: 'write_failed' }, { uid: 8, error: 'write_failed' }] });
+});
+
+test('bulk keeps the per-folder rules: same folder 400, Not junk only from Junk, no target 409, no MOVE 501, unknown folder 404', async () => {
+  const imap = fakeImap({ uids: [7, 8], live: true });
+  const { app } = build({ imap });
+  const post = (folder, body) => request(app).post(bulkUrl(folder)).send({ ...body, uids: [7, 8] });
+  for (const [folder, body, status, error] of [
+    ['Papierkorb', { action: 'move', to: 'trash' }, 400, 'same_folder'],
+    ['Archiv', { action: 'move', to: 'archive' }, 400, 'same_folder'],
+    ['INBOX', { action: 'not-junk' }, 400, 'not_in_junk'],
+    ['Nope', { action: 'move', to: 'trash' }, 404, 'no_such_folder'],
+    ['Projects', { action: 'flag', flagged: true }, 404, 'no_such_folder'],
+  ]) {
+    const r = await post(folder, body);
+    assert.equal(r.status, status, `${folder} ${body.action}`);
+    assert.equal(r.body.error, error);
+  }
+  assert.ok(!imap.names().some((n) => /^message|^search|^getMailboxLock/.test(n)), imap.names().join(','));
+
+  const nj = await post('Spam', { action: 'not-junk' });
+  assert.deepEqual(nj.body, { ok: true, done: [7, 8], failed: [], folder: 'INBOX' });
+
+  const bare = build({ imap: fakeImap({ folders: FOLDERS.filter((f) => f.specialUse !== '\\Trash') }) });
+  const r409 = await request(bare.app).post(bulkUrl('INBOX')).send({ action: 'move', to: 'trash', uids: [7] });
+  assert.equal(r409.status, 409);
+  const old = build({ imap: fakeImap({ capabilities: ['IMAP4rev1'] }) });
+  for (const body of [{ action: 'move', to: 'trash' }, { action: 'not-junk' }]) {
+    const r = await request(old.app).post(bulkUrl(body.action === 'not-junk' ? 'Spam' : 'INBOX')).send({ ...body, uids: [7] });
+    assert.equal(r.status, 501);
+    assert.equal(r.body.error, 'move_not_supported');
+  }
+  assert.ok(!old.imap.names().some((n) => /^message|^search/.test(n)));
+});
+
+test('bulk: onWrite fires once for the whole call', async () => {
+  const calls = [];
+  const { app } = build({ imap: fakeImap({ uids: [7, 8, 9], live: true }), onTriageWrite: (f) => calls.push(f) });
+  await request(app).post(bulkUrl('INBOX')).send({ action: 'seen', seen: true, uids: [7, 8, 9] }).expect(200);
+  await request(app).post(bulkUrl('INBOX')).send({ action: 'move', to: 'archive', uids: [7, 8, 9] }).expect(200);
+  assert.deepEqual(calls, [['INBOX'], ['INBOX', 'Archiv']]);
 });
