@@ -54,6 +54,7 @@ import SendProblems from './SendProblems.jsx';
 import { dismiss, loadDismissed, problemRows } from './sendProblems.js';
 import { addressLine, parseMessageLink, senderName, shortDate } from './format.js';
 import { createRequestGuard } from './requestGuard.js';
+import { navOf, navState, planFor } from './historyNav.js';
 import MessageBody from './MessageBody.jsx';
 import ImagesBar from './ImagesBar.jsx';
 import { BulkDock, SelectMark, SelectionBar } from './Selection.jsx';
@@ -190,8 +191,15 @@ function ListSkeleton() {
  * onStart, onToggle(uid), onAll, onNone, onDone, onAction(kind), dockRef, dockAtTop }. A row's
  * stamp picks it; while `active`, so does the row itself, and nothing opens.
  */
-export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection }) {
+export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection, scrollMemory }) {
   const a = useAirmail();
+  // On a phone the list leaves the screen while a letter is open. It comes back
+  // where it was: the place is kept as it scrolls and put back when it returns.
+  const scroller = React.useRef(null);
+  React.useLayoutEffect(() => {
+    if (scrollMemory && scroller.current && scrollMemory.current > 0) scroller.current.scrollTop = scrollMemory.current;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const searching = Boolean(search);
   const picking = Boolean(selection?.active);
   // The actions sit under the thumb on a phone, and under the count on a wide
@@ -266,7 +274,7 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
       {error && items.length === 0 && !loading && (
         <GeekErrorState title="Could not load this folder." description={error} onRetry={onRefresh} />
       )}
-      <List disablePadding sx={{ overflowY: 'auto', flex: 1, overscrollBehavior: 'contain', pb: fabSpace && !picking ? 'calc(88px + env(safe-area-inset-bottom))' : 0 }}>
+      <List ref={scroller} onScroll={scrollMemory ? (e) => { scrollMemory.current = e.currentTarget.scrollTop; } : undefined} disablePadding sx={{ overflowY: 'auto', flex: 1, overscrollBehavior: 'contain', pb: fabSpace && !picking ? 'calc(88px + env(safe-area-inset-bottom))' : 0 }}>
         {items.map((m) => {
           const unread = !m.seen;
           const selected = m.uid === selectedUid;
@@ -679,7 +687,8 @@ function Mailbox({ user, barSlot }) {
 
   React.useEffect(() => { loadFolders(); }, [loadFolders]);
   const [notifOpen, setNotifOpen] = React.useState(false);
-  React.useEffect(() => { setOpen(null); setMessage(null); setSearch(null); stopSelecting(); loadPage(folder, 1, false); }, [folder, loadPage, stopSelecting]);
+  const listScroll = React.useRef(0);
+  React.useEffect(() => { listScroll.current = 0; setOpen(null); setMessage(null); setSearch(null); stopSelecting(); loadPage(folder, 1, false); }, [folder, loadPage, stopSelecting]);
 
   const runSearch = async (q) => {
     setListLoading(true);
@@ -687,6 +696,7 @@ function Mailbox({ user, barSlot }) {
     setOpen(null);
     setMessage(null);
     stopSelecting();
+    listScroll.current = 0;
     try {
       const res = await listGuard.current.run((signal) => searchMessages(folder, q, signal));
       if (res.stale) return;
@@ -703,7 +713,7 @@ function Mailbox({ user, barSlot }) {
     }
   };
 
-  const clearSearch = () => { setSearch(null); setOpen(null); setMessage(null); stopSelecting(); loadPage(folder, 1, false); };
+  const clearSearch = () => { setSearch(null); setOpen(null); setMessage(null); stopSelecting(); listScroll.current = 0; loadPage(folder, 1, false); };
 
   const openMessage = async (m) => {
     setOpen({ uid: m.uid });
@@ -760,6 +770,60 @@ function Mailbox({ user, barSlot }) {
     setMessage((prev) => (prev && prev.uid === uid ? { ...prev, ...patch } : prev));
   };
   const closeReader = () => { setOpen(null); setMessage(null); };
+
+  // Back and forward (Chef #4832; see historyNav.js). The screen leads: when
+  // the app opens or closes a layer, the history follows; when the user goes
+  // back or forward, the screen follows the entry they land on.
+  const screenNow = React.useRef(null);
+  screenNow.current = { folder, uid: open?.uid ?? null, selecting };
+  const itemsNow = React.useRef(items);
+  itemsNow.current = items;
+  // The popstate listener is added once; it calls today's handlers, not the first render's.
+  const navActions = React.useRef(null);
+  navActions.current = { closeReader, openMessage, stopSelecting };
+  // Set while the app itself steps back; the entry it lands on is then
+  // rewritten to what the screen shows, never acted on.
+  const steppingBack = React.useRef(false);
+  const stepBack = (by) => { steppingBack.current = true; window.history.go(-by); };
+  React.useEffect(() => {
+    // Mark the entry the app opened on as the list (depth 0), unless it is
+    // already ours (a reload keeps it: the effect below then steps back).
+    if (!navOf(window.history.state)) window.history.replaceState({ ...(window.history.state || {}), ...navState(screenNow.current, 0) }, '');
+  }, []);
+  React.useEffect(() => {
+    if (steppingBack.current) return;
+    const want = screenNow.current;
+    const current = navOf(window.history.state) || { ...want, uid: null, selecting: false, depth: 0 };
+    const plan = planFor(current, want);
+    if (plan.kind === 'push') window.history.pushState(navState(want, plan.depth), '');
+    else if (plan.kind === 'replace') window.history.replaceState({ ...(window.history.state || {}), ...navState(want, plan.depth) }, '');
+    else if (plan.kind === 'back') stepBack(plan.by);
+  }, [folder, open?.uid, selecting]);
+  React.useEffect(() => {
+    const onPop = (e) => {
+      const at = navOf(e.state);
+      const shown = screenNow.current;
+      if (steppingBack.current) {
+        steppingBack.current = false;
+        window.history.replaceState({ ...(e.state || {}), ...navState(shown, at ? at.depth : 0) }, '');
+        return;
+      }
+      if (!at) return;
+      // An entry from another folder, or a letter no longer in the list
+      // (moved, deleted): it cannot be shown, so step past it.
+      if (at.folder !== shown.folder || (at.uid != null && at.uid !== shown.uid && !itemsNow.current.some((m) => m.uid === at.uid))) {
+        stepBack(1);
+        return;
+      }
+      const act = navActions.current;
+      // A selection is never brought back by Forward: its picks are gone.
+      if (!at.selecting && shown.selecting) act.stopSelecting();
+      if (at.uid == null) { if (shown.uid != null) act.closeReader(); }
+      else if (at.uid !== shown.uid) act.openMessage({ uid: at.uid });
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   // One triage write at a time; on failure the screen is left as it was.
   const triage = async (fn) => {
@@ -891,6 +955,7 @@ function Mailbox({ user, barSlot }) {
       search={search}
       onClearSearch={clearSearch}
       fabSpace={canSend && !wide}
+      scrollMemory={listScroll}
       selection={{
         active: selecting,
         selected,
