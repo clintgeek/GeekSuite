@@ -87,4 +87,13 @@ describe.each(['light', 'dark'])('Airmail %s', (mode) => {
       expect(getContrastRatio(theme.palette[tone].main, a.paper)).toBeGreaterThanOrEqual(4.5);
     }
   });
+  it('notes are solid: a suite toast is a standard Alert floating over the mail, so its wash must not be see-through', () => {
+    const alert = createMailTheme(mode).components.MuiAlert.styleOverrides;
+    for (const [slot, tone] of [['standardInfo', a.info], ['standardSuccess', a.success], ['standardWarning', a.warning], ['standardError', a.error]]) {
+      const bg = decomposeColor(alert[slot].backgroundColor);
+      expect(bg.values[3] ?? 1, `${slot} alpha`).toBe(1);
+      // And it is the very colour the table above measures the ink against.
+      expect(alert[slot].backgroundColor, slot).toBe(over(tone, a.tint.note, a.paper));
+    }
+  });
 });

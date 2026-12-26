@@ -3,17 +3,28 @@
  * controls) with the Airmail identity laid over it. Restyling happens here
  * and in this app's components, never in packages/ui.
  */
-import { alpha } from '@mui/material/styles';
+import { alpha, decomposeColor } from '@mui/material/styles';
 import { createGeekSuiteTheme } from '@geeksuite/ui';
 import { airmail, SANS, SERIF } from './airmail.js';
+
+// A tint flattened onto its ground: the colour you would see, as a solid rgb().
+// The contrast test measures notes the same way.
+const over = (ink, amount, ground) => {
+  const top = decomposeColor(ink).values;
+  const under = decomposeColor(ground).values;
+  return `rgb(${[0, 1, 2].map((i) => Math.round(top[i] * amount + under[i] * (1 - amount))).join(', ')})`;
+};
 
 export function createMailTheme(mode) {
   const a = airmail[mode === 'dark' ? 'dark' : 'light'];
   const filled = (tone) => ({ backgroundColor: tone, color: a.onFill, fontWeight: 500 });
   // A note, not a coloured box: the paper's own ink on a faint wash of the
-  // severity, which is carried by the icon and the edge.
+  // severity, which is carried by the icon and the edge. The wash is solid
+  // (tint pre-mixed onto the paper), because suite toasts are standard Alerts
+  // floating over the list and the message: a see-through wash let the rows
+  // show through the text. On paper it looks exactly as the alpha did.
   const note = (tone) => ({
-    backgroundColor: alpha(tone, a.tint.note),
+    backgroundColor: over(tone, a.tint.note, a.paper),
     color: a.ink,
     border: `1px solid ${alpha(tone, 0.35)}`,
     '& .MuiAlert-icon': { color: tone },
