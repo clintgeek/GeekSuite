@@ -8,6 +8,10 @@
 //   (process dies in sending) → uncertain on boot, NEVER resent.
 //   (process dies in claimed) → failed on boot; it never reached SMTP.
 //
+// Drafts (DRAFTS_SPEC §7) add a draft_id column and the draft_tombstones
+// table: which drafts were sent or discarded, so a late save cannot bring one
+// back.
+//
 // Nothing here stores a subject, a body, a full address or a file name.
 
 import fs from 'node:fs';
@@ -51,7 +55,17 @@ const SCHEMA = `
     append_result TEXT
   );
   CREATE INDEX IF NOT EXISTS send_log_at ON send_log (at);
+  CREATE TABLE IF NOT EXISTS draft_tombstones (
+    draft_id TEXT PRIMARY KEY,
+    reason TEXT NOT NULL,
+    at INTEGER NOT NULL
+  );
 `;
+
+// Added to `sends` after it first shipped (DRAFTS_SPEC §7). draft_id is why
+// the background copy job can remove a draft; the other two name a foreign
+// draft sent untouched ([N2]): a UID and a Message-ID, never content.
+const SENDS_ADDED = Object.freeze({ draft_id: 'TEXT', replaces_uid: 'INTEGER', replaces_message_id: 'TEXT' });
 
 function chmodIfExists(file, mode) {
   try { fs.chmodSync(file, mode); } catch (err) { if (err.code !== 'ENOENT') throw err; }
@@ -77,13 +91,25 @@ export function openSendStore(dir, deps = {}) {
   for (const f of dbFiles) chmodIfExists(f, 0o600);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
+  const have = new Set(db.prepare('PRAGMA table_info(sends)').all().map((c) => c.name));
+  for (const [col, type] of Object.entries(SENDS_ADDED)) if (!have.has(col)) db.exec(`ALTER TABLE sends ADD COLUMN ${col} ${type}`);
   for (const f of dbFiles) chmodIfExists(f, 0o600);
 
   const q = {
     get: db.prepare('SELECT * FROM sends WHERE client_id = ?'),
     countSince: db.prepare('SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM sends WHERE created_at > ?'),
-    insert: db.prepare(`INSERT INTO sends (client_id, state, identity_id, created_at, updated_at, recipient_count, recipient_domains)
-      VALUES (?, 'claimed', ?, ?, ?, ?, ?)`),
+    insert: db.prepare(`INSERT INTO sends (client_id, state, identity_id, created_at, updated_at, recipient_count, recipient_domains,
+      draft_id, replaces_uid, replaces_message_id)
+      VALUES (?, 'claimed', ?, ?, ?, ?, ?, ?, ?, ?)`),
+    tombGet: db.prepare('SELECT * FROM draft_tombstones WHERE draft_id = ?'),
+    tombPut: db.prepare(`INSERT INTO draft_tombstones (draft_id, reason, at) VALUES (?, ?, ?)
+      ON CONFLICT(draft_id) DO UPDATE SET reason = excluded.reason, at = excluded.at`),
+    tombDel: db.prepare('DELETE FROM draft_tombstones WHERE draft_id = ? AND reason = ?'),
+    // A failed send frees its draft, unless another send of that draft may be out.
+    tombFree: db.prepare(`DELETE FROM draft_tombstones WHERE reason = 'sent'
+      AND draft_id = (SELECT draft_id FROM sends WHERE client_id = ?1)
+      AND NOT EXISTS (SELECT 1 FROM sends o WHERE o.draft_id = draft_tombstones.draft_id AND o.client_id != ?1 AND o.state != 'failed')`),
+    tombPrune: db.prepare('DELETE FROM draft_tombstones WHERE at < ?'),
     setState: db.prepare('UPDATE sends SET state = ?, updated_at = ? WHERE client_id = ? AND state = ?'),
     accepted: db.prepare(`UPDATE sends SET state = 'accepted', updated_at = ?, message_id = ?, smtp_code = ?
       WHERE client_id = ? AND state = 'sending'`),
@@ -136,6 +162,9 @@ export function openSendStore(dir, deps = {}) {
     appendResult: r.append_result || null,
     copyAttempts: r.copy_attempts,
     copyGaveUp: !!r.gave_up,
+    draftId: r.draft_id || null,
+    replacesUid: r.replaces_uid ?? null,
+    replacesMessageId: r.replaces_message_id || null,
   });
 
   const logRow = (clientId) => q.log.run(now(), clientId);
@@ -158,8 +187,12 @@ export function openSendStore(dir, deps = {}) {
     /**
      * Claim `clientId` and one rate slot, atomically, before any SMTP work.
      * → { claimed: true } | { existing: view } | { limited: true, retryAfter: seconds }
+     *
+     * `draft` ({ draftId, replaces?, replacesMessageId? }) names the draft being
+     * sent. Its tombstone is written IN THIS TRANSACTION, so from the moment
+     * the send row exists every save of that draft is refused (DRAFTS_SPEC §7).
      */
-    claim({ clientId, identityId, recipientCount, recipientDomains }) {
+    claim({ clientId, identityId, recipientCount, recipientDomains, draft = null }) {
       return immediate(() => {
         const hit = q.get.get(clientId);
         if (hit) return { existing: view(hit) };
@@ -173,7 +206,9 @@ export function openSendStore(dir, deps = {}) {
           );
           return { limited: true, retryAfter: Math.max(1, Math.ceil((until - t) / 1000)) };
         }
-        q.insert.run(clientId, identityId, t, t, recipientCount, JSON.stringify(recipientDomains || []));
+        q.insert.run(clientId, identityId, t, t, recipientCount, JSON.stringify(recipientDomains || []),
+          draft?.draftId ?? null, draft?.replaces ?? null, draft?.replacesMessageId ?? null);
+        if (draft?.draftId) q.tombPut.run(draft.draftId, 'sent', t);
         logRow(clientId);
         return { claimed: true };
       });
@@ -186,8 +221,11 @@ export function openSendStore(dir, deps = {}) {
     markAccepted(clientId, { messageId, smtpCode }) {
       move(q.accepted, clientId, now(), messageId, smtpCode ?? null, clientId);
     },
+    /** Nothing went out, so the draft (if this send had one) may be edited and saved again. */
     markFailed(clientId, { smtpCode }) {
-      move(q.failed, clientId, now(), smtpCode ?? null, clientId);
+      immediate(() => {
+        if (move(q.failed, clientId, now(), smtpCode ?? null, clientId)) q.tombFree.run(clientId);
+      });
     },
     /** SMTP broke off without a reply: the mail may be out. Never resent. */
     markUncertain(clientId, { smtpCode }) {
@@ -224,6 +262,7 @@ export function openSendStore(dir, deps = {}) {
         q.bootSending.run(t);
         q.bootClaimed.run(t);
         q.bootAccepted.run(t);
+        for (const r of claimed) q.tombFree.run(r.client_id); // never reached SMTP: the draft is free again
         for (const r of [...sending, ...claimed, ...accepted]) logRow(r.client_id);
         return { uncertain: sending.length, failed: claimed.length, copyLost: accepted.length };
       });
@@ -248,7 +287,22 @@ export function openSendStore(dir, deps = {}) {
     /** Rows and log older than 30 days. Copies still pending are kept. */
     prune() {
       const cut = now() - KEEP_MS;
-      return { sends: Number(q.prune.run(cut).changes), log: Number(q.pruneLog.run(cut).changes) };
+      const tombstones = Number(q.tombPrune.run(cut).changes);
+      return { sends: Number(q.prune.run(cut).changes), log: Number(q.pruneLog.run(cut).changes), tombstones };
+    },
+
+    // ── draft tombstones (DRAFTS_SPEC §7): a draft that was sent or discarded ──
+    /** → { reason: 'sent' | 'discarded', at } or null. */
+    tombstone(draftId) {
+      const r = q.tombGet.get(draftId);
+      return r ? { reason: r.reason, at: r.at } : null;
+    },
+    putTombstone(draftId, reason) {
+      q.tombPut.run(draftId, reason, now());
+    },
+    /** Removes the tombstone only if it still has that reason. */
+    removeTombstone(draftId, reason) {
+      return Number(q.tombDel.run(draftId, reason).changes) > 0;
     },
 
     // ── outbox: the exact bytes sent, until the Sent copy lands ──

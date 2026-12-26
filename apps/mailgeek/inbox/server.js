@@ -8,7 +8,7 @@ import { createPushStore } from './src/pushStore.js';
 import { createPusher, createFamilyCheck, planPushes } from './src/push.js';
 import { createInboxWatcher } from './src/watcher.js';
 import { createNudger } from './src/nudge.js';
-import { loadSendConfig } from './src/sendConfig.js';
+import { loadSendConfig, loadDraftsSwitch } from './src/sendConfig.js';
 import { createSender } from './src/send.js';
 
 const logger = createLogger({ name: 'mailgeek-inbox' });
@@ -69,15 +69,24 @@ const nudge = mirrorSync ? createNudger(() => mirrorSync.syncFresh(), { logger }
 // SEND=on and mounts a valid identities.json. A bad setup turns sending off
 // (503) with one error line; it never stops the reader.
 const sendConfig = loadSendConfig(process.env);
+// Drafts (DRAFTS_SPEC §9): off unless docker-compose.drafts.yml sets DRAFTS=on,
+// and only together with sending (the tombstones live in send.db).
+const draftsSwitch = loadDraftsSwitch(process.env, sendConfig);
 let sender;
 let sendStore = null;
+let drafts = null;
 if (sendConfig.state === 'on') {
   const { openSendStore } = await import('./src/sendStore.js');
   const { createTransportFactory, createSentCopier } = await import('./src/sendTransport.js');
   sendStore = openSendStore(sendConfig.dir);
+  if (draftsSwitch.on) {
+    const { createDrafts } = await import('./src/drafts.js');
+    drafts = createDrafts({ imap: config.imap, identities: sendConfig.identities, store: sendStore, mailbox, logger });
+  }
   sender = createSender({
     sendConfig,
     store: sendStore,
+    drafts,
     transportFor: createTransportFactory(),
     copier: createSentCopier(config.imap, { logger }),
     mailbox,
@@ -94,7 +103,11 @@ if (sendConfig.state === 'on') {
   logger.info('inbox: sending is off');
 }
 
-const app = createApp({ sender, mailbox, config, logger, onTriageWrite: nudge ? () => nudge.nudge() : undefined, mirror: mirrorSync ? { store: mirrorStore, isReady: (f) => mirrorSync.isReady(f) } : null, push: pusher ? { store: pushStore, pusher, publicKey: config.push.vapid.publicKey } : null });
+if (drafts) logger.info('inbox: drafts on');
+else if (draftsSwitch.reason) logger.error({ reason: draftsSwitch.reason }, 'inbox: drafts are OFF (misconfigured); reading and sending are unaffected');
+else logger.info('inbox: drafts are off');
+
+const app = createApp({ sender, drafts, mailbox, config, logger, onTriageWrite: nudge ? () => nudge.nudge() : undefined, mirror: mirrorSync ? { store: mirrorStore, isReady: (f) => mirrorSync.isReady(f) } : null, push: pusher ? { store: pushStore, pusher, publicKey: config.push.vapid.publicKey } : null });
 const server = app.listen(config.port, config.host, () => {
   logger.info({ port: config.port, host: config.host, imapHost: config.imap.host }, 'inbox: listening');
 });

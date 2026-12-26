@@ -1,0 +1,18 @@
+# MailGeek inbox: DRAFTS saved to the mailbox (DRAFTS_SPEC §9, §12). An OVERRIDE,
+# applied on top of the send override (drafts need sending: the "this draft was
+# sent or discarded" records live in /data/send/send.db). NOT APPLIED until its
+# own two-key enablement proposal is approved; until then /api/drafts/* is a
+# plain 404, a draftId on a send is ignored, and the web shows no draft status
+# line and saves nothing.
+#   docker compose -p mailgeek-inbox -f docker-compose.yml -f docker-compose.push.yml \
+#     [-f docker-compose.mirror.yml] -f docker-compose.send.yml -f docker-compose.drafts.yml up -d
+# Needs nothing new on the host: no secret, no mount. Drafts live in the
+# mailbox's own \Drafts folder.
+# DRAFTS=on without sending on leaves drafts OFF and logs one reason; reading
+# and sending are unaffected.
+# Undo: the same command without `-f docker-compose.drafts.yml`. Drafts already
+# saved stay in the mailbox's Drafts folder.
+services:
+  mailgeek-inbox:
+    environment:
+      DRAFTS: "on"

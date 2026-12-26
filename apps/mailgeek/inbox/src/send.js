@@ -10,6 +10,12 @@
 // request has just claimed. The retry worker has no transport: a Sent copy is
 // retried, a message is never re-sent.
 //
+// Drafts (DRAFTS_SPEC §7), only when DRAFTS=on (`deps.drafts`): a send that
+// names a `draftId` writes that draft's tombstone in the claim transaction,
+// takes the draft's mailbox attachments from its newest saved copy, and
+// removes the draft when the row becomes `done`: here inline, or in the copy
+// job. With drafts off a `draftId` field is ignored entirely.
+//
 // Logs carry identity, state, counts, recipient DOMAINS, SMTP code and
 // Message-ID. Never a subject, a body, a full address or a file name.
 
@@ -18,6 +24,7 @@ import { simpleParser } from 'mailparser';
 import {
   SendError, validateSendRequest, parseHeaders, pickIdentity, replyRecipients, threadingFor,
   applyFooter, footerLine, forwardedAttachments, buildMessage, newMessageId, mailRef,
+  checkDraftId, optionalUid, cleanMessageId,
 } from './sendMessage.js';
 import { smtpCode, smtpRefused } from './sendTransport.js';
 import { domainOf, UUID_RE, IN_PROGRESS } from './sendConfig.js';
@@ -63,6 +70,7 @@ const publicRow = (r) => ({
  * @param {(identity: any) => { sendMail: Function }} [deps.transportFor]   required when on
  * @param {ReturnType<import('./sendTransport.js').createSentCopier>} [deps.copier] required when on
  * @param {{ fetchSource: Function }} [deps.mailbox] reads a replied-to / forwarded original
+ * @param {ReturnType<import('./drafts.js').createDrafts> | null} [deps.drafts] null/absent = DRAFTS off
  * @param {any} [deps.logger]
  * @param {() => number} [deps.now]
  */
@@ -72,7 +80,18 @@ export function createSender(deps) {
   const now = deps.now || Date.now;
   const state = sendConfig?.state || 'off';
   const identities = state === 'on' ? sendConfig.identities : [];
+  const drafts = state === 'on' ? deps.drafts || null : null;
   let timer = null;
+
+  /** The draft a send names, or null. With drafts off the field is not even read. */
+  const draftOf = (body) => {
+    if (!drafts || body.draftId === undefined || body.draftId === null) return null;
+    return {
+      draftId: checkDraftId(body.draftId),
+      replaces: optionalUid(body.replaces, 'bad_replaces'),
+      replacesMessageId: cleanMessageId(body.replacesMessageId),
+    };
+  };
 
   const logFields = (row, extra = {}) => ({
     clientId: row.clientId,
@@ -121,29 +140,42 @@ export function createSender(deps) {
     // A duplicate never rebuilds or re-reads anything: answer from the row.
     const existing = store.get(clientId);
     if (existing) return resultFor(existing);
-
-    let text = req.text;
-    let threading = { inReplyTo: null, references: [] };
-    let attachments = req.attachments;
-    if (req.inReplyTo) {
-      const { headers } = await original(req.inReplyTo, { parse: false });
-      threading = threadingFor(headers);
-      const { viaGmail } = pickIdentity(headers, identities);
-      text = applyFooter(text, { viaGmail, isReply: true, noFooter: req.noFooter, address: identity.address });
-    } else if (req.forward) {
-      const { parsed } = await original(req.forward, { parse: true });
-      attachments = [...attachments, ...forwardedAttachments(parsed, { bytes: req.attachmentBytes, count: attachments.length })];
-    }
+    const draft = draftOf(body);
 
     const messageId = newMessageId(identity);
-    const built = await buildMessage({
-      identity, to: req.to, cc: req.cc, bcc: req.bcc, subject: req.subject, text,
-      attachments, messageId, inReplyTo: threading.inReplyTo, references: threading.references,
-      date: new Date(now()),
-    });
-
-    const recipientDomains = [...new Set(built.envelope.to.map(domainOf))].sort();
-    const claim = store.claim({ clientId, identityId: identity.id, recipientCount: built.envelope.to.length, recipientDomains });
+    let built;
+    let recipientDomains;
+    /** Read what the message needs, build the bytes, then claim the id (and the draft's tombstone). */
+    const buildAndClaim = async () => {
+      let text = req.text;
+      let threading = { inReplyTo: null, references: [] };
+      let attachments = req.attachments;
+      const already = { bytes: req.attachmentBytes, count: attachments.length };
+      // A saved draft holds its mailbox attachments itself (a forward's
+      // original was copied in on the first save), so they come from there.
+      const fromDraft = draft ? await drafts.attachmentsForSend(draft, already) : null;
+      if (fromDraft) attachments = [...attachments, ...fromDraft];
+      if (req.inReplyTo) {
+        const { headers } = await original(req.inReplyTo, { parse: false });
+        threading = threadingFor(headers);
+        const { viaGmail } = pickIdentity(headers, identities);
+        text = applyFooter(text, { viaGmail, isReply: true, noFooter: req.noFooter, address: identity.address });
+      } else if (req.forward && !fromDraft) {
+        const { parsed } = await original(req.forward, { parse: true });
+        attachments = [...attachments, ...forwardedAttachments(parsed, already)];
+      }
+      built = await buildMessage({
+        identity, to: req.to, cc: req.cc, bcc: req.bcc, subject: req.subject, text,
+        attachments, messageId, inReplyTo: threading.inReplyTo, references: threading.references,
+        date: new Date(now()),
+      });
+      recipientDomains = [...new Set(built.envelope.to.map(domainOf))].sort();
+      return store.claim({ clientId, identityId: identity.id, recipientCount: built.envelope.to.length, recipientDomains, draft });
+    };
+    // [N1] With a draft, the read and the tombstone write happen under the
+    // draft's lock: a save that is mid-append or mid-expunge finishes first,
+    // and a save waiting behind this meets the tombstone.
+    const claim = draft ? await drafts.withLock(draft.draftId, buildAndClaim) : await buildAndClaim();
     if (claim.existing) return resultFor(claim.existing);
     if (claim.limited) {
       logger.warn?.({ identityId: identity.id }, 'send: rate limit reached');
@@ -162,6 +194,7 @@ export function createSender(deps) {
     try {
       await copier.appendSent(built.raw);
       store.markDone(clientId, 'ok');
+      if (draft) await drafts.removeAfterDone(draft); // `done`: the mail is out AND in Sent
     } catch (err) {
       copyPending = true;
       let kept = true;
@@ -215,6 +248,10 @@ export function createSender(deps) {
         store.markDone(row.clientId, 'retried');
         store.removeOutbox(row.clientId);
         logger.info?.({ clientId: row.clientId }, 'send: Sent copy made on retry');
+        // The row is `done` only now, so the draft goes only now (sends.draft_id says which).
+        if (drafts && row.draftId) {
+          await drafts.removeAfterDone({ draftId: row.draftId, replaces: row.replacesUid, replacesMessageId: row.replacesMessageId });
+        }
       } catch (err) {
         const next = nextRetryAt({ attempts: row.copyAttempts + 1, createdAtMs: Date.parse(row.createdAt), nowMs: now() });
         store.markRetry(row.clientId, { nextRetryAt: next, gaveUp: next === null });
@@ -229,6 +266,7 @@ export function createSender(deps) {
   return {
     state,
     identities,
+    draftsOn: Boolean(drafts),
     send,
     runDueCopies,
 
@@ -275,7 +313,7 @@ export function createSender(deps) {
       const out = store.recoverOnBoot();
       const pruned = store.prune();
       if (out.uncertain || out.failed || out.copyLost) logger.warn?.(out, 'send: recovered rows left by the last run (never resent)');
-      if (pruned.sends || pruned.log) logger.info?.(pruned, 'send: pruned rows older than 30 days');
+      if (pruned.sends || pruned.log || pruned.tombstones) logger.info?.(pruned, 'send: pruned rows older than 30 days');
       return out;
     },
 
@@ -337,10 +375,11 @@ export function createSendRouter(sender) {
   });
 
   // The From choices for a new message (a reply gets them from /send/draft).
-  // Also how the web app learns that sending is on: off answers 503.
+  // Also how the web app learns that sending is on: off answers 503. `drafts`
+  // says whether DRAFTS=on (DRAFTS_SPEC §9); the web reads it and nothing else.
   router.get('/send/identities', offGate, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    return res.json({ identities: sender.publicIdentities() });
+    return res.json({ identities: sender.publicIdentities(), drafts: sender.draftsOn });
   });
 
   router.get('/send/:clientId', offGate, (req, res, next) => {

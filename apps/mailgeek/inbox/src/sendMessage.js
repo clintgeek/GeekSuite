@@ -32,6 +32,7 @@ const CONTENT_TYPE_RE = /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}\/[A-Za-z0-9][A-
 // A plain character class (no repeated group): safe on a 27 MB string.
 const isBase64 = (s) => s.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(s);
 const UUID_ANYCASE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const GMAIL_DOMAINS = new Set(['gmail.com', 'googlemail.com']);
 
 /** A refusal with an HTTP status; `code` is the only text the client sees. */
@@ -212,6 +213,20 @@ export function mailRef(v, code) {
   return { folder, uid: Number(uid) };
 }
 
+/** A draft's id (DRAFTS_SPEC §2): a UUID v4, lower-cased. Throws 400 bad_draft_id. */
+export function checkDraftId(v) {
+  if (typeof v !== 'string' || !UUID_V4_RE.test(v)) reject('bad_draft_id');
+  return v.toLowerCase();
+}
+
+/** An optional message UID (a draft's `replaces`), or null. */
+export function optionalUid(v, code) {
+  if (v === undefined || v === null) return null;
+  const uid = typeof v === 'number' || typeof v === 'string' ? String(v) : '';
+  if (!/^[0-9]{1,10}$/.test(uid) || Number(uid) <= 0 || Number(uid) >= 2 ** 32) reject(code);
+  return Number(uid);
+}
+
 /** A filename from Chef's device or from a forwarded original. */
 function checkFilename(name) {
   if (typeof name !== 'string' || !name.trim()) reject('bad_filename');
@@ -224,11 +239,20 @@ function checkFilename(name) {
 /**
  * Validate POST /api/send's body. Throws SendError(400, code). A client
  * `from` is ignored: the From is built from the identity.
+ *
+ * `draft: true` is PUT /api/drafts/:draftId (DRAFTS_SPEC §3): the SAME rules,
+ * so a draft can never hold something the send route would refuse in a
+ * different way, with three differences: there is no clientId, an empty
+ * recipient list is allowed, and file bytes are refused.
  */
-export function validateSendRequest(body, identities) {
+export function validateSendRequest(body, identities, { draft = false } = {}) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) reject('bad_request');
-  if (typeof body.clientId !== 'string' || !UUID_ANYCASE_RE.test(body.clientId)) reject('bad_client_id');
-  const clientId = body.clientId.toLowerCase();
+  let clientId = null;
+  if (!draft) {
+    if (typeof body.clientId !== 'string' || !UUID_ANYCASE_RE.test(body.clientId)) reject('bad_client_id');
+    clientId = body.clientId.toLowerCase();
+  }
+  if (draft && body.attachments !== undefined && body.attachments !== null) reject('no_files_in_drafts');
 
   const identity = identities.find((i) => i.id === body.identityId);
   if (typeof body.identityId !== 'string' || !identity) reject('unknown_identity');
@@ -244,7 +268,7 @@ export function validateSendRequest(body, identities) {
   const cc = list('cc');
   const bcc = list('bcc');
   const total = to.length + cc.length + bcc.length;
-  if (total === 0) reject('no_recipients');
+  if (total === 0 && !draft) reject('no_recipients');
   if (total > CAPS.recipients) reject('too_many_recipients');
 
   const subject = body.subject ?? '';
@@ -281,6 +305,7 @@ export function validateSendRequest(body, identities) {
     clientId, identity, to, cc, bcc, subject, text,
     noFooter: body.noFooter === true,
     inReplyTo, forward, attachments, attachmentBytes: bytes,
+    replaces: draft ? optionalUid(body.replaces, 'bad_replaces') : null,
   };
 }
 
@@ -315,6 +340,11 @@ export const newMessageId = (identity) => `<${crypto.randomUUID()}@${identity.do
 /**
  * The raw message, built once. There is NO Bcc in it: Bcc lives only in the
  * SMTP envelope. The same bytes go to SMTP and to Sent.
+ *
+ * The one exception is a saved draft (DRAFTS_SPEC §5): `keepBcc: true` writes
+ * the Bcc header, because that is the only way a Bcc survives a save. Only
+ * drafts.js passes it, and those bytes go to \Drafts by APPEND, never to SMTP.
+ * `headers` adds the draft's own X-MailGeek-* headers.
  * @returns {Promise<{ raw: Buffer, envelope: { from: string, to: string[] } }>}
  */
 export async function buildMessage(msg) {
@@ -327,6 +357,8 @@ export async function buildMessage(msg) {
     from: { name: identity.name || '', address: identity.address },
     to: msg.to,
     cc: msg.cc.length ? msg.cc : undefined,
+    bcc: msg.keepBcc && msg.bcc.length ? msg.bcc : undefined,
+    headers: msg.headers || undefined,
     subject: msg.subject,
     text: msg.text,
     messageId: msg.messageId,
@@ -342,7 +374,9 @@ export async function buildMessage(msg) {
     disableUrlAccess: true,
   });
   const raw = await new Promise((resolve, reject2) => {
-    composer.compile().build((err, out) => (err ? reject2(err) : resolve(out)));
+    const node = composer.compile();
+    node.keepBcc = msg.keepBcc === true;
+    node.build((err, out) => (err ? reject2(err) : resolve(out)));
   });
   const rcpt = [];
   const seen = new Set();

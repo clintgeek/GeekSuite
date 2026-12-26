@@ -13,6 +13,7 @@ import { toFtsMatch } from './ftsQuery.js';
 import { checkPushEndpoint, EndpointError } from './netcheck.js';
 import { createTriage, createTriageRouter } from './triage.js';
 import { createSender, createSendRouter } from './send.js';
+import { createDraftsRouter } from './drafts.js';
 
 const require = createRequire(import.meta.url);
 const userServer = require('@geeksuite/user/server');
@@ -47,6 +48,7 @@ function forwardSetCookie(res, headers) {
  * @param {ReturnType<typeof createTriage>} [deps.triage] flag and move writes (tests inject)
  * @param {(folders: string[]) => void} [deps.onTriageWrite] called after a successful triage write (mirror nudge)
  * @param {ReturnType<typeof createSender>} [deps.sender] sending (SENDING_SPEC); absent = off (503 sending_off)
+ * @param {ReturnType<import('./drafts.js').createDrafts> | null} [deps.drafts] drafts (DRAFTS_SPEC); absent = DRAFTS off, routes not mounted
  */
 export function createApp(deps) {
   const { mailbox, config } = deps;
@@ -57,6 +59,7 @@ export function createApp(deps) {
   const checkEndpoint = deps.checkEndpoint || checkPushEndpoint;
   const triage = deps.triage || (config.imap ? createTriage(config.imap, { logger }) : null);
   const sender = deps.sender || createSender({ sendConfig: { state: 'off' }, logger });
+  const drafts = deps.drafts || null;
   let lastTestPush = 0;
   const authGated = deps.authGated || userServer.attachUser({ app: APP_ID, baseGeekUrl: config.baseGeekUrl });
   const authSession = deps.authSession || userServer.attachUser({ baseGeekUrl: config.baseGeekUrl });
@@ -99,8 +102,11 @@ export function createApp(deps) {
   app.use(userServer.csrfGuard({ allowedOrigins: config.allowedOrigins, logger, appName: APP_ID }));
   // 16 kB for every route but POST /api/send, which mounts its own 28 MB
   // parser AFTER the auth gate and the owner pin (SENDING_SPEC §4 [G4]).
+  // With DRAFTS=on, PUT /api/drafts/:id likewise brings its own 64 kB parser.
   const smallJson = express.json({ limit: '16kb' });
-  app.use((req, res, next) => (req.method === 'POST' && /^\/api\/send\/?$/i.test(req.path) ? next() : smallJson(req, res, next)));
+  const ownParser = (req) => (req.method === 'POST' && /^\/api\/send\/?$/i.test(req.path))
+    || (Boolean(drafts) && req.method === 'PUT' && /^\/api\/drafts\/[^/]+\/?$/i.test(req.path));
+  app.use((req, res, next) => (ownParser(req) ? next() : smallJson(req, res, next)));
 
   app.get('/api/health', (req, res) => res.json({ status: 'healthy', service: 'mailgeek-inbox' }));
 
@@ -239,6 +245,9 @@ export function createApp(deps) {
   // Sending: answers 503 sending_off / sending_misconfigured unless the
   // send override is applied and identities.json is valid.
   api.use(createSendRouter(sender));
+
+  // Drafts: mounted only when DRAFTS=on. Off → these paths are a plain 404.
+  if (drafts) api.use(createDraftsRouter(drafts));
 
   app.use('/api', api);
   app.use('/api', (req, res) => res.status(404).json({ error: 'not_found' }));

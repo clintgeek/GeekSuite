@@ -149,3 +149,17 @@ export function loadSendConfig(env = process.env, deps = {}) {
     return { state: 'misconfigured', reason: 'identities file could not be read' };
   }
 }
+
+/**
+ * Drafts saved to the mailbox (DRAFTS_SPEC §9): OFF unless DRAFTS=on, and only
+ * ever on together with sending, because the tombstones live in send.db.
+ * Never throws.
+ * @returns {{ on: boolean, reason?: string }}
+ */
+export function loadDraftsSwitch(env = process.env, sendConfig = { state: 'off' }) {
+  const v = String(env.DRAFTS || '').trim().toLowerCase();
+  if (!v || v === 'off') return { on: false };
+  if (v !== 'on') return { on: false, reason: 'DRAFTS must be "on" or "off"' };
+  if (sendConfig?.state !== 'on') return { on: false, reason: 'DRAFTS=on needs sending to be on' };
+  return { on: true };
+}
