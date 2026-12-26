@@ -1,4 +1,4 @@
-# MailGeek Inbox — Drafts Spec (G5, rev 2, DRAFT for Gemmy review)
+# MailGeek Inbox — Drafts Spec (G5, rev 2.1, cleared by Gemmy #4051)
 
 Server, 2026-12-26. This is the "drafts synced to IMAP Drafts" slice that SENDING_SPEC §1 left
 out. It builds on SENDING_SPEC (send route, `send.db`, `forwardedAttachments`, special-use
@@ -10,6 +10,9 @@ Rev 2 closes Gemmy's five gaps on rev 1 (`a0fa0ed8`). Each change is tagged:
 - [R3] `copy_pending` vs `send.db`, and a late `PUT` after Send or Discard
 - [R4] per-route body limit, and exactly what `DRAFTS=off` does
 - [R5] Bcc safety, the Reply `inReplyTo` round trip, and a Discard route
+
+Gemmy cleared rev 2 (`2f79ba36`) with SHIP at #4051 and four build notes. Rev 2.1 settles them,
+tagged [N1]–[N4], with tests 24–27. Nothing else changed.
 
 ## 1. Scope
 
@@ -146,6 +149,14 @@ change.
   ends `failed` (nothing went out), the tombstone is removed, so the draft can be edited and
   saved again.
 - Mailbox attachments of a draft are taken from its newest copy, found by `draftId` [R1].
+  [N1] The send route holds the **per-`draftId` lock** from the tombstone write through that
+  read, so it waits for a save that is mid-append or mid-expunge and then reads the copy
+  that save left behind, never a UID that is being expunged.
+- [N2] **A foreign draft sent without edits** (opened with `replaces: uid`, never saved by
+  us) sends `draftId`, `replaces` and `replacesMessageId` (returned by §8 open). At `done`,
+  the removal step also handles that UID: only if it is still in `\Drafts`, carries no
+  `X-MailGeek-Draft-Id`, and its `Message-ID` equals `replacesMessageId`, it is **`UID MOVE`d
+  to `\Trash`**, not expunged. Any check fails → it is left alone and logged.
 - **Draft removal happens only when the row becomes `done`**, i.e. SMTP accepted **and** the
   Sent copy is appended. It runs in the same place that sets `done`:
   - inline after the APPEND to Sent, or
@@ -177,8 +188,8 @@ only copies whose content exists in a newer draft or in Sent.
 - `GET /api/drafts/open?folder=&uid=` returns the fields to fill Compose: identity (by the
   From address; unknown → the first identity, as Compose does today), to, cc, bcc, subject,
   text (the `text/plain` part; HTML-only → the same inert DOMParser text as Forward), the
-  reply target resolved as in §6, the `draftId` (or a new one plus `replaces: uid` for a
-  foreign draft), and the names of the attachments it holds.
+  reply target resolved as in §6, the `draftId` (or a new one plus `replaces: uid` and
+  `replacesMessageId` for a foreign draft [N2]), and the names of the attachments it holds.
 
 ## 9. Logging, state and the switch
 
@@ -204,8 +215,14 @@ only copies whose content exists in a newer draft or in Sent.
 - When MailGeek opens and finds local copies that the server never confirmed, it offers them
   once: "1 unsaved draft from this device — Open / Discard".
 - The local copy never holds picked files (§3).
+- [N3] **Picked files are not in a draft, and Compose says so.** While picked files are
+  attached, the status line reads "Saved 19:42 · attached files not saved", and closing
+  Compose asks to confirm ("Attached files aren't saved in the draft"). No files → no prompt.
+- [N4] **`413` from a save is not retried.** The web keeps the local copy, shows "Too long to
+  save to the server · kept on this device", and sends no further `PUT` until the next edit.
+  Send still works. Other failures keep the normal retry.
 
-## 11. Tests (each one red without its safeguard)
+## 11. Tests (27; each one red without its safeguard)
 
 1. Save appends to the `\Drafts` special-use folder when it is named `Entwürfe`, not `Drafts`.
 2. A second save leaves exactly one copy with that `draftId`; the first UID is gone.
@@ -245,6 +262,16 @@ only copies whose content exists in a newer draft or in Sent.
 23. [R4] `DRAFTS=off` → `/api/drafts/*` 404, a `draftId` on send is ignored,
     `identities` says `drafts: false`, and the web shows no status line and writes nothing to
     IndexedDB.
+24. [N1] A send arrives while a save for the same `draftId` is between APPEND and expunge →
+    the send waits on the lock and carries the attachment from the new copy; no fetch of an
+    expunged UID appears in the fake IMAP's command log.
+25. [N2] Foreign draft sent untouched → at `done` it is moved to `\Trash` (not expunged).
+    Same case but the UID now holds a different `Message-ID`, or carries an
+    `X-MailGeek-Draft-Id` → left alone.
+26. [N3] Web: with a picked file attached, the status line says files are not saved and
+    closing asks to confirm; with no picked files, closing does not ask.
+27. [N4] Web: `PUT` answers `413` → exactly one `PUT`, no retry timer, local copy kept, Send
+    still enabled; the next edit sends one new `PUT`.
 
 ## 12. Rollout
 
