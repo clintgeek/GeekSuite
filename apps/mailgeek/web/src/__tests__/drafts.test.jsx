@@ -293,6 +293,23 @@ test('a draft from another mail client: an untouched Send names its UID and Mess
   expect(p.inReplyTo).toBeUndefined();
 });
 
+test('W30 [F3] an edited draft from another mail client: the save names its UID and its Message-ID, and so does the local copy', async () => {
+  http.get.mockResolvedValue({ data: {
+    draftId: '11111111-1111-4111-8111-0000000000cc', replaces: 7, replacesMessageId: '<foreign@phone.test>', identityId: 'clint',
+    to: [{ name: '', address: 'bob@y.test' }], cc: [], bcc: [], subject: 'From the phone', text: 'typed elsewhere',
+    inReplyTo: null, replyGone: false, attachments: [], closed: null,
+  } });
+  await openMessage('Entwürfe');
+  fireEvent.click(screen.getByLabelText('Edit draft'));
+  await screen.findByLabelText('Message');
+  type('Message', 'typed elsewhere, edited here');
+  await waitFor(() => expect(idb.records()[0]?.fields).toMatchObject({ replaces: 7, replacesMessageId: '<foreign@phone.test>' }));
+  await wait(3000);
+  expect(http.put).toHaveBeenCalledTimes(1);
+  expect(http.put.mock.calls[0][0]).toBe('/drafts/11111111-1111-4111-8111-0000000000cc');
+  expect(http.put.mock.calls[0][1]).toMatchObject({ replaces: 7, replacesMessageId: '<foreign@phone.test>', text: 'typed elsewhere, edited here' });
+});
+
 test('Discard asks first, then DELETEs the draft and closes; an untouched new message is closed without a server call', async () => {
   await openNew();
   press('Discard');

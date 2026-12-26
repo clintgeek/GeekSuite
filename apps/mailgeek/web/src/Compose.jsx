@@ -157,6 +157,7 @@ function startingPoint(start, identities) {
       inReplyTo: f.inReplyTo || null,
       forward: f.forward || null,
       replaces: f.replaces || null,
+      replacesMessageId: f.replacesMessageId || null,
     };
   }
   return base;
@@ -222,7 +223,7 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
     text: f.text,
     ...(r.inReplyTo ? { inReplyTo: r.inReplyTo } : {}),
     ...(r.forward ? { forward: r.forward } : {}),
-    ...(r.replaces ? { replaces: r.replaces } : {}),
+    ...(r.replaces ? { replaces: r.replaces, replacesMessageId: r.replacesMessageId } : {}),
   });
 
   // One autosave per draftId. Nothing is saved until the person edits something.
