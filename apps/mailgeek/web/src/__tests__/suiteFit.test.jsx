@@ -73,7 +73,9 @@ describe('the top bar', () => {
     const current = await screen.findByRole('menuitem', { current: 'page' });
     expect(current).toHaveTextContent('MailGeek');
     expect(screen.getByRole('menuitem', { name: /TodoGeek/ })).toHaveAttribute('href', 'https://todogeek.clintgeek.com');
-  });
+    // The first render of the whole app in this file, plus role queries over the
+    // open switcher menu: over 5 s on a busy machine, so this one test gets more room.
+  }, 15_000);
 
   test('S2a desktop: Sending problems shows in the bar only while there are any', async () => {
     globalThis.setViewportWidth(DESKTOP);

@@ -6,6 +6,11 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
+// These tests drive the whole app through a long compose flow: about 4 s each on
+// a quiet machine, so the default 5 s leaves no room when the suite runs in
+// parallel. The longer limit is for this file only; the suite's default stays.
+vi.setConfig({ testTimeout: 15_000 });
+
 const FOLDERS = [{ path: 'INBOX', name: 'INBOX', specialUse: '\\Inbox' }];
 const MSG = { uid: 7, subject: 'Lunch', from: [{ name: 'Ann', address: 'ann@x.test' }], to: [], cc: [], date: '2026-12-24T10:00:00Z', seen: true, flagged: false, attachments: [], blockedImages: 0, text: 'body' };
 const ID = { id: 'clint', address: 'clint@clintgeek.com', name: 'Clint' };

@@ -8,6 +8,11 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { fakeIndexedDb } from './fakeIndexedDb.js';
 
+// These tests drive the whole app through a long compose flow: about 4 s each on
+// a quiet machine, so the default 5 s leaves no room when the suite runs in
+// parallel. The longer limit is for this file only; the suite's default stays.
+vi.setConfig({ testTimeout: 15_000 });
+
 const FOLDERS = [
   { path: 'INBOX', name: 'INBOX', specialUse: '\\Inbox' },
   { path: 'Entwürfe', name: 'Entwürfe', specialUse: '\\Drafts' },

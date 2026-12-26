@@ -9,9 +9,6 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/__tests__/setup.js'],
     include: ['src/**/*.test.{js,jsx}'],
-    // The compose and drafts flows are long (4 s alone on a quiet machine) and the
-    // whole suite runs in parallel: the default 5 s leaves them no room.
-    testTimeout: 15000,
     server: { deps: { inline: [/@mui/, /@emotion/, /@geeksuite/] } },
   },
 });
