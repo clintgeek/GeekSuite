@@ -153,7 +153,10 @@ SVG animation, namespaced attributes, etc.). We copy no Roundcube code (GPL).
   A cid that names no part of the message stays a placeholder.
 - **Remote images are hidden by default.** The message response carries `remoteImages`
   (count), `remoteImagesLoaded`, `alwaysLoadImages` and `canAlwaysLoadImages`. The PWA
-  shows "N images hidden · Show images · Always for <sender>" above the letter.
+  shows "N images hidden · Show images · Always for <sender>" above the letter,
+  unless the letter's own cid: pictures are showing (`inlineImages` > 0): then the
+  bar is left off (Chef #4800, 2026-12-26; the USPS digest case, where scans are
+  cid: and the hidden ones are logos and tracking pixels).
   "Show images" refetches with `?images=1`; "Always" stores the lowercased From address
   (`POST /api/image-senders`; `GET` lists, `DELETE /api/image-senders/<address>` removes),
   after which that sender's remote images load without asking. The list is the

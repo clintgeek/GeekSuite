@@ -62,11 +62,13 @@ export async function renderMessage(source, opts = {}) {
   let html = null;
   let blockedImages = 0;
   let remoteImages = 0;
+  let inlineImages = 0;
   if (typeof parsed.html === 'string' && parsed.html.trim()) {
     const out = sanitizeMailHtml(parsed.html, { publicOrigin: origin, rewriteImage });
     html = out.html;
     blockedImages = out.blockedImages;
     remoteImages = out.remoteImages;
+    inlineImages = out.inlineImages;
   }
   return {
     subject: parsed.subject || '',
@@ -82,6 +84,9 @@ export async function renderMessage(source, opts = {}) {
     // How many remote images the HTML has, and whether this render loaded them.
     remoteImages,
     remoteImagesLoaded: allowRemote && remoteImages > 0,
+    // Pictures carried in the message, which always load. When some show,
+    // the reader drops the "images hidden" bar (Chef #4800).
+    inlineImages,
     attachments: (parsed.attachments || [])
       .filter((a) => a.contentDisposition !== 'inline' || !a.contentId)
       .map((a) => ({ filename: a.filename || '', contentType: a.contentType || '', size: a.size || 0 })),

@@ -107,7 +107,7 @@ function getPurifier() {
  * @param {(url: string, kind: 'remote'|'cid') => string|null} [opts.rewriteImage]
  *        returns a same-origin /img/ URL to load the image, or null to block it
  * @param {string} [opts.publicOrigin]  origin allowed in img-src (default mail.clintgeek.com)
- * @returns {{ html: string, blockedImages: number, remoteImages: number }}
+ * @returns {{ html: string, blockedImages: number, remoteImages: number, inlineImages: number }}
  */
 export function sanitizeMailHtml(html, opts = {}) {
   const rewriteImage = typeof opts.rewriteImage === 'function' ? opts.rewriteImage : () => null;
@@ -116,6 +116,8 @@ export function sanitizeMailHtml(html, opts = {}) {
   const DOMPurify = getPurifier();
   let blockedImages = 0;
   let remoteImages = 0;
+  // cid: images that load: pictures carried in the message itself.
+  let inlineImages = 0;
 
   const imageFor = (raw) => {
     const value = String(raw || '').trim();
@@ -127,7 +129,10 @@ export function sanitizeMailHtml(html, opts = {}) {
     if (kind) {
       const rewritten = rewriteImage(value, kind);
       // Only our own /img/ path may come back; anything else is a caller bug.
-      if (typeof rewritten === 'string' && rewritten.startsWith(imgPrefix)) return rewritten;
+      if (typeof rewritten === 'string' && rewritten.startsWith(imgPrefix)) {
+        if (kind === 'cid') inlineImages += 1;
+        return rewritten;
+      }
     }
     blockedImages += 1;
     return PLACEHOLDER_IMAGE;
@@ -203,5 +208,5 @@ export function sanitizeMailHtml(html, opts = {}) {
     `<meta http-equiv="Content-Security-Policy" content="${csp}">` +
     '<meta charset="utf-8"><meta name="referrer" content="no-referrer">' +
     '</head><body>' + body + '</body></html>';
-  return { html: doc, blockedImages, remoteImages };
+  return { html: doc, blockedImages, remoteImages, inlineImages };
 }

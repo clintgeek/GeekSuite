@@ -61,6 +61,17 @@ it('the reader hides the bar once the images are loaded', () => {
   expect(screen.queryByText(/hidden/)).toBeNull();
 });
 
+it('the reader leaves the bar off when the letter\'s own pictures are showing (Chef #4800)', () => {
+  render(<MessageReader message={{ ...base, html: HTML_BLOCKED, remoteImages: 10, remoteImagesLoaded: false, inlineImages: 5, canAlwaysLoadImages: true }} loading={false} error="" onShowImages={() => {}} onAlwaysImages={() => {}} />);
+  expect(screen.queryByRole('region', { name: 'Hidden images' })).toBeNull();
+  expect(screen.queryByText(/hidden/)).toBeNull();
+});
+
+it('the bar still shows when no pictures of the letter\'s own loaded', () => {
+  render(<MessageReader message={{ ...base, html: HTML_BLOCKED, remoteImages: 10, remoteImagesLoaded: false, inlineImages: 0 }} loading={false} error="" onShowImages={() => {}} />);
+  expect(screen.getByRole('region', { name: 'Hidden images' })).toBeInTheDocument();
+});
+
 it('Show images refetches the message with images and the bar goes away', async () => {
   await openIt();
   expect(frame().getAttribute('srcdoc')).toBe(HTML_BLOCKED);

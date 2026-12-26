@@ -409,7 +409,8 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
                 </Typography>
               </Box>
             </Stack>
-            {message.remoteImages > 0 && !message.remoteImagesLoaded && (
+            {/* Once the letter's own pictures show, the bar is noise (Chef #4800). */}
+            {message.remoteImages > 0 && !message.remoteImagesLoaded && !(message.inlineImages > 0) && (
               <ImagesBar
                 count={message.remoteImages}
                 sender={message.from?.[0]?.address || ''}

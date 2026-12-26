@@ -273,6 +273,7 @@ test('message without images: remote hidden and counted, cid loads, missing cid 
   assert.equal(r.body.alwaysLoadImages, false);
   assert.equal(r.body.canAlwaysLoadImages, false);
   assert.equal(r.body.blockedImages, 2, 'the remote one and the missing cid');
+  assert.equal(r.body.inlineImages, 1, 'only the cid that loads counts, not the missing one');
   assert.doesNotMatch(r.body.html, /track\.example/);
   const paths = imgPaths(r.body.html);
   assert.equal(paths.length, 1, 'only the cid image is rewritten');
