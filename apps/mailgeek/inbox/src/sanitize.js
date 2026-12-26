@@ -39,6 +39,24 @@ const FORBID_ATTR = [
 const CSS_BANNED = /url\s*\(|image-set\s*\(|@import|expression\s*\(|behavior|-moz-binding|\\/i;
 
 /**
+ * Our own few rules, ahead of the letter's: keep a letter inside the width of
+ * the frame it is shown in, so a phone does not have to scroll it sideways.
+ * Plain CSS and nothing else: the frame's sandbox stays as strict as it was,
+ * and nothing here fetches. It cannot fix every letter (a table whose cells
+ * cannot shrink still scrolls), only the common ones:
+ *   - pictures and tables are never wider than the frame;
+ *   - a picture made narrower keeps its shape (not a placeholder: that is a
+ *     1x1 image holding the place of a hidden one, and has no shape to keep);
+ *   - long words, links and preformatted lines wrap.
+ */
+export const FIT_CSS =
+  'html,body{max-width:100%}' +
+  'body{overflow-wrap:break-word;word-wrap:break-word}' +
+  'img,table{max-width:100%!important}' +
+  `img:not([src="${PLACEHOLDER_IMAGE}"]){height:auto!important}` +
+  'pre{white-space:pre-wrap;overflow-wrap:anywhere}';
+
+/**
  * Clean CSS text. `kind` is 'stylesheet' (a <style> block) or
  * 'declarationList' (a style="" attribute). Declarations that could fetch or
  * run anything are removed; @import, @font-face and @namespace rules go
@@ -207,6 +225,7 @@ export function sanitizeMailHtml(html, opts = {}) {
     '<!doctype html><html><head>' +
     `<meta http-equiv="Content-Security-Policy" content="${csp}">` +
     '<meta charset="utf-8"><meta name="referrer" content="no-referrer">' +
+    `<style>${FIT_CSS}</style>` +
     '</head><body>' + body + '</body></html>';
   return { html: doc, blockedImages, remoteImages, inlineImages };
 }

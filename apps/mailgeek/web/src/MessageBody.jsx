@@ -1,6 +1,7 @@
 import React from 'react';
 import { Box } from '@mui/material';
 import { useAirmail } from './theme/airmail.js';
+import { linkParts, quoteBlocks } from './linkify.js';
 
 /**
  * The message body. HTML arrives already sanitized with its own CSP
@@ -42,9 +43,28 @@ export default function MessageBody({ html, text, height }) {
       />
     );
   }
+  // Plain text: links become real links and quoted lines step back, as React
+  // elements built from the text. Never as HTML: a letter cannot add markup.
   return (
     <Box sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: { xs: '1rem', sm: '0.9375rem' }, lineHeight: 1.6, color: a.ink, maxWidth: '72ch' }}>
-      {text || '(empty message)'}
+      {text ? quoteBlocks(text).map((block, i) => (
+        <Box
+          key={i}
+          data-quoted={block.quoted ? '' : undefined}
+          sx={block.quoted ? { color: a.ink2, borderLeft: `3px solid ${a.rule}`, pl: '12px', my: '4px' } : undefined}
+        >
+          {block.lines.map((line, j) => (
+            <React.Fragment key={j}>
+              {j > 0 && '\n'}
+              {linkParts(line).map((part, k) => (part.href
+                ? <Box component="a" key={k} href={part.href} target="_blank" rel="noopener noreferrer" sx={{ color: a.accent, textDecorationThickness: '1px', textUnderlineOffset: '2px' }}>{part.text}</Box>
+                : part.text))}
+            </React.Fragment>
+          ))}
+          {/* A run that ends on an empty line: the box's edge would swallow it. */}
+          {block.lines[block.lines.length - 1] === '' && '\n'}
+        </Box>
+      )) : '(empty message)'}
     </Box>
   );
 }

@@ -366,3 +366,34 @@ test('forward and reply: line breaks and control characters in the original subj
   fireEvent.click(await screen.findByLabelText('Reply'));
   expect((await screen.findByLabelText('Subject')).value).toBe('Re: Lunch at noon today');
 });
+
+// M7 (SENDING_SPEC: "a reply quotes the original as text").
+test('reply: the original is quoted under room to write, and goes out with the reply', async () => {
+  state.message = { ...MSG, text: 'Lunch on Thursday?\n\n> earlier line\nAnn' };
+  fake.draft.mockResolvedValue({ identityId: 'clint', to: [{ name: 'Ann', address: 'ann@x.test' }], cc: [], footer: null });
+  fake.send.mockResolvedValue(sent);
+  render(<Inbox user={{ id: 'u' }} />);
+  fireEvent.click(await screen.findByText('Lunch'));
+  fireEvent.click(await screen.findByLabelText('Reply'));
+  await screen.findByRole('dialog');
+  await waitFor(() => expect(screen.getByLabelText('To').value).toContain('ann@x.test'));
+  const body = screen.getByLabelText('Message');
+  expect(body.value).toMatch(/^\n\nOn .+, Ann <ann@x\.test> wrote:\n/);
+  expect(body.value).toMatch(/wrote:\n> Lunch on Thursday\?\n>\n>> earlier line\n> Ann\n$/);
+  // Writing starts above the quote.
+  fireEvent.focus(body);
+  expect(body.selectionStart).toBe(0);
+  fireEvent.change(body, { target: { value: `Yes!${body.value}` } });
+  press('Send');
+  await waitFor(() => expect(fake.send).toHaveBeenCalledTimes(1));
+  const p = fake.send.mock.calls[0][0];
+  expect(p.inReplyTo).toEqual({ folder: 'INBOX', uid: 7 });
+  expect(p.text).toMatch(/^Yes!\n\nOn .+ wrote:\n> Lunch on Thursday\?/);
+});
+
+test('reply: an HTML-only original is quoted as text; an original with no words leaves the reply empty', async () => {
+  const { replyText } = await import('../Compose.jsx');
+  expect(replyText({ from: [{ name: 'Ann', address: 'ann@x.test' }], date: '', text: '', html: '<p>Hello <b>there</b></p><script>x()</script>' })).toBe('\n\nAnn <ann@x.test> wrote:\n> Hello there\n');
+  expect(replyText({ from: [], text: '', html: '' })).toBe('');
+  expect(replyText(null)).toBe('');
+});

@@ -1061,8 +1061,8 @@ function Mailbox({ user, barSlot }) {
     onMove: move,
     onNotJunk: markNotJunk,
     onEdit: inDrafts && message ? editDraft : undefined,
-    onReply: canSend && message && !inDrafts ? () => startCompose({ mode: 'reply', folder, uid: open?.uid, subject: message.subject }) : undefined,
-    onReplyAll: canSend && message && !inDrafts ? () => startCompose({ mode: 'all', folder, uid: open?.uid, subject: message.subject }) : undefined,
+    onReply: canSend && message && !inDrafts ? () => startCompose({ mode: 'reply', folder, uid: open?.uid, subject: message.subject, message }) : undefined,
+    onReplyAll: canSend && message && !inDrafts ? () => startCompose({ mode: 'all', folder, uid: open?.uid, subject: message.subject, message }) : undefined,
     onForward: canSend && message && !inDrafts ? () => startCompose({ mode: 'forward', folder, uid: open?.uid, subject: message.subject, message }) : undefined,
   };
   const reader = (

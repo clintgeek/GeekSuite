@@ -48,6 +48,21 @@ it('says how many images are hidden, with Show and Always for the sender, each 4
   expect(always).toHaveTextContent('Always for news@example.test');
 });
 
+// M3: the bar was three lines tall on a phone.
+it('is one line that never wraps, and the phone shows only the short words', () => {
+  render(<ImagesBar count={2} sender="a-very-long-sender-name@a-very-long-domain.example.test" canAlways onShow={() => {}} onAlways={() => {}} />);
+  const bar = screen.getByRole('region', { name: 'Hidden images' });
+  expect(bar).not.toHaveStyle({ flexWrap: 'wrap' });
+  for (const row of bar.children) expect(row).not.toHaveStyle({ flexWrap: 'wrap' });
+  // The words a phone leaves out are hidden at the base (phone) width; the names stay whole.
+  // (JSDOM does not weigh media queries, so the mark is checked here and the look in a browser.)
+  const hides = (el) => el.hasAttribute('data-wide-only');
+  const show = screen.getByRole('button', { name: 'Show images' });
+  const always = screen.getByRole('button', { name: /^Always show images from a-very-long/ });
+  expect(hides([...show.querySelectorAll('span')].find((n) => /images/.test(n.textContent)))).toBe(true);
+  expect(hides([...always.querySelectorAll('span')].find((n) => /^ for /.test(n.textContent)))).toBe(true);
+});
+
 it('draws nothing when no image is hidden, and no Always when the server cannot keep the list', () => {
   const { container, rerender } = render(<ImagesBar count={0} sender="a@b" canAlways onShow={() => {}} onAlways={() => {}} />);
   expect(container).toBeEmptyDOMElement();

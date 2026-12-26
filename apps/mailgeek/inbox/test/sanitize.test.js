@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { sanitizeMailHtml, cleanCss, PLACEHOLDER_IMAGE } from '../src/sanitize.js';
+import { sanitizeMailHtml, cleanCss, PLACEHOLDER_IMAGE, FIT_CSS } from '../src/sanitize.js';
 
 const ORIGIN = 'https://mail.clintgeek.com';
 const parse = (html) => new JSDOM(html).window.document;
@@ -27,7 +27,8 @@ function assertSafe(html, label) {
   assert.equal(head?.getAttribute('http-equiv'), 'Content-Security-Policy', `${label}: CSP meta first in head`);
   assert.match(head.getAttribute('content'), /^default-src 'none'; img-src data: https:\/\/mail\.clintgeek\.com\/img\/; style-src 'unsafe-inline'$/);
   // Only our own metas in head, nothing from the mail.
-  assert.equal(doc.head.querySelectorAll('*').length, 3, `${label}: head holds only our metas`);
+  assert.equal(doc.head.querySelectorAll('*').length, 4, `${label}: head holds only our metas and our style`);
+  assert.equal(doc.head.querySelector('style')?.textContent, FIT_CSS, `${label}: the head's style is ours, unchanged`);
   for (const bad of ['script', 'svg', 'math', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'base', 'link', 'frame', 'template', 'noscript']) {
     assert.equal(doc.body.querySelectorAll(bad).length, 0, `${label}: no <${bad}>`);
   }
@@ -135,7 +136,7 @@ test('ordinary mail keeps its look: safe CSS, tables, links', () => {
     '<table width="100%"><tr><td style="font-family:Arial;color:#333">Hello <b>Chef</b></td></tr></table>' +
     '<a class="btn" href="https://example.com/x?a=1&amp;b=2">Open</a> <a href="mailto:a@b.c">mail</a>';
   const doc = assertSafe(sanitizeMailHtml(html).html, 'ordinary');
-  assert.match(doc.querySelector('style').textContent, /background-color:#06c/);
+  assert.match(doc.body.querySelector('style').textContent, /background-color:#06c/);
   assert.equal(doc.querySelector('td').getAttribute('style'), 'font-family:Arial;color:#333');
   assert.equal(doc.querySelector('a.btn').getAttribute('href'), 'https://example.com/x?a=1&b=2');
   assert.equal(doc.querySelectorAll('a[target="_blank"]').length, 2);
@@ -191,4 +192,21 @@ test('a CSS-escaped </style> cannot break out of the style element', () => {
 test('cleanCss never returns a raw < (stylesheet or style attribute)', () => {
   assert.equal(cleanCss(String.raw`p{content:"\3c/style\3e"}`, 'stylesheet'), '');
   assert.doesNotMatch(cleanCss(String.raw`content:"\3c b\3e"; color: red`, 'declarationList'), /</);
+});
+
+// H2: a letter wider than the phone's frame. JSDOM lays nothing out, so this
+// checks that our rules are there, first, and are only CSS; the look is
+// checked in a browser.
+test('every letter carries our fit rules ahead of its own styles, and no script or viewport trick', () => {
+  const { html } = sanitizeMailHtml('<style>img{max-width:none}</style><table width="600"><tr><td><img src="https://x.example/a.png" width="600" height="200"></td></tr></table>');
+  const doc = assertSafe(html, 'fit');
+  const styles = [...doc.querySelectorAll('style')];
+  assert.equal(styles[0].parentNode, doc.head);
+  assert.equal(styles[0].textContent, FIT_CSS);
+  assert.match(FIT_CSS, /img,table\{max-width:100%!important\}/);
+  assert.match(FIT_CSS, /pre\{white-space:pre-wrap/);
+  // A hidden picture's placeholder keeps the size the letter gave it.
+  assert.ok(FIT_CSS.includes(`img:not([src="${PLACEHOLDER_IMAGE}"]){height:auto!important}`));
+  assert.doesNotMatch(FIT_CSS, /url\s*\(|@import|expression|javascript:/i);
+  assert.equal(doc.querySelectorAll('script').length, 0);
 });

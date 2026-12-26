@@ -104,6 +104,22 @@ export function forwardText(message) {
   return `\n\n${head.join('\n')}\n\n${body}\n`;
 }
 
+/**
+ * The body a reply starts with (SENDING_SPEC: "a reply quotes the original as
+ * text"): room to write, then who wrote it and when, then the original with
+ * "> " before every line. Nothing when the original cannot be read.
+ */
+export function replyText(message) {
+  if (!message) return '';
+  const body = (message.text || '').trim() || htmlToText(message.html);
+  if (!body) return '';
+  const who = addressLine(message.from || []);
+  const when = message.date ? new Date(message.date).toLocaleString() : '';
+  const lead = who && when ? `On ${when}, ${who} wrote:` : who ? `${who} wrote:` : when ? `On ${when}:` : 'Original message:';
+  const quoted = body.split('\n').map((line) => (line.startsWith('>') ? `>${line}` : line ? `> ${line}` : '>')).join('\n');
+  return `\n\n${lead}\n${quoted}\n`;
+}
+
 const fileSize = (n) => (n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 // After these outcomes the server may hold this clientId with THIS content, so
@@ -122,7 +138,7 @@ function startingPoint(start, identities) {
     inReplyTo: null, forward: null, replaces: null, replacesMessageId: null, held: [], replyGone: false, closed: null,
   };
   if (start.mode === 'reply' || start.mode === 'all') {
-    return { ...base, subject: replySubject(start.subject), inReplyTo: { folder: start.folder, uid: start.uid } };
+    return { ...base, subject: replySubject(start.subject), text: replyText(start.message), inReplyTo: { folder: start.folder, uid: start.uid } };
   }
   if (start.mode === 'forward') {
     return { ...base, subject: forwardSubject(start.subject), text: forwardText(start.message), forward: { folder: start.folder, uid: start.uid } };
@@ -507,6 +523,8 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
                 inputProps={{ maxLength: 998 }} sx={{ fontWeight: 600 }} />
             </Line>
             <InputBase multiline fullWidth minRows={phone ? 10 : 12} value={text} onChange={(e) => edit('text', setText)(e.target.value)} disabled={fieldsOff}
+              // A reply or forward starts with the original under two empty lines: writing starts above it.
+              onFocus={(e) => { if (!touched.current && from.text.startsWith('\n\n') && e.target.value === from.text) e.target.setSelectionRange?.(0, 0); }}
               placeholder="Write your message" inputProps={{ 'aria-label': 'Message' }}
               sx={{
                 ...pad, py: '16px', alignItems: 'flex-start', flex: '1 0 auto', color: a.ink, fontSize: { xs: '1rem', sm: '0.9375rem' }, lineHeight: 1.6,
