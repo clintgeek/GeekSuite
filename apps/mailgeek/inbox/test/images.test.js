@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
 import { createImageSigner, TOKEN_TTL_MS } from '../src/imageToken.js';
-import { fetchRemoteImage, sniffRasterType, IMAGE_MAX_BYTES } from '../src/imageProxy.js';
+import { fetchRemoteImage, sniffRasterType, IMAGE_MAX_BYTES, IMAGE_TIMEOUT_MS } from '../src/imageProxy.js';
 import { isPublicAddress } from '../src/netcheck.js';
 import { createApp } from '../src/app.js';
 import { openMirrorStore } from '../src/mirrorStore.js';
@@ -402,4 +402,20 @@ test('sender list: bad address 400, no session 401, mirror off 503', async () =>
   } finally { store.close(); }
   const off = build({ imageSenders: null }).app;
   assert.equal((await request(off).post('/api/image-senders').send({ address: 'a@b.test' })).status, 503);
+});
+
+test('proxy: the 10 s cap is the whole fetch, DNS included', { timeout: 3000 }, async () => {
+  assert.equal(IMAGE_TIMEOUT_MS, 10_000);
+  const hung = () => new Promise(() => {});
+  let guard;
+  const missed = new Promise((_, reject) => {
+    guard = setTimeout(() => reject(Object.assign(new Error('deadline missed'), { code: 'deadline_missed' })), 1000);
+  });
+  try {
+    await rejectsCode(Promise.race([fetchRemoteImage('http://slow-dns.test/p.png', { lookup: hung, timeoutMs: 150 }), missed]), 'timeout');
+  } finally { clearTimeout(guard); }
+});
+
+test('proxy: a resolver that throws is unresolvable, not a crash', async () => {
+  await rejectsCode(fetchRemoteImage('http://bad-dns.test/p.png', { lookup: () => { throw new Error('boom'); } }), 'unresolvable');
 });

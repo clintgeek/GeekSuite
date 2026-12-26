@@ -78,10 +78,22 @@ export async function fetchRemoteImage(rawUrl, deps = {}) {
   if (url.username || url.password) throw new ImageError('bad_url');
 
   const host = url.hostname.replace(/^\[|\]$/g, '');
+  // One deadline for the whole fetch: DNS, connect, headers and body all come
+  // out of the same timeoutMs, so a hung resolver can't outlast it.
+  const deadline = Date.now() + timeoutMs;
   let addrs;
   if (net.isIP(host)) addrs = [{ address: host }];
   else {
-    try { addrs = await lookup(host); } catch { throw new ImageError('unresolvable'); }
+    let dnsTimer;
+    const dnsTimeout = new Promise((_, reject) => {
+      dnsTimer = setTimeout(() => reject(new ImageError('timeout')), timeoutMs);
+    });
+    try {
+      addrs = await Promise.race([
+        Promise.resolve().then(() => lookup(host)).catch(() => { throw new ImageError('unresolvable'); }),
+        dnsTimeout,
+      ]);
+    } finally { clearTimeout(dnsTimer); }
   }
   if (!Array.isArray(addrs) || !addrs.length) throw new ImageError('unresolvable');
   if (!addrs.every((a) => isAllowed(String(a?.address || '')))) throw new ImageError('not_public');
@@ -117,6 +129,7 @@ export async function fetchRemoteImage(rawUrl, deps = {}) {
       const status = res.statusCode || 0;
       if (status >= 300 && status < 400) { res.resume(); return done(new ImageError('redirect_refused')); }
       if (status !== 200) { res.resume(); return done(new ImageError('upstream_status')); }
+      res.on('error', () => done(new ImageError('upstream_error')));
       const declared = Number(res.headers['content-length']);
       if (Number.isFinite(declared) && declared > maxBytes) return done(new ImageError('too_large'));
       const chunks = [];
@@ -133,10 +146,9 @@ export async function fetchRemoteImage(rawUrl, deps = {}) {
         if (!type) return done(new ImageError('not_raster'));
         return done(null, { type, body });
       });
-      res.on('error', () => done(new ImageError('upstream_error')));
       return undefined;
     });
-    const timer = setTimeout(() => done(new ImageError('timeout')), timeoutMs);
+    const timer = setTimeout(() => done(new ImageError('timeout')), Math.max(0, deadline - Date.now()));
     req.on('error', () => done(new ImageError('upstream_error')));
     req.end();
   });

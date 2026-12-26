@@ -398,8 +398,9 @@ export function Inbox({ user }) {
   const [search, setSearch] = React.useState(null); // { query, total, truncated }
   const [busy, setBusy] = React.useState(false);
   const [imagesBusy, setImagesBusy] = React.useState(false);
-  const openUid = React.useRef(null);
-  openUid.current = open?.uid ?? null;
+  // Folder and UID together: the same UID can exist in two folders.
+  const openKey = React.useRef(null);
+  openKey.current = open?.uid ? `${folder}\u0000${open.uid}` : null;
   const [toast, setToast] = React.useState('');
   const [sentNote, setSentNote] = React.useState('');
   // Sending: the From choices, or [] when sending is off or unreachable (then
@@ -526,13 +527,14 @@ export function Inbox({ user }) {
   // allowed. Read and flag state stay as the reader shows them.
   const loadImages = async ({ always = false } = {}) => {
     const uid = open?.uid;
+    const key = `${folder}\u0000${uid}`;
     const address = message?.from?.[0]?.address;
     if (!uid) return;
     setImagesBusy(true);
     try {
       if (always && address) await addImageSender(address);
       const full = await getMessage(folder, uid, { images: true });
-      if (openUid.current === uid) setMessage((prev) => (prev ? { ...full, seen: prev.seen, flagged: prev.flagged } : prev));
+      if (openKey.current === key) setMessage((prev) => (prev ? { ...full, seen: prev.seen, flagged: prev.flagged } : prev));
     } catch {
       setToast(always ? 'Could not remember this sender. Try again.' : 'Could not load the images. Try again.');
     } finally {
