@@ -849,6 +849,8 @@ function Mailbox({ user, barSlot }) {
       const act = navActions.current;
       // A selection is never brought back by Forward: its picks are gone.
       if (!at.selecting && shown.selecting) act.stopSelecting();
+      // Nor is it brought back by Forward onto its entry: step back off it (Gemmy #4856).
+      if (at.selecting && !shown.selecting) { stepBack(1); return; }
       if (at.uid == null) { if (shown.uid != null) act.closeReader(); }
       else if (at.uid !== shown.uid) act.openMessage({ uid: at.uid });
     };

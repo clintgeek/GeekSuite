@@ -182,6 +182,21 @@ describe('desktop, reader beside the list', () => {
     await waitFor(() => expect(reading('Second')).toBeNull());
   });
 
+  // Gemmy #4856: the picks are gone, so Forward onto a selection's entry
+  // steps back off it rather than leaving a dead entry on top.
+  it('Forward onto a cleared selection steps back to the letter', async () => {
+    await start();
+    await openIt('Second');
+    fireEvent.click(mark('Third'));
+    await back();
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+    window.history.forward();
+    await new Promise((r) => setTimeout(r, 40));
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(reading('Second')).not.toBeNull();
+    expect(here()).toMatchObject({ uid: 2, selecting: false, depth: 1 });
+  });
+
   it('switching folder with a letter open leaves no stale entry to fall back into', async () => {
     await start();
     await openIt('Second');
