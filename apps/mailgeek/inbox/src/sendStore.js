@@ -89,6 +89,8 @@ export function openSendStore(dir, deps = {}) {
       WHERE client_id = ? AND state = 'sending'`),
     failed: db.prepare(`UPDATE sends SET state = 'failed', updated_at = ?, smtp_code = ?
       WHERE client_id = ? AND state = 'sending'`),
+    uncertain: db.prepare(`UPDATE sends SET state = 'uncertain', updated_at = ?, smtp_code = ?
+      WHERE client_id = ? AND state = 'sending'`),
     done: db.prepare(`UPDATE sends SET state = 'done', updated_at = ?, append_result = ?, next_retry_at = NULL
       WHERE client_id = ? AND state IN ('accepted', 'copy_pending')`),
     copyPending: db.prepare(`UPDATE sends SET state = 'copy_pending', updated_at = ?, append_result = 'failed', next_retry_at = ?
@@ -186,6 +188,10 @@ export function openSendStore(dir, deps = {}) {
     },
     markFailed(clientId, { smtpCode }) {
       move(q.failed, clientId, now(), smtpCode ?? null, clientId);
+    },
+    /** SMTP broke off without a reply: the mail may be out. Never resent. */
+    markUncertain(clientId, { smtpCode }) {
+      move(q.uncertain, clientId, now(), smtpCode ?? null, clientId);
     },
     markDone(clientId, appendResult = 'ok') {
       move(q.done, clientId, now(), appendResult, clientId);

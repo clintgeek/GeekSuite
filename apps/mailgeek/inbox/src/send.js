@@ -2,7 +2,7 @@
 // and the routes themselves. Order for one send:
 //   validate (400, no quota) → read the original if replying/forwarding →
 //   build the bytes → claim clientId + rate slot (BEGIN IMMEDIATE) →
-//   commit `sending` → SMTP once → `accepted` | `failed` →
+//   commit `sending` → SMTP once → `accepted` | `failed` (a refusal) | `uncertain` (broke off, may be out) →
 //   APPEND to \Sent once inline → `done` | outbox + `copy_pending` →
 //   \Answered on the original (one try, failure only logged).
 //
@@ -19,7 +19,7 @@ import {
   SendError, validateSendRequest, parseHeaders, pickIdentity, replyRecipients, threadingFor,
   applyFooter, footerLine, forwardedAttachments, buildMessage, newMessageId, mailRef,
 } from './sendMessage.js';
-import { smtpCode } from './sendTransport.js';
+import { smtpCode, smtpRefused } from './sendTransport.js';
 import { domainOf, UUID_RE, IN_PROGRESS } from './sendConfig.js';
 
 const SECOND = 1000;
@@ -96,12 +96,17 @@ export function createSender(deps) {
   /** SMTP, exactly once, for a row this request claimed. */
   async function sendOnce(clientId, identity, built, messageId) {
     store.markSending(clientId); // committed before the connection opens
+    let handedOff = false; // false until nodemailer has the message
     try {
-      const info = await transportFor(identity).sendMail({ raw: built.raw, envelope: built.envelope });
+      const transport = transportFor(identity);
+      handedOff = true;
+      const info = await transport.sendMail({ raw: built.raw, envelope: built.envelope });
       store.markAccepted(clientId, { messageId, smtpCode: smtpCode(info) ?? 250 });
       return { ok: true };
     } catch (err) {
-      store.markFailed(clientId, { smtpCode: smtpCode(err) });
+      // Only a known refusal is `failed`; a send that broke off mid-way may be out.
+      if (!handedOff || smtpRefused(err)) store.markFailed(clientId, { smtpCode: smtpCode(err) });
+      else store.markUncertain(clientId, { smtpCode: smtpCode(err) });
       return { ok: false, code: err?.code || 'smtp_error' };
     }
   }
@@ -148,7 +153,7 @@ export function createSender(deps) {
     const smtp = await sendOnce(clientId, identity, built, messageId);
     if (!smtp.ok) {
       const row = store.get(clientId);
-      logger.warn?.(logFields(row, { recipientDomains, errCode: smtp.code }), 'send: SMTP refused');
+      logger.warn?.(logFields(row, { recipientDomains, errCode: smtp.code }), row.state === 'uncertain' ? 'send: SMTP broke off; may have gone out (never resent)' : 'send: SMTP refused');
       return resultFor(row);
     }
 

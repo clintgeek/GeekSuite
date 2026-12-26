@@ -52,6 +52,27 @@ export function smtpCode(x) {
   return m ? Number(m[1]) : null;
 }
 
+/**
+ * True only when we KNOW nothing went out (SENDING_SPEC §4, Box Copilot #3900):
+ *   - the server answered 4xx/5xx (a refusal is a reply, and 250 never came), or
+ *   - nodemailer stopped before talking to the server (command 'API'), or
+ *   - DNS, the TCP connect or login failed (always before MAIL FROM).
+ * Anything else (a timeout, a reset or a close with no reply, an unknown
+ * throw) may have happened after the message body went over the wire, so the
+ * caller must record `uncertain`, never `failed`: a `failed` row tells
+ * Compose "nothing went out" and lets Chef send it again.
+ * nodemailer tags every socket error 'CONN', even mid-DATA, so the command
+ * alone cannot say how far the send got.
+ */
+export function smtpRefused(err) {
+  const code = smtpCode(err);
+  if (code !== null && code >= 400 && code < 600) return true;
+  if (err?.command === 'API') return true;
+  if (err?.code === 'EDNS' || err?.code === 'EAUTH') return true;
+  if (err?.syscall === 'connect' || err?.syscall === 'getaddrinfo') return true;
+  return false;
+}
+
 const flagSet = (v) => (v instanceof Set ? v : new Set(v || []));
 
 /**

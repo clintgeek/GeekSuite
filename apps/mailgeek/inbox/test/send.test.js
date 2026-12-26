@@ -10,7 +10,7 @@ import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { createSender, RETRY } from '../src/send.js';
 import { openSendStore } from '../src/sendStore.js';
-import { createSentCopier, createTransportFactory, smtpOptions } from '../src/sendTransport.js';
+import { createSentCopier, createTransportFactory, smtpOptions, smtpRefused } from '../src/sendTransport.js';
 import { loadSendConfig } from '../src/sendConfig.js';
 import { IDENTITIES, DIRECT, VIA_GMAIL, rawMail, captureLogger, makeIdentities, clint } from './sendFixtures.js';
 
@@ -388,6 +388,61 @@ test('SMTP refusal → failed (502 with code), stored; a retap returns it withou
   assert.equal(s.imap.appends().length, 0);
   assert.equal((await post(s.app, b)).status, 502);
   assert.equal(smtp.calls.length, 1);
+});
+
+// Box Copilot #3900: a send that breaks off with no reply may already be out.
+// It must come back `uncertain` (Compose: "may have gone out"), never `failed`
+// (Compose: "Nothing went out", and a fresh clientId sends it twice).
+// Error shapes are nodemailer 6's own: _formatError keeps the socket error and
+// sets code + command; every socket error is tagged 'CONN', even mid-DATA.
+const nmErr = (message, extra) => Object.assign(new Error(message), extra);
+const BROKE_OFF = [
+  ['socket timeout mid-DATA', nmErr('Timeout', { code: 'ETIMEDOUT', command: 'CONN' })],
+  ['reset mid-DATA', nmErr('read ECONNRESET', { code: 'ESOCKET', command: 'CONN', errno: -104, syscall: 'read' })],
+  ['closed with no reply', nmErr('Connection closed unexpectedly', { code: 'ECONNECTION', command: 'CONN' })],
+  ['an unknown throw', new Error('something odd')],
+];
+const REFUSED = [
+  ['550 after the body', nmErr('Message failed: 550 5.7.1 no', { code: 'EMESSAGE', command: 'DATA', response: '550 5.7.1 no', responseCode: 550 })],
+  ['421 closing the connection', nmErr('Connection closed unexpectedly: 421 bye', { code: 'ECONNECTION', command: 'CONN', response: '421 bye', responseCode: 421 })],
+  ['login refused', nmErr('Invalid login: 535 nope', { code: 'EAUTH', command: 'AUTH PLAIN', response: '535 nope', responseCode: 535 })],
+  ['connection refused', nmErr('connect ECONNREFUSED', { code: 'ESOCKET', command: 'CONN', errno: -111, syscall: 'connect' })],
+  ['DNS failure', nmErr('getaddrinfo ENOTFOUND', { code: 'EDNS', command: 'CONN', syscall: 'getaddrinfo' })],
+  ['stopped before talking', nmErr('Empty message', { code: 'EMESSAGE', command: 'API' })],
+];
+
+test('smtpRefused: only a reply, or never connecting, proves nothing went out', () => {
+  for (const [what, err] of BROKE_OFF) assert.equal(smtpRefused(err), false, what);
+  for (const [what, err] of REFUSED) assert.equal(smtpRefused(err), true, what);
+});
+
+test('SMTP breaks off with no reply → uncertain (409), never failed; a retap does not send again', async () => {
+  for (const [what, err] of BROKE_OFF) {
+    const smtp = fakeSmtp(async () => { throw err; });
+    const s = build({ smtp });
+    const b = body();
+    const r = await post(s.app, b);
+    assert.equal(r.status, 409, what);
+    assert.equal(r.body.error, 'uncertain', what);
+    assert.equal(s.store.get(b.clientId).state, 'uncertain', what);
+    assert.equal((await post(s.app, b)).body.error, 'uncertain', what);
+    assert.equal(smtp.calls.length, 1, what);
+    assert.equal(s.imap.appends().length, 0, what);
+    s.clock.t += 2 * 24 * 3600_000;
+    await s.sender.runDueCopies();
+    assert.equal(smtp.calls.length, 1, what);
+    assert.equal((await request(s.app).get(`/api/send/${b.clientId}`)).body.state, 'uncertain', what);
+    assert.match(s.logger.text(), /may have gone out/, what);
+  }
+});
+
+test('SMTP refusals of every kind stay failed (502)', async () => {
+  for (const [what, err] of REFUSED) {
+    const s = build({ smtp: fakeSmtp(async () => { throw err; }) });
+    const r = await post(s.app, body());
+    assert.equal(r.status, 502, what);
+    assert.equal(r.body.state, 'failed', what);
+  }
 });
 
 // ── crash recovery ───────────────────────────────────────────────────────
