@@ -13,7 +13,7 @@ export const BULK_ACTIONS = Object.freeze({
   flag: { body: { action: 'flag', flagged: true }, patch: { flagged: true }, did: 'flagged', to: 'flagged' },
   unflag: { body: { action: 'flag', flagged: false }, patch: { flagged: false }, did: 'unflagged', to: 'unflagged' },
   archive: { body: { action: 'move', to: 'archive' }, moves: true, did: 'archived', to: 'archived' },
-  junk: { body: { action: 'move', to: 'junk' }, moves: true, did: 'moved to Junk', to: 'moved to Junk' },
+  junk: { body: { action: 'move', to: 'junk' }, moves: true, did: 'moved to Spam', to: 'moved to Spam' },
   trash: { body: { action: 'move', to: 'trash' }, moves: true, did: 'moved to Trash', to: 'moved to Trash' },
   notJunk: { body: { action: 'not-junk' }, moves: true, did: 'moved to the Inbox', to: 'moved to the Inbox' },
 });

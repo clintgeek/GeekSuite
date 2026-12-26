@@ -609,7 +609,7 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
           </Typography>
         )}
         <Box sx={{ flex: 1 }} />
-        <Button onClick={requestClose} disabled={sending}>{result?.outcome === 'sent' ? 'Close' : drafts ? 'Close' : 'Cancel'}</Button>
+        <Button onClick={requestClose} disabled={sending}>Close</Button>
         <Button variant="contained" onClick={send} disabled={sending || draftState !== 'ready' || result?.outcome === 'sent' || result?.outcome === 'off'}
           startIcon={sending ? <CircularProgress size={16} color="inherit" /> : null} endIcon={sending ? null : <SendIcon />}
           sx={{ minHeight: 44, px: '20px', borderRadius: '22px' }}>

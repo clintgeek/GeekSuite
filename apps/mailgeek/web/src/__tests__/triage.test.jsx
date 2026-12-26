@@ -47,10 +47,10 @@ it('shows the triage buttons on the open message, at least 44px, and no way to d
   for (const name of ['Mark unread', 'Flag']) {
     expect(await screen.findByLabelText(name)).toHaveStyle({ width: '44px', height: '44px' });
   }
-  for (const name of ['Archive', 'Junk', 'Trash']) {
+  for (const name of ['Archive', 'Spam', 'Trash']) {
     expect(await screen.findByLabelText(name)).toHaveStyle({ minWidth: '44px', minHeight: '48px' });
   }
-  expect(screen.queryByLabelText('Not junk')).toBeNull();
+  expect(screen.queryByLabelText('Not spam')).toBeNull();
   expect(screen.queryByLabelText(/delete/i)).toBeNull();
 });
 
@@ -62,12 +62,50 @@ it('Archive calls move with target archive and removes the message from the list
   expect(screen.getByText('Second')).toBeInTheDocument();
 });
 
-it('Junk and Trash move to their own targets', async () => {
+it('moving an open message opens the next loaded message', async () => {
+  const before = LISTS.INBOX;
+  LISTS.INBOX = [msg(1, 'First'), msg(2, 'Second'), msg(3, 'Third')];
+  try {
+    await openFirst();
+    fireEvent.click(await screen.findByLabelText('Archive'));
+    await waitFor(() => expect(api.getMessage).toHaveBeenLastCalledWith('INBOX', 2));
+
+  } finally {
+    LISTS.INBOX = before;
+  }
+});
+
+it('moving the last loaded message opens the previous one', async () => {
+  const before = LISTS.INBOX;
+  LISTS.INBOX = [msg(1, 'First'), msg(2, 'Second'), msg(3, 'Third')];
+  try {
+    await openFirst('Third');
+    fireEvent.click(await screen.findByLabelText('Archive'));
+    await waitFor(() => expect(api.getMessage).toHaveBeenLastCalledWith('INBOX', 2));
+  } finally {
+    LISTS.INBOX = before;
+  }
+});
+
+it('moving the only message leaves the empty list visible', async () => {
+  const before = LISTS.INBOX;
+  LISTS.INBOX = [msg(9, 'Only')];
+  try {
+    await openFirst('Only');
+    fireEvent.click(await screen.findByLabelText('Archive'));
+    await waitFor(() => expect(screen.queryByText('Only')).toBeNull());
+    expect(screen.getByText('No messages.')).toBeInTheDocument();
+  } finally {
+    LISTS.INBOX = before;
+  }
+});
+
+it('Spam and Trash move to their own targets', async () => {
   await openFirst();
   fireEvent.click(await screen.findByLabelText('Trash'));
   await waitFor(() => expect(api.moveMessage).toHaveBeenCalledWith('INBOX', 1, 'trash'));
   fireEvent.click(await screen.findByText('Second'));
-  fireEvent.click(await screen.findByLabelText('Junk'));
+  fireEvent.click(await screen.findByLabelText('Spam'));
   await waitFor(() => expect(api.moveMessage).toHaveBeenCalledWith('INBOX', 2, 'junk'));
 });
 
@@ -81,14 +119,14 @@ it('Flag toggles in place: flag, then unflag, the message stays in the list', as
   expect(api.moveMessage).not.toHaveBeenCalled();
 });
 
-it('Not junk shows only in the Junk folder (and Junk is hidden there)', async () => {
+it('Not spam shows only in the Spam folder (and Spam is hidden there)', async () => {
   render(<Inbox user={{ id: 'u' }} />);
   await waitFor(() => expect(api.listFolders).toHaveBeenCalled());
   fireEvent.mouseDown(await screen.findByRole('combobox'));
   fireEvent.click(await screen.findByRole('option', { name: 'Spam' }));
   fireEvent.click(await screen.findByText('Junky'));
-  const notJunkBtn = await screen.findByLabelText('Not junk');
-  expect(screen.queryByLabelText('Junk')).toBeNull();
+  const notJunkBtn = await screen.findByLabelText('Not spam');
+  expect(screen.queryByLabelText('Spam')).toBeNull();
   fireEvent.click(notJunkBtn);
   await waitFor(() => expect(api.notJunk).toHaveBeenCalledWith('Spam', 5));
   await waitFor(() => expect(screen.queryByText('Junky')).toBeNull());
@@ -101,4 +139,52 @@ it('a failed move says so, and the message stays', async () => {
   expect(await screen.findByText("This mail server doesn't support moving messages.")).toBeInTheDocument();
   expect(within(document.body).getAllByText('First').length).toBeGreaterThan(0);
   expect(screen.getByLabelText('Archive')).toBeInTheDocument();
+});
+
+it('ignores a rapid second move until the first one finishes', async () => {
+  let finish;
+  api.moveMessage.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  await openFirst();
+  const archive = await screen.findByLabelText('Archive');
+  fireEvent.click(archive);
+  fireEvent.click(archive);
+  expect(api.moveMessage).toHaveBeenCalledTimes(1);
+  finish({ ok: true });
+  await waitFor(() => expect(api.moveMessage).toHaveBeenCalledTimes(1));
+});
+
+// Small items (Codex, Gemmy #5132).
+it('typing in search and pressing the X, with nothing searched, keeps the open letter and reloads nothing', async () => {
+  globalThis.setViewportWidth(1280);
+  await openFirst();
+  await screen.findByText('body');
+  const lists = api.listMessages.mock.calls.length;
+  const box = screen.getByLabelText('Search this folder');
+  fireEvent.change(box, { target: { value: 'inv' } });
+  fireEvent.click(screen.getByLabelText('Clear search'));
+  expect(box.value).toBe('');
+  expect(screen.getByRole('heading', { name: 'First' })).toBeInTheDocument();
+  await new Promise((r) => setTimeout(r, 20));
+  expect(api.listMessages.mock.calls.length).toBe(lists);
+  expect(api.searchMessages).not.toHaveBeenCalled();
+});
+
+it('the tab title carries the Inbox unread count, and loses it when there is none', async () => {
+  api.listFolders.mockResolvedValueOnce(FOLDERS.map((f) => (f.path === 'INBOX' ? { ...f, unseen: 3 } : { ...f, unseen: 7 })));
+  const first = render(<Inbox user={{ id: 'u' }} />);
+  await waitFor(() => expect(document.title).toBe('(3) MailGeek'));
+  first.unmount();
+  expect(document.title).toBe('MailGeek');
+  render(<Inbox user={{ id: 'u' }} />);
+  await screen.findByText('First');
+  expect(document.title).toBe('MailGeek');
+});
+
+it('the junk folder is called Spam in the folder menu, whatever the server names it', async () => {
+  api.listFolders.mockResolvedValueOnce(FOLDERS.map((f) => (f.specialUse === '\\Junk' ? { ...f, path: 'Junk E-mail', name: 'Junk E-mail' } : f)));
+  render(<Inbox user={{ id: 'u' }} />);
+  await screen.findByText('First');
+  fireEvent.mouseDown(await screen.findByRole('combobox'));
+  expect(await screen.findByRole('option', { name: 'Spam' })).toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: 'Junk E-mail' })).toBeNull();
 });

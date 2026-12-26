@@ -73,7 +73,7 @@ describe.each([['phone', 390], ['desktop', 1280]])('multi-select on a %s', (labe
     expect(screen.getByRole('status')).toHaveTextContent('of 3 loaded');
     expect(api.getMessage).not.toHaveBeenCalled();
     // Each action is the icon over its word (M8), so it is as wide as its share of the bar.
-    for (const [name, word] of [['Mark 1 selected read', 'Read'], ['Flag 1 selected', 'Flag'], ['Archive 1 selected', 'Archive'], ['Move 1 selected to Junk', 'Junk'], ['Move 1 selected to Trash', 'Trash']]) {
+    for (const [name, word] of [['Mark 1 selected read', 'Read'], ['Flag 1 selected', 'Flag'], ['Archive 1 selected', 'Archive'], ['Move 1 selected to Spam', 'Spam'], ['Move 1 selected to Trash', 'Trash']]) {
       const b = screen.getByRole('button', { name });
       expect(b).toHaveStyle({ minWidth: '44px', minHeight: '48px' });
       expect(b).toHaveTextContent(word);
@@ -155,12 +155,12 @@ it('read and flag are toggles that follow what is picked, change the rows in pla
   await waitFor(() => expect(screen.queryByTitle('Flagged')).toBeNull());
 });
 
-it('in Junk: Not junk in place of Junk; in Trash: no Trash', async () => {
+it('in Spam: Not spam in place of Spam; in Trash: no Trash', async () => {
   await start();
   await goTo('Spam', 'Junky');
   pick('Junky', 'Junkier');
-  expect(screen.queryByRole('button', { name: /to Junk$/ })).toBeNull();
-  act('Not junk: 2 selected');
+  expect(screen.queryByRole('button', { name: /to Spam$/ })).toBeNull();
+  act('Not spam: 2 selected');
   await waitFor(() => expect(api.bulkAction).toHaveBeenCalledWith('Spam', [5, 6], { action: 'not-junk' }));
   expect(await screen.findByText('2 moved to the Inbox.')).toBeInTheDocument();
   expect(screen.queryByText('Junky')).toBeNull();
@@ -285,7 +285,7 @@ it('a refresh keeps what is still there picked and drops what is gone', async ()
   expect(screen.getByRole('status')).toHaveTextContent('1 selected');
 });
 
-it('on the desktop, moving the open message in bulk closes the reader', async () => {
+it('on the desktop, moving the open message in bulk opens the next loaded message', async () => {
   globalThis.setViewportWidth(1280);
   await start();
   fireEvent.click(screen.getByText('Second'));
@@ -294,7 +294,7 @@ it('on the desktop, moving the open message in bulk closes the reader', async ()
   act('Move 1 selected to Trash');
   await screen.findByText('1 moved to Trash.');
   expect(screen.queryByRole('heading', { name: 'Second' })).toBeNull();
-  expect(screen.getByText('Pick a message.')).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Third' })).toBeInTheDocument();
 });
 
 it('Done ends picking and the rows open again', async () => {

@@ -74,7 +74,30 @@ describe('search', () => {
     fireEvent.change(box, { target: { value: '   ' } });
     fireEvent.submit(screen.getByRole('search'));
     expect(onClear).toHaveBeenCalled();
+  });
+
+  // L1: the X is there as soon as something is typed, and empties the field too.
+  it('offers Clear while there is text, and Clear empties the field', () => {
+    const onClear = vi.fn();
+    render(<SearchBox active={false} onSearch={() => {}} onClear={onClear} />);
+    const box = screen.getByLabelText('Search this folder');
     expect(screen.queryByLabelText('Clear search')).toBeNull();
+    fireEvent.change(box, { target: { value: 'inv' } });
+    fireEvent.click(screen.getByLabelText('Clear search'));
+    expect(box.value).toBe('');
+    // Nothing was searched, so there is no search to end (Gemmy #5132).
+    expect(onClear).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Clear search')).toBeNull();
+  });
+
+  it('Clear ends a search that is showing, and empties the field', () => {
+    const onClear = vi.fn();
+    render(<SearchBox active onSearch={() => {}} onClear={onClear} />);
+    const box = screen.getByLabelText('Search this folder');
+    fireEvent.change(box, { target: { value: 'inv' } });
+    fireEvent.click(screen.getByLabelText('Clear search'));
+    expect(box.value).toBe('');
+    expect(onClear).toHaveBeenCalledTimes(1);
   });
 
   it('shows the match count, the cap, a clear button, and no "Load older"', () => {
@@ -101,7 +124,7 @@ describe('notifications', () => {
     const onRemove = vi.fn();
     const devices = [{ id: 'a', label: 'Android phone', thisDevice: true, createdAt: '2026-12-25T00:00:00Z' }, { id: 'b', label: 'Mac', thisDevice: false }];
     render(<NotificationsView {...base} support={{ ok: true }} devices={devices} onRemove={onRemove} />);
-    expect(screen.getByText('Android phone (this device)')).toBeInTheDocument();
+    expect(screen.getByText('Android phone (This device)')).toBeInTheDocument();
     expect(screen.getByText('Send a test')).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('Remove Mac'));
     expect(onRemove).toHaveBeenCalledWith(devices[1]);
@@ -134,7 +157,12 @@ describe('format', () => {
     expect(senderName([{ name: '', address: 'a@x' }])).toBe('a@x');
     expect(senderName([])).toBe('(no sender)');
     expect(addressLine([{ name: 'A', address: 'a@x' }, { name: '', address: 'b@x' }])).toBe('A <a@x>, b@x');
-    expect(shortDate('2020-03-04T12:00:00Z', new Date('2026-12-24T12:00:00Z'))).toMatch(/20/);
+    // An older year is spelled out ("Mar 4, 2020"), not "3/4/20".
+    const older = shortDate('2020-03-04T12:00:00Z', new Date('2026-12-24T12:00:00Z'));
+    expect(older).toMatch(/2020/);
+    expect(older).toMatch(/[A-Za-z]{3}/);
+    expect(older).not.toMatch(/\//);
+    expect(shortDate('2026-03-04T12:00:00Z', new Date('2026-12-24T12:00:00Z'))).not.toMatch(/2026/);
     expect(shortDate(null)).toBe('');
   });
 });

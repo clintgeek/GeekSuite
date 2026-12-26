@@ -21,7 +21,7 @@ describe('bulkSummary', () => {
   });
 
   it('nothing done: never reads as a success', () => {
-    expect(bulkSummary('junk', { done: [], failed: [stuck(1), stuck(2)] })).toEqual({ text: 'None of the 2 could be moved to Junk.', failed: true });
+    expect(bulkSummary('junk', { done: [], failed: [stuck(1), stuck(2)] })).toEqual({ text: 'None of the 2 could be moved to Spam.', failed: true });
     expect(bulkSummary('trash', { done: [], failed: [stuck(1)] }).text).toBe('1 could not be moved to Trash.');
     expect(bulkSummary('unread', { done: [], failed: [gone(1), gone(2)] })).toEqual({ text: '2 were already gone.', failed: true });
   });

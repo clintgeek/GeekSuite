@@ -39,7 +39,7 @@ export function NotificationsView({ support, devices, busy, error, info, onEnabl
       {error && <Alert severity="error">{error}</Alert>}
       {info && <Alert severity="success">{info}</Alert>}
       <Typography sx={{ fontSize: '0.875rem', lineHeight: 1.5, color: a.ink2 }}>
-        A notification shows the sender and subject of new Inbox mail. Junk and mail you have already read never notify.
+        A notification shows the sender and subject of new Inbox mail. Spam and mail you have already read never notify.
       </Typography>
       {support.ok && (
         <Stack direction="row" sx={{ gap: '8px', flexWrap: 'wrap' }}>
@@ -57,7 +57,7 @@ export function NotificationsView({ support, devices, busy, error, info, onEnabl
               <ListItem key={d.id} disableGutters sx={{ minHeight: 52, borderBottom: `1px solid ${a.rule}`, '&:last-of-type': { borderBottom: 0 } }} secondaryAction={
                 <IconButton edge="end" aria-label={`Remove ${d.label}`} onClick={() => onRemove(d)} disabled={busy} sx={{ width: 44, height: 44, color: a.ink2 }}><DeleteOutlineIcon /></IconButton>
               }>
-                <ListItemText primary={`${d.label}${d.thisDevice ? ' (this device)' : ''}`}
+                <ListItemText primary={`${d.label}${d.thisDevice ? ' (This device)' : ''}`}
                   secondary={d.createdAt ? `Since ${new Date(d.createdAt).toLocaleDateString()}` : null}
                   primaryTypographyProps={{ sx: { fontSize: '0.9375rem', color: a.ink } }}
                   secondaryTypographyProps={{ sx: { fontSize: '0.75rem', color: a.ink2 } }} />

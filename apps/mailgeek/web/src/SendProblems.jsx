@@ -35,7 +35,7 @@ export default function SendProblems({ open, problems, onDismiss, onClose }) {
               <Box component="li" key={p.clientId}>
                 <Alert
                   severity={SEVERITY[p.kind]}
-                  action={<Button color="inherit" size="small" onClick={() => onDismiss(p.clientId)} sx={{ minHeight: 44, whiteSpace: 'nowrap' }}>Got it</Button>}
+                  action={<Button color="inherit" size="small" onClick={() => onDismiss(p.clientId)} sx={{ minHeight: 44, whiteSpace: 'nowrap' }}>Dismiss</Button>}
                 >
                   <Typography sx={{ fontSize: '0.875rem', lineHeight: 1.45 }}>{p.text}</Typography>
                   <Typography component="div" sx={{ mt: '4px', fontSize: '0.75rem', color: a.ink2, wordBreak: 'break-word' }}>

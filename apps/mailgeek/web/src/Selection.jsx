@@ -113,8 +113,8 @@ export function BulkDock({ count, busy = false, can = {}, readNext = 'read', fla
         {flagNext === 'flag' ? <FlagOutlinedIcon /> : <FlagIcon />}
       </DockButton>
       {can.archive && <DockButton label={`Archive ${n}`} text="Archive" onClick={() => onAction('archive')} disabled={off}><ArchiveOutlinedIcon /></DockButton>}
-      {can.junk && <DockButton label={`Move ${n} to Junk`} text="Junk" onClick={() => onAction('junk')} disabled={off}><ReportGmailerrorredIcon /></DockButton>}
-      {can.notJunk && <DockButton label={`Not junk: ${n}`} text="Not junk" onClick={() => onAction('notJunk')} disabled={off}><MarkunreadMailboxOutlinedIcon /></DockButton>}
+      {can.junk && <DockButton label={`Move ${n} to Spam`} text="Spam" onClick={() => onAction('junk')} disabled={off}><ReportGmailerrorredIcon /></DockButton>}
+      {can.notJunk && <DockButton label={`Not spam: ${n}`} text="Not spam" onClick={() => onAction('notJunk')} disabled={off}><MarkunreadMailboxOutlinedIcon /></DockButton>}
       {can.trash && <DockButton label={`Move ${n} to Trash`} text="Trash" onClick={() => onAction('trash')} disabled={off}><DeleteOutlineIcon /></DockButton>}
     </Stack>
   );

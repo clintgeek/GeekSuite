@@ -220,4 +220,17 @@ describe('desktop, reader beside the list', () => {
     expect(here()).toMatchObject({ uid: null, depth: 0 });
     LISTS.INBOX = [msg(1, 'First'), msg(2, 'Second'), msg(3, 'Third')];
   });
+
+  it('moving an open letter replaces its history entry with the next letter', async () => {
+    await start();
+    await openIt('Second');
+    const before = window.history.length;
+    fireEvent.click(await screen.findByLabelText('Archive'));
+    await screen.findByText('body of Third');
+    expect(window.history.length).toBe(before);
+    expect(here()).toMatchObject({ uid: 3, depth: 1 });
+    await back();
+    expect(reading('Third')).toBeNull();
+    expect(here()).toMatchObject({ uid: null, depth: 0 });
+  });
 });

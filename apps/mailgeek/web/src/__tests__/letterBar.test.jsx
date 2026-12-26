@@ -54,7 +54,7 @@ beforeEach(() => { vi.clearAllMocks(); window.history.replaceState(null, '', '/'
 
 const ANSWER = ['Reply', 'Reply all', 'Forward'];
 const MARK = ['Mark unread', 'Flag'];
-const FILE = ['Archive', 'Junk', 'Trash'];
+const FILE = ['Archive', 'Spam', 'Trash'];
 
 describe('a phone held upright', () => {
   it('has read and flag in the top bar, and answering and filing in a labeled bar at the foot', async () => {

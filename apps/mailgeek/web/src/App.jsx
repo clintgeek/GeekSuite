@@ -120,6 +120,10 @@ export function SearchBox({ active, onSearch, onClear, autoFocus = false, onEsca
     const q = text.trim();
     if (q) onSearch(q); else onClear();
   };
+  // The X empties the field. It ends a search only if one is showing: with
+  // nothing searched there is nothing to undo, and the owner's "clear" would
+  // close the open letter and reload the list for no reason (Gemmy #5132).
+  const clear = () => { setText(''); if (active) onClear(); };
   return (
     <Box component="form" role="search" onSubmit={submit} sx={sx}>
       <InputBase
@@ -127,8 +131,8 @@ export function SearchBox({ active, onSearch, onClear, autoFocus = false, onEsca
         onKeyDown={onEscape ? (e) => { if (e.key === 'Escape') { e.stopPropagation(); onEscape(); } } : undefined}
         placeholder="Search this folder" inputProps={{ 'aria-label': 'Search this folder', maxLength: 200, enterKeyHint: 'search' }}
         startAdornment={<SearchIcon fontSize="small" sx={{ mr: '8px', color: a.ink2 }} />}
-        endAdornment={active ? (
-          <IconButton onClick={onClear} aria-label="Clear search" sx={{ ...TAP, mr: '-10px', color: a.ink2 }}><CloseIcon fontSize="small" /></IconButton>
+        endAdornment={(active || text.length > 0) ? (
+          <IconButton onClick={clear} aria-label="Clear search" sx={{ ...TAP, mr: '-10px', color: a.ink2 }}><CloseIcon fontSize="small" /></IconButton>
         ) : null}
         sx={{
           height: 44, pl: '14px', pr: '12px', borderRadius: '22px', color: a.ink,
@@ -145,7 +149,11 @@ export function SearchBox({ active, onSearch, onClear, autoFocus = false, onEsca
   );
 }
 
-const folderLabel = (f) => (f.path === 'INBOX' ? 'Inbox' : f.name || f.path);
+const folderLabel = (f) => {
+  if (f.path === 'INBOX') return 'Inbox';
+  if (f.specialUse === '\\Junk') return 'Spam';
+  return f.name || f.path;
+};
 
 const FOLDER_ICONS = {
   '\\Inbox': InboxOutlinedIcon,
@@ -414,8 +422,8 @@ export function ReaderActions({ message, show = ['answer', 'mark', 'file'], labe
       {has('file') && (
         <>
           {can.archive && <B label="Archive" text="Archive" onClick={() => onMove('archive')} disabled={busy}><ArchiveOutlinedIcon /></B>}
-          {can.junk && <B label="Junk" text="Junk" onClick={() => onMove('junk')} disabled={busy}><ReportGmailerrorredIcon /></B>}
-          {can.notJunk && <B label="Not junk" text="Not junk" onClick={onNotJunk} disabled={busy}><MarkunreadMailboxOutlinedIcon /></B>}
+          {can.junk && <B label="Spam" text="Spam" onClick={() => onMove('junk')} disabled={busy}><ReportGmailerrorredIcon /></B>}
+          {can.notJunk && <B label="Not spam" text="Not spam" onClick={onNotJunk} disabled={busy}><MarkunreadMailboxOutlinedIcon /></B>}
           {can.trash && <B label="Trash" text="Trash" onClick={() => onMove('trash')} disabled={busy}><DeleteOutlineIcon /></B>}
         </>
       )}
@@ -671,6 +679,12 @@ function Mailbox({ user, barSlot }) {
   const [selecting, setSelecting] = React.useState(false);
   const [selected, setSelected] = React.useState(() => new Set());
   const [bulkBusy, setBulkBusy] = React.useState(false);
+  React.useEffect(() => {
+    const inbox = folders.find((f) => f.path === 'INBOX');
+    const unread = Number(inbox?.unseen) || 0;
+    document.title = unread > 0 ? `(${unread}) MailGeek` : 'MailGeek';
+    return () => { document.title = 'MailGeek'; };
+  }, [folders]);
   const dockRef = React.useRef(null);
   const folderNow = React.useRef(folder);
   folderNow.current = folder;
@@ -903,21 +917,39 @@ function Mailbox({ user, barSlot }) {
   }, []);
 
   // One triage write at a time; on failure the screen is left as it was.
+  const triageBusy = React.useRef(false);
   const triage = async (fn) => {
-    if (!open || busy) return;
+    if (!open || busy || triageBusy.current) return;
+    triageBusy.current = true;
     setBusy(true);
     try {
       await fn(open.uid);
     } catch (err) {
       toastError(triageErrorText(err));
     } finally {
+      triageBusy.current = false;
       setBusy(false);
     }
   };
-  const removeFromList = (uid) => {
+  const nextLoadedAfterRemoval = (uid, removed) => {
+    const current = itemsNow.current;
+    const at = current.findIndex((item) => item.uid === uid);
+    if (at < 0) return null;
+    return current.slice(at + 1).find((item) => !removed.has(item.uid))
+      || [...current.slice(0, at)].reverse().find((item) => !removed.has(item.uid))
+      || null;
+  };
+  const removeFromList = (uid, { openNext = true, removed = new Set([uid]) } = {}) => {
+    const next = openNext ? nextLoadedAfterRemoval(uid, removed) : null;
     setItems((prev) => prev.filter((x) => x.uid !== uid));
     setTotal((t) => Math.max(0, t - 1));
-    closeReader();
+    if (next) {
+      setOpen({ uid: next.uid });
+      setMessage(null);
+      openMessage(next);
+    } else {
+      closeReader();
+    }
   };
 
   const toggleRead = () => triage(async (uid) => {
@@ -960,6 +992,8 @@ function Mailbox({ user, barSlot }) {
       if (folderNow.current === from) {
         const done = new Set(out.done);
         const drop = new Set(action.moves ? [...out.done, ...goneUids(out.failed)] : goneUids(out.failed));
+        const movedOpen = action.moves && open?.uid != null && drop.has(open.uid);
+        const nextAfterBulk = movedOpen && wide ? nextLoadedAfterRemoval(open.uid, drop) : null;
         if (action.patch && done.size > 0) {
           setItems((prev) => prev.map((x) => (done.has(x.uid) ? { ...x, ...action.patch } : x)));
           setMessage((prev) => (prev && done.has(prev.uid) ? { ...prev, ...action.patch } : prev));
@@ -967,8 +1001,18 @@ function Mailbox({ user, barSlot }) {
         if (drop.size > 0) {
           setItems((prev) => prev.filter((x) => !drop.has(x.uid)));
           setTotal((t) => Math.max(0, t - drop.size));
-          setOpen((prev) => (prev && drop.has(prev.uid) ? null : prev));
-          setMessage((prev) => (prev && drop.has(prev.uid) ? null : prev));
+          if (movedOpen) {
+            if (nextAfterBulk) {
+              setOpen({ uid: nextAfterBulk.uid });
+              setMessage(null);
+              openMessage(nextAfterBulk);
+            } else {
+              closeReader();
+            }
+          } else {
+            setOpen((prev) => (prev && drop.has(prev.uid) ? null : prev));
+            setMessage((prev) => (prev && drop.has(prev.uid) ? null : prev));
+          }
         }
         if (action.moves) {
           const kept = keptUids(out.failed);

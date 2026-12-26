@@ -1,4 +1,4 @@
-// Sends that need a look: which rows are shown, what they say, "Got it" on
+// Sends that need a look: which rows are shown, what they say, "Dismiss" on
 // this device only, and nothing on screen while sending is off. Fakes only.
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -62,7 +62,7 @@ describe('which sends are problems', () => {
   });
 });
 
-describe('"Got it" on this device', () => {
+describe('"Dismiss" on this device', () => {
   it('dismiss adds the id once and keeps it across loads', () => {
     const s = memoryStorage();
     expect(loadDismissed(s)).toEqual([]);
@@ -160,12 +160,12 @@ describe('the list on screen', () => {
     expect(fake.send).not.toHaveBeenCalled();
   });
 
-  it('"Got it" hides the row here and now, and it stays hidden after a reload; the last one closes the list', async () => {
+  it('"Dismiss" hides the row here and now, and it stays hidden after a reload; the last one closes the list', async () => {
     state.rows = [row(A, 'uncertain'), row(B, 'failed')];
     const first = render(<Inbox user={{ id: 'u' }} />);
     fireEvent.click(await screen.findByLabelText('Sending problems (2)'));
     let dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Got it' })[0]);
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Dismiss' })[0]);
     await screen.findByLabelText('Sending problems (1)', {}, { timeout: 2000 }).catch(() => {});
     dialog = screen.getByRole('dialog');
     expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
@@ -175,7 +175,7 @@ describe('the list on screen', () => {
     render(<Inbox user={{ id: 'u' }} />);
     fireEvent.click(await screen.findByLabelText('Sending problems (1)'));
     dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Got it' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Dismiss' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.queryByLabelText(/Sending problems/)).toBeNull();
     expect(fake.send).not.toHaveBeenCalled();
@@ -188,7 +188,7 @@ describe('the list on screen', () => {
     await waitFor(() => expect(fake.recent).toHaveBeenCalledTimes(1));
     expect(screen.queryByLabelText(/Sending problems/)).toBeNull();
     state.rows = [row(A, 'uncertain')];
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)); // the foot's Close; the X above does the same
     await screen.findByLabelText('Sending problems (1)');
     expect(fake.recent).toHaveBeenCalledTimes(2);
   });
