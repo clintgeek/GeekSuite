@@ -16,7 +16,7 @@ import { useAirmail } from './theme/airmail.js';
  */
 export const IFRAME_SANDBOX = 'allow-popups allow-popups-to-escape-sandbox';
 
-export default function MessageBody({ html, text }) {
+export default function MessageBody({ html, text, height }) {
   const a = useAirmail();
   if (html) {
     return (
@@ -28,9 +28,12 @@ export default function MessageBody({ html, text }) {
         srcDoc={html}
         sx={{
           width: '100%',
-          height: 'calc(100vh - 240px)',
-          '@supports (height: 100dvh)': { height: 'calc(100dvh - 240px)' },
-          minHeight: 360,
+          // A measured height (the stacked reader pane) beats the screen guess.
+          ...(height ? { height: `${height}px`, minHeight: 200 } : {
+            height: 'calc(100vh - 240px)',
+            '@supports (height: 100dvh)': { height: 'calc(100dvh - 240px)' },
+            minHeight: 360,
+          }),
           border: `1px solid ${a.rule}`,
           bgcolor: '#fff',
           borderRadius: '8px',

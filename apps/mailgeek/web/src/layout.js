@@ -1,0 +1,36 @@
+// Which way the mailbox lays out its two panes (Chef #4890).
+//   phone    one pane at a time: the list, or the open letter (narrow screens)
+//   stacked  list above the letter, both on screen (a portrait screen wide
+//            enough for two panes, such as a tablet held upright)
+//   side     list beside the letter (landscape tablets, desktops)
+// Read from the window's own size, so turning a tablet switches it at once.
+import React from 'react';
+
+/** The narrowest portrait screen that stacks two panes; below it a phone shows one. */
+export const STACK_MIN_WIDTH = 600;
+/** The suite shell's phone breakpoint (`max-width: 899.95px`): side by side from here. */
+export const SIDE_MIN_WIDTH = 900;
+
+export function layoutFor({ width, height }) {
+  if (width >= STACK_MIN_WIDTH && height > width) return 'stacked';
+  return width >= SIDE_MIN_WIDTH ? 'side' : 'phone';
+}
+
+const sizeNow = () => ({ width: window.innerWidth, height: window.innerHeight });
+
+export function useMailLayout() {
+  const [size, setSize] = React.useState(sizeNow);
+  React.useEffect(() => {
+    const onChange = () => setSize((prev) => {
+      const next = sizeNow();
+      return next.width === prev.width && next.height === prev.height ? prev : next;
+    });
+    window.addEventListener('resize', onChange);
+    window.addEventListener('orientationchange', onChange);
+    return () => {
+      window.removeEventListener('resize', onChange);
+      window.removeEventListener('orientationchange', onChange);
+    };
+  }, []);
+  return layoutFor(size);
+}

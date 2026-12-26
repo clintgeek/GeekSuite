@@ -55,6 +55,7 @@ import { dismiss, loadDismissed, problemRows } from './sendProblems.js';
 import { addressLine, parseMessageLink, senderName, shortDate } from './format.js';
 import { createRequestGuard } from './requestGuard.js';
 import { navOf, navState, planFor } from './historyNav.js';
+import { useMailLayout } from './layout.js';
 import MessageBody from './MessageBody.jsx';
 import ImagesBar from './ImagesBar.jsx';
 import { BulkDock, SelectMark, SelectionBar } from './Selection.jsx';
@@ -356,7 +357,26 @@ function ActionButton({ label, onClick, disabled, children, color }) {
  * under the thumb, and only Back, read and flag stay at the top. Without it
  * (a wide screen) every action is in the one bar above the letter.
  */
-export function MessageReader({ message, loading, error, onRetry, onBack, showBack, can = {}, busy = false, dock = false, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit, imagesBusy = false, onShowImages, onAlwaysImages }) {
+// The scroll box's top and bottom padding plus the frame's border.
+const FRAME_GAP = 48;
+
+/** The inner height of `ref`'s element while `on`, kept current on resize. */
+function usePaneHeight(ref, on) {
+  const [h, setH] = React.useState(0);
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (!on || !el) { setH(0); return undefined; }
+    const read = () => setH(el.clientHeight);
+    read();
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(read) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', read);
+    return () => { ro?.disconnect(); window.removeEventListener('resize', read); };
+  }, [ref, on]);
+  return h;
+}
+
+export function MessageReader({ message, loading, error, onRetry, onBack, showBack, can = {}, busy = false, dock = false, fit = false, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit, imagesBusy = false, onShowImages, onAlwaysImages }) {
   const a = useAirmail();
   const answer = message && (
     <>
@@ -385,6 +405,11 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
     </>
   );
   const sender = message ? senderName(message.from) : '';
+  // Stacked under the list, the pane is far shorter than the screen, so the
+  // letter's frame is sized to the pane: the header scrolls away, then the
+  // frame fills the pane and scrolls alone, never two scrollbars at once.
+  const scrollBox = React.useRef(null);
+  const paneHeight = usePaneHeight(scrollBox, fit);
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, height: '100%', bgcolor: a.paper, color: a.ink }}>
       <Stack direction="row" alignItems="center" sx={{ px: '4px', minHeight: 52, flexShrink: 0, gap: '2px', color: a.ink2, borderBottom: `1px solid ${a.rule}` }}>
@@ -394,7 +419,7 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
         {mark}
         {!dock && file}
       </Stack>
-      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', px: { xs: '16px', md: '32px' }, pt: { xs: '16px', md: '24px' }, pb: '16px' }}>
+      <Box ref={scrollBox} sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', px: { xs: '16px', md: '32px' }, pt: { xs: '16px', md: '24px' }, pb: '16px' }}>
         {loading && <Box sx={{ p: '24px', display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
         {error && !loading && <GeekErrorState title="Could not open this message." description={error} onRetry={onRetry} />}
         {message && !loading && (
@@ -439,7 +464,7 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
               </Stack>
             )}
             <Box sx={{ borderTop: `1px solid ${a.rule}`, pt: '16px' }}>
-              <MessageBody html={message.html} text={message.text} />
+              <MessageBody html={message.html} text={message.text} height={fit && paneHeight ? Math.max(200, paneHeight - FRAME_GAP) : undefined} />
             </Box>
           </Box>
         )}
@@ -474,7 +499,7 @@ function accountName(user) {
  * clearing brings the wordmark back. The theme toggle folds into the account
  * menu by itself below the shell's breakpoint.
  */
-function MailTopBar({ user, reading, problemCount, onProblems, onNotifications, canSend, onCompose, search, onSearch, onClearSearch, onBack, onSignOut }) {
+function MailTopBar({ user, reading, composeInBar = false, problemCount, onProblems, onNotifications, canSend, onCompose, search, onSearch, onClearSearch, onBack, onSignOut }) {
   const a = useAirmail();
   const { isMobile } = useGeekShell();
   const { theme: mode, toggleTheme } = useThemeMode();
@@ -530,6 +555,7 @@ function MailTopBar({ user, reading, problemCount, onProblems, onNotifications, 
       <>
         <Tooltip title="Search"><IconButton ref={toggleRef} onClick={() => setSearchOpen(true)} aria-label="Search mail" aria-expanded="false" sx={{ ...TAP, color: a.ink2 }}><SearchIcon /></IconButton></Tooltip>
         {problemsButton}
+        {composeInBar && canSend && <Tooltip title="New message"><IconButton onClick={onCompose} aria-label="New message" sx={{ ...TAP, color: a.accent }}><EditOutlinedIcon /></IconButton></Tooltip>}
       </>
     );
   }
@@ -572,7 +598,12 @@ function MailTopBar({ user, reading, problemCount, onProblems, onNotifications, 
  * itself, into the slot the shell holds for it (`barSlot`).
  */
 function Mailbox({ user, barSlot }) {
-  const wide = !useGeekShell().isMobile;
+  // Phone: one pane at a time. Stacked (portrait, wide enough) and side by
+  // side both keep the list and the letter on screen, and act as one: the
+  // letter's actions in its own bar, New message in the top bar.
+  const layout = useMailLayout();
+  const wide = layout !== 'phone';
+  const stacked = layout === 'stacked';
   const a = useAirmail();
   const { notify } = useToast();
   const toastError = (text) => notify(text, { tone: 'error', duration: 5000 });
@@ -981,6 +1012,7 @@ function Mailbox({ user, barSlot }) {
       error={msgError}
       onRetry={() => openMessage({ uid: open?.uid })}
       dock={!wide}
+      fit={stacked}
       can={can}
       busy={busy}
       onToggleRead={toggleRead}
@@ -1017,7 +1049,8 @@ function Mailbox({ user, barSlot }) {
       {barSlot && createPortal(
         <MailTopBar
           user={user}
-          reading={Boolean(open)}
+          reading={Boolean(open) && !wide}
+          composeInBar={stacked}
           problemCount={problems.length}
           onProblems={() => setProblemsOpen(true)}
           onNotifications={() => setNotifOpen(true)}
@@ -1066,14 +1099,20 @@ function Mailbox({ user, barSlot }) {
       />
       <NotificationsDialog open={notifOpen} onClose={() => setNotifOpen(false)} />
       {wide ? (
-        <Box sx={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(320px, 400px) 1fr' }}>
-          <Box sx={{ borderRight: `1px solid ${a.rule}`, minHeight: 0 }}>{list}</Box>
+        <Box
+          data-layout={layout}
+          sx={stacked
+            ? { flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'minmax(240px, 40%) minmax(0, 1fr)' }
+            : { flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(320px, 400px) 1fr' }}
+        >
+          {/* The same two boxes in both: turning the screen moves them, it does not rebuild them. */}
+          <Box sx={{ minHeight: 0, ...(stacked ? { borderBottom: `1px solid ${a.rule}` } : { borderRight: `1px solid ${a.rule}` }) }}>{list}</Box>
           {/* The desk, with the open letter lying on it. */}
-          <Box sx={{ minHeight: 0, minWidth: 0, display: 'flex', p: { md: '16px', lg: '24px' } }}>
+          <Box sx={{ minHeight: 0, minWidth: 0, display: 'flex', p: stacked ? '12px' : { md: '16px', lg: '24px' } }}>
             {open ? (
               <Box sx={{ flex: 1, minWidth: 0, display: 'flex', overflow: 'hidden', bgcolor: a.paper, border: `1px solid ${a.rule}`, borderRadius: '12px', boxShadow: a.shadow }}>{reader}</Box>
             ) : (
-              <Box sx={{ m: 'auto' }}><EmptyState title="Pick a message." hint="It opens here, beside the list." /></Box>
+              <Box sx={{ m: 'auto' }}><EmptyState title="Pick a message." hint={stacked ? 'It opens here, below the list.' : 'It opens here, beside the list.'} /></Box>
             )}
           </Box>
         </Box>

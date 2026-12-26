@@ -34,7 +34,14 @@ if (typeof window !== 'undefined') {
     dispatchEvent: () => false,
   });
   globalThis.setViewportWidth = (width) => { viewportWidth = width; window.innerWidth = width; };
-  afterEach(() => globalThis.setViewportWidth(PHONE_WIDTH));
+  // Width and height together, for the layouts that follow orientation
+  // (`setViewportSize(800, 1280)` is a tablet held upright). Height is 768 otherwise.
+  const DEFAULT_HEIGHT = 768;
+  globalThis.setViewportSize = (width, height) => { globalThis.setViewportWidth(width); window.innerHeight = height; };
+  // jsdom starts at 1024 wide; the layout reads window.innerWidth, so the
+  // first test of a file must start at the phone size too, not only later ones.
+  globalThis.setViewportSize(PHONE_WIDTH, DEFAULT_HEIGHT);
+  afterEach(() => globalThis.setViewportSize(PHONE_WIDTH, DEFAULT_HEIGHT));
 
   if (!window.ResizeObserver) {
     window.ResizeObserver = class ResizeObserver {
