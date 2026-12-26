@@ -12,6 +12,12 @@
  * tried, so pressing Send again repeats that same message under that same id
  * and the server can never send it twice. Changing it means "Edit as a new
  * message": a new id, with a plain warning that the first may already be out.
+ *
+ * Drafts (DRAFTS_SPEC §4, §8, §10), only when the server says DRAFTS is on
+ * (the `drafts` prop; null = today's behaviour exactly): every edit goes to a
+ * local copy on this device and, 3 seconds after the last one, to the
+ * mailbox's Drafts folder. The draft has its own `draftId`, which outlives a
+ * changed clientId. Picked files are never part of a draft.
  */
 import React from 'react';
 import {
@@ -21,6 +27,7 @@ import {
 import CloseIcon from '@mui/icons-material/Close';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import { checkAttachments, isFinal, newClientId, outcomeText, toAttachment } from './sendClient.js';
+import { createAutosave, statusText } from './draftClient.js';
 import { addressLine } from './format.js';
 
 /** "Ann <ann@x.test>, bob@y.test" ↔ [{ name, address }]. Names with , ; < > " show as the bare address. */
@@ -69,7 +76,7 @@ export function forwardSubject(subject) {
 }
 
 /** Plain text of a message that only came as HTML. Parsed inertly: nothing in it runs or loads. */
-function htmlToText(html) {
+export function htmlToText(html) {
   try {
     const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
     doc.querySelectorAll('script, style, head').forEach((n) => n.remove());
@@ -101,30 +108,99 @@ const fileSize = (n) => (n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} M
 const LOCKING = new Set(['uncertain', 'unconfirmed']);
 // After these nothing went out and the id was refused for good: a new id is right.
 const NEW_ID_AFTER = new Set(['failed']);
+// After these nothing went out and nothing is in doubt, so draft saving carries on.
+const SAVING_RESUMES = new Set(['invalid', 'rate_limited', 'signed_out', 'off', 'failed']);
+
+/** Where a Compose starts from: the form's first values and what the message refers to. */
+function startingPoint(start, identities) {
+  const known = (id) => (identities.some((i) => i.id === id) ? id : identities[0]?.id || '');
+  const base = {
+    draftId: newClientId(), identityId: identities[0]?.id || '', to: '', cc: '', bcc: '', subject: '', text: '',
+    inReplyTo: null, forward: null, replaces: null, replacesMessageId: null, held: [], replyGone: false, closed: null,
+  };
+  if (start.mode === 'reply' || start.mode === 'all') {
+    return { ...base, subject: replySubject(start.subject), inReplyTo: { folder: start.folder, uid: start.uid } };
+  }
+  if (start.mode === 'forward') {
+    return { ...base, subject: forwardSubject(start.subject), text: forwardText(start.message), forward: { folder: start.folder, uid: start.uid } };
+  }
+  if (start.mode === 'draft') { // opened from the Drafts folder (GET /api/drafts/open)
+    const d = start.draft;
+    return {
+      ...base,
+      draftId: d.draftId,
+      identityId: known(d.identityId),
+      to: formatRecipients(d.to),
+      cc: formatRecipients(d.cc),
+      bcc: formatRecipients(d.bcc),
+      subject: d.subject || '',
+      text: d.text || htmlToText(d.html),
+      inReplyTo: d.inReplyTo || null,
+      replaces: d.replaces || null,
+      replacesMessageId: d.replacesMessageId || null,
+      held: (d.attachments || []).map((a) => a.filename || 'attachment'),
+      replyGone: d.replyGone === true,
+      closed: d.closed || null,
+    };
+  }
+  if (start.mode === 'restored') { // a local copy the server never confirmed (§10)
+    const f = start.record.fields || {};
+    return {
+      ...base,
+      draftId: start.record.draftId,
+      identityId: known(f.identityId),
+      to: formatRecipients(f.to),
+      cc: formatRecipients(f.cc),
+      bcc: formatRecipients(f.bcc),
+      subject: f.subject || '',
+      text: f.text || '',
+      inReplyTo: f.inReplyTo || null,
+      forward: f.forward || null,
+      replaces: f.replaces || null,
+    };
+  }
+  return base;
+}
+
+const TITLES = { new: 'New message', reply: 'Reply', all: 'Reply all', forward: 'Forward', draft: 'Draft', restored: 'Draft' };
 
 /**
  * @param {{
  *   start: { mode: 'new' }
  *     | { mode: 'reply' | 'all', folder: string, uid: number, subject?: string }
- *     | { mode: 'forward', folder: string, uid: number, subject?: string, message?: object },
+ *     | { mode: 'forward', folder: string, uid: number, subject?: string, message?: object }
+ *     | { mode: 'draft', draft: object }      what GET /api/drafts/open answered
+ *     | { mode: 'restored', record: { draftId: string, fields: object, updatedAt: number } },
  *   identities: { id: string, address: string, name?: string }[],
  *   client: ReturnType<import('./sendClient.js').createSendClient>,
  *   onClose: () => void,
  *   onSent: (result: object) => void,
+ *   drafts?: { client: ReturnType<import('./draftClient.js').createDraftClient>, local: ReturnType<import('./localDrafts.js').createLocalDrafts> } | null,
  * }} props
  */
-export default function Compose({ start, identities, client, onClose, onSent }) {
+export default function Compose({ start, identities, client, onClose, onSent, drafts = null }) {
   const phone = !useMediaQuery('(min-width:900px)');
   const isReply = start.mode === 'reply' || start.mode === 'all';
   const isForward = start.mode === 'forward';
+  const [from] = React.useState(() => startingPoint(start, identities));
   const [clientId, setClientId] = React.useState(() => newClientId());
-  const [identityId, setIdentityId] = React.useState(identities[0]?.id || '');
-  const [to, setTo] = React.useState('');
-  const [cc, setCc] = React.useState('');
-  const [bcc, setBcc] = React.useState('');
-  const [showBcc, setShowBcc] = React.useState(false);
-  const [subject, setSubject] = React.useState(isReply ? replySubject(start.subject) : isForward ? forwardSubject(start.subject) : '');
-  const [text, setText] = React.useState(() => (isForward ? forwardText(start.message) : ''));
+  const [identityId, setIdentityId] = React.useState(from.identityId);
+  const [to, setTo] = React.useState(from.to);
+  const [cc, setCc] = React.useState(from.cc);
+  const [bcc, setBcc] = React.useState(from.bcc);
+  const [showBcc, setShowBcc] = React.useState(Boolean(from.bcc));
+  const [subject, setSubject] = React.useState(from.subject);
+  const [text, setText] = React.useState(from.text);
+  // What the message refers to. `replaces` (a draft from another mail client)
+  // is dropped by "Edit as a new message", like the draftId.
+  const [refs, setRefs] = React.useState({ inReplyTo: from.inReplyTo, forward: from.forward, replaces: from.replaces, replacesMessageId: from.replacesMessageId });
+  const [draftId, setDraftId] = React.useState(from.draftId);
+  const [saveStatus, setSaveStatus] = React.useState({ kind: 'idle' });
+  const [confirm, setConfirm] = React.useState(null); // 'files' | 'discard'
+  const [discardFailed, setDiscardFailed] = React.useState(false);
+  const touched = React.useRef(start.mode === 'draft' || start.mode === 'restored');
+  // The form as it stands right now (state lags one render behind a keystroke).
+  const form = React.useRef({ identityId: from.identityId, to: from.to, cc: from.cc, bcc: from.bcc, subject: from.subject, text: from.text });
   const [files, setFiles] = React.useState([]); // File objects, read only when Send is pressed
   const [fileError, setFileError] = React.useState(null); // an `invalid` code from checkAttachments
   const fileInput = React.useRef(null);
@@ -136,6 +212,48 @@ export default function Compose({ start, identities, client, onClose, onSent }) 
   const [tried, setTried] = React.useState(null); // the exact payload last posted under clientId
   const [replaced, setReplaced] = React.useState(false);
 
+  /** The draft as PUT /api/drafts takes it: fields only, never a picked file. */
+  const draftFields = (f, r = refs) => ({
+    identityId: f.identityId,
+    to: parseRecipients(f.to),
+    cc: parseRecipients(f.cc),
+    bcc: parseRecipients(f.bcc),
+    subject: f.subject,
+    text: f.text,
+    ...(r.inReplyTo ? { inReplyTo: r.inReplyTo } : {}),
+    ...(r.forward ? { forward: r.forward } : {}),
+    ...(r.replaces ? { replaces: r.replaces } : {}),
+  });
+
+  // One autosave per draftId. Nothing is saved until the person edits something.
+  const autosave = React.useMemo(
+    () => (drafts ? createAutosave({ draftId, client: drafts.client, local: drafts.local, onStatus: setSaveStatus }) : null),
+    [drafts, draftId],
+  );
+  /** A field the person changed: update the form, and let the draft follow. */
+  const edit = (key, setter) => (value) => {
+    setter(value);
+    form.current = { ...form.current, [key]: value };
+    touched.current = true;
+    autosave?.edited(draftFields(form.current));
+  };
+  /** A value the app filled in (the reply's recipients): not an edit, so not a reason to save. */
+  const prefill = (key, setter, value) => {
+    setter(value);
+    form.current = { ...form.current, [key]: value };
+  };
+
+  React.useEffect(() => {
+    if (!autosave) return undefined;
+    // A restored local copy was typed by the person and never reached the server: it is saved again.
+    if (start.mode === 'restored') autosave.edited(draftFields(form.current));
+    const onHide = () => { if (document.visibilityState === 'hidden') autosave.flush(); };
+    document.addEventListener('visibilitychange', onHide);
+    return () => document.removeEventListener('visibilitychange', onHide);
+  // draftFields reads the form through a ref.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autosave]);
+
   React.useEffect(() => {
     if (!isReply && !isForward) return undefined;
     let alive = true;
@@ -145,7 +263,7 @@ export default function Compose({ start, identities, client, onClose, onSent }) 
       // adds none to a forward). If the pick cannot be read, the forward still
       // opens, on the first identity.
       client.draft(start.folder, start.uid)
-        .then((d) => { if (alive && d?.identityId && identities.some((i) => i.id === d.identityId)) setIdentityId(d.identityId); })
+        .then((d) => { if (alive && d?.identityId && identities.some((i) => i.id === d.identityId)) prefill('identityId', setIdentityId, d.identityId); })
         .catch(() => {})
         .finally(() => alive && setDraftState('ready'));
       return () => { alive = false; };
@@ -153,9 +271,9 @@ export default function Compose({ start, identities, client, onClose, onSent }) 
     client.draft(start.folder, start.uid, { all: start.mode === 'all' })
       .then((d) => {
         if (!alive) return;
-        if (d.identityId) setIdentityId(d.identityId);
-        setTo(formatRecipients(d.to));
-        setCc(formatRecipients(d.cc));
+        if (d.identityId) prefill('identityId', setIdentityId, d.identityId);
+        prefill('to', setTo, formatRecipients(d.to));
+        prefill('cc', setCc, formatRecipients(d.cc));
         setFooter(d.footer || null);
         setDraftState('ready');
       })
@@ -183,6 +301,10 @@ export default function Compose({ start, identities, client, onClose, onSent }) 
     if (busy.current) return;
     busy.current = true;
     setSending(true);
+    // Saving stops the moment Send is pressed (§4). It carries on only if the
+    // server then says nothing went out; the server's tombstone is the guarantee.
+    autosave?.pause();
+    let out = null;
     try {
       let id = clientId;
       let payload = tried;
@@ -193,7 +315,8 @@ export default function Compose({ start, identities, client, onClose, onSent }) 
         try {
           attachments = await Promise.all(files.map(toAttachment));
         } catch {
-          setResult({ clientId: id, outcome: 'invalid', code: 'bad_attachment' });
+          out = { clientId: id, outcome: 'invalid', code: 'bad_attachment' };
+          setResult(out);
           return;
         }
         if (result && NEW_ID_AFTER.has(result.outcome)) {
@@ -208,16 +331,24 @@ export default function Compose({ start, identities, client, onClose, onSent }) 
           bcc: parseRecipients(bcc),
           subject,
           text,
-          ...(isReply ? { inReplyTo: { folder: start.folder, uid: start.uid } } : {}),
-          ...(isForward ? { forward: { folder: start.folder, uid: start.uid } } : {}),
+          ...(refs.inReplyTo ? { inReplyTo: refs.inReplyTo } : {}),
+          ...(refs.forward ? { forward: refs.forward } : {}),
           ...(attachments.length ? { attachments } : {}),
+          // The draft this send closes. A draft from another mail client that we
+          // never saved is named by its UID and Message-ID as well ([N2]).
+          ...(drafts ? { draftId } : {}),
+          ...(drafts && refs.replaces ? { replaces: refs.replaces, replacesMessageId: refs.replacesMessageId } : {}),
         };
       }
       setTried(payload);
-      const out = await client.send(payload);
+      out = await client.send(payload);
       setResult(out);
-      if (isFinal(out)) onSent(out);
+      if (isFinal(out)) {
+        autosave?.stop();
+        onSent(out);
+      }
     } finally {
+      if (out && SAVING_RESUMES.has(out.outcome)) autosave?.resume();
       busy.current = false;
       setSending(false);
     }
@@ -228,43 +359,93 @@ export default function Compose({ start, identities, client, onClose, onSent }) 
     setTried(null);
     setResult(null);
     setReplaced(true);
+    if (drafts) {
+      // A new message is a new draft too: the earlier one is closed on the server.
+      autosave.stop();
+      setRefs({ ...refs, replaces: null, replacesMessageId: null });
+      setDraftId(newClientId());
+      setSaveStatus({ kind: 'idle' });
+    }
   };
+
+  /** Close now: whatever is unsaved goes to the server on the way out (§4). */
+  const closeNow = () => {
+    autosave?.flush();
+    onClose();
+  };
+  /** [N3] Picked files are not in the draft, so closing with some attached asks first. */
+  const requestClose = () => {
+    if (drafts && files.length > 0 && result?.outcome !== 'sent') setConfirm('files');
+    else closeNow();
+  };
+
+  const discard = async () => {
+    setConfirm(null);
+    setDiscardFailed(false);
+    if (!touched.current) { // never edited, never saved: there is nothing on the server to remove
+      autosave.stop();
+      onClose();
+      return;
+    }
+    autosave.pause();
+    setSending(true);
+    const ok = await drafts.client.discard(draftId, refs.replaces);
+    setSending(false);
+    if (ok) {
+      autosave.stop();
+      onClose();
+    } else {
+      autosave.resume();
+      setDiscardFailed(true);
+    }
+  };
+  const status = drafts ? statusText(saveStatus, { files: files.length }) : '';
+  // The question keeps its wording while its dialog fades out.
+  const asked = React.useRef(null);
+  if (confirm) asked.current = confirm;
+  const asking = confirm || asked.current;
 
   const severity = !result ? 'info'
     : result.outcome === 'sent' ? 'success'
       : result.outcome === 'uncertain' || result.outcome === 'unconfirmed' ? 'warning' : 'error';
 
   return (
-    <Dialog open fullScreen={phone} fullWidth maxWidth="md" onClose={sending ? undefined : onClose} aria-labelledby="compose-title">
+    <Dialog open fullScreen={phone} fullWidth maxWidth="md" onClose={sending ? undefined : requestClose} aria-labelledby="compose-title">
       <DialogTitle id="compose-title" sx={{ display: 'flex', alignItems: 'center', gap: 2, pr: 2 }}>
-        <Box component="span" sx={{ flex: 1 }}>{start.mode === 'new' ? 'New message' : isForward ? 'Forward' : start.mode === 'all' ? 'Reply all' : 'Reply'}</Box>
-        <IconButton onClick={onClose} disabled={sending} aria-label="Close" sx={{ width: 44, height: 44 }}><CloseIcon /></IconButton>
+        <Box component="span" sx={{ flex: 1 }}>{TITLES[start.mode] || TITLES.new}</Box>
+        <IconButton onClick={requestClose} disabled={sending} aria-label="Close" sx={{ width: 44, height: 44 }}><CloseIcon /></IconButton>
       </DialogTitle>
       <DialogContent dividers>
         {draftState === 'loading' && <Box sx={{ p: 6, display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
         {draftState === 'error' && <Alert severity="error">Could not start the reply. Close this and try again.</Alert>}
         {draftState === 'ready' && (
           <Stack spacing={3}>
+            {from.closed === 'sent' && (
+              <Alert severity="warning">This draft may already have been sent. Check Sent before you send it again.</Alert>
+            )}
+            {from.replyGone && (
+              <Alert severity="info">The message you were replying to is gone, so this will not be threaded.</Alert>
+            )}
             {identities.length > 1 && (
-              <TextField select label="From" size="small" value={identityId} onChange={(e) => setIdentityId(e.target.value)} disabled={fieldsOff}>
+              <TextField select label="From" size="small" value={identityId} onChange={(e) => edit('identityId', setIdentityId)(e.target.value)} disabled={fieldsOff}>
                 {identities.map((i) => <MenuItem key={i.id} value={i.id}>{i.name ? `${i.name} <${i.address}>` : i.address}</MenuItem>)}
               </TextField>
             )}
             {identities.length === 1 && (
               <Typography variant="body2" color="text.secondary">From {identities[0].address}</Typography>
             )}
-            <TextField label="To" size="small" value={to} onChange={(e) => setTo(e.target.value)} disabled={fieldsOff}
+            <TextField label="To" size="small" value={to} onChange={(e) => edit('to', setTo)(e.target.value)} disabled={fieldsOff}
               inputProps={{ inputMode: 'email', autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false }} helperText="Separate addresses with commas" />
-            <TextField label="Cc" size="small" value={cc} onChange={(e) => setCc(e.target.value)} disabled={fieldsOff}
+            <TextField label="Cc" size="small" value={cc} onChange={(e) => edit('cc', setCc)(e.target.value)} disabled={fieldsOff}
               inputProps={{ inputMode: 'email', autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false }} />
             {showBcc ? (
-              <TextField label="Bcc" size="small" value={bcc} onChange={(e) => setBcc(e.target.value)} disabled={fieldsOff} autoFocus
+              <TextField label="Bcc" size="small" value={bcc} onChange={(e) => edit('bcc', setBcc)(e.target.value)} disabled={fieldsOff} autoFocus
                 inputProps={{ inputMode: 'email', autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false }} helperText="Hidden from the other recipients" />
             ) : (
               <Box><Button size="small" onClick={() => setShowBcc(true)} disabled={fieldsOff} sx={{ minHeight: 44 }}>Add Bcc</Button></Box>
             )}
-            <TextField label="Subject" size="small" value={subject} onChange={(e) => setSubject(e.target.value)} disabled={fieldsOff} inputProps={{ maxLength: 998 }} />
-            <TextField label="Message" value={text} onChange={(e) => setText(e.target.value)} disabled={fieldsOff} multiline minRows={phone ? 10 : 12} />
+            <TextField label="Subject" size="small" value={subject} onChange={(e) => edit('subject', setSubject)(e.target.value)} disabled={fieldsOff} inputProps={{ maxLength: 998 }} />
+            <TextField label="Message" value={text} onChange={(e) => edit('text', setText)(e.target.value)} disabled={fieldsOff} multiline minRows={phone ? 10 : 12} />
             <Box>
               <input ref={fileInput} type="file" multiple hidden aria-label="Choose files to attach" disabled={fieldsOff}
                 onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
@@ -282,6 +463,16 @@ export default function Compose({ start, identities, client, onClose, onSent }) 
                     </Stack>
                   ))}
                 </Stack>
+              )}
+              {drafts && files.length > 0 && (
+                <Typography variant="caption" color="text.secondary" component="div">
+                  Attached files are added when you send. They are not saved in the draft.
+                </Typography>
+              )}
+              {from.held.length > 0 && (
+                <Typography variant="caption" color="text.secondary" component="div" sx={{ wordBreak: 'break-word' }}>
+                  Saved in the draft: {from.held.join(', ')}
+                </Typography>
               )}
               {isForward && start.message?.attachments?.length > 0 && (
                 <Typography variant="caption" color="text.secondary" component="div" sx={{ wordBreak: 'break-word' }}>
@@ -314,15 +505,44 @@ export default function Compose({ start, identities, client, onClose, onSent }) 
           <Alert severity="warning">This is now a new message. The earlier one may already have gone out.</Alert>
         </Box>
       )}
-      <DialogActions sx={{ px: 3, py: 2 }}>
+      {discardFailed && (
+        <Box sx={{ px: 3, pt: 2 }}>
+          <Alert severity="error">Could not discard the draft. It is still in Drafts. Try again.</Alert>
+        </Box>
+      )}
+      <DialogActions sx={{ px: 3, py: 2, flexWrap: 'wrap' }}>
         {locked && <Button onClick={editAsNew} disabled={sending}>Edit as a new message</Button>}
+        {drafts && !locked && result?.outcome !== 'sent' && (
+          <Button color="inherit" onClick={() => setConfirm('discard')} disabled={sending || draftState !== 'ready'}>Discard</Button>
+        )}
+        {status && (
+          <Typography variant="caption" aria-label="Draft status" sx={{ px: 1, color: saveStatus.kind === 'failed' || saveStatus.kind === 'too_long' ? 'warning.main' : 'text.secondary' }}>
+            {status}
+          </Typography>
+        )}
         <Box sx={{ flex: 1 }} />
-        <Button onClick={onClose} disabled={sending}>{result?.outcome === 'sent' ? 'Close' : 'Cancel'}</Button>
+        <Button onClick={requestClose} disabled={sending}>{result?.outcome === 'sent' ? 'Close' : drafts ? 'Close' : 'Cancel'}</Button>
         <Button variant="contained" onClick={send} disabled={sending || draftState !== 'ready' || result?.outcome === 'sent' || result?.outcome === 'off'}
           startIcon={sending ? <CircularProgress size={16} color="inherit" /> : null} sx={{ minHeight: 44 }}>
           {sending ? 'Sending…' : locked ? 'Send again' : 'Send'}
         </Button>
       </DialogActions>
+      <Dialog open={Boolean(confirm)} onClose={() => setConfirm(null)} aria-labelledby="compose-confirm">
+        <DialogTitle id="compose-confirm">{asking === 'discard' ? 'Discard this draft?' : 'Close without the attached files?'}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">
+            {asking === 'discard'
+              ? 'It moves to Trash.'
+              : 'Attached files aren\u2019t saved in the draft. The text is kept; the files will need attaching again.'}
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirm(null)}>Keep writing</Button>
+          {asking === 'discard'
+            ? <Button color="error" onClick={discard}>Discard draft</Button>
+            : <Button onClick={() => { setConfirm(null); closeNow(); }}>Close anyway</Button>}
+        </DialogActions>
+      </Dialog>
     </Dialog>
   );
 }

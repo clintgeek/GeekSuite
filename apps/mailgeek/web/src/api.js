@@ -75,8 +75,13 @@ export async function sendTestPush() {
 }
 
 // ── sending (SENDING_SPEC §4) ──
-/** The From choices. Rejects (503) while sending is off: the app then shows no Compose. */
-export async function listIdentities() {
+/**
+ * How sending is set up: the From choices, and whether drafts are saved to the
+ * mailbox (DRAFTS_SPEC §9; false unless the server says true). Rejects (503)
+ * while sending is off: the app then shows no Compose.
+ * @returns {Promise<{ identities: { id: string, address: string, name?: string }[], drafts: boolean }>}
+ */
+export async function getSendSetup() {
   const { data } = await api.get('/send/identities');
-  return data.identities || [];
+  return { identities: data.identities || [], drafts: data.drafts === true };
 }

@@ -13,9 +13,9 @@ const ID = { id: 'clint', address: 'clint@clintgeek.com', name: 'Clint' };
 const state = { identities: [ID], message: MSG };
 vi.mock('../api.js', () => ({
   api: {},
-  listIdentities: vi.fn(async () => {
+  getSendSetup: vi.fn(async () => {
     if (!state.identities) throw Object.assign(new Error('off'), { response: { status: 503 } });
-    return state.identities;
+    return { identities: state.identities, drafts: false };
   }),
   listFolders: vi.fn(async () => FOLDERS),
   listMessages: vi.fn(async () => ({ total: 1, messages: [MSG] })),

@@ -30,8 +30,10 @@ import ReplyAllIcon from '@mui/icons-material/ReplyAll';
 import ForwardIcon from '@mui/icons-material/Forward';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { SecondFactorGate, getMe, loginRedirect, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
-import { api, getMessage, listFolders, listIdentities, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
+import { api, getMessage, listFolders, getSendSetup, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
 import { createSendClient } from './sendClient.js';
+import { createDraftClient } from './draftClient.js';
+import { createLocalDrafts } from './localDrafts.js';
 import Compose from './Compose.jsx';
 import SendProblems from './SendProblems.jsx';
 import { dismiss, loadDismissed, problemRows } from './sendProblems.js';
@@ -158,7 +160,7 @@ function ActionButton({ label, onClick, disabled, children }) {
  * The open message. `can` says which moves make sense in this folder:
  * { archive, junk, notJunk, trash }. There is no "delete forever": Trash is a move.
  */
-export function MessageReader({ message, loading, error, onBack, showBack, can = {}, busy = false, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward }) {
+export function MessageReader({ message, loading, error, onBack, showBack, can = {}, busy = false, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit }) {
   return (
     <Box sx={{ p: 3, minWidth: 0 }}>
       <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mb: 2 }}>
@@ -166,6 +168,7 @@ export function MessageReader({ message, loading, error, onBack, showBack, can =
         <Box sx={{ flex: 1 }} />
         {message && (
           <>
+            {onEdit && <ActionButton label="Edit draft" onClick={onEdit} disabled={busy}><EditOutlinedIcon /></ActionButton>}
             {onReply && <ActionButton label="Reply" onClick={onReply}><ReplyIcon /></ActionButton>}
             {onReplyAll && <ActionButton label="Reply all" onClick={onReplyAll}><ReplyAllIcon /></ActionButton>}
             {onForward && <ActionButton label="Forward" onClick={onForward}><ForwardIcon /></ActionButton>}
@@ -234,12 +237,29 @@ export function Inbox({ user }) {
   const [identities, setIdentities] = React.useState([]);
   const [compose, setCompose] = React.useState(null); // { key, mode, folder?, uid?, subject? }
   const sendClient = React.useMemo(() => createSendClient(api), []);
+  // Drafts (DRAFTS_SPEC §9): only when the server says so. Off → no draft
+  // client, no IndexedDB, no status line, no Edit action: today's behaviour.
+  const [draftsOn, setDraftsOn] = React.useState(false);
   React.useEffect(() => {
     let alive = true;
-    listIdentities().then((list) => alive && setIdentities(list)).catch(() => alive && setIdentities([]));
+    getSendSetup()
+      .then((setup) => { if (alive) { setIdentities(setup.identities); setDraftsOn(setup.drafts === true); } })
+      .catch(() => alive && setIdentities([]));
     return () => { alive = false; };
   }, []);
   const canSend = identities.length > 0;
+  const drafts = React.useMemo(
+    () => (draftsOn && canSend ? { client: createDraftClient(api), local: createLocalDrafts() } : null),
+    [draftsOn, canSend],
+  );
+  // Local copies the server never confirmed (§10), offered once when the app opens.
+  const [unsaved, setUnsaved] = React.useState([]);
+  React.useEffect(() => {
+    if (!drafts) return undefined;
+    let alive = true;
+    drafts.local.all().then((list) => alive && setUnsaved(list));
+    return () => { alive = false; };
+  }, [drafts]);
   const startCompose = (start) => setCompose({ key: Date.now(), ...start });
   // Sends that need a look (may have gone out, refused, copy not saved). Read
   // when sending is on and again whenever a compose closes.
@@ -251,7 +271,13 @@ export function Inbox({ user }) {
   }, [sendClient]);
   React.useEffect(() => { if (canSend) loadSendRows(); }, [canSend, loadSendRows]);
   const problems = React.useMemo(() => (canSend ? problemRows(sendRows, { dismissed, identities }) : []), [canSend, sendRows, dismissed, identities]);
-  const closeCompose = () => { setCompose(null); loadSendRows(); };
+  const closeCompose = () => {
+    const wasDraft = compose?.mode === 'draft';
+    setCompose(null);
+    loadSendRows();
+    // The draft that was open has a new UID now, or is gone (sent, discarded).
+    if (wasDraft) { setOpen(null); setMessage(null); loadPage(folder, 1, false); }
+  };
   React.useEffect(() => { if (problems.length === 0) setProblemsOpen(false); }, [problems.length]);
 
   const loadFolders = React.useCallback(async () => {
@@ -377,6 +403,18 @@ export function Inbox({ user }) {
   const markNotJunk = () => triage(async (uid) => { await notJunk(folder, uid); removeFromList(uid); });
 
   const special = folders.find((f) => f.path === folder)?.specialUse;
+  // In Drafts, with drafts on, a message is edited, not replied to (§8).
+  const inDrafts = Boolean(drafts) && special === '\\Drafts';
+  const editDraft = async () => {
+    setBusy(true);
+    try {
+      startCompose({ mode: 'draft', draft: await drafts.client.open(folder, open.uid) });
+    } catch {
+      setToast('Could not open the draft. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
   const can = {
     archive: special !== '\\Archive',
     junk: special !== '\\Junk',
@@ -415,9 +453,10 @@ export function Inbox({ user }) {
       onToggleFlag={toggleFlag}
       onMove={move}
       onNotJunk={markNotJunk}
-      onReply={canSend && message ? () => startCompose({ mode: 'reply', folder, uid: open?.uid, subject: message.subject }) : undefined}
-      onReplyAll={canSend && message ? () => startCompose({ mode: 'all', folder, uid: open?.uid, subject: message.subject }) : undefined}
-      onForward={canSend && message ? () => startCompose({ mode: 'forward', folder, uid: open?.uid, subject: message.subject, message }) : undefined}
+      onEdit={inDrafts && message ? editDraft : undefined}
+      onReply={canSend && message && !inDrafts ? () => startCompose({ mode: 'reply', folder, uid: open?.uid, subject: message.subject }) : undefined}
+      onReplyAll={canSend && message && !inDrafts ? () => startCompose({ mode: 'all', folder, uid: open?.uid, subject: message.subject }) : undefined}
+      onForward={canSend && message && !inDrafts ? () => startCompose({ mode: 'forward', folder, uid: open?.uid, subject: message.subject, message }) : undefined}
     />
   );
 
@@ -452,7 +491,22 @@ export function Inbox({ user }) {
           client={sendClient}
           onClose={closeCompose}
           onSent={(out) => { closeCompose(); setSentNote(out.copyPending ? 'Sent. The copy in Sent is still being saved.' : 'Sent.'); }}
+          drafts={drafts}
         />
+      )}
+      {drafts && unsaved.length > 0 && !compose && (
+        <Alert
+          severity="info"
+          sx={{ borderRadius: 0 }}
+          action={(
+            <>
+              <Button color="inherit" size="small" onClick={() => { const [record, ...rest] = unsaved; setUnsaved(rest); startCompose({ mode: 'restored', record }); }}>Open</Button>
+              <Button color="inherit" size="small" onClick={() => { unsaved.forEach((r) => drafts.local.remove(r.draftId)); setUnsaved([]); }}>Discard</Button>
+            </>
+          )}
+        >
+          {unsaved.length} unsaved draft{unsaved.length === 1 ? '' : 's'} from this device
+        </Alert>
       )}
       <SendProblems
         open={problemsOpen && problems.length > 0}
