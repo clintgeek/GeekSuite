@@ -20,7 +20,8 @@ export default defineConfig({
         skipWaiting: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         navigateFallback: 'index.html',
-        navigateFallbackDenylist: [/^\/api\//, /\/[^/?]+\.[^/]+$/],
+        // /img/<token>: mail images (INBOX_SPEC §4.2), never the app shell, e.g. when opened in a tab.
+        navigateFallbackDenylist: [/^\/api\//, /^\/img\//, /\/[^/?]+\.[^/]+$/],
         runtimeCaching: [
           // Mail is never cached by the service worker: every /api call is live.
           { urlPattern: ({ url }) => url.pathname.startsWith('/api/'), handler: 'NetworkOnly', options: { cacheName: 'api-bypass' } },

@@ -19,9 +19,20 @@ export async function listMessages(folder, page = 1, signal) {
   return data;
 }
 
-export async function getMessage(folder, uid) {
-  const { data } = await api.get(`/folders/${enc(folder)}/messages/${uid}`);
+/** `images: true` asks for this message's remote images too (INBOX_SPEC §4.2 item 3). */
+export async function getMessage(folder, uid, { images = false } = {}) {
+  const { data } = await api.get(`/folders/${enc(folder)}/messages/${uid}`, images ? { params: { images: 1 } } : undefined);
   return data;
+}
+
+/** "Always show images from this sender": the server keeps the lowercased address. */
+export async function addImageSender(address) {
+  const { data } = await api.post('/image-senders', { address });
+  return data;
+}
+
+export async function removeImageSender(address) {
+  await api.delete(`/image-senders/${enc(address)}`);
 }
 
 export async function setSeen(folder, uid, seen) {

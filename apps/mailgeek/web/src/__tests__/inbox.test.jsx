@@ -50,10 +50,10 @@ describe('list and reader', () => {
     expect(onMore).toHaveBeenCalled();
   });
 
-  it('reader says how many images were blocked', () => {
-    render(<MessageReader message={{ subject: 'S', from: [{ name: 'A', address: 'a@x' }], to: [], cc: [], date: null, html: null, text: 't', blockedImages: 3, attachments: [] }}
+  it('reader says how many remote images are hidden', () => {
+    render(<MessageReader message={{ subject: 'S', from: [{ name: 'A', address: 'a@x' }], to: [], cc: [], date: null, html: null, text: 't', blockedImages: 3, remoteImages: 3, attachments: [] }}
       loading={false} error="" showBack onBack={() => {}} />);
-    expect(screen.getByText(/3 images blocked/)).toBeInTheDocument();
+    expect(screen.getByText('3 images hidden')).toBeInTheDocument();
     expect(screen.getByLabelText('Back to list')).toBeInTheDocument();
   });
 });

@@ -26,7 +26,6 @@ import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
 import ReportGmailerrorredIcon from '@mui/icons-material/ReportGmailerrorred';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import MarkunreadMailboxOutlinedIcon from '@mui/icons-material/MarkunreadMailboxOutlined';
-import ImageNotSupportedIcon from '@mui/icons-material/ImageNotSupported';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import ReplyIcon from '@mui/icons-material/Reply';
 import ReplyAllIcon from '@mui/icons-material/ReplyAll';
@@ -38,7 +37,7 @@ import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import MailOutlineIcon from '@mui/icons-material/MailOutline';
 import { SecondFactorGate, getMe, loginRedirect, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
-import { api, getMessage, listFolders, getSendSetup, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
+import { addImageSender, api, getMessage, listFolders, getSendSetup, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
 import { createSendClient } from './sendClient.js';
 import { createDraftClient } from './draftClient.js';
 import { createLocalDrafts } from './localDrafts.js';
@@ -48,6 +47,7 @@ import { dismiss, loadDismissed, problemRows } from './sendProblems.js';
 import { addressLine, parseMessageLink, senderName, shortDate } from './format.js';
 import { createRequestGuard } from './requestGuard.js';
 import MessageBody from './MessageBody.jsx';
+import ImagesBar from './ImagesBar.jsx';
 import NotificationsDialog from './Notifications.jsx';
 import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
 import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
@@ -281,7 +281,7 @@ function ActionButton({ label, onClick, disabled, children, color }) {
  * under the thumb, and only Back, read and flag stay at the top. Without it
  * (a wide screen) every action is in the one bar above the letter.
  */
-export function MessageReader({ message, loading, error, onBack, showBack, can = {}, busy = false, dock = false, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit }) {
+export function MessageReader({ message, loading, error, onBack, showBack, can = {}, busy = false, dock = false, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit, imagesBusy = false, onShowImages, onAlwaysImages }) {
   const a = useAirmail();
   const answer = message && (
     <>
@@ -342,10 +342,15 @@ export function MessageReader({ message, loading, error, onBack, showBack, can =
                 </Typography>
               </Box>
             </Stack>
-            {message.blockedImages > 0 && (
-              <Alert icon={<ImageNotSupportedIcon fontSize="inherit" />} severity="info" sx={{ mb: '12px' }}>
-                {message.blockedImages} image{message.blockedImages === 1 ? '' : 's'} blocked. Loading images comes in a later update.
-              </Alert>
+            {message.remoteImages > 0 && !message.remoteImagesLoaded && (
+              <ImagesBar
+                count={message.remoteImages}
+                sender={message.from?.[0]?.address || ''}
+                canAlways={message.canAlwaysLoadImages === true && Boolean(onAlwaysImages)}
+                busy={imagesBusy}
+                onShow={onShowImages}
+                onAlways={onAlwaysImages}
+              />
             )}
             {message.attachments?.length > 0 && (
               <Stack direction="row" alignItems="center" sx={{ mb: '12px', gap: '8px', flexWrap: 'wrap', color: a.ink2 }}>
@@ -392,6 +397,9 @@ export function Inbox({ user }) {
   const [msgError, setMsgError] = React.useState('');
   const [search, setSearch] = React.useState(null); // { query, total, truncated }
   const [busy, setBusy] = React.useState(false);
+  const [imagesBusy, setImagesBusy] = React.useState(false);
+  const openUid = React.useRef(null);
+  openUid.current = open?.uid ?? null;
   const [toast, setToast] = React.useState('');
   const [sentNote, setSentNote] = React.useState('');
   // Sending: the From choices, or [] when sending is off or unreachable (then
@@ -514,6 +522,24 @@ export function Inbox({ user }) {
     }
   };
 
+  // Remote images (INBOX_SPEC §4.2 item 3): refetch this message with them
+  // allowed. Read and flag state stay as the reader shows them.
+  const loadImages = async ({ always = false } = {}) => {
+    const uid = open?.uid;
+    const address = message?.from?.[0]?.address;
+    if (!uid) return;
+    setImagesBusy(true);
+    try {
+      if (always && address) await addImageSender(address);
+      const full = await getMessage(folder, uid, { images: true });
+      if (openUid.current === uid) setMessage((prev) => (prev ? { ...full, seen: prev.seen, flagged: prev.flagged } : prev));
+    } catch {
+      setToast(always ? 'Could not remember this sender. Try again.' : 'Could not load the images. Try again.');
+    } finally {
+      setImagesBusy(false);
+    }
+  };
+
   // A tapped notification opens /?folder=INBOX&uid=N: open that message once, then tidy the URL.
   const deepLinked = React.useRef(false);
   React.useEffect(() => {
@@ -618,6 +644,9 @@ export function Inbox({ user }) {
       onMove={move}
       onNotJunk={markNotJunk}
       onEdit={inDrafts && message ? editDraft : undefined}
+      imagesBusy={imagesBusy}
+      onShowImages={() => loadImages()}
+      onAlwaysImages={() => loadImages({ always: true })}
       onReply={canSend && message && !inDrafts ? () => startCompose({ mode: 'reply', folder, uid: open?.uid, subject: message.subject }) : undefined}
       onReplyAll={canSend && message && !inDrafts ? () => startCompose({ mode: 'all', folder, uid: open?.uid, subject: message.subject }) : undefined}
       onForward={canSend && message && !inDrafts ? () => startCompose({ mode: 'forward', folder, uid: open?.uid, subject: message.subject, message }) : undefined}
