@@ -1,5 +1,6 @@
 import React from 'react';
 import { Box } from '@mui/material';
+import { useAirmail } from './theme/airmail.js';
 
 /**
  * The message body. HTML arrives already sanitized with its own CSP
@@ -9,10 +10,14 @@ import { Box } from '@mui/material';
  *
  * Without allow-same-origin the page can't measure the frame's content, so
  * the frame takes the rest of the screen and scrolls inside itself.
+ *
+ * The frame is white in both modes: mail is written for a white page, and a
+ * dark ground under it makes most of it unreadable. A hairline holds its edge.
  */
 export const IFRAME_SANDBOX = 'allow-popups allow-popups-to-escape-sandbox';
 
 export default function MessageBody({ html, text }) {
+  const a = useAirmail();
   if (html) {
     return (
       <Box
@@ -23,19 +28,19 @@ export default function MessageBody({ html, text }) {
         srcDoc={html}
         sx={{
           width: '100%',
-          height: 'calc(100vh - 220px)',
-          '@supports (height: 100dvh)': { height: 'calc(100dvh - 220px)' },
+          height: 'calc(100vh - 240px)',
+          '@supports (height: 100dvh)': { height: 'calc(100dvh - 240px)' },
           minHeight: 360,
-          border: 0,
+          border: `1px solid ${a.rule}`,
           bgcolor: '#fff',
-          borderRadius: 1,
+          borderRadius: '8px',
           display: 'block',
         }}
       />
     );
   }
   return (
-    <Box sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '0.95rem', lineHeight: 1.5 }}>
+    <Box sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: { xs: '1rem', sm: '0.9375rem' }, lineHeight: 1.6, color: a.ink, maxWidth: '72ch' }}>
       {text || '(empty message)'}
     </Box>
   );

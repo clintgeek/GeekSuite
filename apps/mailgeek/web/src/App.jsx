@@ -2,21 +2,24 @@
  * MailGeek inbox, slice 2: read-only. Phone first: a list, tap → the message,
  * back → the list. Wider screens show both side by side.
  *
+ * Look and layout: the Airmail identity, apps/mailgeek/DOCS/DESIGN.md.
+ *
  * Session: getMe() on load (session only); null → basegeek login. The API
  * calls then hit the passkey gate; <SecondFactorGate> asks for the passkey and
  * the interceptor replays the call.
  */
 import React from 'react';
 import {
-  Alert, AppBar, Badge, Box, Button, CircularProgress, Divider, IconButton, List, ListItemButton,
-  InputAdornment, MenuItem, Select, Snackbar, Stack, TextField, Toolbar, Tooltip, Typography, useMediaQuery,
+  Alert, AppBar, Badge, Box, Button, CircularProgress, Fab, IconButton, InputBase, List, ListItemButton,
+  MenuItem, Select, Skeleton, Snackbar, Stack, Toolbar, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
+import { alpha, keyframes } from '@mui/material/styles';
 import SearchIcon from '@mui/icons-material/Search';
 import CloseIcon from '@mui/icons-material/Close';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import MarkEmailUnreadIcon from '@mui/icons-material/MarkEmailUnread';
-import MarkEmailReadIcon from '@mui/icons-material/MarkEmailRead';
+import MarkEmailUnreadOutlinedIcon from '@mui/icons-material/MarkEmailUnreadOutlined';
+import MarkEmailReadOutlinedIcon from '@mui/icons-material/MarkEmailReadOutlined';
 import FlagIcon from '@mui/icons-material/Flag';
 import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined';
 import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
@@ -29,6 +32,11 @@ import ReplyIcon from '@mui/icons-material/Reply';
 import ReplyAllIcon from '@mui/icons-material/ReplyAll';
 import ForwardIcon from '@mui/icons-material/Forward';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined';
+import DraftsOutlinedIcon from '@mui/icons-material/DraftsOutlined';
+import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
+import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
+import MailOutlineIcon from '@mui/icons-material/MailOutline';
 import { SecondFactorGate, getMe, loginRedirect, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
 import { api, getMessage, listFolders, getSendSetup, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
 import { createSendClient } from './sendClient.js';
@@ -43,6 +51,8 @@ import MessageBody from './MessageBody.jsx';
 import NotificationsDialog from './Notifications.jsx';
 import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
 import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
+import { AirmailStripe, EmptyState, Stamp } from './Postmark.jsx';
+import { SANS, SERIF, useAirmail } from './theme/airmail.js';
 
 const APP = 'mailgeek';
 
@@ -69,8 +79,25 @@ function Centered({ children }) {
   return <Box sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 6 }}>{children}</Box>;
 }
 
+const TAP = { width: 44, height: 44 };
+const visuallyHidden = { position: 'absolute', top: 0, left: 0, width: 1, height: 1, m: '-1px', p: 0, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 };
+
+/** The suite name set as a letterhead: a small stamp and the serif wordmark. */
+function Wordmark() {
+  const a = useAirmail();
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 }}>
+      <Box aria-hidden sx={{ width: 30, height: 30, flexShrink: 0, borderRadius: '8px', bgcolor: a.accent, color: a.onAccent, display: 'grid', placeItems: 'center' }}>
+        <MailOutlineIcon sx={{ fontSize: 18 }} />
+      </Box>
+      <Typography component="div" noWrap sx={{ fontFamily: SERIF, fontWeight: 700, fontSize: '1.25rem', lineHeight: 1, letterSpacing: '-0.01em' }}>MailGeek</Typography>
+    </Box>
+  );
+}
+
 /** Search box: Enter (or the search key on a phone keyboard) runs it; × clears. */
 export function SearchBox({ active, onSearch, onClear }) {
+  const a = useAirmail();
   const [text, setText] = React.useState('');
   React.useEffect(() => { if (!active) setText(''); }, [active]);
   const submit = (e) => {
@@ -79,79 +106,169 @@ export function SearchBox({ active, onSearch, onClear }) {
     if (q) onSearch(q); else onClear();
   };
   return (
-    <Box component="form" role="search" onSubmit={submit} sx={{ px: 3, pb: 2 }}>
-      <TextField
-        size="small" fullWidth type="search" value={text} onChange={(e) => setText(e.target.value)}
+    <Box component="form" role="search" onSubmit={submit} sx={{ px: '16px', pb: '12px' }}>
+      <InputBase
+        fullWidth type="search" value={text} onChange={(e) => setText(e.target.value)}
         placeholder="Search this folder" inputProps={{ 'aria-label': 'Search this folder', maxLength: 200, enterKeyHint: 'search' }}
-        InputProps={{
-          startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>,
-          endAdornment: active ? (
-            <InputAdornment position="end">
-              <IconButton size="small" onClick={onClear} aria-label="Clear search"><CloseIcon fontSize="small" /></IconButton>
-            </InputAdornment>
-          ) : null,
+        startAdornment={<SearchIcon fontSize="small" sx={{ mr: '8px', color: a.ink2 }} />}
+        endAdornment={active ? (
+          <IconButton onClick={onClear} aria-label="Clear search" sx={{ ...TAP, mr: '-10px', color: a.ink2 }}><CloseIcon fontSize="small" /></IconButton>
+        ) : null}
+        sx={{
+          height: 44, pl: '14px', pr: '12px', borderRadius: '22px', color: a.ink,
+          bgcolor: alpha(a.ink, a.tint.field), border: `1px solid ${alpha(a.ink, 0.1)}`,
+          transition: 'background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease',
+          '&.Mui-focused': { bgcolor: a.paper, borderColor: a.accent, boxShadow: `0 0 0 3px ${alpha(a.accent, 0.2)}` },
+          '& input': { p: 0, height: '100%' },
+          '& input:focus-visible': { outline: 'none' }, // the pill carries the ring
+          '& input::placeholder': { color: a.ink2, opacity: 1 },
+          '& input::-webkit-search-cancel-button': { display: 'none' },
         }}
       />
     </Box>
   );
 }
 
-export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onSearch, onClearSearch }) {
+const folderLabel = (f) => (f.path === 'INBOX' ? 'Inbox' : f.name || f.path);
+
+const FOLDER_ICONS = {
+  '\\Inbox': InboxOutlinedIcon,
+  '\\Drafts': DraftsOutlinedIcon,
+  '\\Sent': SendOutlinedIcon,
+  '\\Archive': ArchiveOutlinedIcon,
+  '\\Junk': ReportGmailerrorredIcon,
+  '\\Trash': DeleteOutlineIcon,
+};
+
+/** How many unread, as a filled pill. The label on it clears 4.5:1 in both modes (themeContrast test). */
+function UnreadCount({ count }) {
+  const a = useAirmail();
+  return (
+    <Box component="span" aria-label={`${count} unread`} sx={{
+      flexShrink: 0, minWidth: 22, height: 22, px: '7px', borderRadius: '11px', display: 'inline-grid', placeItems: 'center',
+      bgcolor: a.accent, color: a.onAccent, fontFamily: SANS, fontSize: '0.75rem', fontWeight: 700, lineHeight: 1, letterSpacing: 0,
+    }}>{count}</Box>
+  );
+}
+
+const rise = keyframes({ from: { opacity: 0, transform: 'translateY(6px)' }, to: { opacity: 1, transform: 'none' } });
+const riseIn = { animation: `${rise} 180ms cubic-bezier(0.2, 0, 0, 1)`, '@media (prefers-reduced-motion: reduce)': { animation: 'none' } };
+
+/** Rows standing in for a list that is on its way. */
+function ListSkeleton() {
+  return (
+    <Box role="progressbar" aria-label="Loading">
+      {[72, 54, 64, 46, 58, 68].map((w, i) => (
+        <Box key={i} sx={{ display: 'flex', alignItems: 'center', gap: '12px', px: '16px', height: 68 }}>
+          <Skeleton variant="rounded" width={40} height={40} sx={{ borderRadius: '10px', flexShrink: 0 }} />
+          <Box sx={{ flex: 1 }}>
+            <Skeleton variant="text" width={`${w - 20}%`} sx={{ fontSize: '0.9375rem' }} />
+            <Skeleton variant="text" width={`${w}%`} sx={{ fontSize: '0.875rem' }} />
+          </Box>
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
+/** `fabSpace`: leave room under the last row for the phone's New message button. */
+export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onSearch, onClearSearch, fabSpace = false }) {
+  const a = useAirmail();
   const searching = Boolean(search);
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
-      <Stack direction="row" alignItems="center" spacing={2} sx={{ px: 3, py: 2 }}>
-        <Select size="small" value={folder} onChange={(e) => onFolder(e.target.value)} sx={{ flex: 1, minWidth: 0 }} inputProps={{ 'aria-label': 'Folder' }}>
-          {folders.map((f) => (
-            <MenuItem key={f.path} value={f.path}>
-              {f.path === 'INBOX' ? 'Inbox' : f.name || f.path}{f.unseen ? ` (${f.unseen})` : ''}
-            </MenuItem>
-          ))}
+    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%', bgcolor: a.paper, color: a.ink }}>
+      <Stack direction="row" alignItems="center" sx={{ pl: '16px', pr: '8px', pt: '8px', pb: '4px', gap: '8px' }}>
+        <Select
+          variant="standard" disableUnderline value={folder} onChange={(e) => onFolder(e.target.value)} inputProps={{ 'aria-label': 'Folder' }}
+          renderValue={(value) => {
+            const f = folders.find((x) => x.path === value);
+            return (
+              <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{f ? folderLabel(f) : value}</Box>
+                {f?.unseen ? <UnreadCount count={f.unseen} /> : null}
+              </Box>
+            );
+          }}
+          MenuProps={{ PaperProps: { sx: { minWidth: 240, mt: '4px' } } }}
+          sx={{
+            flex: 1, minWidth: 0, color: a.ink, fontFamily: SERIF, fontSize: '1.5rem', fontWeight: 700, letterSpacing: '-0.01em',
+            // fontSize is restated: the suite lifts every input to 16px on a phone, and this one is a title.
+            '& .MuiSelect-select.MuiInputBase-input': { display: 'flex', alignItems: 'center', minHeight: '44px !important', py: 0, borderRadius: '8px', fontSize: '1.5rem' },
+            '& .MuiSelect-select:focus': { backgroundColor: 'transparent' },
+            '& .MuiSelect-select:focus-visible': { outline: `2px solid ${a.accent}`, outlineOffset: 2 },
+            '& .MuiSelect-icon': { color: a.ink2 },
+          }}
+        >
+          {folders.map((f) => {
+            const Icon = (f.path === 'INBOX' ? InboxOutlinedIcon : FOLDER_ICONS[f.specialUse]) || FolderOutlinedIcon;
+            return (
+              <MenuItem key={f.path} value={f.path} sx={{ gap: '12px', fontSize: '0.9375rem' }}>
+                <Icon fontSize="small" sx={{ color: a.ink2 }} />
+                <Box component="span" sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{folderLabel(f)}</Box>
+                {f.unseen ? <UnreadCount count={f.unseen} /> : null}
+              </MenuItem>
+            );
+          })}
         </Select>
-        <Tooltip title="Refresh"><span><IconButton onClick={onRefresh} disabled={loading} aria-label="Refresh"><RefreshIcon /></IconButton></span></Tooltip>
+        <Tooltip title="Refresh"><span><IconButton onClick={onRefresh} disabled={loading} aria-label="Refresh" sx={{ ...TAP, color: a.ink2 }}><RefreshIcon /></IconButton></span></Tooltip>
       </Stack>
       {onSearch && <SearchBox active={searching} onSearch={onSearch} onClear={onClearSearch} />}
       {searching && !loading && !error && (
-        <Typography variant="caption" color="text.secondary" sx={{ px: 3, pb: 2 }} role="status">
+        <Typography variant="caption" sx={{ px: '16px', pb: '8px', color: a.ink2, fontSize: '0.75rem' }} role="status">
           {search.total === 0 ? `Nothing matches “${search.query}”.`
             : `${search.total} match${search.total === 1 ? '' : 'es'} for “${search.query}”${search.truncated ? `, newest ${items.length} shown` : ''}.`}
         </Typography>
       )}
-      <Divider />
-      {error && <Alert severity="error" sx={{ m: 3 }}>{error}</Alert>}
-      <List disablePadding sx={{ overflowY: 'auto', flex: 1 }}>
-        {items.map((m) => (
-          <ListItemButton key={m.uid} onClick={() => onOpen(m)} selected={m.uid === selectedUid} divider sx={{ alignItems: 'flex-start', py: 3, minHeight: 64 }}>
-            <Box sx={{ minWidth: 0, flex: 1 }}>
-              <Stack direction="row" spacing={2} alignItems="baseline">
-                <Typography noWrap sx={{ flex: 1, fontWeight: m.seen ? 400 : 700 }}>{senderName(m.from)}</Typography>
-                {m.flagged && <FlagIcon fontSize="inherit" color="error" titleAccess="Flagged" sx={{ flexShrink: 0, alignSelf: 'center' }} />}
-                <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>{shortDate(m.date)}</Typography>
-              </Stack>
-              <Typography noWrap variant="body2" sx={{ fontWeight: m.seen ? 400 : 600 }} color={m.seen ? 'text.secondary' : 'text.primary'}>
-                {m.subject || '(no subject)'}
-              </Typography>
-            </Box>
-          </ListItemButton>
-        ))}
-        {!loading && !error && items.length === 0 && !searching && (
-          <Typography color="text.secondary" sx={{ p: 6, textAlign: 'center' }}>No messages.</Typography>
-        )}
-        {loading && <Box sx={{ p: 6, display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
+      <Box aria-hidden sx={{ height: '1px', bgcolor: a.rule, flexShrink: 0 }} />
+      {error && <Alert severity="error" sx={{ m: '12px' }}>{error}</Alert>}
+      <List disablePadding sx={{ overflowY: 'auto', flex: 1, overscrollBehavior: 'contain', pb: fabSpace ? 'calc(88px + env(safe-area-inset-bottom))' : 0 }}>
+        {items.map((m) => {
+          const unread = !m.seen;
+          const selected = m.uid === selectedUid;
+          return (
+            <ListItemButton
+              key={m.uid} onClick={() => onOpen(m)} selected={selected}
+              sx={{
+                m: 0, borderRadius: 0, px: '16px', py: '10px', gap: '12px', minHeight: 68, alignItems: 'center', position: 'relative',
+                bgcolor: unread ? alpha(a.accent, a.tint.unread) : 'transparent',
+                // The hairline starts where the text does, so the stamps read as one column.
+                '&::after': { content: '""', position: 'absolute', left: 68, right: 0, bottom: 0, height: '1px', bgcolor: a.rule },
+                '@media (hover: hover)': { '&:hover': { bgcolor: alpha(a.accent, unread ? a.tint.unread + 0.04 : 0.04) } },
+                '&.Mui-selected, &.Mui-selected:hover': { bgcolor: alpha(a.accent, a.tint.selected), color: a.ink },
+                '&.Mui-selected::before': { content: '""', position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, bgcolor: a.accent },
+                '&.Mui-focusVisible': { outline: `2px solid ${a.accent}`, outlineOffset: -2 },
+              }}
+            >
+              <Stamp name={senderName(m.from)} unread={unread} />
+              <Box sx={{ minWidth: 0, flex: 1 }}>
+                <Stack direction="row" alignItems="baseline" sx={{ gap: '8px' }}>
+                  <Typography noWrap sx={{ flex: 1, fontSize: '0.9375rem', lineHeight: 1.4, color: a.ink, fontWeight: unread ? 700 : 400 }}>{senderName(m.from)}</Typography>
+                  {m.flagged && <FlagIcon titleAccess="Flagged" sx={{ flexShrink: 0, alignSelf: 'center', fontSize: 16, color: a.red }} />}
+                  <Typography sx={{ flexShrink: 0, fontSize: '0.75rem', lineHeight: 1.4, fontVariantNumeric: 'tabular-nums', color: unread ? a.accent : a.ink2, fontWeight: unread ? 700 : 400 }}>{shortDate(m.date)}</Typography>
+                </Stack>
+                <Typography noWrap sx={{ fontSize: '0.875rem', lineHeight: 1.45, fontWeight: unread ? 600 : 400, color: unread ? a.ink : a.ink2 }}>
+                  {m.subject || '(no subject)'}
+                </Typography>
+                {unread && <Box component="span" sx={visuallyHidden}>Unread</Box>}
+              </Box>
+            </ListItemButton>
+          );
+        })}
+        {!loading && !error && items.length === 0 && !searching && <EmptyState title="No messages." hint="Nothing has landed in this folder." />}
+        {loading && items.length === 0 && <ListSkeleton />}
+        {loading && items.length > 0 && <Box sx={{ p: '24px', display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
         {!loading && !searching && items.length < total && (
-          <Box sx={{ p: 4, textAlign: 'center' }}><Button onClick={onMore}>Load older</Button></Box>
+          <Box sx={{ p: '16px', textAlign: 'center' }}><Button variant="outlined" onClick={onMore} sx={{ minHeight: 44, px: '20px', borderRadius: '22px' }}>Load older</Button></Box>
         )}
       </List>
     </Box>
   );
 }
 
-const TAP = { width: 44, height: 44 };
-
-function ActionButton({ label, onClick, disabled, children }) {
+function ActionButton({ label, onClick, disabled, children, color }) {
   return (
     <Tooltip title={label} describeChild>
-      <span><IconButton onClick={onClick} disabled={disabled} aria-label={label} sx={TAP}>{children}</IconButton></span>
+      <span><IconButton onClick={onClick} disabled={disabled} aria-label={label} sx={{ ...TAP, ...(color && { color }) }}>{children}</IconButton></span>
     </Tooltip>
   );
 }
@@ -159,57 +276,101 @@ function ActionButton({ label, onClick, disabled, children }) {
 /**
  * The open message. `can` says which moves make sense in this folder:
  * { archive, junk, notJunk, trash }. There is no "delete forever": Trash is a move.
+ *
+ * `dock` is the phone layout: answering and filing sit in a bar at the bottom,
+ * under the thumb, and only Back, read and flag stay at the top. Without it
+ * (a wide screen) every action is in the one bar above the letter.
  */
-export function MessageReader({ message, loading, error, onBack, showBack, can = {}, busy = false, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit }) {
+export function MessageReader({ message, loading, error, onBack, showBack, can = {}, busy = false, dock = false, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit }) {
+  const a = useAirmail();
+  const answer = message && (
+    <>
+      {onEdit && <ActionButton label="Edit draft" onClick={onEdit} disabled={busy} color={a.accent}><EditOutlinedIcon /></ActionButton>}
+      {onReply && <ActionButton label="Reply" onClick={onReply} color={a.accent}><ReplyIcon /></ActionButton>}
+      {onReplyAll && <ActionButton label="Reply all" onClick={onReplyAll}><ReplyAllIcon /></ActionButton>}
+      {onForward && <ActionButton label="Forward" onClick={onForward}><ForwardIcon /></ActionButton>}
+    </>
+  );
+  const mark = message && (
+    <>
+      <ActionButton label={message.seen ? 'Mark unread' : 'Mark read'} onClick={onToggleRead} disabled={busy}>
+        {message.seen ? <MarkEmailUnreadOutlinedIcon /> : <MarkEmailReadOutlinedIcon />}
+      </ActionButton>
+      <ActionButton label={message.flagged ? 'Unflag' : 'Flag'} onClick={onToggleFlag} disabled={busy} color={message.flagged ? a.red : undefined}>
+        {message.flagged ? <FlagIcon /> : <FlagOutlinedIcon />}
+      </ActionButton>
+    </>
+  );
+  const file = message && (
+    <>
+      {can.archive && <ActionButton label="Archive" onClick={() => onMove('archive')} disabled={busy}><ArchiveOutlinedIcon /></ActionButton>}
+      {can.junk && <ActionButton label="Junk" onClick={() => onMove('junk')} disabled={busy}><ReportGmailerrorredIcon /></ActionButton>}
+      {can.notJunk && <ActionButton label="Not junk" onClick={onNotJunk} disabled={busy}><MarkunreadMailboxOutlinedIcon /></ActionButton>}
+      {can.trash && <ActionButton label="Trash" onClick={() => onMove('trash')} disabled={busy}><DeleteOutlineIcon /></ActionButton>}
+    </>
+  );
+  const sender = message ? senderName(message.from) : '';
   return (
-    <Box sx={{ p: 3, minWidth: 0 }}>
-      <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mb: 2 }}>
-        {showBack && <IconButton onClick={onBack} aria-label="Back to list" sx={TAP}><ArrowBackIcon /></IconButton>}
+    <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, height: '100%', bgcolor: a.paper, color: a.ink }}>
+      <Stack direction="row" alignItems="center" sx={{ px: '4px', minHeight: 52, flexShrink: 0, gap: '2px', color: a.ink2, borderBottom: `1px solid ${a.rule}` }}>
+        {showBack && <IconButton onClick={onBack} aria-label="Back to list" sx={{ ...TAP, color: a.ink }}><ArrowBackIcon /></IconButton>}
+        {!dock && answer}
         <Box sx={{ flex: 1 }} />
-        {message && (
-          <>
-            {onEdit && <ActionButton label="Edit draft" onClick={onEdit} disabled={busy}><EditOutlinedIcon /></ActionButton>}
-            {onReply && <ActionButton label="Reply" onClick={onReply}><ReplyIcon /></ActionButton>}
-            {onReplyAll && <ActionButton label="Reply all" onClick={onReplyAll}><ReplyAllIcon /></ActionButton>}
-            {onForward && <ActionButton label="Forward" onClick={onForward}><ForwardIcon /></ActionButton>}
-            <ActionButton label={message.seen ? 'Mark unread' : 'Mark read'} onClick={onToggleRead} disabled={busy}>
-              {message.seen ? <MarkEmailUnreadIcon /> : <MarkEmailReadIcon />}
-            </ActionButton>
-            <ActionButton label={message.flagged ? 'Unflag' : 'Flag'} onClick={onToggleFlag} disabled={busy}>
-              {message.flagged ? <FlagIcon color="error" /> : <FlagOutlinedIcon />}
-            </ActionButton>
-            {can.archive && <ActionButton label="Archive" onClick={() => onMove('archive')} disabled={busy}><ArchiveOutlinedIcon /></ActionButton>}
-            {can.junk && <ActionButton label="Junk" onClick={() => onMove('junk')} disabled={busy}><ReportGmailerrorredIcon /></ActionButton>}
-            {can.notJunk && <ActionButton label="Not junk" onClick={onNotJunk} disabled={busy}><MarkunreadMailboxOutlinedIcon /></ActionButton>}
-            {can.trash && <ActionButton label="Trash" onClick={() => onMove('trash')} disabled={busy}><DeleteOutlineIcon /></ActionButton>}
-          </>
-        )}
+        {mark}
+        {!dock && file}
       </Stack>
-      {loading && <Box sx={{ p: 6, display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
-      {error && <Alert severity="error">{error}</Alert>}
-      {message && !loading && (
-        <>
-          <Typography variant="h6" component="h1" sx={{ wordBreak: 'break-word', mb: 2 }}>{message.subject || '(no subject)'}</Typography>
-          <Typography variant="body2" sx={{ wordBreak: 'break-word' }}><b>{senderName(message.from)}</b> {message.from?.[0]?.address && message.from[0].name ? `<${message.from[0].address}>` : ''}</Typography>
-          <Typography variant="caption" color="text.secondary" component="div" sx={{ wordBreak: 'break-word' }}>
-            To {addressLine(message.to)}{message.cc?.length ? ` · Cc ${addressLine(message.cc)}` : ''}
-          </Typography>
-          <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 3 }}>
-            {message.date ? new Date(message.date).toLocaleString() : ''}
-          </Typography>
-          {message.blockedImages > 0 && (
-            <Alert icon={<ImageNotSupportedIcon fontSize="inherit" />} severity="info" sx={{ mb: 3 }}>
-              {message.blockedImages} image{message.blockedImages === 1 ? '' : 's'} blocked. Loading images comes in a later update.
-            </Alert>
-          )}
-          {message.attachments?.length > 0 && (
-            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 3, color: 'text.secondary' }}>
-              <AttachFileIcon fontSize="small" />
-              <Typography variant="caption">{message.attachments.map((a) => a.filename || 'attachment').join(', ')}</Typography>
+      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', px: { xs: '16px', md: '32px' }, pt: { xs: '16px', md: '24px' }, pb: '16px' }}>
+        {loading && <Box sx={{ p: '24px', display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
+        {error && <Alert severity="error">{error}</Alert>}
+        {message && !loading && (
+          <Box sx={{ maxWidth: 820, mx: 'auto', ...riseIn }}>
+            <Typography component="h1" sx={{ fontFamily: SERIF, fontWeight: 700, fontSize: { xs: '1.375rem', md: '1.625rem' }, lineHeight: 1.25, letterSpacing: '-0.01em', wordBreak: 'break-word', mb: '16px' }}>
+              {message.subject || '(no subject)'}
+            </Typography>
+            <Stack direction="row" alignItems="flex-start" sx={{ gap: '12px', mb: '16px' }}>
+              <Stamp name={sender} />
+              <Box sx={{ minWidth: 0, flex: 1 }}>
+                <Typography sx={{ fontSize: '0.9375rem', lineHeight: 1.4, wordBreak: 'break-word' }}>
+                  <b>{sender}</b>{' '}
+                  <Box component="span" sx={{ color: a.ink2, fontSize: '0.8125rem' }}>{message.from?.[0]?.address && message.from[0].name ? `<${message.from[0].address}>` : ''}</Box>
+                </Typography>
+                <Typography component="div" sx={{ fontSize: '0.8125rem', lineHeight: 1.45, color: a.ink2, wordBreak: 'break-word' }}>
+                  To {addressLine(message.to)}{message.cc?.length ? ` · Cc ${addressLine(message.cc)}` : ''}
+                </Typography>
+                <Typography component="div" sx={{ fontSize: '0.75rem', lineHeight: 1.45, color: a.ink2, fontVariantNumeric: 'tabular-nums' }}>
+                  {message.date ? new Date(message.date).toLocaleString() : ''}
+                </Typography>
+              </Box>
             </Stack>
-          )}
-          <MessageBody html={message.html} text={message.text} />
-        </>
+            {message.blockedImages > 0 && (
+              <Alert icon={<ImageNotSupportedIcon fontSize="inherit" />} severity="info" sx={{ mb: '12px' }}>
+                {message.blockedImages} image{message.blockedImages === 1 ? '' : 's'} blocked. Loading images comes in a later update.
+              </Alert>
+            )}
+            {message.attachments?.length > 0 && (
+              <Stack direction="row" alignItems="center" sx={{ mb: '12px', gap: '8px', flexWrap: 'wrap', color: a.ink2 }}>
+                {message.attachments.map((att, i) => (
+                  <Box key={i} sx={{ display: 'inline-flex', alignItems: 'center', gap: '6px', maxWidth: '100%', minHeight: 32, pl: '8px', pr: '12px', border: `1px solid ${a.rule}`, borderRadius: '8px', bgcolor: a.sheet }}>
+                    <AttachFileIcon sx={{ fontSize: 16 }} />
+                    <Typography noWrap sx={{ fontSize: '0.8125rem', lineHeight: 1.3 }}>{att.filename || 'attachment'}</Typography>
+                  </Box>
+                ))}
+              </Stack>
+            )}
+            <Box sx={{ borderTop: `1px solid ${a.rule}`, pt: '16px' }}>
+              <MessageBody html={message.html} text={message.text} />
+            </Box>
+          </Box>
+        )}
+      </Box>
+      {dock && message && (
+        <Stack direction="row" alignItems="center" justifyContent="space-around" sx={{
+          flexShrink: 0, px: '4px', pt: '6px', pb: 'calc(6px + env(safe-area-inset-bottom))', color: a.ink2,
+          bgcolor: a.paper, borderTop: `1px solid ${a.rule}`,
+        }}>
+          {answer}
+          {file}
+        </Stack>
       )}
     </Box>
   );
@@ -217,6 +378,7 @@ export function MessageReader({ message, loading, error, onBack, showBack, can =
 
 export function Inbox({ user }) {
   const wide = useMediaQuery('(min-width:900px)');
+  const a = useAirmail();
   const [folders, setFolders] = React.useState([{ path: 'INBOX', name: 'INBOX' }]);
   const [folder, setFolder] = React.useState('INBOX');
   const [items, setItems] = React.useState([]);
@@ -438,6 +600,7 @@ export function Inbox({ user }) {
       search={search}
       onSearch={runSearch}
       onClearSearch={clearSearch}
+      fabSpace={canSend && !wide}
     />
   );
   const reader = (
@@ -446,6 +609,7 @@ export function Inbox({ user }) {
       loading={msgLoading}
       error={msgError}
       showBack={!wide}
+      dock={!wide}
       onBack={() => { setOpen(null); setMessage(null); }}
       can={can}
       busy={busy}
@@ -460,27 +624,39 @@ export function Inbox({ user }) {
     />
   );
 
+  // New message: under the thumb on the phone's list (a floating button), in
+  // the top bar everywhere else. Exactly one of the two is ever drawn.
+  const fab = canSend && !wide && !open;
+  const toastSx = { bottom: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 24 } };
+
   return (
-    <Box sx={{ height: '100dvh', display: 'flex', flexDirection: 'column' }}>
-      <AppBar position="static" color="default" elevation={0} sx={{ borderBottom: 1, borderColor: 'divider' }}>
-        <Toolbar variant="dense" sx={{ gap: 2 }}>
-          <Typography variant="subtitle1" component="div" sx={{ fontWeight: 700, flex: 1 }}>MailGeek</Typography>
-          <Typography variant="caption" color="text.secondary" noWrap>{user?.email || user?.username}</Typography>
+    <Box sx={{ height: '100dvh', display: 'flex', flexDirection: 'column', position: 'relative', bgcolor: wide ? a.desk : a.paper, color: a.ink }}>
+      <AppBar position="static" color="default" elevation={0} sx={{ bgcolor: a.paper, color: a.ink, backgroundImage: 'none', border: 0, pt: 'env(safe-area-inset-top)', flexShrink: 0 }}>
+        <Toolbar disableGutters sx={{ minHeight: '56px !important', pl: '16px', pr: '8px', gap: '4px' }}>
+          <Wordmark />
+          <Typography noWrap sx={{ display: { xs: 'none', sm: 'block' }, minWidth: 0, mr: '8px', fontSize: '0.8125rem', color: a.ink2 }}>{user?.email || user?.username}</Typography>
           {problems.length > 0 && (
             <Tooltip title="Sending problems">
-              <IconButton onClick={() => setProblemsOpen(true)} aria-label={`Sending problems (${problems.length})`} color="warning">
+              <IconButton onClick={() => setProblemsOpen(true)} aria-label={`Sending problems (${problems.length})`} color="warning" sx={TAP}>
                 <Badge badgeContent={problems.length} color="warning"><ReportProblemOutlinedIcon /></Badge>
               </IconButton>
             </Tooltip>
           )}
-          {canSend && <Tooltip title="New message"><IconButton onClick={() => startCompose({ mode: 'new' })} aria-label="New message"><EditOutlinedIcon /></IconButton></Tooltip>}
-          <Tooltip title="Notifications"><IconButton edge="end" onClick={() => setNotifOpen(true)} aria-label="Notifications"><NotificationsNoneIcon /></IconButton></Tooltip>
+          <Tooltip title="Notifications"><IconButton onClick={() => setNotifOpen(true)} aria-label="Notifications" sx={{ ...TAP, color: a.ink2 }}><NotificationsNoneIcon /></IconButton></Tooltip>
+          {canSend && !fab && (wide ? (
+            <Button variant="contained" onClick={() => startCompose({ mode: 'new' })} aria-label="New message" startIcon={<EditOutlinedIcon />} sx={{ minHeight: 40, ml: '8px', mr: '8px', px: '16px', borderRadius: '20px', whiteSpace: 'nowrap' }}>
+              New message
+            </Button>
+          ) : (
+            <Tooltip title="New message"><IconButton onClick={() => startCompose({ mode: 'new' })} aria-label="New message" sx={{ ...TAP, color: a.accent }}><EditOutlinedIcon /></IconButton></Tooltip>
+          ))}
         </Toolbar>
+        <AirmailStripe />
       </AppBar>
-      <Snackbar open={Boolean(toast)} autoHideDuration={5000} onClose={() => setToast('')} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
+      <Snackbar open={Boolean(toast)} autoHideDuration={5000} onClose={() => setToast('')} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }} sx={toastSx}>
         <Alert severity="error" onClose={() => setToast('')} variant="filled" sx={{ width: '100%' }}>{toast}</Alert>
       </Snackbar>
-      <Snackbar open={Boolean(sentNote)} autoHideDuration={4000} onClose={() => setSentNote('')} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
+      <Snackbar open={Boolean(sentNote)} autoHideDuration={4000} onClose={() => setSentNote('')} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }} sx={toastSx}>
         <Alert severity="success" onClose={() => setSentNote('')} variant="filled" sx={{ width: '100%' }}>{sentNote}</Alert>
       </Snackbar>
       {compose && (
@@ -497,7 +673,7 @@ export function Inbox({ user }) {
       {drafts && unsaved.length > 0 && !compose && (
         <Alert
           severity="info"
-          sx={{ borderRadius: 0 }}
+          sx={{ mx: '12px', mt: '12px', flexShrink: 0 }}
           action={(
             <>
               <Button color="inherit" size="small" onClick={() => { const [record, ...rest] = unsaved; setUnsaved(rest); startCompose({ mode: 'restored', record }); }}>Open</Button>
@@ -516,14 +692,25 @@ export function Inbox({ user }) {
       />
       <NotificationsDialog open={notifOpen} onClose={() => setNotifOpen(false)} />
       {wide ? (
-        <Box sx={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(300px, 380px) 1fr' }}>
-          <Box sx={{ borderRight: 1, borderColor: 'divider', minHeight: 0 }}>{list}</Box>
-          <Box sx={{ overflowY: 'auto', minHeight: 0 }}>{open ? reader : (
-            <Typography color="text.secondary" sx={{ p: 8, textAlign: 'center' }}>Pick a message.</Typography>
-          )}</Box>
+        <Box sx={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(320px, 400px) 1fr' }}>
+          <Box sx={{ borderRight: `1px solid ${a.rule}`, minHeight: 0 }}>{list}</Box>
+          {/* The desk, with the open letter lying on it. */}
+          <Box sx={{ minHeight: 0, minWidth: 0, display: 'flex', p: { md: '16px', lg: '24px' } }}>
+            {open ? (
+              <Box sx={{ flex: 1, minWidth: 0, display: 'flex', overflow: 'hidden', bgcolor: a.paper, border: `1px solid ${a.rule}`, borderRadius: '12px', boxShadow: a.shadow }}>{reader}</Box>
+            ) : (
+              <Box sx={{ m: 'auto' }}><EmptyState title="Pick a message." hint="It opens here, beside the list." /></Box>
+            )}
+          </Box>
         </Box>
       ) : (
-        <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>{open ? reader : list}</Box>
+        <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{open ? reader : list}</Box>
+      )}
+      {fab && (
+        <Fab color="primary" aria-label="New message" onClick={() => startCompose({ mode: 'new' })}
+          sx={{ position: 'absolute', right: 16, bottom: 'calc(16px + env(safe-area-inset-bottom))' }}>
+          <EditOutlinedIcon />
+        </Fab>
       )}
     </Box>
   );

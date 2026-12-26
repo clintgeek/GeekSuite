@@ -10,6 +10,7 @@ import {
 import CloseIcon from '@mui/icons-material/Close';
 import { describe } from './sendProblems.js';
 import { shortDate } from './format.js';
+import { useAirmail } from './theme/airmail.js';
 
 const SEVERITY = { uncertain: 'warning', failed: 'error', copy_lost: 'info' };
 
@@ -18,25 +19,26 @@ const SEVERITY = { uncertain: 'warning', failed: 'error', copy_lost: 'info' };
  */
 export default function SendProblems({ open, problems, onDismiss, onClose }) {
   const phone = !useMediaQuery('(min-width:900px)');
+  const a = useAirmail();
   return (
     <Dialog open={open} fullScreen={phone} fullWidth maxWidth="sm" onClose={onClose} aria-labelledby="send-problems-title">
-      <DialogTitle id="send-problems-title" sx={{ display: 'flex', alignItems: 'center', gap: 2, pr: 2 }}>
+      <DialogTitle id="send-problems-title" sx={{ display: 'flex', alignItems: 'center', gap: '8px', pr: '8px', pt: phone ? 'calc(12px + env(safe-area-inset-top))' : '12px', pb: '12px' }}>
         <Box component="span" sx={{ flex: 1 }}>Sending problems</Box>
-        <IconButton onClick={onClose} aria-label="Close" sx={{ width: 44, height: 44 }}><CloseIcon /></IconButton>
+        <IconButton onClick={onClose} aria-label="Close" sx={{ width: 44, height: 44, color: a.ink2 }}><CloseIcon /></IconButton>
       </DialogTitle>
       <DialogContent dividers>
         {problems.length === 0 ? (
-          <Typography color="text.secondary">Nothing needs a look.</Typography>
+          <Typography sx={{ color: a.ink2 }}>Nothing needs a look.</Typography>
         ) : (
-          <Stack spacing={3} component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+          <Stack component="ul" sx={{ listStyle: 'none', m: 0, p: 0, gap: '12px' }}>
             {problems.map((p) => (
               <Box component="li" key={p.clientId}>
                 <Alert
                   severity={SEVERITY[p.kind]}
                   action={<Button color="inherit" size="small" onClick={() => onDismiss(p.clientId)} sx={{ minHeight: 44, whiteSpace: 'nowrap' }}>Got it</Button>}
                 >
-                  <Typography variant="body2">{p.text}</Typography>
-                  <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 1, wordBreak: 'break-word' }}>
+                  <Typography sx={{ fontSize: '0.875rem', lineHeight: 1.45 }}>{p.text}</Typography>
+                  <Typography component="div" sx={{ mt: '4px', fontSize: '0.75rem', color: a.ink2, wordBreak: 'break-word' }}>
                     {[p.when ? shortDate(p.when) : '', describe(p)].filter(Boolean).join(' · ')}
                   </Typography>
                 </Alert>
@@ -45,7 +47,7 @@ export default function SendProblems({ open, problems, onDismiss, onClose }) {
           </Stack>
         )}
       </DialogContent>
-      <DialogActions sx={{ px: 3, py: 2 }}>
+      <DialogActions sx={{ px: '16px', pt: '8px', pb: phone ? 'calc(8px + env(safe-area-inset-bottom))' : '12px' }}>
         <Button onClick={onClose} sx={{ minHeight: 44 }}>Close</Button>
       </DialogActions>
     </Dialog>

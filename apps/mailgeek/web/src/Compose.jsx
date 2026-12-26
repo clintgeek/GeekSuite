@@ -22,10 +22,13 @@
 import React from 'react';
 import {
   Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
-  IconButton, MenuItem, Stack, TextField, Typography, useMediaQuery,
+  IconButton, InputBase, MenuItem, Select, Slide, Stack, Typography, useMediaQuery,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
+import SendIcon from '@mui/icons-material/Send';
+import { AirmailStripe } from './Postmark.jsx';
+import { SERIF, useAirmail } from './theme/airmail.js';
 import { checkAttachments, isFinal, newClientId, outcomeText, toAttachment } from './sendClient.js';
 import { createAutosave, statusText } from './draftClient.js';
 import { addressLine } from './format.js';
@@ -163,6 +166,38 @@ function startingPoint(start, identities) {
   return base;
 }
 
+/** On a phone the compose sheet comes up from the bottom, like paper slid onto the desk. */
+const SlideUp = React.forwardRef(function SlideUp(props, ref) {
+  return <Slide direction="up" ref={ref} {...props} />;
+});
+
+const hint = { mt: '8px', fontSize: '0.75rem', lineHeight: 1.4, wordBreak: 'break-word' };
+
+/**
+ * One line of the letter's heading: a label, its field, and a hairline under
+ * both. The whole line shows focus (the label turns airmail blue and the
+ * hairline thickens), so the bare input inside draws no ring of its own.
+ */
+function Line({ a, label, htmlFor, labelId, end, children }) {
+  return (
+    <Box sx={{
+      display: 'flex', alignItems: 'center', gap: '8px', minHeight: 48, px: { xs: '16px', md: '24px' },
+      borderBottom: `1px solid ${a.rule}`, color: a.ink, fontSize: { xs: '1rem', sm: '0.9375rem' },
+      transition: 'box-shadow 150ms ease',
+      '&:focus-within': { boxShadow: `inset 0 -2px 0 ${a.accent}` },
+      '&:focus-within > label': { color: a.accent },
+      '& .MuiInputBase-root': { flex: 1, minWidth: 0, color: 'inherit', fontSize: 'inherit' },
+      '& input': { py: '10px' },
+      '& input:focus-visible': { outline: 'none' },
+      '& input::placeholder': { color: a.ink2, opacity: 1 },
+    }}>
+      <Box component="label" htmlFor={htmlFor} id={labelId} sx={{ flexShrink: 0, minWidth: 56, fontSize: '0.875rem', color: a.ink2, transition: 'color 150ms ease' }}>{label}</Box>
+      {children}
+      {end}
+    </Box>
+  );
+}
+
 const TITLES = { new: 'New message', reply: 'Reply', all: 'Reply all', forward: 'Forward', draft: 'Draft', restored: 'Draft' };
 
 /**
@@ -181,6 +216,7 @@ const TITLES = { new: 'New message', reply: 'Reply', all: 'Reply all', forward: 
  */
 export default function Compose({ start, identities, client, onClose, onSent, drafts = null }) {
   const phone = !useMediaQuery('(min-width:900px)');
+  const a = useAirmail();
   const isReply = start.mode === 'reply' || start.mode === 'all';
   const isForward = start.mode === 'forward';
   const [from] = React.useState(() => startingPoint(start, identities));
@@ -410,121 +446,155 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
     : result.outcome === 'sent' ? 'success'
       : result.outcome === 'uncertain' || result.outcome === 'unconfirmed' ? 'warning' : 'error';
 
+  const mailInput = { inputMode: 'email', autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false };
+  const pad = { px: { xs: '16px', md: '24px' } };
+
   return (
-    <Dialog open fullScreen={phone} fullWidth maxWidth="md" onClose={sending ? undefined : requestClose} aria-labelledby="compose-title">
-      <DialogTitle id="compose-title" sx={{ display: 'flex', alignItems: 'center', gap: 2, pr: 2 }}>
+    <Dialog open fullScreen={phone} fullWidth maxWidth="md" onClose={sending ? undefined : requestClose} aria-labelledby="compose-title"
+      TransitionComponent={phone ? SlideUp : undefined}
+      PaperProps={{ sx: { bgcolor: a.paper, color: a.ink, backgroundImage: 'none', maxWidth: { md: 760 }, overflow: 'hidden' } }}>
+      {/* The edge of the envelope. */}
+      <AirmailStripe sx={{ mt: phone ? 'env(safe-area-inset-top)' : 0 }} />
+      <DialogTitle id="compose-title" sx={{ display: 'flex', alignItems: 'center', gap: '8px', pl: pad.px, pr: '8px', py: '8px', fontFamily: SERIF, fontWeight: 700, fontSize: '1.25rem' }}>
         <Box component="span" sx={{ flex: 1 }}>{TITLES[start.mode] || TITLES.new}</Box>
-        <IconButton onClick={requestClose} disabled={sending} aria-label="Close" sx={{ width: 44, height: 44 }}><CloseIcon /></IconButton>
+        <IconButton onClick={requestClose} disabled={sending} aria-label="Close" sx={{ width: 44, height: 44, color: a.ink2 }}><CloseIcon /></IconButton>
       </DialogTitle>
-      <DialogContent dividers>
-        {draftState === 'loading' && <Box sx={{ p: 6, display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
-        {draftState === 'error' && <Alert severity="error">Could not start the reply. Close this and try again.</Alert>}
+      <DialogContent sx={{ p: 0, borderTop: `1px solid ${a.rule}`, display: 'flex', flexDirection: 'column' }}>
+        {draftState === 'loading' && <Box sx={{ p: '24px', display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
+        {draftState === 'error' && <Box sx={{ ...pad, py: '16px' }}><Alert severity="error">Could not start the reply. Close this and try again.</Alert></Box>}
         {draftState === 'ready' && (
-          <Stack spacing={3}>
-            {from.closed === 'sent' && (
-              <Alert severity="warning">This draft may already have been sent. Check Sent before you send it again.</Alert>
-            )}
-            {from.replyGone && (
-              <Alert severity="info">The message you were replying to is gone, so this will not be threaded.</Alert>
+          <>
+            {(from.closed === 'sent' || from.replyGone) && (
+              <Stack sx={{ ...pad, pt: '12px', gap: '8px' }}>
+                {from.closed === 'sent' && (
+                  <Alert severity="warning">This draft may already have been sent. Check Sent before you send it again.</Alert>
+                )}
+                {from.replyGone && (
+                  <Alert severity="info">The message you were replying to is gone, so this will not be threaded.</Alert>
+                )}
+              </Stack>
             )}
             {identities.length > 1 && (
-              <TextField select label="From" size="small" value={identityId} onChange={(e) => edit('identityId', setIdentityId)(e.target.value)} disabled={fieldsOff}>
-                {identities.map((i) => <MenuItem key={i.id} value={i.id}>{i.name ? `${i.name} <${i.address}>` : i.address}</MenuItem>)}
-              </TextField>
+              <Line a={a} label="From" labelId="compose-from-label">
+                <Select variant="standard" disableUnderline fullWidth labelId="compose-from-label" id="compose-from" value={identityId}
+                  onChange={(e) => edit('identityId', setIdentityId)(e.target.value)} disabled={fieldsOff}
+                  sx={{ fontSize: 'inherit', color: 'inherit', '& .MuiSelect-select': { py: '10px', minHeight: '24px !important' }, '& .MuiSelect-select:focus': { backgroundColor: 'transparent' } }}>
+                  {identities.map((i) => <MenuItem key={i.id} value={i.id}>{i.name ? `${i.name} <${i.address}>` : i.address}</MenuItem>)}
+                </Select>
+              </Line>
             )}
             {identities.length === 1 && (
-              <Typography variant="body2" color="text.secondary">From {identities[0].address}</Typography>
+              <Box sx={{ ...pad, minHeight: 44, display: 'flex', alignItems: 'center', borderBottom: `1px solid ${a.rule}` }}>
+                <Typography sx={{ fontSize: '0.875rem', color: a.ink2, wordBreak: 'break-word' }}>From {identities[0].address}</Typography>
+              </Box>
             )}
-            <TextField label="To" size="small" value={to} onChange={(e) => edit('to', setTo)(e.target.value)} disabled={fieldsOff}
-              inputProps={{ inputMode: 'email', autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false }} helperText="Separate addresses with commas" />
-            <TextField label="Cc" size="small" value={cc} onChange={(e) => edit('cc', setCc)(e.target.value)} disabled={fieldsOff}
-              inputProps={{ inputMode: 'email', autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false }} />
-            {showBcc ? (
-              <TextField label="Bcc" size="small" value={bcc} onChange={(e) => edit('bcc', setBcc)(e.target.value)} disabled={fieldsOff} autoFocus
-                inputProps={{ inputMode: 'email', autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false }} helperText="Hidden from the other recipients" />
-            ) : (
-              <Box><Button size="small" onClick={() => setShowBcc(true)} disabled={fieldsOff} sx={{ minHeight: 44 }}>Add Bcc</Button></Box>
+            <Line a={a} label="To" htmlFor="compose-to">
+              <InputBase id="compose-to" fullWidth value={to} onChange={(e) => edit('to', setTo)(e.target.value)} disabled={fieldsOff}
+                placeholder="Separate addresses with commas" inputProps={mailInput} />
+            </Line>
+            <Line a={a} label="Cc" htmlFor="compose-cc"
+              end={!showBcc && <Button size="small" onClick={() => setShowBcc(true)} disabled={fieldsOff} sx={{ minHeight: 44, mr: '-8px', flexShrink: 0, whiteSpace: 'nowrap' }}>Add Bcc</Button>}>
+              <InputBase id="compose-cc" fullWidth value={cc} onChange={(e) => edit('cc', setCc)(e.target.value)} disabled={fieldsOff} inputProps={mailInput} />
+            </Line>
+            {showBcc && (
+              <Line a={a} label="Bcc" htmlFor="compose-bcc">
+                <InputBase id="compose-bcc" fullWidth value={bcc} onChange={(e) => edit('bcc', setBcc)(e.target.value)} disabled={fieldsOff} autoFocus
+                  placeholder="Hidden from the other recipients" inputProps={mailInput} />
+              </Line>
             )}
-            <TextField label="Subject" size="small" value={subject} onChange={(e) => edit('subject', setSubject)(e.target.value)} disabled={fieldsOff} inputProps={{ maxLength: 998 }} />
-            <TextField label="Message" value={text} onChange={(e) => edit('text', setText)(e.target.value)} disabled={fieldsOff} multiline minRows={phone ? 10 : 12} />
-            <Box>
+            <Line a={a} label="Subject" htmlFor="compose-subject">
+              <InputBase id="compose-subject" fullWidth value={subject} onChange={(e) => edit('subject', setSubject)(e.target.value)} disabled={fieldsOff}
+                inputProps={{ maxLength: 998 }} sx={{ fontWeight: 600 }} />
+            </Line>
+            <InputBase multiline fullWidth minRows={phone ? 10 : 12} value={text} onChange={(e) => edit('text', setText)(e.target.value)} disabled={fieldsOff}
+              placeholder="Write your message" inputProps={{ 'aria-label': 'Message' }}
+              sx={{
+                ...pad, py: '16px', alignItems: 'flex-start', flex: '1 0 auto', color: a.ink, fontSize: { xs: '1rem', sm: '0.9375rem' }, lineHeight: 1.6,
+                '& textarea::placeholder': { color: a.ink2, opacity: 1 },
+                '& textarea:focus-visible': { outline: 'none' }, // the caret is the indicator in the letter itself
+                '&.Mui-focused': { boxShadow: `inset 3px 0 0 ${a.accent}` },
+              }} />
+            <Box sx={{ ...pad, pb: '16px' }}>
               <input ref={fileInput} type="file" multiple hidden aria-label="Choose files to attach" disabled={fieldsOff}
                 onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
-              <Button size="small" startIcon={<AttachFileIcon />} onClick={() => fileInput.current?.click()} disabled={fieldsOff} sx={{ minHeight: 44 }}>
+              <Button size="small" variant="outlined" startIcon={<AttachFileIcon />} onClick={() => fileInput.current?.click()} disabled={fieldsOff} sx={{ minHeight: 44, borderRadius: '22px', px: '16px' }}>
                 Attach files
               </Button>
               {files.length > 0 && (
-                <Stack component="ul" aria-label="Attachments" spacing={0} sx={{ listStyle: 'none', p: 0, m: 0 }}>
+                <Stack component="ul" aria-label="Attachments" sx={{ listStyle: 'none', p: 0, m: 0, mt: '8px', gap: '6px' }}>
                   {files.map((f, i) => (
-                    <Stack component="li" key={`${i}:${f.name}`} direction="row" alignItems="center" spacing={1}>
-                      <Typography variant="body2" sx={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}>
-                        {f.name} <Typography component="span" variant="caption" color="text.secondary">{fileSize(f.size)}</Typography>
+                    <Stack component="li" key={`${i}:${f.name}`} direction="row" alignItems="center"
+                      sx={{ gap: '8px', pl: '12px', border: `1px solid ${a.rule}`, borderRadius: '8px', bgcolor: a.sheet }}>
+                      <AttachFileIcon sx={{ fontSize: 16, color: a.ink2, flexShrink: 0 }} />
+                      <Typography sx={{ flex: 1, minWidth: 0, wordBreak: 'break-word', fontSize: '0.875rem' }}>
+                        {f.name} <Typography component="span" sx={{ fontSize: '0.75rem', color: a.ink2 }}>{fileSize(f.size)}</Typography>
                       </Typography>
-                      <IconButton onClick={() => removeFile(i)} disabled={fieldsOff} aria-label={`Remove ${f.name}`} sx={{ width: 44, height: 44 }}><CloseIcon fontSize="small" /></IconButton>
+                      <IconButton onClick={() => removeFile(i)} disabled={fieldsOff} aria-label={`Remove ${f.name}`} sx={{ width: 44, height: 44, color: a.ink2 }}><CloseIcon fontSize="small" /></IconButton>
                     </Stack>
                   ))}
                 </Stack>
               )}
               {drafts && files.length > 0 && (
-                <Typography variant="caption" color="text.secondary" component="div">
+                <Typography component="div" sx={{ ...hint, color: a.ink2 }}>
                   Attached files are added when you send. They are not saved in the draft.
                 </Typography>
               )}
               {from.held.length > 0 && (
-                <Typography variant="caption" color="text.secondary" component="div" sx={{ wordBreak: 'break-word' }}>
+                <Typography component="div" sx={{ ...hint, color: a.ink2 }}>
                   Saved in the draft: {from.held.join(', ')}
                 </Typography>
               )}
               {isForward && start.message?.attachments?.length > 0 && (
-                <Typography variant="caption" color="text.secondary" component="div" sx={{ wordBreak: 'break-word' }}>
-                  Sent along from the original: {start.message.attachments.map((a) => a.filename || 'attachment').join(', ')}
+                <Typography component="div" sx={{ ...hint, color: a.ink2 }}>
+                  Sent along from the original: {start.message.attachments.map((att) => att.filename || 'attachment').join(', ')}
                 </Typography>
               )}
-              {fileError && <Alert severity="error" sx={{ mt: 1 }}>{outcomeText({ outcome: 'invalid', code: fileError })}</Alert>}
+              {fileError && <Alert severity="error" sx={{ mt: '8px' }}>{outcomeText({ outcome: 'invalid', code: fileError })}</Alert>}
+              {footer && (
+                <Box aria-label="Footer added when sent" sx={{ mt: '16px', borderLeft: `2px solid ${a.rule}`, pl: '12px' }}>
+                  <Typography component="div" sx={{ fontSize: '0.75rem', color: a.ink2 }}>Added when sent:</Typography>
+                  <Typography sx={{ fontSize: '0.875rem', color: a.ink2, wordBreak: 'break-word' }}>{footer}</Typography>
+                </Box>
+              )}
             </Box>
-            {footer && (
-              <Box aria-label="Footer added when sent" sx={{ borderLeft: 2, borderColor: 'divider', pl: 2 }}>
-                <Typography variant="caption" color="text.secondary" component="div">Added when sent:</Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-word' }}>{footer}</Typography>
-              </Box>
-            )}
-          </Stack>
+          </>
         )}
       </DialogContent>
       {result && (
-        <Box sx={{ px: 3, pt: 2 }} role="status">
+        <Box sx={{ ...pad, pt: '8px' }} role="status">
           <Alert severity={severity}>{outcomeText(result)}</Alert>
           {locked && (
-            <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 1 }}>
+            <Typography component="div" sx={{ ...hint, color: a.ink2 }}>
               This message is locked as it was sent, so pressing Send again can never send it twice.
             </Typography>
           )}
         </Box>
       )}
       {replaced && !result && (
-        <Box sx={{ px: 3, pt: 2 }}>
+        <Box sx={{ ...pad, pt: '8px' }}>
           <Alert severity="warning">This is now a new message. The earlier one may already have gone out.</Alert>
         </Box>
       )}
       {discardFailed && (
-        <Box sx={{ px: 3, pt: 2 }}>
+        <Box sx={{ ...pad, pt: '8px' }}>
           <Alert severity="error">Could not discard the draft. It is still in Drafts. Try again.</Alert>
         </Box>
       )}
-      <DialogActions sx={{ px: 3, py: 2, flexWrap: 'wrap' }}>
+      <DialogActions sx={{ pl: { xs: '8px', md: '16px' }, pr: pad.px, pt: '8px', pb: phone ? 'calc(8px + env(safe-area-inset-bottom))' : '12px', flexWrap: 'wrap', gap: '4px', borderTop: `1px solid ${a.rule}`, mt: '8px', '& > :not(style) ~ :not(style)': { ml: 0 } }}>
         {locked && <Button onClick={editAsNew} disabled={sending}>Edit as a new message</Button>}
         {drafts && !locked && result?.outcome !== 'sent' && (
-          <Button color="inherit" onClick={() => setConfirm('discard')} disabled={sending || draftState !== 'ready'}>Discard</Button>
+          <Button color="inherit" onClick={() => setConfirm('discard')} disabled={sending || draftState !== 'ready'} sx={{ color: a.ink2 }}>Discard</Button>
         )}
         {status && (
-          <Typography variant="caption" aria-label="Draft status" sx={{ px: 1, color: saveStatus.kind === 'failed' || saveStatus.kind === 'too_long' ? 'warning.main' : 'text.secondary' }}>
+          <Typography aria-label="Draft status" sx={{ px: '4px', fontSize: '0.75rem', fontVariantNumeric: 'tabular-nums', color: saveStatus.kind === 'failed' || saveStatus.kind === 'too_long' ? a.warning : a.ink2 }}>
             {status}
           </Typography>
         )}
         <Box sx={{ flex: 1 }} />
         <Button onClick={requestClose} disabled={sending}>{result?.outcome === 'sent' ? 'Close' : drafts ? 'Close' : 'Cancel'}</Button>
         <Button variant="contained" onClick={send} disabled={sending || draftState !== 'ready' || result?.outcome === 'sent' || result?.outcome === 'off'}
-          startIcon={sending ? <CircularProgress size={16} color="inherit" /> : null} sx={{ minHeight: 44 }}>
+          startIcon={sending ? <CircularProgress size={16} color="inherit" /> : null} endIcon={sending ? null : <SendIcon />}
+          sx={{ minHeight: 44, px: '20px', borderRadius: '22px' }}>
           {sending ? 'Sending…' : locked ? 'Send again' : 'Send'}
         </Button>
       </DialogActions>

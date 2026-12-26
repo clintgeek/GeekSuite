@@ -10,6 +10,7 @@ import {
   ListItemText, Stack, Typography,
 } from '@mui/material';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import { useAirmail } from './theme/airmail.js';
 import { deviceLabel, pushSupport, urlBase64ToUint8Array } from './pushHelpers.js';
 import { addPushDevice, getPushKey, listPushDevices, removePushDevice, sendTestPush } from './api.js';
 
@@ -24,9 +25,10 @@ function problem(err) {
 }
 
 export function NotificationsView({ support, devices, busy, error, info, onEnable, onTest, onRemove }) {
+  const a = useAirmail();
   const here = devices.some((d) => d.thisDevice);
   return (
-    <Stack spacing={3}>
+    <Stack sx={{ gap: '12px' }}>
       {!support.ok && (
         <Alert severity="info">
           {support.reason === 'ios-home-screen'
@@ -36,27 +38,29 @@ export function NotificationsView({ support, devices, busy, error, info, onEnabl
       )}
       {error && <Alert severity="error">{error}</Alert>}
       {info && <Alert severity="success">{info}</Alert>}
-      <Typography variant="body2" color="text.secondary">
+      <Typography sx={{ fontSize: '0.875rem', lineHeight: 1.5, color: a.ink2 }}>
         A notification shows the sender and subject of new Inbox mail. Junk and mail you have already read never notify.
       </Typography>
       {support.ok && (
-        <Stack direction="row" spacing={2}>
-          <Button variant="contained" onClick={onEnable} disabled={busy}>{here ? 'Renew for this device' : 'Turn on for this device'}</Button>
-          {here && <Button onClick={onTest} disabled={busy}>Send a test</Button>}
+        <Stack direction="row" sx={{ gap: '8px', flexWrap: 'wrap' }}>
+          <Button variant="contained" onClick={onEnable} disabled={busy} sx={{ minHeight: 44, px: '20px', borderRadius: '22px' }}>{here ? 'Renew for this device' : 'Turn on for this device'}</Button>
+          {here && <Button onClick={onTest} disabled={busy} sx={{ minHeight: 44 }}>Send a test</Button>}
         </Stack>
       )}
       <div>
-        <Typography variant="subtitle2" component="h2">Devices getting notifications</Typography>
+        <Typography component="h2" sx={{ mt: '4px', fontSize: '0.75rem', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: a.ink2 }}>Devices getting notifications</Typography>
         {devices.length === 0 ? (
-          <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>None yet.</Typography>
+          <Typography sx={{ py: '8px', fontSize: '0.875rem', color: a.ink2 }}>None yet.</Typography>
         ) : (
           <List dense disablePadding>
             {devices.map((d) => (
-              <ListItem key={d.id} disableGutters secondaryAction={
-                <IconButton edge="end" aria-label={`Remove ${d.label}`} onClick={() => onRemove(d)} disabled={busy}><DeleteOutlineIcon /></IconButton>
+              <ListItem key={d.id} disableGutters sx={{ minHeight: 52, borderBottom: `1px solid ${a.rule}`, '&:last-of-type': { borderBottom: 0 } }} secondaryAction={
+                <IconButton edge="end" aria-label={`Remove ${d.label}`} onClick={() => onRemove(d)} disabled={busy} sx={{ width: 44, height: 44, color: a.ink2 }}><DeleteOutlineIcon /></IconButton>
               }>
                 <ListItemText primary={`${d.label}${d.thisDevice ? ' (this device)' : ''}`}
-                  secondary={d.createdAt ? `Since ${new Date(d.createdAt).toLocaleDateString()}` : null} />
+                  secondary={d.createdAt ? `Since ${new Date(d.createdAt).toLocaleDateString()}` : null}
+                  primaryTypographyProps={{ sx: { fontSize: '0.9375rem', color: a.ink } }}
+                  secondaryTypographyProps={{ sx: { fontSize: '0.75rem', color: a.ink2 } }} />
               </ListItem>
             ))}
           </List>
@@ -119,7 +123,7 @@ export default function NotificationsDialog({ open, onClose }) {
         <NotificationsView support={support} devices={devices} busy={busy} error={error} info={info}
           onEnable={onEnable} onTest={onTest} onRemove={onRemove} />
       </DialogContent>
-      <DialogActions><Button onClick={onClose}>Done</Button></DialogActions>
+      <DialogActions sx={{ px: '16px', pb: '12px' }}><Button onClick={onClose} sx={{ minHeight: 44 }}>Done</Button></DialogActions>
     </Dialog>
   );
 }
