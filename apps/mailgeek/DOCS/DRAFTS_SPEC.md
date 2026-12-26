@@ -1,4 +1,4 @@
-# MailGeek Inbox — Drafts Spec (G5, rev 2.1, cleared by Gemmy #4051)
+# MailGeek Inbox — Drafts Spec (G5, rev 2.2: rev 2.1 as built, plus review fixes)
 
 Server, 2026-12-26. This is the "drafts synced to IMAP Drafts" slice that SENDING_SPEC §1 left
 out. It builds on SENDING_SPEC (send route, `send.db`, `forwardedAttachments`, special-use
@@ -287,3 +287,38 @@ only copies whose content exists in a newer draft or in Sent.
 
 - Picked files not saved in drafts (default: not saved). Say if you want them saved anyway.
 - Draft autosave delay (default 3 s).
+
+## 14. Rev 2.2: as built (G5 build f312fb7a/f97abe18, Server review)
+
+Box Claude's choices, accepted:
+- [N1] The send reads the draft and builds the message, then writes the claim and tombstone, all
+  inside the per-`draftId` lock. Under the lock no save can come between them, and a failed read
+  leaves no claimed row behind.
+- Autosave carries on under the same `draftId` after a send that provably sent nothing
+  (`invalid`, `rate_limited`, `signed_out`, `off`, `failed`). It stops for good on sent,
+  `uncertain` or unconfirmed. "Edit as a new message" starts a new `draftId`.
+- A reply whose original is gone keeps the threading headers of the previous copy; on open the web
+  says it will not be threaded.
+- `/api/drafts/open` returns `closed` (the tombstone reason); the web warns the draft may already
+  have been sent.
+- An HTML-only draft comes back as sanitised HTML and the web turns it into text with Forward's
+  inert converter. It is never rendered.
+- Discard with no `\Trash` folder answers `409 no_move`, like a server without MOVE.
+- A first save (no older copy) reports `cleaned: true`.
+- A restored local copy is saved to the server as soon as it is opened.
+- `GET /api/send/identities` is read by `getSendSetup()` (identities and `drafts`).
+
+Review fixes (tests 28–30):
+- [F1] A forward draft whose original cannot be read on its first save is refused with
+  `404 original_not_found` and nothing is appended, as the send route does. It is never saved
+  without the original's attachments.
+- [F2] The after-send removal relies on `expungeUids()` refusing without UIDPLUS. That guard gets
+  its own test.
+- [F3] A save that names `replaces` also sends `replacesMessageId`, and the foreign UID is touched
+  only if its `Message-ID` matches, the same check [N2] makes at send.
+
+28. [F1] Forward draft, original gone before the first save → `404 original_not_found`, nothing
+    appended; a send of that draft is refused the same way.
+29. [F2] Send `done` on a server without UIDPLUS, with an unrelated `\Deleted` message in Drafts →
+    no bare `EXPUNGE` in the command log, the unrelated message survives, the draft is left.
+30. [F3] Save with `replaces` whose UID now holds another `Message-ID` → that message is untouched.
