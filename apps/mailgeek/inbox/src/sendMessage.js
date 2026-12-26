@@ -306,6 +306,7 @@ export function validateSendRequest(body, identities, { draft = false } = {}) {
     noFooter: body.noFooter === true,
     inReplyTo, forward, attachments, attachmentBytes: bytes,
     replaces: draft ? optionalUid(body.replaces, 'bad_replaces') : null,
+    replacesMessageId: draft ? cleanMessageId(body.replacesMessageId) : null,
   };
 }
 

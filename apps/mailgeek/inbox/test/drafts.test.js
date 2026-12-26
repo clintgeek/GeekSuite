@@ -694,7 +694,7 @@ test('a foreign draft that is edited: the first save replaces it (UID EXPUNGE) a
   const opened = await open(s, uid);
   assert.equal(opened.body.replaces, uid);
   assert.deepEqual(opened.body.attachments.map((a) => a.filename), ['from-phone.pdf']);
-  const r = await save(s, opened.body.draftId, { replaces: uid, subject: 'Files', text: 'edited here' });
+  const r = await save(s, opened.body.draftId, { replaces: uid, replacesMessageId: opened.body.replacesMessageId, subject: 'Files', text: 'edited here' });
   assert.equal(r.body.cleaned, true);
   const all = s.server.messages(DRAFTS);
   assert.equal(all.length, 1);
@@ -704,6 +704,63 @@ test('a foreign draft that is edited: the first save replaces it (UID EXPUNGE) a
   // `replaces` can never point at another of OUR drafts
   const victim = did();
   await save(s, victim, { text: 'not yours' });
-  await save(s, did(), { replaces: copies(s, victim)[0].uid, text: 'attacker' });
+  await save(s, did(), { replaces: copies(s, victim)[0].uid, replacesMessageId: copies(s, victim)[0].headers.get('message-id')[0], text: 'attacker' });
   assert.equal(copies(s, victim).length, 1);
+});
+
+// ── review fixes (rev 2.2, tests 28–30) ──────────────────────────────────
+
+test('D28 [F1] a forward draft whose original is gone before its first save → 404 original_not_found, nothing appended; a send of it is refused the same way', async () => {
+  const s = build();
+  const original = s.server.put('INBOX', withFile());
+  s.server.remove('INBOX', original);
+  const id = did();
+  const r = await save(s, id, { forward: { folder: 'INBOX', uid: original }, subject: 'Fwd: Files' });
+  assert.equal(r.status, 404);
+  assert.equal(r.body.error, 'original_not_found');
+  assert.equal(appendsTo(s, DRAFTS).length, 0);
+  assert.equal(s.server.messages(DRAFTS).length, 0);
+
+  const sent = await send(s, id, { forward: { folder: 'INBOX', uid: original }, subject: 'Fwd: Files' });
+  assert.equal(sent.status, 404);
+  assert.equal(sent.body.error, 'original_not_found');
+  assert.equal(s.smtp.calls.length, 0);
+  assert.equal(s.store.tombstone(id), null, 'a refused send closes nothing');
+});
+
+test('D29 [F2] send done on a server without UIDPLUS, an unrelated \\Deleted message in Drafts → no bare EXPUNGE, that message survives, the draft is left', async () => {
+  const s = build({ server: fakeImapServer({ capabilities: ['IMAP4rev1', 'MOVE'] }) });
+  const planted = s.server.put(DRAFTS, rawMail(['From: clint@clintgeek.com', 'Subject: Someone else is deleting this', 'Message-ID: <planted@example.test>']), ['\\Draft', '\\Deleted']);
+  const id = did();
+  await save(s, id);
+  const r = await send(s, id);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.state, 'done');
+  assert.equal(s.server.names().includes('EXPUNGE'), false, 'a bare EXPUNGE was never sent');
+  assert.equal(expunges(s).length, 0);
+  assert.equal(s.server.commands('UID STORE').length, 0, 'not even \\Deleted is set');
+  assert.ok(s.server.messages(DRAFTS).some((m) => m.uid === planted), 'the unrelated \\Deleted message is still there');
+  assert.equal(copies(s, id).length, 1, 'the draft is left in Drafts');
+  assert.match(s.logger.text(), /"action":"send-clear","result":"no_uidplus"/);
+});
+
+test('D30 [F3] a save with `replaces` whose UID now holds another Message-ID (or that names none) → that message is untouched', async () => {
+  const FOREIGN = ['From: clint@clintgeek.com', 'To: alice@example.test', 'Subject: From the phone', 'Message-ID: <foreign-1@phone.test>'];
+  const s = build();
+  const uid = s.server.put(DRAFTS, rawMail(FOREIGN, 'typed elsewhere'), ['\\Draft']);
+  const opened = await open(s, uid);
+  s.server.remove(DRAFTS, uid);
+  const stranger = s.server.put(DRAFTS, withFile('not-yours.pdf', 'foreign-2@phone.test'), ['\\Draft']);
+
+  const r = await save(s, opened.body.draftId, { replaces: stranger, replacesMessageId: opened.body.replacesMessageId, text: 'edited here' });
+  assert.equal(r.status, 200);
+  const none = await save(s, did(), { replaces: stranger, text: 'no message id named' });
+  assert.equal(none.status, 200);
+
+  assert.ok(s.server.messages(DRAFTS).some((m) => m.uid === stranger), 'the other message is still in Drafts');
+  assert.equal(expunges(s).length, 0);
+  assert.equal(s.server.commands('UID STORE').length, 0);
+  const ours = copies(s, opened.body.draftId);
+  assert.equal(ours.length, 1);
+  assert.equal(ours[0].text.includes(PDF_B64), false, 'and nothing of it was copied into our draft');
 });

@@ -210,7 +210,8 @@ export function createDrafts(deps) {
         // 2. The copies this save replaces, and where mailbox attachments come from.
         const validity = String(c.mailbox?.uidValidity ?? '');
         const own = await copiesOf(c, draftId);
-        const foreign = own.includes(req.replaces) ? null : await foreignUid(c, req.replaces);
+        // [F3] The foreign UID is ours to replace only while it still holds the Message-ID the client opened.
+        const foreign = own.includes(req.replaces) ? null : await foreignUid(c, req.replaces, req.replacesMessageId || null);
         const old = [...own, ...(foreign ? [foreign.uid] : [])];
 
         let source = null; // the draft's own newest copy; never a UID the client remembered
@@ -226,8 +227,11 @@ export function createDrafts(deps) {
         if (source) {
           attachments = forwardedAttachments(await simpleParser(source, PARSE), { bytes: 0, count: 0 });
         } else if (req.forward) {
+          // [F1] A first save that cannot read the forwarded original is refused, as the send
+          // route refuses it: a forward draft is never saved without the original's attachments.
           const got = await mailbox.fetchSource(req.forward.folder, req.forward.uid);
-          if (got?.source) attachments = forwardedAttachments(await simpleParser(got.source, PARSE), { bytes: 0, count: 0 });
+          if (!got?.source) throw new SendError(404, 'original_not_found');
+          attachments = forwardedAttachments(await simpleParser(got.source, PARSE), { bytes: 0, count: 0 });
         }
 
         // 3. The bytes: no footer, Bcc kept, a new Message-ID per save.
