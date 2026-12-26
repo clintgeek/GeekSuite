@@ -55,7 +55,8 @@ import { dismiss, loadDismissed, problemRows } from './sendProblems.js';
 import { addressLine, parseMessageLink, senderName, shortDate } from './format.js';
 import { createRequestGuard } from './requestGuard.js';
 import { navOf, navState, planFor } from './historyNav.js';
-import { useMailLayout } from './layout.js';
+import { useMailScreen } from './layout.js';
+import DockButton from './DockButton.jsx';
 import MessageBody from './MessageBody.jsx';
 import ImagesBar from './ImagesBar.jsx';
 import { BulkDock, SelectMark, SelectionBar } from './Selection.jsx';
@@ -95,14 +96,16 @@ const TAP = { width: 44, height: 44 };
 const visuallyHidden = { position: 'absolute', top: 0, left: 0, width: 1, height: 1, m: '-1px', p: 0, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 };
 
 /** The suite name set as a letterhead: a small stamp and the serif wordmark. */
-function Wordmark() {
+function Wordmark({ compact = false, hidden = false }) {
   const a = useAirmail();
+  // `hidden` keeps the slot, so what follows stays at the right-hand end.
+  if (hidden) return <Box sx={{ flex: 1, minWidth: 0 }} />;
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 }}>
       <Box aria-hidden sx={{ width: 30, height: 30, flexShrink: 0, borderRadius: '8px', bgcolor: a.accent, color: a.onAccent, display: 'grid', placeItems: 'center' }}>
         <MailOutlineIcon sx={{ fontSize: 18 }} />
       </Box>
-      <Typography component="div" noWrap sx={{ fontFamily: SERIF, fontWeight: 700, fontSize: '1.25rem', lineHeight: 1, letterSpacing: '-0.01em' }}>MailGeek</Typography>
+      <Typography component="div" noWrap sx={{ fontFamily: SERIF, fontWeight: 700, fontSize: '1.25rem', lineHeight: 1, letterSpacing: '-0.01em', ...(compact && visuallyHidden) }}>MailGeek</Typography>
     </Box>
   );
 }
@@ -376,49 +379,81 @@ function usePaneHeight(ref, on) {
   return h;
 }
 
-export function MessageReader({ message, loading, error, onRetry, onBack, showBack, can = {}, busy = false, dock = false, fit = false, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit, imagesBusy = false, onShowImages, onAlwaysImages }) {
+/**
+ * The buttons for the open message, in three groups: `answer` (edit, reply,
+ * reply all, forward), `mark` (read, flag) and `file` (archive, junk, trash).
+ * `show` picks the groups; `labeled` draws them as dock buttons with a word
+ * under each icon. One source, so the letter's own bar, the phone's dock and
+ * the top bar can never offer different things.
+ */
+export function ReaderActions({ message, show = ['answer', 'mark', 'file'], labeled = false, can = {}, busy = false, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit }) {
   const a = useAirmail();
-  const answer = message && (
+  if (!message) return null;
+  const B = labeled ? DockButton : ActionButton;
+  const has = (group) => show.includes(group);
+  return (
     <>
-      {onEdit && <ActionButton label="Edit draft" onClick={onEdit} disabled={busy} color={a.accent}><EditOutlinedIcon /></ActionButton>}
-      {onReply && <ActionButton label="Reply" onClick={onReply} color={a.accent}><ReplyIcon /></ActionButton>}
-      {onReplyAll && <ActionButton label="Reply all" onClick={onReplyAll}><ReplyAllIcon /></ActionButton>}
-      {onForward && <ActionButton label="Forward" onClick={onForward}><ForwardIcon /></ActionButton>}
+      {has('answer') && (
+        <>
+          {onEdit && <B label="Edit draft" text="Edit" onClick={onEdit} disabled={busy} color={a.accent}><EditOutlinedIcon /></B>}
+          {onReply && <B label="Reply" text="Reply" onClick={onReply} color={a.accent}><ReplyIcon /></B>}
+          {onReplyAll && <B label="Reply all" text="Reply all" onClick={onReplyAll}><ReplyAllIcon /></B>}
+          {onForward && <B label="Forward" text="Forward" onClick={onForward}><ForwardIcon /></B>}
+        </>
+      )}
+      {has('mark') && (
+        <>
+          <B label={message.seen ? 'Mark unread' : 'Mark read'} text={message.seen ? 'Unread' : 'Read'} onClick={onToggleRead} disabled={busy}>
+            {message.seen ? <MarkEmailUnreadOutlinedIcon /> : <MarkEmailReadOutlinedIcon />}
+          </B>
+          <B label={message.flagged ? 'Unflag' : 'Flag'} text={message.flagged ? 'Unflag' : 'Flag'} onClick={onToggleFlag} disabled={busy} color={message.flagged ? a.red : undefined}>
+            {message.flagged ? <FlagIcon /> : <FlagOutlinedIcon />}
+          </B>
+        </>
+      )}
+      {has('file') && (
+        <>
+          {can.archive && <B label="Archive" text="Archive" onClick={() => onMove('archive')} disabled={busy}><ArchiveOutlinedIcon /></B>}
+          {can.junk && <B label="Junk" text="Junk" onClick={() => onMove('junk')} disabled={busy}><ReportGmailerrorredIcon /></B>}
+          {can.notJunk && <B label="Not junk" text="Not junk" onClick={onNotJunk} disabled={busy}><MarkunreadMailboxOutlinedIcon /></B>}
+          {can.trash && <B label="Trash" text="Trash" onClick={() => onMove('trash')} disabled={busy}><DeleteOutlineIcon /></B>}
+        </>
+      )}
     </>
   );
-  const mark = message && (
-    <>
-      <ActionButton label={message.seen ? 'Mark unread' : 'Mark read'} onClick={onToggleRead} disabled={busy}>
-        {message.seen ? <MarkEmailUnreadOutlinedIcon /> : <MarkEmailReadOutlinedIcon />}
-      </ActionButton>
-      <ActionButton label={message.flagged ? 'Unflag' : 'Flag'} onClick={onToggleFlag} disabled={busy} color={message.flagged ? a.red : undefined}>
-        {message.flagged ? <FlagIcon /> : <FlagOutlinedIcon />}
-      </ActionButton>
-    </>
-  );
-  const file = message && (
-    <>
-      {can.archive && <ActionButton label="Archive" onClick={() => onMove('archive')} disabled={busy}><ArchiveOutlinedIcon /></ActionButton>}
-      {can.junk && <ActionButton label="Junk" onClick={() => onMove('junk')} disabled={busy}><ReportGmailerrorredIcon /></ActionButton>}
-      {can.notJunk && <ActionButton label="Not junk" onClick={onNotJunk} disabled={busy}><MarkunreadMailboxOutlinedIcon /></ActionButton>}
-      {can.trash && <ActionButton label="Trash" onClick={() => onMove('trash')} disabled={busy}><DeleteOutlineIcon /></ActionButton>}
-    </>
-  );
+}
+
+/**
+ * Where the letter's buttons go:
+ *   topRow (a wide screen)   every action in one bar above the letter
+ *   dock (a phone, upright)  answering and filing in a labeled bar at the foot,
+ *                            under the thumb. Read and flag are then in the
+ *                            top bar (the owner passes topRow={false}); left
+ *                            alone, they keep a row here.
+ *   neither (a phone on its side) the owner draws all of them in the top bar,
+ *                            so the letter keeps the little height there is.
+ */
+export function MessageReader({ message, loading, error, onRetry, onBack, showBack, can = {}, busy = false, dock = false, topRow = true, fit = true, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit, imagesBusy = false, onShowImages, onAlwaysImages }) {
+  const a = useAirmail();
+  const actions = { message, can, busy, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit };
   const sender = message ? senderName(message.from) : '';
-  // Stacked under the list, the pane is far shorter than the screen, so the
-  // letter's frame is sized to the pane: the header scrolls away, then the
-  // frame fills the pane and scrolls alone, never two scrollbars at once.
+  // The letter's frame is sized to the pane it is in, whatever the layout:
+  // the header scrolls away, then the frame fills the pane and scrolls alone.
+  // A guess from the screen's height was too tall for the pane under the list
+  // and for a phone on its side, and scrolled the pane and the frame at once.
   const scrollBox = React.useRef(null);
   const paneHeight = usePaneHeight(scrollBox, fit);
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, height: '100%', bgcolor: a.paper, color: a.ink }}>
-      <Stack direction="row" alignItems="center" sx={{ px: '4px', minHeight: 52, flexShrink: 0, gap: '2px', color: a.ink2, borderBottom: `1px solid ${a.rule}` }}>
-        {showBack && <IconButton onClick={onBack} aria-label="Back to list" sx={{ ...TAP, color: a.ink }}><ArrowBackIcon /></IconButton>}
-        {!dock && answer}
-        <Box sx={{ flex: 1 }} />
-        {mark}
-        {!dock && file}
-      </Stack>
+      {topRow && (
+        <Stack direction="row" alignItems="center" sx={{ px: '4px', minHeight: 52, flexShrink: 0, gap: '2px', color: a.ink2, borderBottom: `1px solid ${a.rule}` }}>
+          {showBack && <IconButton onClick={onBack} aria-label="Back to list" sx={{ ...TAP, color: a.ink }}><ArrowBackIcon /></IconButton>}
+          {!dock && <ReaderActions {...actions} show={['answer']} />}
+          <Box sx={{ flex: 1 }} />
+          <ReaderActions {...actions} show={['mark']} />
+          {!dock && <ReaderActions {...actions} show={['file']} />}
+        </Stack>
+      )}
       <Box ref={scrollBox} sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', px: { xs: '16px', md: '32px' }, pt: { xs: '16px', md: '24px' }, pb: '16px' }}>
         {loading && <Box sx={{ p: '24px', display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
         {error && !loading && <GeekErrorState title="Could not open this message." description={error} onRetry={onRetry} />}
@@ -470,12 +505,11 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
         )}
       </Box>
       {dock && message && (
-        <Stack direction="row" alignItems="center" justifyContent="space-around" sx={{
-          flexShrink: 0, px: '4px', pt: '6px', pb: 'calc(6px + env(safe-area-inset-bottom))', color: a.ink2,
+        <Stack direction="row" alignItems="center" justifyContent="space-around" role="toolbar" aria-label="Actions for this message" sx={{
+          flexShrink: 0, px: '4px', gap: '2px', pt: '4px', pb: 'calc(4px + env(safe-area-inset-bottom))', color: a.ink2,
           bgcolor: a.paper, borderTop: `1px solid ${a.rule}`,
         }}>
-          {answer}
-          {file}
+          <ReaderActions {...actions} show={['answer', 'file']} labeled />
         </Stack>
       )}
     </Box>
@@ -493,13 +527,15 @@ function accountName(user) {
  *
  *   desktop:       wordmark · search · problems, notifications, New message · theme, switcher, account
  *   phone, list:   wordmark · search toggle, problems · switcher, account (notifications, theme and sign out in its menu)
- *   phone, reader: Back · wordmark · problems, New message · switcher, account
+ *   phone, reader: Back · stamp · read, flag · problems, New message · switcher, account
+ *   phone on its side, reader: Back · every action for the letter · problems · switcher, account
+ *     (the letter then has no bar of its own: the screen is too short for three)
  *
  * On a phone the search toggle swaps the wordmark for the field; Back or
  * clearing brings the wordmark back. The theme toggle folds into the account
  * menu by itself below the shell's breakpoint.
  */
-function MailTopBar({ user, reading, composeInBar = false, problemCount, onProblems, onNotifications, canSend, onCompose, search, onSearch, onClearSearch, onBack, onSignOut }) {
+function MailTopBar({ user, reading, composeInBar = false, readerActions = null, readerFull = false, fabShown = false, problemCount, onProblems, onNotifications, canSend, onCompose, search, onSearch, onClearSearch, onBack, onSignOut }) {
   const a = useAirmail();
   const { isMobile } = useGeekShell();
   const { theme: mode, toggleTheme } = useThemeMode();
@@ -542,12 +578,16 @@ function MailTopBar({ user, reading, composeInBar = false, problemCount, onProbl
   let mobileActions = null;
   if (phoneSearch) {
     leading = <IconButton onClick={closeSearch} aria-label="Close search" sx={{ ...TAP, ml: '-8px', color: a.ink }}><ArrowBackIcon /></IconButton>;
-  } else if (isMobile && reading) {
+  } else if (reading) {
+    // One pane and a letter in it. `reading` follows the mailbox's own layout,
+    // not the shell's breakpoint: a big phone on its side is wider than that
+    // breakpoint and still shows one pane, so it needs Back here too.
     leading = <IconButton onClick={onBack} aria-label="Back to list" sx={{ ...TAP, ml: '-8px', color: a.ink }}><ArrowBackIcon /></IconButton>;
     mobileActions = (
       <>
+        {readerActions}
         {problemsButton}
-        {canSend && <Tooltip title="New message"><IconButton onClick={onCompose} aria-label="New message" sx={{ ...TAP, color: a.accent }}><EditOutlinedIcon /></IconButton></Tooltip>}
+        {!readerFull && canSend && <Tooltip title="New message"><IconButton onClick={onCompose} aria-label="New message" sx={{ ...TAP, color: a.accent }}><EditOutlinedIcon /></IconButton></Tooltip>}
       </>
     );
   } else {
@@ -565,15 +605,16 @@ function MailTopBar({ user, reading, composeInBar = false, problemCount, onProbl
       elevation={0}
       currentApp={APP}
       leading={leading}
-      title={phoneSearch ? field({ autoFocus: true, onEscape: closeSearch }) : <Wordmark />}
-      search={isMobile ? undefined : field({ sx: { maxWidth: 520, mx: 'auto' } })}
+      title={phoneSearch ? field({ autoFocus: true, onEscape: closeSearch }) : <Wordmark compact={reading} hidden={reading && readerFull} />}
+      search={isMobile || reading ? undefined : field({ sx: { maxWidth: 520, mx: 'auto' } })}
       themeMode={mode}
       onThemeToggle={toggleTheme}
-      actions={(
+      actions={reading ? mobileActions : (
         <>
           {problemsButton}
           <Tooltip title="Notifications"><IconButton onClick={onNotifications} aria-label="Notifications" sx={{ ...TAP, color: a.ink2 }}><NotificationsNoneIcon /></IconButton></Tooltip>
-          {canSend && (
+          {/* Not while the list's floating button is on screen: one New message at a time. */}
+          {canSend && !fabShown && (
             <Button variant="contained" onClick={onCompose} aria-label="New message" startIcon={<EditOutlinedIcon />} sx={{ minHeight: 40, mx: '4px', px: '16px', borderRadius: '20px', whiteSpace: 'nowrap' }}>
               New message
             </Button>
@@ -601,8 +642,11 @@ function Mailbox({ user, barSlot }) {
   // Phone: one pane at a time. Stacked (portrait, wide enough) and side by
   // side both keep the list and the letter on screen, and act as one: the
   // letter's actions in its own bar, New message in the top bar.
-  const layout = useMailLayout();
+  const mailScreen = useMailScreen();
+  const { layout } = mailScreen;
   const wide = layout !== 'phone';
+  // One pane on a screen too short for a bar above the letter and a dock below it.
+  const short = !wide && mailScreen.short;
   const stacked = layout === 'stacked';
   const a = useAirmail();
   const { notify } = useToast();
@@ -1007,27 +1051,32 @@ function Mailbox({ user, barSlot }) {
       }}
     />
   );
+  // What can be done with the open letter. The reader draws these on a wide
+  // screen; on a phone the top bar takes read and flag, or (held sideways) all of them.
+  const letterActions = {
+    can,
+    busy,
+    onToggleRead: toggleRead,
+    onToggleFlag: toggleFlag,
+    onMove: move,
+    onNotJunk: markNotJunk,
+    onEdit: inDrafts && message ? editDraft : undefined,
+    onReply: canSend && message && !inDrafts ? () => startCompose({ mode: 'reply', folder, uid: open?.uid, subject: message.subject }) : undefined,
+    onReplyAll: canSend && message && !inDrafts ? () => startCompose({ mode: 'all', folder, uid: open?.uid, subject: message.subject }) : undefined,
+    onForward: canSend && message && !inDrafts ? () => startCompose({ mode: 'forward', folder, uid: open?.uid, subject: message.subject, message }) : undefined,
+  };
   const reader = (
     <MessageReader
       message={message}
       loading={msgLoading}
       error={msgError}
       onRetry={() => openMessage({ uid: open?.uid })}
-      dock={!wide}
-      fit={stacked}
-      can={can}
-      busy={busy}
-      onToggleRead={toggleRead}
-      onToggleFlag={toggleFlag}
-      onMove={move}
-      onNotJunk={markNotJunk}
-      onEdit={inDrafts && message ? editDraft : undefined}
+      dock={!wide && !short}
+      topRow={wide}
+      {...letterActions}
       imagesBusy={imagesBusy}
       onShowImages={() => loadImages()}
       onAlwaysImages={() => loadImages({ always: true })}
-      onReply={canSend && message && !inDrafts ? () => startCompose({ mode: 'reply', folder, uid: open?.uid, subject: message.subject }) : undefined}
-      onReplyAll={canSend && message && !inDrafts ? () => startCompose({ mode: 'all', folder, uid: open?.uid, subject: message.subject }) : undefined}
-      onForward={canSend && message && !inDrafts ? () => startCompose({ mode: 'forward', folder, uid: open?.uid, subject: message.subject, message }) : undefined}
     />
   );
 
@@ -1053,6 +1102,9 @@ function Mailbox({ user, barSlot }) {
           user={user}
           reading={Boolean(open) && !wide}
           composeInBar={stacked}
+          readerActions={open && !wide ? <ReaderActions message={message} show={short ? ['answer', 'mark', 'file'] : ['mark']} {...letterActions} /> : null}
+          readerFull={short}
+          fabShown={fab}
           problemCount={problems.length}
           onProblems={() => setProblemsOpen(true)}
           onNotifications={() => setNotifOpen(true)}

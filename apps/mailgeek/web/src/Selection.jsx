@@ -25,6 +25,7 @@ import ReportGmailerrorredIcon from '@mui/icons-material/ReportGmailerrorred';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import MarkunreadMailboxOutlinedIcon from '@mui/icons-material/MarkunreadMailboxOutlined';
 import { Stamp } from './Postmark.jsx';
+import DockButton from './DockButton.jsx';
 import { useAirmail } from './theme/airmail.js';
 
 const TAP = { width: 44, height: 44 };
@@ -86,14 +87,6 @@ export function SelectionBar({ count, shown, total, searching = false, busy = fa
   );
 }
 
-function DockButton({ label, onClick, disabled, color, children }) {
-  return (
-    <Tooltip title={label} describeChild>
-      <span><IconButton onClick={onClick} disabled={disabled} aria-label={label} sx={{ ...TAP, ...(color && { color }) }}>{children}</IconButton></span>
-    </Tooltip>
-  );
-}
-
 /**
  * The actions for what is picked. `can` is the folder's own rule set, the same
  * one the open message uses: { archive, junk, notJunk, trash }. `readNext` and
@@ -109,20 +102,20 @@ export function BulkDock({ count, busy = false, can = {}, readNext = 'read', fla
     <Stack
       ref={dockRef} direction="row" alignItems="center" justifyContent="space-around" role="toolbar" aria-label="Actions for the selected messages" aria-busy={busy}
       sx={{
-        flexShrink: 0, px: '4px', color: a.ink2, bgcolor: a.paper,
-        ...(top ? { pb: '4px' } : { pt: '6px', pb: 'calc(6px + env(safe-area-inset-bottom))', borderTop: `1px solid ${a.rule}` }),
+        flexShrink: 0, px: '4px', gap: '2px', color: a.ink2, bgcolor: a.paper,
+        ...(top ? { pb: '4px' } : { pt: '4px', pb: 'calc(4px + env(safe-area-inset-bottom))', borderTop: `1px solid ${a.rule}` }),
       }}
     >
-      <DockButton label={readNext === 'read' ? `Mark ${n} read` : `Mark ${n} unread`} onClick={() => onAction(readNext)} disabled={off}>
+      <DockButton label={readNext === 'read' ? `Mark ${n} read` : `Mark ${n} unread`} text={readNext === 'read' ? 'Read' : 'Unread'} onClick={() => onAction(readNext)} disabled={off}>
         {readNext === 'read' ? <MarkEmailReadOutlinedIcon /> : <MarkEmailUnreadOutlinedIcon />}
       </DockButton>
-      <DockButton label={flagNext === 'flag' ? `Flag ${n}` : `Unflag ${n}`} onClick={() => onAction(flagNext)} disabled={off} color={flagNext === 'unflag' && !off ? a.red : undefined}>
+      <DockButton label={flagNext === 'flag' ? `Flag ${n}` : `Unflag ${n}`} text={flagNext === 'flag' ? 'Flag' : 'Unflag'} onClick={() => onAction(flagNext)} disabled={off} color={flagNext === 'unflag' && !off ? a.red : undefined}>
         {flagNext === 'flag' ? <FlagOutlinedIcon /> : <FlagIcon />}
       </DockButton>
-      {can.archive && <DockButton label={`Archive ${n}`} onClick={() => onAction('archive')} disabled={off}><ArchiveOutlinedIcon /></DockButton>}
-      {can.junk && <DockButton label={`Move ${n} to Junk`} onClick={() => onAction('junk')} disabled={off}><ReportGmailerrorredIcon /></DockButton>}
-      {can.notJunk && <DockButton label={`Not junk: ${n}`} onClick={() => onAction('notJunk')} disabled={off}><MarkunreadMailboxOutlinedIcon /></DockButton>}
-      {can.trash && <DockButton label={`Move ${n} to Trash`} onClick={() => onAction('trash')} disabled={off}><DeleteOutlineIcon /></DockButton>}
+      {can.archive && <DockButton label={`Archive ${n}`} text="Archive" onClick={() => onAction('archive')} disabled={off}><ArchiveOutlinedIcon /></DockButton>}
+      {can.junk && <DockButton label={`Move ${n} to Junk`} text="Junk" onClick={() => onAction('junk')} disabled={off}><ReportGmailerrorredIcon /></DockButton>}
+      {can.notJunk && <DockButton label={`Not junk: ${n}`} text="Not junk" onClick={() => onAction('notJunk')} disabled={off}><MarkunreadMailboxOutlinedIcon /></DockButton>}
+      {can.trash && <DockButton label={`Move ${n} to Trash`} text="Trash" onClick={() => onAction('trash')} disabled={off}><DeleteOutlineIcon /></DockButton>}
     </Stack>
   );
 }

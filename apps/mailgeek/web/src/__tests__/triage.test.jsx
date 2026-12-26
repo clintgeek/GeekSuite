@@ -43,9 +43,12 @@ beforeEach(() => { vi.clearAllMocks(); });
 
 it('shows the triage buttons on the open message, at least 44px, and no way to delete forever', async () => {
   await openFirst();
-  for (const name of ['Mark unread', 'Flag', 'Archive', 'Junk', 'Trash']) {
-    const b = await screen.findByLabelText(name);
-    expect(b).toHaveStyle({ width: '44px', height: '44px' });
+  // A phone: read and flag sit in the top bar, filing in the labeled bar at the foot.
+  for (const name of ['Mark unread', 'Flag']) {
+    expect(await screen.findByLabelText(name)).toHaveStyle({ width: '44px', height: '44px' });
+  }
+  for (const name of ['Archive', 'Junk', 'Trash']) {
+    expect(await screen.findByLabelText(name)).toHaveStyle({ minWidth: '44px', minHeight: '48px' });
   }
   expect(screen.queryByLabelText('Not junk')).toBeNull();
   expect(screen.queryByLabelText(/delete/i)).toBeNull();

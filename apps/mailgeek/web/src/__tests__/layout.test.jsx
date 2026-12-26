@@ -4,7 +4,7 @@
 // itself is checked in a browser. The API module is mocked.
 import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { layoutFor, STACK_MIN_WIDTH } from '../layout.js';
+import { layoutFor, isShort, STACK_MIN_WIDTH } from '../layout.js';
 
 const msg = (uid, subject) => ({ uid, subject, from: [{ name: 'Ann', address: 'ann@x' }], to: [], cc: [], date: '2026-12-24T10:00:00Z', seen: true, flagged: false, attachments: [], blockedImages: 0, text: `body of ${subject}` });
 const INBOX = [msg(1, 'First'), msg(2, 'Second'), msg(3, 'Third'), { ...msg(4, 'Letter'), html: '<p>hello</p>' }];
@@ -70,31 +70,57 @@ describe('which layout a screen gets', () => {
   });
 });
 
+// Gemmy #4895: the frame's screen-height guess overflows a short pane, which
+// scrolls the pane and the frame at once. H3: that was true on the phone and
+// side by side too, so every layout sizes the frame to its pane.
+describe('which screens are too short for a bar at the foot', () => {
+  it.each([
+    [390, 844, false], // phone upright
+    [844, 390, true], // phone on its side
+    [932, 430, true], // a big phone on its side
+    [1024, 499, true],
+    [1024, 768, false],
+    [800, 1280, false],
+  ])('%i×%i: %s', (width, height, want) => {
+    expect(isShort({ width, height })).toBe(want);
+  });
+});
+
+describe('an HTML letter', () => {
+  let restore;
+  beforeEach(() => {
+    const was = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get() { return 500; } });
+    // jsdom keeps clientHeight on Element.prototype, so usually there is nothing to put back.
+    restore = () => (was ? Object.defineProperty(HTMLElement.prototype, 'clientHeight', was) : delete HTMLElement.prototype.clientHeight);
+  });
+  afterEach(() => restore());
+
+  it.each([
+    ['a phone', 390, 844],
+    ['a phone on its side', 844, 390],
+    ['a tablet held upright', 800, 1280],
+    ['a desktop', 1280, 800],
+  ])('gets a frame sized to its pane on %s', async (label, width, height) => {
+    globalThis.setViewportSize(width, height);
+    await start();
+    fireEvent.click(screen.getByText('Letter'));
+    expect(await screen.findByTitle('Message')).toHaveStyle({ height: '452px' });
+  });
+
+  it('keeps that frame, and its size, when the screen is turned', async () => {
+    globalThis.setViewportSize(800, 1280);
+    await start();
+    fireEvent.click(screen.getByText('Letter'));
+    const frame = await screen.findByTitle('Message');
+    turnTo(1280, 800);
+    expect(screen.getByTitle('Message')).toBe(frame);
+    expect(frame).toHaveStyle({ height: '452px' });
+  });
+});
+
 describe('a tablet held upright', () => {
   beforeEach(() => globalThis.setViewportSize(800, 1280));
-
-  // Gemmy #4895: the frame's screen-height guess overflows the short pane
-  // under the list, which scrolls the pane and the frame at once.
-  describe('an HTML letter', () => {
-    let restore;
-    beforeEach(() => {
-      const was = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
-      Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get() { return 500; } });
-      // jsdom keeps clientHeight on Element.prototype, so usually there is nothing to put back.
-      restore = () => (was ? Object.defineProperty(HTMLElement.prototype, 'clientHeight', was) : delete HTMLElement.prototype.clientHeight);
-    });
-    afterEach(() => restore());
-
-    it('gets a frame sized to the pane under the list, and the screen guess back when turned', async () => {
-      await start();
-      fireEvent.click(screen.getByText('Letter'));
-      const frame = await screen.findByTitle('Message');
-      expect(frame).toHaveStyle({ height: '452px' });
-      turnTo(1280, 800);
-      await waitFor(() => expect(screen.getByTitle('Message')).not.toHaveStyle({ height: '452px' }));
-      expect(screen.getByTitle('Message')).toBe(frame);
-    });
-  });
 
   it('shows the list above an empty desk, then the letter below the list', async () => {
     await start();

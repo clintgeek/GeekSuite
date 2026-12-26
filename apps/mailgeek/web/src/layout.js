@@ -21,7 +21,7 @@ export function layoutFor({ width, height }) {
 
 const sizeNow = () => ({ width: window.innerWidth, height: window.innerHeight });
 
-export function useMailLayout() {
+function useWindowSize() {
   const [size, setSize] = React.useState(sizeNow);
   React.useEffect(() => {
     const onChange = () => setSize((prev) => {
@@ -35,5 +35,21 @@ export function useMailLayout() {
       window.removeEventListener('orientationchange', onChange);
     };
   }, []);
-  return layoutFor(size);
+  return size;
+}
+
+/**
+ * A screen on its side with too little height for bars above and below the
+ * letter (any phone held sideways). The open letter then keeps one bar.
+ */
+export const isShort = ({ width, height }) => width > height && height < SIDE_MIN_HEIGHT;
+
+/** The layout, and whether the screen is short, both current as the window turns. */
+export function useMailScreen() {
+  const size = useWindowSize();
+  return { layout: layoutFor(size), short: isShort(size) };
+}
+
+export function useMailLayout() {
+  return useMailScreen().layout;
 }

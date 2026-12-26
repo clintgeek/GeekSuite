@@ -72,7 +72,13 @@ describe.each([['phone', 390], ['desktop', 1280]])('multi-select on a %s', (labe
     expect(screen.getByRole('status')).toHaveTextContent('1 selected');
     expect(screen.getByRole('status')).toHaveTextContent('of 3 loaded');
     expect(api.getMessage).not.toHaveBeenCalled();
-    for (const name of ['Mark 1 selected read', 'Flag 1 selected', 'Archive 1 selected', 'Move 1 selected to Junk', 'Move 1 selected to Trash', 'Done selecting', 'Select all 3 loaded']) {
+    // Each action is the icon over its word (M8), so it is as wide as its share of the bar.
+    for (const [name, word] of [['Mark 1 selected read', 'Read'], ['Flag 1 selected', 'Flag'], ['Archive 1 selected', 'Archive'], ['Move 1 selected to Junk', 'Junk'], ['Move 1 selected to Trash', 'Trash']]) {
+      const b = screen.getByRole('button', { name });
+      expect(b).toHaveStyle({ minWidth: '44px', minHeight: '48px' });
+      expect(b).toHaveTextContent(word);
+    }
+    for (const name of ['Done selecting', 'Select all 3 loaded']) {
       expect(screen.getByRole('button', { name })).toHaveStyle({ width: '44px', height: '44px' });
     }
     expect(screen.queryByLabelText(/delete/i)).toBeNull();
