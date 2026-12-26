@@ -21,11 +21,14 @@ import { useBackToClose } from '../hooks/useBackToClose.js';
  * does: it is served at `start.clintgeek.com`, not `startgeek.clintgeek.com`.
  * That divergence means `hostnameApp()` cannot detect it — harmless, because
  * startgeek is a standalone Tailwind app that never renders this switcher.
+ * `mailgeek` sets it too (`mail.clintgeek.com`), and it does render the
+ * switcher, so it passes `currentApp="mailgeek"` itself.
  */
 export const GEEKSUITE_APPS = [
   { id: 'basegeek', label: 'Mission Control', monogram: 'MC' },
   { id: 'notegeek', label: 'NoteGeek', monogram: 'NG' },
   { id: 'todogeek', label: 'TodoGeek', monogram: 'BJ' },
+  { id: 'mailgeek', label: 'MailGeek', monogram: 'ML', url: 'https://mail.clintgeek.com' },
   { id: 'fitnessgeek', label: 'FitnessGeek', monogram: 'FG' },
   { id: 'storygeek', label: 'StoryGeek', monogram: 'SG' },
   { id: 'flockgeek', label: 'FlockGeek', monogram: 'FL' },
