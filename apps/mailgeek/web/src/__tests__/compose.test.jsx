@@ -158,17 +158,21 @@ test('failed (nothing went out): the next Send uses a new id; invalid keeps the 
 const file = (name, content, type = 'text/plain') => new File([content], name, { type });
 const pick = (...files) => fireEvent.change(screen.getByLabelText('Choose files to attach'), { target: { files } });
 
-test('forward: Fwd: subject, the original quoted, forward:{folder,uid} under one id, no draft call', async () => {
+test('forward: Fwd: subject, the original quoted, forward:{folder,uid} under one id; the draft fills no recipient', async () => {
   state.message = { ...MSG, to: [{ name: '', address: 'clint@clintgeek.com' }], attachments: [{ filename: 'menu.pdf' }] };
+  fake.draft.mockResolvedValue({ identityId: 'clint', viaGmail: true, footer: 'FOOTER LINE', to: [{ name: 'Ann', address: 'ann@x.test' }], cc: [{ name: '', address: 'zed@q.test' }], identities: [ID] });
   fake.send.mockResolvedValue(sent);
   render(<Inbox user={{ id: 'u' }} />);
   fireEvent.click(await screen.findByText('Lunch'));
   fireEvent.click(await screen.findByLabelText('Forward'));
   const dialog = await screen.findByRole('dialog');
   expect(dialog.textContent).toContain('Forward');
-  expect(fake.draft).not.toHaveBeenCalled();
+  await screen.findByLabelText('Subject');
+  expect(fake.draft).toHaveBeenCalledWith('INBOX', 7);
   expect(screen.getByLabelText('Subject').value).toBe('Fwd: Lunch');
   expect(screen.getByLabelText('To').value).toBe('');
+  expect(screen.getByLabelText('Cc').value).toBe('');
+  expect(screen.queryByText('FOOTER LINE')).toBeNull();
   const quoted = screen.getByLabelText('Message').value;
   expect(quoted).toContain('---------- Forwarded message ----------');
   expect(quoted).toContain('From: Ann <ann@x.test>');
@@ -189,12 +193,13 @@ test('forward: Fwd: subject, the original quoted, forward:{folder,uid} under one
 });
 
 test('forward: a subject that already says Fwd: is kept; an HTML-only original is quoted as text', async () => {
+  fake.draft.mockResolvedValue({ identityId: 'clint', to: [], cc: [] });
   state.message = { ...MSG, subject: 'FWD: Lunch', text: '', html: '<html><head><style>p{}</style></head><body><p>Soup today</p><script>x()</script></body></html>' };
   render(<Inbox user={{ id: 'u' }} />);
   fireEvent.click(await screen.findByText('Lunch')); // the list row; the opened message says FWD:
   fireEvent.click(await screen.findByLabelText('Forward'));
   await screen.findByRole('dialog');
-  expect(screen.getByLabelText('Subject').value).toBe('FWD: Lunch');
+  expect((await screen.findByLabelText('Subject')).value).toBe('FWD: Lunch');
   const quoted = screen.getByLabelText('Message').value;
   expect(quoted).toContain('Soup today');
   expect(quoted).not.toContain('x()');
@@ -298,4 +303,61 @@ test('lost answer with bcc and a file: Send again repeats the same bytes under t
   expect(fake.send.mock.calls[1][0]).toEqual(fake.send.mock.calls[0][0]);
   expect(fake.send.mock.calls[0][0].attachments).toHaveLength(1);
   expect(fake.send.mock.calls[0][0].bcc).toEqual([{ name: '', address: 'eve@v.test' }]);
+});
+
+// ── Forward follow-ups: the From pick, and a subject that is one line ───────
+
+const ID2 = { id: 'fussy', address: 'me@fussymonkey.dev', name: 'Fussy' };
+
+async function openForward() {
+  render(<Inbox user={{ id: 'u' }} />);
+  fireEvent.click(await screen.findByText('Lunch'));
+  fireEvent.click(await screen.findByLabelText('Forward'));
+  await screen.findByRole('dialog');
+  return screen.findByLabelText('Subject');
+}
+
+test('forward: From is the identity the original arrived at, not the first one', async () => {
+  state.identities = [ID, ID2];
+  fake.draft.mockResolvedValue({ identityId: 'fussy', viaGmail: false, footer: null, to: [{ name: 'Ann', address: 'ann@x.test' }], cc: [], identities: [ID, ID2] });
+  fake.send.mockResolvedValue(sent);
+  await openForward();
+  type('To', 'bob@y.test');
+  press('Send');
+  await waitFor(() => expect(fake.send).toHaveBeenCalledTimes(1));
+  expect(fake.send.mock.calls[0][0].identityId).toBe('fussy');
+  expect(fake.send.mock.calls[0][0].to).toEqual([{ name: '', address: 'bob@y.test' }]);
+});
+
+test('forward: when the From pick cannot be read (or names an unknown identity) it still opens, on the first identity', async () => {
+  state.identities = [ID, ID2];
+  fake.draft.mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce({ identityId: 'nobody', to: [], cc: [] });
+  fake.send.mockResolvedValue(sent);
+  for (const n of [1, 2]) {
+    const view = render(<Inbox user={{ id: 'u' }} />);
+    fireEvent.click(await screen.findByText('Lunch'));
+    fireEvent.click(await screen.findByLabelText('Forward'));
+    await screen.findByLabelText('Subject');
+    expect(screen.queryByText(/Could not start/)).toBeNull();
+    type('To', 'bob@y.test');
+    press('Send');
+    await waitFor(() => expect(fake.send).toHaveBeenCalledTimes(n));
+    expect(fake.send.mock.calls[n - 1][0].identityId).toBe('clint');
+    view.unmount();
+  }
+});
+
+test('forward and reply: line breaks and control characters in the original subject become one space', async () => {
+  state.message = { ...MSG, subject: 'Lunch\r\n\tat  noon\u0000 today ' };
+  fake.draft.mockResolvedValue({ identityId: 'clint', viaGmail: false, footer: null, to: [], cc: [], identities: [ID] });
+  fake.send.mockResolvedValue(sent);
+  const subject = await openForward();
+  expect(subject.value).toBe('Fwd: Lunch at noon today');
+  type('To', 'bob@y.test');
+  press('Send');
+  await waitFor(() => expect(fake.send).toHaveBeenCalledTimes(1));
+  expect(fake.send.mock.calls[0][0].subject).toBe('Fwd: Lunch at noon today');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(await screen.findByLabelText('Reply'));
+  expect((await screen.findByLabelText('Subject')).value).toBe('Re: Lunch at noon today');
 });

@@ -3,7 +3,7 @@
  * Bcc (hidden until asked for), Subject, body and file attachments. Reply and
  * reply-all start from GET /api/send/draft, which picks the identity, fills
  * the recipients and says whether a footer goes on. Forward starts from the
- * open message: its text is quoted in the body and the SERVER re-attaches the
+ * open message, and takes only its From pick from that same draft call: its text is quoted in the body and the SERVER re-attaches the
  * original's attachments (§4), so they are never downloaded to this device.
  *
  * The rule that matters: ONE compose = ONE clientId (sendClient.js). The id is
@@ -47,13 +47,24 @@ export function parseRecipients(text) {
     });
 }
 
+/**
+ * A subject taken from a received message, safe to pre-fill: line breaks and
+ * other control characters become one space. The server refuses them outright
+ * (header_injection), so without this a reply or forward could not be sent
+ * until the person found and removed a character they cannot see.
+ */
+function oneLine(subject) {
+  // eslint-disable-next-line no-control-regex
+  return String(subject || '').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+}
+
 export function replySubject(subject) {
-  const s = (subject || '').trim();
+  const s = oneLine(subject);
   return /^re:/i.test(s) ? s : `Re: ${s}`.trim();
 }
 
 export function forwardSubject(subject) {
-  const s = (subject || '').trim();
+  const s = oneLine(subject);
   return /^fwd?:/i.test(s) ? s : `Fwd: ${s}`.trim();
 }
 
@@ -119,15 +130,26 @@ export default function Compose({ start, identities, client, onClose, onSent }) 
   const fileInput = React.useRef(null);
   const busy = React.useRef(false);
   const [footer, setFooter] = React.useState(null);
-  const [draftState, setDraftState] = React.useState(isReply ? 'loading' : 'ready'); // loading | ready | error
+  const [draftState, setDraftState] = React.useState(isReply || isForward ? 'loading' : 'ready'); // loading | ready | error
   const [sending, setSending] = React.useState(false);
   const [result, setResult] = React.useState(null);
   const [tried, setTried] = React.useState(null); // the exact payload last posted under clientId
   const [replaced, setReplaced] = React.useState(false);
 
   React.useEffect(() => {
-    if (!isReply) return undefined;
+    if (!isReply && !isForward) return undefined;
     let alive = true;
+    if (isForward) {
+      // A forward takes ONLY the From pick from the draft: the identity the
+      // original arrived at. Never its recipients, and no footer (the server
+      // adds none to a forward). If the pick cannot be read, the forward still
+      // opens, on the first identity.
+      client.draft(start.folder, start.uid)
+        .then((d) => { if (alive && d?.identityId && identities.some((i) => i.id === d.identityId)) setIdentityId(d.identityId); })
+        .catch(() => {})
+        .finally(() => alive && setDraftState('ready'));
+      return () => { alive = false; };
+    }
     client.draft(start.folder, start.uid, { all: start.mode === 'all' })
       .then((d) => {
         if (!alive) return;
