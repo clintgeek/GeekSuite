@@ -14,6 +14,8 @@ import { checkPushEndpoint, EndpointError } from './netcheck.js';
 import { createTriage, createTriageRouter } from './triage.js';
 import { createSender, createSendRouter } from './send.js';
 import { createDraftsRouter } from './drafts.js';
+import { createImageSigner } from './imageToken.js';
+import { createImageRouter, createImageSendersRouter } from './images.js';
 
 const require = createRequire(import.meta.url);
 const userServer = require('@geeksuite/user/server');
@@ -49,6 +51,9 @@ function forwardSetCookie(res, headers) {
  * @param {(folders: string[]) => void} [deps.onTriageWrite] called after a successful triage write (mirror nudge)
  * @param {ReturnType<typeof createSender>} [deps.sender] sending (SENDING_SPEC); absent = off (503 sending_off)
  * @param {ReturnType<import('./drafts.js').createDrafts> | null} [deps.drafts] drafts (DRAFTS_SPEC); absent = DRAFTS off, routes not mounted
+ * @param {ReturnType<typeof createImageSigner>} [deps.imageSigner] /img/ tokens; default: a fresh random key
+ * @param {(url: string) => Promise<{ type: string, body: Buffer }>} [deps.fetchImage] remote image fetch (tests inject)
+ * @param {object | null} [deps.imageSenders] the "always show images" list; default: the mirror store, if on
  */
 export function createApp(deps) {
   const { mailbox, config } = deps;
@@ -60,6 +65,10 @@ export function createApp(deps) {
   const triage = deps.triage || (config.imap ? createTriage(config.imap, { logger }) : null);
   const sender = deps.sender || createSender({ sendConfig: { state: 'off' }, logger });
   const drafts = deps.drafts || null;
+  const imageSigner = deps.imageSigner || createImageSigner({ account: config.imap?.user || '' });
+  const imageSenders = deps.imageSenders !== undefined
+    ? deps.imageSenders
+    : (typeof mirror?.store?.hasImageSender === 'function' ? mirror.store : null);
   let lastTestPush = 0;
   const authGated = deps.authGated || userServer.attachUser({ app: APP_ID, baseGeekUrl: config.baseGeekUrl });
   const authSession = deps.authSession || userServer.attachUser({ baseGeekUrl: config.baseGeekUrl });
@@ -107,6 +116,11 @@ export function createApp(deps) {
   const ownParser = (req) => (req.method === 'POST' && /^\/api\/send\/?$/i.test(req.path))
     || (Boolean(drafts) && req.method === 'PUT' && /^\/api\/drafts\/[^/]+\/?$/i.test(req.path));
   app.use((req, res, next) => (ownParser(req) ? next() : smallJson(req, res, next)));
+
+  // Images for the message iframe: authorized by the signed token alone (no
+  // cookie reaches here from the opaque-origin frame), so OUTSIDE /api and
+  // before the PWA's fallback.
+  app.use(createImageRouter({ signer: imageSigner, mailbox, fetchImage: deps.fetchImage, logger }));
 
   app.get('/api/health', (req, res) => res.json({ status: 'healthy', service: 'mailgeek-inbox' }));
 
@@ -176,9 +190,25 @@ export function createApp(deps) {
     try {
       const raw = await mailbox.fetchSource(req.params.folder, uid);
       if (!raw) return res.status(404).json({ error: 'not_found' });
-      const msg = await renderMessage(raw.source, { publicOrigin: config.publicOrigin });
+      // Remote images: only on ?images=1 (this read) or for a sender on the
+      // "always" list. cid: images always load (they are in the message).
+      const askedForImages = req.query.images === '1';
+      let alwaysLoadImages = false;
+      const msg = await renderMessage(raw.source, {
+        publicOrigin: config.publicOrigin,
+        signer: imageSigner,
+        identity: { folder: req.params.folder, uid },
+        allowRemote: (fromAddress) => {
+          alwaysLoadImages = Boolean(imageSenders && fromAddress && imageSenders.hasImageSender(fromAddress));
+          return askedForImages || alwaysLoadImages;
+        },
+      });
       res.setHeader('Cache-Control', 'no-store');
-      return res.json({ uid, folder: req.params.folder, seen: raw.seen, flagged: raw.flagged, ...msg });
+      return res.json({
+        uid, folder: req.params.folder, seen: raw.seen, flagged: raw.flagged, ...msg,
+        alwaysLoadImages,
+        canAlwaysLoadImages: Boolean(imageSenders),
+      });
     } catch (err) { return next(err); }
   });
 
@@ -248,6 +278,9 @@ export function createApp(deps) {
 
   // Drafts: mounted only when DRAFTS=on. Off → these paths are a plain 404.
   if (drafts) api.use(createDraftsRouter(drafts));
+
+  // "Always show images from <sender>": 503 image_senders_off without the mirror.
+  api.use(createImageSendersRouter(imageSenders));
 
   app.use('/api', api);
   app.use('/api', (req, res) => res.status(404).json({ error: 'not_found' }));

@@ -148,6 +148,34 @@ SVG animation, namespaced attributes, etc.). We copy no Roundcube code (GPL).
    `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: default-src 'none'; sandbox`.
    HTML/SVG attachments are never displayed inline.
 
+**As built (2026-12-25, items 3, 5, 6):**
+- **cid: images load automatically**: they are inside the message, so nothing tracks.
+  A cid that names no part of the message stays a placeholder.
+- **Remote images are hidden by default.** The message response carries `remoteImages`
+  (count), `remoteImagesLoaded`, `alwaysLoadImages` and `canAlwaysLoadImages`. The PWA
+  shows "N images hidden · Show images · Always for <sender>" above the letter.
+  "Show images" refetches with `?images=1`; "Always" stores the lowercased From address
+  (`POST /api/image-senders`; `GET` lists, `DELETE /api/image-senders/<address>` removes),
+  after which that sender's remote images load without asking. The list is the
+  `image_senders` table in `mirror.db`, so it exists only with MIRROR=on (otherwise the
+  routes answer 503 `image_senders_off` and "Always" is not offered). It is Chef's choice,
+  not rebuildable from IONOS: a mirror wipe loses it. A forged From of a listed sender
+  also gets its images loaded; they still come through the proxy, so the sender learns
+  only that the mail was opened, never Chef's IP.
+- **Tokens** (`inbox/src/imageToken.js`): `base64url(JSON{kind, ref, folder, uid, exp})`
+  `.` `base64url(HMAC-SHA256)`; the MAC also covers the IMAP account (not in the URL).
+  10 minutes. Key = 32 random bytes per process: a restart invalidates open messages'
+  images (reopen the message). Bad, tampered or expired → 403, nothing fetched.
+- **`/img/<token>`** is mounted outside `/api` (the opaque-origin iframe sends no cookie;
+  the token is the whole authorization) and before the PWA fallback. Proxy rules as in
+  item 5 (`inbox/src/imageProxy.js`, address check shared with push in `netcheck.js`);
+  any port is allowed, the address check is the guard. Answers: 200 with the sniffed
+  type, `nosniff`, `default-src 'none'; sandbox`, `Cache-Control: private, max-age=600`;
+  403 bad token, 404 no such cid part, 415 not raster, 502 proxy refused (reason logged,
+  never the URL). Drafts still render with every image blocked.
+- nginx (`clintgeek.com_mailGeek.conf`) sends `location /` to the inbox, so `/img/`
+  needed no change.
+
 Tests: a corpus of known-bad messages (script, onerror, SVG, data: URLs, CSS expressions,
 namespaced attributes, nested forms, tracking pixels) must render with nothing executing
 and nothing remote fetched.

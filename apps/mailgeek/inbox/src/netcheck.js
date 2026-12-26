@@ -46,6 +46,7 @@ function isPublicV6(ip) {
   if (g.every((x) => x === 0)) return false;                       // ::
   if (g.slice(0, 7).every((x) => x === 0) && g[7] === 1) return false; // ::1
   if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return isPublicV4(v4()); // ::ffff:a.b.c.d
+  if (g.slice(0, 4).every((x) => x === 0) && g[4] === 0xffff && g[5] === 0) return isPublicV4(v4()); // ::ffff:0:a.b.c.d (SIIT)
   if (g.slice(0, 6).every((x) => x === 0)) return false;           // ::a.b.c.d (deprecated compat)
   if (g[0] === 0x64 && g[1] === 0xff9b) return isPublicV4(v4());   // NAT64 64:ff9b::/96
   if ((g[0] & 0xfe00) === 0xfc00) return false;                    // fc00::/7 unique local

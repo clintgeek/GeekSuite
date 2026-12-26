@@ -38,6 +38,12 @@ const SCHEMA = `
   CREATE VIRTUAL TABLE IF NOT EXISTS msg_fts USING fts5(
     sender, subject, body, tokenize = 'unicode61 remove_diacritics 2'
   );
+  -- "Always show images from this sender" (INBOX_SPEC §4.2 item 3). Chef's
+  -- own choice, not rebuildable from IONOS: a mirror rebuild must keep it.
+  CREATE TABLE IF NOT EXISTS image_senders (
+    address TEXT PRIMARY KEY,
+    added_at INTEGER NOT NULL
+  );
 `;
 
 function chmodIfExists(file, mode) {
@@ -78,7 +84,13 @@ export function openMirrorStore(dir) {
     delOne: db.prepare('DELETE FROM messages WHERE id = ?'),
     count: db.prepare('SELECT COUNT(*) AS n FROM messages WHERE folder = ?'),
     newest: db.prepare('SELECT uid FROM messages WHERE folder = ? ORDER BY uid DESC LIMIT ?'),
+    imgSenders: db.prepare('SELECT address, added_at AS addedAt FROM image_senders ORDER BY address'),
+    imgSenderHas: db.prepare('SELECT 1 AS x FROM image_senders WHERE address = ?'),
+    imgSenderAdd: db.prepare('INSERT INTO image_senders (address, added_at) VALUES (?, ?) ON CONFLICT(address) DO NOTHING'),
+    imgSenderDel: db.prepare('DELETE FROM image_senders WHERE address = ?'),
   };
+
+  const senderKey = (a) => String(a || '').trim().toLowerCase();
 
   const tx = (fn) => {
     db.exec('BEGIN');
@@ -226,6 +238,25 @@ export function openMirrorStore(dir) {
     getRaw(sha) {
       if (!SHA_RE.test(String(sha))) return null;
       try { return fs.readFileSync(path.join(emlDir, sha.slice(0, 2), `${sha}.eml`)); } catch { return null; }
+    },
+
+    // ── senders whose remote images load without asking (lowercased address) ──
+    listImageSenders() {
+      return q.imgSenders.all().map((r) => ({ address: r.address, addedAt: new Date(r.addedAt).toISOString() }));
+    },
+    hasImageSender(address) {
+      const k = senderKey(address);
+      return Boolean(k) && Boolean(q.imgSenderHas.get(k));
+    },
+    addImageSender(address, at = Date.now()) {
+      const k = senderKey(address);
+      if (!k) throw new TypeError('address required');
+      q.imgSenderAdd.run(k, at);
+      return k;
+    },
+    /** Returns true when a row was removed. */
+    removeImageSender(address) {
+      return q.imgSenderDel.run(senderKey(address)).changes > 0;
     },
 
     close() {
