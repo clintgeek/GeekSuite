@@ -1,5 +1,6 @@
 import React from 'react';
 import { Box } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import { useAirmail } from './theme/airmail.js';
 import { linkParts, quoteBlocks } from './linkify.js';
 
@@ -14,11 +15,16 @@ import { linkParts, quoteBlocks } from './linkify.js';
  *
  * The frame is white in both modes: mail is written for a white page, and a
  * dark ground under it makes most of it unreadable. A hairline holds its edge.
+ * At night the white is turned down a little (FRAME_DIM, plain CSS on the
+ * frame from outside: the sandbox and the letter are untouched), so a full
+ * white page is not a lamp in a dark room. Black on it still reads at 15:1.
  */
+export const FRAME_DIM = 0.86;
 export const IFRAME_SANDBOX = 'allow-popups allow-popups-to-escape-sandbox';
 
 export default function MessageBody({ html, text, height }) {
   const a = useAirmail();
+  const dark = useTheme().palette.mode === 'dark';
   if (html) {
     return (
       <Box
@@ -37,6 +43,7 @@ export default function MessageBody({ html, text, height }) {
           }),
           border: `1px solid ${a.rule}`,
           bgcolor: '#fff',
+          ...(dark && { filter: `brightness(${FRAME_DIM})` }),
           borderRadius: '8px',
           display: 'block',
         }}

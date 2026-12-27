@@ -124,6 +124,13 @@ export function createMailTheme(mode) {
             },
           },
         },
+        // The edge of a control is `border` (3:1 on paper and desk), not the row hairline (F29, DESIGN.md).
+        MuiButton: {
+          styleOverrides: {
+            outlined: { borderColor: a.border },
+            outlinedPrimary: { borderColor: a.border, '&:hover': { borderColor: a.accent } },
+          },
+        },
         MuiOutlinedInput: {
           styleOverrides: { notchedOutline: { borderColor: a.border } },
         },
