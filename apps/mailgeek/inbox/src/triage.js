@@ -59,6 +59,13 @@ export function uidMapOf(moved, uids) {
   return any ? out : null;
 }
 
+/** A folder's UIDVALIDITY as plain digits (it is a 32-bit number the server may send as a bigint), or null. */
+export function uidValidityText(raw) {
+  if (typeof raw !== 'bigint' && typeof raw !== 'number' && typeof raw !== 'string') return null;
+  const text = String(raw);
+  return /^[0-9]{1,10}$/.test(text) && text !== '0' ? text : null;
+}
+
 const flagSet = (v) => (v instanceof Set ? v : new Set(v || []));
 const isInbox = (f) => f.path.toUpperCase() === 'INBOX';
 
@@ -140,7 +147,7 @@ export function createTriage(imap, deps = {}) {
    * (else 404), `prepare` may refuse before anything is locked, and `body`
    * runs under a write lock on the folder.
    */
-  async function withSource(folder, prepare, body) {
+  async function withSource(folder, prepare, body, { uidValidity } = {}) {
     busy += 1;
     clearTimeout(idleTimer);
     try {
@@ -151,6 +158,13 @@ export function createTriage(imap, deps = {}) {
       const plan = prepare ? prepare(c, all, source) : null;
       const lock = await c.getMailboxLock(source.path, { readOnly: false });
       try {
+        // The caller named these UIDs under one UIDVALIDITY (an Undo, from a
+        // move's answer). If the folder has another now, the numbers may name
+        // other messages: refuse before anything is touched.
+        if (uidValidity !== undefined && uidValidity !== null) {
+          const now = uidValidityText(c.mailbox?.uidValidity);
+          if (!now || now !== uidValidity) throw new TriageError(409, 'uid_validity_changed');
+        }
         return await body(c, plan);
       } finally {
         lock.release();
@@ -187,7 +201,7 @@ export function createTriage(imap, deps = {}) {
    * `fn(c, uids, plan)` gets only UIDs that are in the folder and resolves
    * { done: number[], failed: { uid, error }[] }.
    */
-  async function actMany(folder, uids, fn, prepare) {
+  async function actMany(folder, uids, fn, prepare, opts) {
     return withSource(folder, prepare, async (c, plan) => {
       const here = await present(c, uids);
       const failed = uids.filter((u) => !here.has(u)).map((uid) => ({ uid, error: 'not_found' }));
@@ -204,8 +218,9 @@ export function createTriage(imap, deps = {}) {
         ok: failed.length === 0, done, failed,
         ...(plan && done.length > 0 ? { folder: plan.path } : null),
         ...(plan && done.length > 0 && out?.uidMap ? { uidMap: out.uidMap } : null),
+        ...(plan && done.length > 0 && out?.uidMap && out.uidValidity ? { uidValidity: out.uidValidity } : null),
       };
-    });
+    }, opts);
   }
 
   async function setFlagMany(folder, uids, flag, on) {
@@ -240,7 +255,8 @@ export function createTriage(imap, deps = {}) {
     if (thrown && done.length === 0) throw thrown;
     // New UIDs only for what really left, and only as the server gave them.
     const uidMap = uidMapOf(moved, done);
-    return { done, failed: todo.filter((u) => left.has(u)).map((uid) => ({ uid, error: 'move_failed' })), ...(uidMap ? { uidMap } : null) };
+    const uidValidity = uidMap ? uidValidityText(moved?.uidValidity) : null;
+    return { done, failed: todo.filter((u) => left.has(u)).map((uid) => ({ uid, error: 'move_failed' })), ...(uidMap ? { uidMap } : null), ...(uidValidity ? { uidValidity } : null) };
   }
 
   async function setFlag(folder, uid, flag, on) {
@@ -265,7 +281,9 @@ export function createTriage(imap, deps = {}) {
     const moved = await c.messageMove(String(uid), target.path, { uid: true });
     if (!moved) throw new TriageError(502, 'move_failed');
     const uidMap = uidMapOf(moved, [uid]);
-    return { ok: true, folder: target.path, ...(uidMap ? { uidMap } : null) };
+    // The target folder's UIDVALIDITY, so a later Undo can prove these UIDs still mean these messages.
+    const uidValidity = uidMap ? uidValidityText(moved.uidValidity) : null;
+    return { ok: true, folder: target.path, ...(uidMap ? { uidMap } : null), ...(uidValidity ? { uidValidity } : null) };
   }
 
   return {
@@ -292,10 +310,10 @@ export function createTriage(imap, deps = {}) {
     setFlaggedMany: (folder, uids, flagged) => setFlagMany(folder, uids, '\\Flagged', flagged),
 
     /** @param {'inbox'|'archive'|'junk'|'trash'} to never a folder name */
-    async moveMany(folder, uids, to) {
+    async moveMany(folder, uids, to, { uidValidity } = {}) {
       const specialUse = Object.hasOwn(MOVE_TARGETS, to) ? MOVE_TARGETS[to] : null;
       if (!specialUse) throw new TriageError(400, 'bad_target');
-      return actMany(folder, uids, doMoveMany, (c, all, source) => planMove(c, all, source, specialUse));
+      return actMany(folder, uids, doMoveMany, (c, all, source) => planMove(c, all, source, specialUse), { uidValidity });
     },
 
     /** Only out of the Junk folder, only to INBOX. */
@@ -379,7 +397,13 @@ export function createTriageRouter(triage, opts = {}) {
   const BULK = {
     seen: (folder, uids, body) => (typeof body.seen === 'boolean' ? triage.setSeenMany(folder, uids, body.seen) : 'seen_must_be_boolean'),
     flag: (folder, uids, body) => (typeof body.flagged === 'boolean' ? triage.setFlaggedMany(folder, uids, body.flagged) : 'flagged_must_be_boolean'),
-    move: (folder, uids, body) => (typeof body.to === 'string' && Object.hasOwn(MOVE_TARGETS, body.to) ? triage.moveMany(folder, uids, body.to) : 'bad_target'),
+    // `uidValidity` (optional, digits): move only if the folder still has it; else 409, nothing moved.
+    move: (folder, uids, body) => {
+      if (typeof body.to !== 'string' || !Object.hasOwn(MOVE_TARGETS, body.to)) return 'bad_target';
+      if (body.uidValidity === undefined) return triage.moveMany(folder, uids, body.to);
+      const uidValidity = typeof body.uidValidity === 'string' ? uidValidityText(body.uidValidity) : null;
+      return uidValidity ? triage.moveMany(folder, uids, body.to, { uidValidity }) : 'bad_uid_validity';
+    },
     'not-junk': (folder, uids) => triage.notJunkMany(folder, uids),
   };
   router.post('/folders/:folder/bulk', async (req, res, next) => {

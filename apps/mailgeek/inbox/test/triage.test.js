@@ -41,12 +41,13 @@ const FORBIDDEN = /delete|expunge/i;
  * what search resolves, in place of the UIDs that are there. `copyUid`: the
  * new UID a move reports for each message; without it a move reports none.
  */
-function fakeImap({ folders = FOLDERS, uids = [7], capabilities = ['IMAP4rev1', 'MOVE', 'UIDPLUS'], fail = {}, live = false, stuck = [], searchAnswer, copyUid = null } = {}) {
+function fakeImap({ folders = FOLDERS, uids = [7], capabilities = ['IMAP4rev1', 'MOVE', 'UIDPLUS'], fail = {}, live = false, stuck = [], searchAnswer, copyUid = null, uidValidity = 777n, targetValidity = 4242n } = {}) {
   const setOf = (range) => String(range).split(',').map(Number);
   const log = [];
   const handlers = {};
   const impl = {
     usable: false,
+    mailbox: { uidValidity },
     capabilities: new Map(capabilities.map((c) => [c, true])),
     on(ev, fn) { handlers[ev] = fn; },
     async connect() { impl.usable = true; },
@@ -62,13 +63,13 @@ function fakeImap({ folders = FOLDERS, uids = [7], capabilities = ['IMAP4rev1', 
         for (const u of setOf(range)) if (!stuck.includes(u) && uids.includes(u)) uids.splice(uids.indexOf(u), 1);
       }
       // `copyUid`: what the server's COPYUID answer maps each UID to (UIDPLUS); null = it gave none.
-      return { path: 'x', destination: path, ...(copyUid ? { uidMap: new Map(setOf(range).map((u) => [u, copyUid(u)]).filter(([, to]) => to !== undefined)) } : null) };
+      return { path: 'x', destination: path, ...(copyUid && targetValidity ? { uidValidity: targetValidity } : null), ...(copyUid ? { uidMap: new Map(setOf(range).map((u) => [u, copyUid(u)]).filter(([, to]) => to !== undefined)) } : null) };
     },
   };
   const client = new Proxy(impl, {
     get(target, prop) {
       const value = target[prop];
-      if (typeof prop !== 'string' || prop === 'then' || prop === 'usable' || prop === 'capabilities') return value;
+      if (typeof prop !== 'string' || prop === 'then' || prop === 'usable' || prop === 'capabilities' || prop === 'mailbox') return value;
       return (...args) => {
         if (prop !== 'on') log.push([prop, ...args]);
         if (fail[prop]) throw fail[prop];
@@ -660,9 +661,9 @@ test('bulk: onWrite fires once for the whole call', async () => {
 test('a move says where the message is now, from the server\'s own answer', async () => {
   const { app } = build({ imap: fakeImap({ copyUid: (u) => u + 1000 }) });
   const r = await request(app).post(url('INBOX', 7, 'move')).send({ to: 'trash' });
-  assert.deepEqual(r.body, { ok: true, folder: 'Papierkorb', uidMap: { 7: 1007 } });
+  assert.deepEqual(r.body, { ok: true, folder: 'Papierkorb', uidMap: { 7: 1007 }, uidValidity: '4242' });
   const nj = await request(build({ imap: fakeImap({ copyUid: (u) => u + 1000 }) }).app).post(url('Spam', 7, 'not-junk')).send({});
-  assert.deepEqual(nj.body, { ok: true, folder: 'INBOX', uidMap: { 7: 1007 } });
+  assert.deepEqual(nj.body, { ok: true, folder: 'INBOX', uidMap: { 7: 1007 }, uidValidity: '4242' });
 });
 
 test('a server that gives no new UID: the move is done and no uidMap is made up', async () => {
@@ -679,7 +680,7 @@ test('a bulk move maps only what really moved, and only what the server named', 
   const r = await request(app).post('/api/folders/INBOX/bulk').send({ action: 'move', to: 'trash', uids: [7, 8, 9, 10] });
   assert.equal(r.status, 200);
   // 8 stayed (no entry, though the server "mapped" it); 9 moved but was not named; 10 was never there.
-  assert.deepEqual(r.body, { ok: false, done: [7, 9], failed: [{ uid: 8, error: 'move_failed' }, { uid: 10, error: 'not_found' }], folder: 'Papierkorb', uidMap: { 7: 1007 } });
+  assert.deepEqual(r.body, { ok: false, done: [7, 9], failed: [{ uid: 8, error: 'move_failed' }, { uid: 10, error: 'not_found' }], folder: 'Papierkorb', uidMap: { 7: 1007 }, uidValidity: '4242' });
   const none = await request(build({ imap: fakeImap({ uids: [7, 8], live: true }) }).app).post('/api/folders/INBOX/bulk').send({ action: 'move', to: 'trash', uids: [7, 8] });
   assert.deepEqual(none.body, { ok: true, done: [7, 8], failed: [], folder: 'Papierkorb' });
 });
@@ -688,7 +689,48 @@ test('the way back is a move like any other: out of Trash, Archive or Spam to th
   const imap = fakeImap({ uids: [1007, 1008], live: true, copyUid: (u) => u - 1000 });
   const { app } = build({ imap });
   const r = await request(app).post('/api/folders/Papierkorb/bulk').send({ action: 'move', to: 'inbox', uids: [1007, 1008] });
-  assert.deepEqual(r.body, { ok: true, done: [1007, 1008], failed: [], folder: 'INBOX', uidMap: { 1007: 7, 1008: 8 } });
+  assert.deepEqual(r.body, { ok: true, done: [1007, 1008], failed: [], folder: 'INBOX', uidMap: { 1007: 7, 1008: 8 }, uidValidity: '4242' });
   assert.deepEqual(imap.log.find((l) => l[0] === 'messageMove'), ['messageMove', '1007,1008', 'INBOX', { uid: true }]);
   assert.ok(!imap.names().some((n) => FORBIDDEN.test(n)));
+});
+
+// ── Undo proves its UIDs: the folder's UIDVALIDITY must be the one the move reported ──
+test('a move with the folder\'s current UIDVALIDITY goes through; with another it is refused whole, nothing moved', async () => {
+  const good = fakeImap({ uids: [1007], live: true, uidValidity: 4242n });
+  const ok = await request(build({ imap: good }).app).post('/api/folders/Papierkorb/bulk').send({ action: 'move', to: 'inbox', uids: [1007], uidValidity: '4242' });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.body.done, [1007]);
+
+  for (const now of [4243n, 1n, undefined, null, 0n]) {
+    const imap = fakeImap({ uids: [1007], live: true, uidValidity: now });
+    const r = await request(build({ imap }).app).post('/api/folders/Papierkorb/bulk').send({ action: 'move', to: 'inbox', uids: [1007], uidValidity: '4242' });
+    assert.equal(r.status, 409, String(now));
+    assert.equal(r.body.error, 'uid_validity_changed');
+    assert.ok(!imap.names().includes('messageMove'), String(now));
+    assert.ok(!imap.names().includes('search'), String(now));
+    assert.equal(imap.names().at(-1), 'release'); // the lock is given back
+  }
+});
+
+test('uidValidity must be plain digits; a move without one is not checked, as before', async () => {
+  for (const bad of ['', 'abc', '-1', '1.5', '0', '12345678901', 4242, null, ['4242'], { a: 1 }]) {
+    const imap = fakeImap({ uids: [7], live: true });
+    const r = await request(build({ imap }).app).post('/api/folders/INBOX/bulk').send({ action: 'move', to: 'trash', uids: [7], uidValidity: bad });
+    assert.equal(r.status, 400, JSON.stringify(bad));
+    assert.equal(r.body.error, 'bad_uid_validity');
+    assert.ok(!imap.names().includes('getMailboxLock'), JSON.stringify(bad));
+  }
+  const imap = fakeImap({ uids: [7], live: true, uidValidity: undefined });
+  const r = await request(build({ imap }).app).post('/api/folders/INBOX/bulk').send({ action: 'move', to: 'trash', uids: [7] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.done, [7]);
+});
+
+test('a move reports the target\'s UIDVALIDITY only together with new UIDs, and only as digits', async () => {
+  const none = await request(build({ imap: fakeImap({ copyUid: (u) => u + 1, targetValidity: null }) }).app).post(url('INBOX', 7, 'move')).send({ to: 'trash' });
+  assert.deepEqual(none.body, { ok: true, folder: 'Papierkorb', uidMap: { 7: 8 } });
+  const odd = await request(build({ imap: fakeImap({ copyUid: (u) => u + 1, targetValidity: 'abc' }) }).app).post(url('INBOX', 7, 'move')).send({ to: 'trash' });
+  assert.deepEqual(odd.body, { ok: true, folder: 'Papierkorb', uidMap: { 7: 8 } });
+  const noMap = await request(build({ imap: fakeImap({ targetValidity: 4242n }) }).app).post(url('INBOX', 7, 'move')).send({ to: 'trash' });
+  assert.deepEqual(noMap.body, { ok: true, folder: 'Papierkorb' });
 });

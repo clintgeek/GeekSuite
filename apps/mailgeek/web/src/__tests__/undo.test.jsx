@@ -83,6 +83,13 @@ describe('undoPlan: the move that takes a move back, or none', () => {
     expect(targetKey({ path: 'inbox' })).toBe('inbox');
   });
 
+  it('carries the folder\'s UIDVALIDITY when the server gave one, as digits only', () => {
+    expect(undoPlan(INBOX, [1], { folder: 'Archiv', uidMap: { 1: 41 }, uidValidity: '4242' })).toEqual({ folder: 'Archiv', uids: [41], to: 'inbox', uidValidity: '4242' });
+    for (const bad of [4242, '', 'abc', '-1', null, undefined, '12345678901']) {
+      expect(undoPlan(INBOX, [1], { folder: 'Archiv', uidMap: { 1: 41 }, uidValidity: bad }), String(bad)).toEqual({ folder: 'Archiv', uids: [41], to: 'inbox' });
+    }
+  });
+
   it('undoSummary says what came back and what did not', () => {
     expect(undoSummary(1, { done: [41], failed: [] })).toEqual({ text: 'Moved back.', failed: false });
     expect(undoSummary(3, { done: [1, 2, 3], failed: [] })).toEqual({ text: '3 moved back.', failed: false });
@@ -152,6 +159,17 @@ describe('Undo on the open letter', () => {
     expect(await screen.findByText('Could not move it back. It is still where it was moved to.')).toBeInTheDocument();
     expect(api.bulkAction).toHaveBeenCalledTimes(1);
     expect(api.moveMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('Undo sends the UIDVALIDITY the move reported; a folder that changed since refuses it and says nothing was moved', async () => {
+    moved.out = { ok: true, folder: 'Archiv', uidMap: { 1: 41 }, uidValidity: '4242' };
+    await openIn('INBOX', 'First');
+    fireEvent.click(await screen.findByLabelText('Archive'));
+    api.bulkAction.mockRejectedValueOnce(Object.assign(new Error('x'), { response: { status: 409, data: { error: 'uid_validity_changed' } } }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(api.bulkAction).toHaveBeenCalledWith('Archiv', [41], { action: 'move', to: 'inbox', uidValidity: '4242' }));
+    expect(await screen.findByText(/Could not undo: that folder has changed since\. Nothing was moved/)).toBeInTheDocument();
+    expect(api.bulkAction).toHaveBeenCalledTimes(1);
   });
 
   it('an Undo the server refuses says why', async () => {

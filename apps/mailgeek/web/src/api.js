@@ -127,6 +127,7 @@ export async function bulkAction(folder, uids, body) {
   const failed = [];
   const uidMap = {};
   let target = null;
+  let validity; // the target's UIDVALIDITY: one value for the whole answer, or none
   for (let i = 0; i < uids.length; i += BULK_MAX) {
     const part = uids.slice(i, i + BULK_MAX);
     let data;
@@ -145,7 +146,11 @@ export async function bulkAction(folder, uids, body) {
     if (typeof data?.folder === 'string' && ok.length > 0) target = data.folder;
     const map = data?.uidMap && typeof data.uidMap === 'object' ? data.uidMap : {};
     for (const uid of ok) if (Number.isInteger(map[uid]) && map[uid] > 0) uidMap[uid] = map[uid];
+    if (ok.length > 0) {
+      const v = typeof data?.uidValidity === 'string' && /^[0-9]{1,10}$/.test(data.uidValidity) ? data.uidValidity : null;
+      validity = validity === undefined || validity === v ? v : null;
+    }
     failed.push(...bad, ...part.filter((uid) => !told.has(uid)).map((uid) => ({ uid, error: 'unknown' })));
   }
-  return { done, failed, ...(target ? { folder: target } : null), ...(Object.keys(uidMap).length > 0 ? { uidMap } : null) };
+  return { done, failed, ...(target ? { folder: target } : null), ...(Object.keys(uidMap).length > 0 ? { uidMap } : null), ...(validity && Object.keys(uidMap).length > 0 ? { uidValidity: validity } : null) };
 }

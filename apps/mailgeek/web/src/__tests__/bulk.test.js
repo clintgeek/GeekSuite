@@ -69,6 +69,10 @@ describe('bulkAction', () => {
   it('a move passes on where the messages went, for the ones the server named and that were done; none are made up', async () => {
     vi.spyOn(api, 'post').mockResolvedValue({ data: { ok: false, done: [1, 3], failed: [gone(2)], folder: 'Papierkorb', uidMap: { 1: 41, 2: 42, 3: 'x', 99: 7 } } });
     expect(await bulkAction('INBOX', [1, 2, 3], { action: 'move', to: 'trash' })).toEqual({ done: [1, 3], failed: [gone(2)], folder: 'Papierkorb', uidMap: { 1: 41 } });
+    vi.spyOn(api, 'post').mockResolvedValue({ data: { ok: true, done: [1], failed: [], folder: 'Papierkorb', uidMap: { 1: 41 }, uidValidity: '4242' } });
+    expect(await bulkAction('INBOX', [1], { action: 'move', to: 'trash' })).toEqual({ done: [1], failed: [], folder: 'Papierkorb', uidMap: { 1: 41 }, uidValidity: '4242' });
+    vi.spyOn(api, 'post').mockResolvedValue({ data: { ok: true, done: [1], failed: [], folder: 'Papierkorb', uidMap: { 1: 41 }, uidValidity: 4242 } });
+    expect(await bulkAction('INBOX', [1], { action: 'move', to: 'trash' })).toEqual({ done: [1], failed: [], folder: 'Papierkorb', uidMap: { 1: 41 } });
     vi.spyOn(api, 'post').mockResolvedValue({ data: { ok: true, done: [1], failed: [], folder: 'Papierkorb', uidMap: 'nope' } });
     expect(await bulkAction('INBOX', [1], { action: 'move', to: 'trash' })).toEqual({ done: [1], failed: [], folder: 'Papierkorb' });
   });

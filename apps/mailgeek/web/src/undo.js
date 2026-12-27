@@ -22,7 +22,7 @@ export function targetKey(folder) {
  * @param {{ path: string, specialUse?: string }} from  the folder the messages were in
  * @param {number[]} moved                             the UIDs the server says it moved
  * @param {{ folder?: string, uidMap?: object }} out   the move's answer
- * @returns {{ folder: string, uids: number[], to: string } | null}  the move that undoes it, or null
+ * @returns {{ folder: string, uids: number[], to: string, uidValidity?: string } | null}  the move that undoes it, or null
  */
 export function undoPlan(from, moved, out) {
   const to = targetKey(from);
@@ -37,7 +37,9 @@ export function undoPlan(from, moved, out) {
     uids.push(now);
   }
   if (new Set(uids).size !== uids.length) return null;
-  return { folder, uids: uids.sort((x, y) => x - y), to };
+  // The folder's UIDVALIDITY when the server gave it: the Undo then moves only if it still holds.
+  const uidValidity = typeof out.uidValidity === 'string' && /^[0-9]{1,10}$/.test(out.uidValidity) ? out.uidValidity : null;
+  return { folder, uids: uids.sort((x, y) => x - y), to, ...(uidValidity ? { uidValidity } : null) };
 }
 
 /** What one moved message is said to have done. */

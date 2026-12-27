@@ -1016,12 +1016,14 @@ function Mailbox({ user, barSlot }) {
     if (undoBusy.current) return;
     undoBusy.current = true;
     try {
-      const out = await bulkAction(plan.folder, plan.uids, { action: 'move', to: plan.to });
+      const out = await bulkAction(plan.folder, plan.uids, { action: 'move', to: plan.to, ...(plan.uidValidity ? { uidValidity: plan.uidValidity } : null) });
       const said = undoSummary(plan.uids.length, out);
       notify(said.text, said.failed ? { tone: 'error', duration: 7000 } : { tone: 'success' });
     } catch (err) {
       const said = bulkErrorText(err);
-      toastError(`Could not undo. ${said.text}`);
+      // The folder was rebuilt since the move: its numbers may name other letters now, so nothing was moved.
+      if (err?.response?.data?.error === 'uid_validity_changed') toastError('Could not undo: that folder has changed since. Nothing was moved; the messages are where the move put them.');
+      else toastError(`Could not undo. ${said.text}`);
     } finally {
       undoBusy.current = false;
       // Show what the server has now, in whichever of the two folders is on screen.
