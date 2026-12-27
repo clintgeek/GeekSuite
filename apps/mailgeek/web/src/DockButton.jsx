@@ -23,7 +23,7 @@ export default function DockButton({ label, text, onClick, disabled = false, col
       }}
     >
       {children}
-      <Box component="span" aria-hidden sx={{ fontSize: '0.6875rem', lineHeight: 1.2, fontWeight: 600, letterSpacing: 0, whiteSpace: 'nowrap' }}>{text}</Box>
+      <Box component="span" aria-hidden sx={{ fontSize: '0.75rem', lineHeight: 1.2, fontWeight: 600, letterSpacing: 0, whiteSpace: 'nowrap' }}>{text}</Box>
     </ButtonBase>
   );
 }

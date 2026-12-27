@@ -104,13 +104,14 @@ const TAP = { width: 44, height: 44 };
 const visuallyHidden = { position: 'absolute', top: 0, left: 0, width: 1, height: 1, m: '-1px', p: 0, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 };
 
 /** The suite name set as a letterhead: a small stamp and the serif wordmark. */
-function Wordmark({ compact = false, hidden = false }) {
+function Wordmark({ compact = false, hidden = false, crowded = false }) {
   const a = useAirmail();
   // `hidden` keeps the slot, so what follows stays at the right-hand end.
   if (hidden) return <Box sx={{ flex: 1, minWidth: 0 }} />;
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 }}>
-      <Box aria-hidden sx={{ width: 30, height: 30, flexShrink: 0, borderRadius: '8px', bgcolor: a.accent, color: a.onAccent, display: 'grid', placeItems: 'center' }}>
+      {/* `crowded`: one button more than usual in the bar. Under 380px that leaves the 30px mark no room, and it would sit on the next button. */}
+      <Box aria-hidden data-mail-mark sx={{ width: 30, height: 30, flexShrink: 0, borderRadius: '8px', bgcolor: a.accent, color: a.onAccent, display: 'grid', placeItems: 'center', ...(crowded && { '@media (max-width: 379.95px)': { display: 'none' } }) }}>
         <MailOutlineIcon sx={{ fontSize: 18 }} />
       </Box>
       <Typography component="div" noWrap sx={{ fontFamily: SERIF, fontWeight: 700, fontSize: '1.25rem', lineHeight: 1, letterSpacing: '-0.01em', ...(compact && visuallyHidden) }}>MailGeek</Typography>
@@ -716,7 +717,7 @@ function MailTopBar({ user, reading, composeInBar = false, readerActions = null,
       leading={leading}
       // The field takes focus when the person opens it, not when it comes back with results
       // already showing: that would raise the keyboard over them and take focus from the row (Gemmy #5536).
-      title={phoneSearch ? field({ autoFocus: !searching, onEscape: closeSearch }) : <Wordmark compact={reading} hidden={reading && readerFull} />}
+      title={phoneSearch ? field({ autoFocus: !searching, onEscape: closeSearch }) : <Wordmark compact={reading} hidden={reading && readerFull} crowded={reading && problemCount > 0} />}
       search={isMobile || reading ? undefined : field({ sx: { maxWidth: 520, mx: 'auto' } })}
       themeMode={mode}
       onThemeToggle={toggleTheme}

@@ -135,7 +135,7 @@ export function createMailTheme(mode) {
           styleOverrides: { notchedOutline: { borderColor: a.border } },
         },
         MuiBadge: {
-          styleOverrides: { badge: { fontWeight: 700, fontSize: '0.6875rem' } },
+          styleOverrides: { badge: { fontWeight: 700, fontSize: '0.75rem' } },
         },
         MuiFab: {
           styleOverrides: {
