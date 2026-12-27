@@ -870,18 +870,35 @@ function Mailbox({ user, barSlot }) {
   const listGuard = React.useRef(null);
   if (!listGuard.current) listGuard.current = createRequestGuard();
 
+  // A load the person asked for is under way. A ref, set before the request
+  // starts: the quiet refresh reads it at once, not after React's next
+  // commit, so it can never slip in and supersede such a load (which would
+  // leave the spinner up: a superseded load does not clear it) (Gemmy #5470).
+  const fgLoading = React.useRef(false);
+  // Counts every change the app itself makes to the rows on screen (a letter
+  // marked read, a flag, a move). A quiet read that was already on its way
+  // when one happened is older than the screen and is dropped (Gemmy #5470).
+  const localEdits = React.useRef(0);
+  const touchList = () => { localEdits.current += 1; };
+  // Restarts the quiet refresh's clock after a read the person made themselves.
+  const markFresh = React.useRef(null);
+
   const loadPage = React.useCallback(async (f, p, append) => {
+    fgLoading.current = true;
     setListLoading(true);
     setListError('');
     try {
       const res = await listGuard.current.run((signal) => listMessages(f, p, signal));
       if (res.stale) return;
+      fgLoading.current = false;
       const out = res.value;
       setTotal(out.total);
       setPage(p);
       setItems((prev) => (append ? [...prev, ...out.messages] : out.messages));
       setListLoading(false);
+      if (p === 1 && !append) markFresh.current?.();
     } catch (err) {
+      fgLoading.current = false;
       setListError(errorText(err));
       setListLoading(false);
     }
@@ -893,6 +910,7 @@ function Mailbox({ user, barSlot }) {
   React.useEffect(() => { listScroll.current = 0; setOpen(null); setMessage(null); setSearch(null); stopSelecting(); loadPage(folder, 1, false); }, [folder, loadPage, stopSelecting]);
 
   const runSearch = async (q) => {
+    fgLoading.current = true;
     setListLoading(true);
     setListError('');
     setOpen(null);
@@ -902,12 +920,14 @@ function Mailbox({ user, barSlot }) {
     try {
       const res = await listGuard.current.run((signal) => searchMessages(folder, q, signal));
       if (res.stale) return;
+      fgLoading.current = false;
       const out = res.value;
       setSearch({ query: out.query, total: out.total, truncated: out.truncated });
       setItems(out.messages);
       setTotal(out.messages.length);
       setListLoading(false);
     } catch (err) {
+      fgLoading.current = false;
       setSearch({ query: q, total: 0, truncated: false });
       setItems([]);
       setListError(errorText(err));
@@ -926,6 +946,7 @@ function Mailbox({ user, barSlot }) {
       const full = await getMessage(folder, m.uid);
       setMessage(full.seen ? full : { ...full, seen: true });
       if (!full.seen) {
+        touchList();
         // The folder's unread count follows once the server has the change (F5: the pill stayed at 3 after reading).
         setSeen(folder, m.uid, true).then(() => loadFolders()).catch(() => {});
         setItems((prev) => prev.map((x) => (x.uid === m.uid ? { ...x, seen: true } : x)));
@@ -969,6 +990,7 @@ function Mailbox({ user, barSlot }) {
   }, []);
 
   const patchOpen = (uid, patch) => {
+    touchList();
     setItems((prev) => prev.map((x) => (x.uid === uid ? { ...x, ...patch } : x)));
     setMessage((prev) => (prev && prev.uid === uid ? { ...prev, ...patch } : prev));
   };
@@ -1069,6 +1091,7 @@ function Mailbox({ user, barSlot }) {
   };
   const removeFromList = (uid, { openNext = true, removed = new Set([uid]) } = {}) => {
     const next = openNext ? nextLoadedAfterRemoval(uid, removed) : null;
+    touchList();
     setItems((prev) => prev.filter((x) => x.uid !== uid));
     setTotal((t) => Math.max(0, t - 1));
     if (next) {
@@ -1165,6 +1188,7 @@ function Mailbox({ user, barSlot }) {
     setBulkBusy(true);
     try {
       const out = await bulkAction(from, uids, action.body);
+      touchList();
       if (folderNow.current === from) {
         const done = new Set(out.done);
         const drop = new Set(action.moves ? [...out.done, ...goneUids(out.failed)] : goneUids(out.failed));
@@ -1225,20 +1249,21 @@ function Mailbox({ user, barSlot }) {
   // loaded. The same test is made again when the answer arrives, so a list
   // read before a tap never lands after it.
   const quietOk = React.useRef(() => false);
-  quietOk.current = () => !selecting && !search && !busy && !bulkBusy && !listLoading && !listError && page === 1
+  quietOk.current = () => !selecting && !search && !busy && !bulkBusy && !undoBusy.current && !fgLoading.current && !listLoading && !listError && page === 1
     && (typeof document === 'undefined' || document.visibilityState !== 'hidden');
   const refreshQuietly = async () => {
     if (!quietOk.current()) return;
     const from = folderNow.current;
+    const edits = localEdits.current;
     loadFolders();
     try {
       const res = await listGuard.current.run((signal) => listMessages(from, 1, signal));
-      if (res.stale || folderNow.current !== from || !quietOk.current()) return;
+      if (res.stale || folderNow.current !== from || !quietOk.current() || localEdits.current !== edits) return;
       setTotal(res.value.total);
       setItems(res.value.messages);
     } catch { /* a quiet read that fails says nothing: the list on screen stays */ }
   };
-  useRefetchOnResume(refreshQuietly, { minIntervalMs: AUTO_REFRESH_MIN_MS, pollMs: AUTO_REFRESH_POLL_MS });
+  markFresh.current = useRefetchOnResume(refreshQuietly, { minIntervalMs: AUTO_REFRESH_MIN_MS, pollMs: AUTO_REFRESH_POLL_MS });
 
   const special = folders.find((f) => f.path === folder)?.specialUse;
   // In Drafts, with drafts on, a message is edited, not replied to (§8).

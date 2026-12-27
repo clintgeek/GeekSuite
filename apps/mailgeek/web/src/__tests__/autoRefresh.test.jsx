@@ -179,3 +179,60 @@ describe('the unread count follows reading', () => {
     await waitFor(() => expect(api.listFolders).toHaveBeenCalled());
   });
 });
+
+// Follow-ups from the review of this batch (Gemmy #5470).
+describe('a quiet read never undoes what the person just did', () => {
+  it('a letter opened while a quiet read is on its way stays read when that older list lands', async () => {
+    globalThis.setViewportSize(1280, 800); // the list stays on screen beside the letter
+    state.inbox = [msg(1, 'First', { seen: false }), msg(2, 'Second')];
+    await start();
+    expect(screen.getByText('Unread')).toBeInTheDocument();
+    // The quiet read leaves with the row still unread, and is slow to answer.
+    let land;
+    api.listMessages.mockImplementationOnce(() => new Promise((resolve) => { land = () => resolve({ total: 2, messages: [msg(1, 'First', { seen: false }), msg(2, 'Second')] }); }));
+    await comeBack();
+    await waitFor(() => expect(land).toBeTypeOf('function'));
+    fireEvent.click(screen.getByText('First'));
+    await screen.findByLabelText('Mark unread');
+    await waitFor(() => expect(screen.queryByText('Unread')).toBeNull());
+    await act(async () => { land(); await Promise.resolve(); await Promise.resolve(); });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText('Unread')).toBeNull();
+  });
+
+  it('a quiet read with nothing done meanwhile still lands', async () => {
+    await start();
+    let land;
+    api.listMessages.mockImplementationOnce(() => new Promise((resolve) => { land = () => resolve({ total: 3, messages: [msg(3, 'Fresh', { seen: false }), msg(1, 'First'), msg(2, 'Second')] }); }));
+    await comeBack();
+    await waitFor(() => expect(land).toBeTypeOf('function'));
+    await act(async () => { land(); await Promise.resolve(); });
+    expect(await screen.findByText('Fresh')).toBeInTheDocument();
+  });
+});
+
+describe('a read the person made restarts the clock', () => {
+  it('no quiet read a few seconds after a manual Refresh', async () => {
+    await start();
+    now += AUTO_REFRESH_MIN_MS + 1000; // time passes with the app on screen and no event
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(api.listMessages).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).not.toBeDisabled());
+    api.listMessages.mockClear();
+    await comeBack(5000);
+    expect(api.listMessages).not.toHaveBeenCalled();
+    await comeBack();
+    await waitFor(() => expect(api.listMessages).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('the UIDVALIDITY an Undo carries', () => {
+  it('is a positive number as the server defines it: "0" is not one', async () => {
+    const { undoPlan } = await import('../undo.js');
+    const from = { path: 'INBOX', specialUse: '\\Inbox' };
+    const out = (uidValidity) => ({ folder: 'Archiv', uidMap: { 1: 5 }, uidValidity });
+    expect(undoPlan(from, [1], out('7')).uidValidity).toBe('7');
+    expect(undoPlan(from, [1], out('4294967295')).uidValidity).toBe('4294967295');
+    for (const bad of ['0', '007', '', '12345678901', 7]) expect(undoPlan(from, [1], out(bad))).not.toHaveProperty('uidValidity');
+  });
+});

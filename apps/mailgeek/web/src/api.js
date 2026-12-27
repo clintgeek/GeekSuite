@@ -147,7 +147,7 @@ export async function bulkAction(folder, uids, body) {
     const map = data?.uidMap && typeof data.uidMap === 'object' ? data.uidMap : {};
     for (const uid of ok) if (Number.isInteger(map[uid]) && map[uid] > 0) uidMap[uid] = map[uid];
     if (ok.length > 0) {
-      const v = typeof data?.uidValidity === 'string' && /^[0-9]{1,10}$/.test(data.uidValidity) ? data.uidValidity : null;
+      const v = typeof data?.uidValidity === 'string' && /^[1-9][0-9]{0,9}$/.test(data.uidValidity) ? data.uidValidity : null;
       validity = validity === undefined || validity === v ? v : null;
     }
     failed.push(...bad, ...part.filter((uid) => !told.has(uid)).map((uid) => ({ uid, error: 'unknown' })));

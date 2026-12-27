@@ -38,7 +38,7 @@ export function undoPlan(from, moved, out) {
   }
   if (new Set(uids).size !== uids.length) return null;
   // The folder's UIDVALIDITY when the server gave it: the Undo then moves only if it still holds.
-  const uidValidity = typeof out.uidValidity === 'string' && /^[0-9]{1,10}$/.test(out.uidValidity) ? out.uidValidity : null;
+  const uidValidity = typeof out.uidValidity === 'string' && /^[1-9][0-9]{0,9}$/.test(out.uidValidity) ? out.uidValidity : null;
   return { folder, uids: uids.sort((x, y) => x - y), to, ...(uidValidity ? { uidValidity } : null) };
 }
 
