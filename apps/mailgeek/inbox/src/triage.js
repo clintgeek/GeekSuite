@@ -41,6 +41,24 @@ export function parseUid(raw) {
   return n > 0 && n < 2 ** 32 ? n : null;
 }
 
+/**
+ * Where the moved messages are now: { <UID in the source>: <UID in the target> },
+ * from the server's own COPYUID answer (UIDPLUS) and nothing else. Only the
+ * UIDs asked about, only whole positive numbers. null when the server said
+ * nothing usable: the caller then offers no way back, it never guesses.
+ */
+export function uidMapOf(moved, uids) {
+  const map = moved?.uidMap;
+  if (!(map instanceof Map)) return null;
+  const out = {};
+  let any = false;
+  for (const uid of uids) {
+    const to = map.get(uid);
+    if (Number.isInteger(to) && to > 0 && to < 2 ** 32) { out[uid] = to; any = true; }
+  }
+  return any ? out : null;
+}
+
 const flagSet = (v) => (v instanceof Set ? v : new Set(v || []));
 const isInbox = (f) => f.path.toUpperCase() === 'INBOX';
 
@@ -175,13 +193,18 @@ export function createTriage(imap, deps = {}) {
       const failed = uids.filter((u) => !here.has(u)).map((uid) => ({ uid, error: 'not_found' }));
       const todo = uids.filter((u) => here.has(u));
       let done = [];
+      let out = null;
       if (todo.length > 0) {
-        const out = await fn(c, todo, plan);
+        out = await fn(c, todo, plan);
         done = out.done;
         failed.push(...out.failed);
       }
       failed.sort((x, y) => x.uid - y.uid);
-      return { ok: failed.length === 0, done, failed, ...(plan && done.length > 0 ? { folder: plan.path } : null) };
+      return {
+        ok: failed.length === 0, done, failed,
+        ...(plan && done.length > 0 ? { folder: plan.path } : null),
+        ...(plan && done.length > 0 && out?.uidMap ? { uidMap: out.uidMap } : null),
+      };
     });
   }
 
@@ -201,8 +224,9 @@ export function createTriage(imap, deps = {}) {
    */
   async function doMoveMany(c, todo, target) {
     let thrown = null;
+    let moved = null;
     try {
-      await c.messageMove(todo.join(','), target.path, { uid: true });
+      moved = await c.messageMove(todo.join(','), target.path, { uid: true });
     } catch (err) {
       thrown = err;
     }
@@ -214,7 +238,9 @@ export function createTriage(imap, deps = {}) {
     }
     const done = todo.filter((u) => !left.has(u));
     if (thrown && done.length === 0) throw thrown;
-    return { done, failed: todo.filter((u) => left.has(u)).map((uid) => ({ uid, error: 'move_failed' })) };
+    // New UIDs only for what really left, and only as the server gave them.
+    const uidMap = uidMapOf(moved, done);
+    return { done, failed: todo.filter((u) => left.has(u)).map((uid) => ({ uid, error: 'move_failed' })), ...(uidMap ? { uidMap } : null) };
   }
 
   async function setFlag(folder, uid, flag, on) {
@@ -238,7 +264,8 @@ export function createTriage(imap, deps = {}) {
   async function doMove(c, uid, target) {
     const moved = await c.messageMove(String(uid), target.path, { uid: true });
     if (!moved) throw new TriageError(502, 'move_failed');
-    return { ok: true, folder: target.path };
+    const uidMap = uidMapOf(moved, [uid]);
+    return { ok: true, folder: target.path, ...(uidMap ? { uidMap } : null) };
   }
 
   return {

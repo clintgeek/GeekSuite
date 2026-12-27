@@ -24,6 +24,7 @@ import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
 import ReportGmailerrorredIcon from '@mui/icons-material/ReportGmailerrorred';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import MarkunreadMailboxOutlinedIcon from '@mui/icons-material/MarkunreadMailboxOutlined';
+import MoveToInboxOutlinedIcon from '@mui/icons-material/MoveToInboxOutlined';
 import { Stamp } from './Postmark.jsx';
 import DockButton from './DockButton.jsx';
 import { useAirmail } from './theme/airmail.js';
@@ -89,7 +90,7 @@ export function SelectionBar({ count, shown, total, searching = false, busy = fa
 
 /**
  * The actions for what is picked. `can` is the folder's own rule set, the same
- * one the open message uses: { archive, junk, notJunk, trash }. `readNext` and
+ * one the open message uses: { archive, junk, notJunk, inbox, trash }. `readNext` and
  * `flagNext` say which way the two toggles go: 'read' | 'unread', 'flag' | 'unflag'.
  * `dockRef` lets the owner keep toasts clear of the dock. `top`: the dock is
  * under the selection bar, not at the foot of the list.
@@ -115,6 +116,7 @@ export function BulkDock({ count, busy = false, can = {}, readNext = 'read', fla
       {can.archive && <DockButton label={`Archive ${n}`} text="Archive" onClick={() => onAction('archive')} disabled={off}><ArchiveOutlinedIcon /></DockButton>}
       {can.junk && <DockButton label={`Move ${n} to Spam`} text="Spam" onClick={() => onAction('junk')} disabled={off}><ReportGmailerrorredIcon /></DockButton>}
       {can.notJunk && <DockButton label={`Not spam: ${n}`} text="Not spam" onClick={() => onAction('notJunk')} disabled={off}><MarkunreadMailboxOutlinedIcon /></DockButton>}
+      {can.inbox && <DockButton label={`Move ${n} to the Inbox`} text="Inbox" onClick={() => onAction('inbox')} disabled={off}><MoveToInboxOutlinedIcon /></DockButton>}
       {can.trash && <DockButton label={`Move ${n} to Trash`} text="Trash" onClick={() => onAction('trash')} disabled={off}><DeleteOutlineIcon /></DockButton>}
     </Stack>
   );

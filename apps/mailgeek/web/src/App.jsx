@@ -31,6 +31,7 @@ import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
 import ReportGmailerrorredIcon from '@mui/icons-material/ReportGmailerrorred';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import MarkunreadMailboxOutlinedIcon from '@mui/icons-material/MarkunreadMailboxOutlined';
+import MoveToInboxOutlinedIcon from '@mui/icons-material/MoveToInboxOutlined';
 import ReplyIcon from '@mui/icons-material/Reply';
 import ReplyAllIcon from '@mui/icons-material/ReplyAll';
 import ForwardIcon from '@mui/icons-material/Forward';
@@ -58,6 +59,7 @@ import { useMailScreen } from './layout.js';
 import DockButton from './DockButton.jsx';
 import MessageBody from './MessageBody.jsx';
 import { whenOverlayEntryGone } from './overlayEntry.js';
+import { MOVED_TEXT, undoPlan, undoSummary } from './undo.js';
 import Attachments from './Attachments.jsx';
 import ImagesBar from './ImagesBar.jsx';
 import { BulkDock, SelectMark, SelectionBar } from './Selection.jsx';
@@ -446,6 +448,7 @@ export function ReaderActions({ message, show = ['answer', 'mark', 'file'], labe
           {can.archive && <B label="Archive" text="Archive" onClick={() => onMove('archive')} disabled={busy}><ArchiveOutlinedIcon /></B>}
           {can.junk && <B label="Spam" text="Spam" onClick={() => onMove('junk')} disabled={busy}><ReportGmailerrorredIcon /></B>}
           {can.notJunk && <B label="Not spam" text="Not spam" onClick={onNotJunk} disabled={busy}><MarkunreadMailboxOutlinedIcon /></B>}
+          {can.inbox && <B label="Move to Inbox" text="Inbox" onClick={() => onMove('inbox')} disabled={busy}><MoveToInboxOutlinedIcon /></B>}
           {can.trash && <B label="Trash" text="Trash" onClick={() => onMove('trash')} disabled={busy}><DeleteOutlineIcon /></B>}
         </>
       )}
@@ -463,6 +466,24 @@ export function ReaderActions({ message, show = ['answer', 'mark', 'file'], labe
  *   neither (a phone on its side) the owner draws all of them in the top bar,
  *                            so the letter keeps the little height there is.
  */
+/**
+ * The letter's actions at the foot of a phone. Toasts stay above it: one that
+ * says "Archived. Undo" must not cover Reply and Archive on the next letter.
+ */
+function ReaderDock({ actions }) {
+  const a = useAirmail();
+  const ref = React.useRef(null);
+  useGeekToastClearance(ref, true);
+  return (
+    <Stack ref={ref} direction="row" alignItems="center" justifyContent="space-around" role="toolbar" aria-label="Actions for this message" sx={{
+      flexShrink: 0, px: '4px', gap: '2px', pt: '4px', pb: 'calc(4px + env(safe-area-inset-bottom))', color: a.ink2,
+      bgcolor: a.paper, borderTop: `1px solid ${a.rule}`,
+    }}>
+      <ReaderActions {...actions} show={['answer', 'file']} labeled />
+    </Stack>
+  );
+}
+
 export function MessageReader({ message, loading, error, onRetry, onBack, showBack, can = {}, busy = false, dock = false, topRow = true, fit = true, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit, imagesBusy = false, onShowImages, onAlwaysImages, onNotice }) {
   const a = useAirmail();
   const actions = { message, can, busy, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit };
@@ -525,14 +546,7 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
           </Box>
         )}
       </Box>
-      {dock && message && (
-        <Stack direction="row" alignItems="center" justifyContent="space-around" role="toolbar" aria-label="Actions for this message" sx={{
-          flexShrink: 0, px: '4px', gap: '2px', pt: '4px', pb: 'calc(4px + env(safe-area-inset-bottom))', color: a.ink2,
-          bgcolor: a.paper, borderTop: `1px solid ${a.rule}`,
-        }}>
-          <ReaderActions {...actions} show={['answer', 'file']} labeled />
-        </Stack>
-      )}
+      {dock && message && <ReaderDock actions={actions} />}
     </Box>
   );
 }
@@ -670,7 +684,7 @@ function Mailbox({ user, barSlot }) {
   const short = !wide && mailScreen.short;
   const stacked = layout === 'stacked';
   const a = useAirmail();
-  const { notify } = useToast();
+  const { notify, dismiss: dismissToast } = useToast();
   const toastError = (text) => notify(text, { tone: 'error', duration: 5000 });
   const [folders, setFolders] = React.useState([{ path: 'INBOX', name: 'INBOX' }]);
   const [folder, setFolder] = React.useState('INBOX');
@@ -684,6 +698,8 @@ function Mailbox({ user, barSlot }) {
   const [msgLoading, setMsgLoading] = React.useState(false);
   const [msgError, setMsgError] = React.useState('');
   const [search, setSearch] = React.useState(null); // { query, total, truncated }
+  const searchNow = React.useRef(search);
+  searchNow.current = search;
   const [busy, setBusy] = React.useState(false);
   const [imagesBusy, setImagesBusy] = React.useState(false);
   // Picking several messages in the list. The UIDs are this folder's: the
@@ -992,8 +1008,53 @@ function Mailbox({ user, barSlot }) {
     await setFlagged(folder, uid, next);
     patchOpen(uid, { flagged: next });
   });
-  const move = (to) => triage(async (uid) => { await moveMessage(folder, uid, to); removeFromList(uid); });
-  const markNotJunk = () => triage(async (uid) => { await notJunk(folder, uid); removeFromList(uid); });
+  // A move is said, and can be taken back from the toast that says it when
+  // the mail server told us where the messages are now (undo.js). Taking it
+  // back is one more move; there is no undo of the undo.
+  const undoBusy = React.useRef(false);
+  const undoMove = async (plan, from) => {
+    if (undoBusy.current) return;
+    undoBusy.current = true;
+    try {
+      const out = await bulkAction(plan.folder, plan.uids, { action: 'move', to: plan.to });
+      const said = undoSummary(plan.uids.length, out);
+      notify(said.text, said.failed ? { tone: 'error', duration: 7000 } : { tone: 'success' });
+    } catch (err) {
+      const said = bulkErrorText(err);
+      toastError(`Could not undo. ${said.text}`);
+    } finally {
+      undoBusy.current = false;
+      // Show what the server has now, in whichever of the two folders is on screen.
+      loadFolders();
+      const here = folderNow.current;
+      if (here === from || here === plan.folder) {
+        if (searchNow.current?.query) runSearch(searchNow.current.query); else loadPage(here, 1, false);
+      }
+    }
+  };
+  const sayMoved = (text, from, moved, out, tone = { tone: 'success' }) => {
+    const plan = undoPlan(folders.find((f) => f.path === from), moved, out);
+    if (!plan) { notify(text, tone); return; }
+    const toast = {};
+    toast.id = notify(text, {
+      tone: tone.tone, // an Undo gets the suite's longer life, not the caller's
+      action: <Button color="inherit" size="small" onClick={() => { dismissToast(toast.id); undoMove(plan, from); }} sx={{ fontWeight: 700, minHeight: 36 }}>Undo</Button>,
+    });
+  };
+  const move = (to) => triage(async (uid) => {
+    const from = folder;
+    const out = await moveMessage(from, uid, to);
+    removeFromList(uid);
+    loadFolders();
+    sayMoved(MOVED_TEXT[to] || 'Moved.', from, [uid], out);
+  });
+  const markNotJunk = () => triage(async (uid) => {
+    const from = folder;
+    const out = await notJunk(from, uid);
+    removeFromList(uid);
+    loadFolders();
+    sayMoved(MOVED_TEXT.notJunk, from, [uid], out);
+  });
 
   const toggleSelected = (uid) => {
     if (bulkBusy) return;
@@ -1050,7 +1111,8 @@ function Mailbox({ user, barSlot }) {
       }
       loadFolders();
       const said = bulkSummary(kind, out);
-      notify(said.text, said.failed ? { tone: 'error', duration: 7000 } : { tone: 'success' });
+      const tone = said.failed ? { tone: 'error', duration: 7000 } : { tone: 'success' };
+      if (action.moves) sayMoved(said.text, from, out.done, out, tone); else notify(said.text, tone);
     } catch (err) {
       const said = bulkErrorText(err);
       if (!said.unknown) {
@@ -1085,6 +1147,8 @@ function Mailbox({ user, barSlot }) {
     archive: special !== '\\Archive',
     junk: special !== '\\Junk',
     notJunk: special === '\\Junk',
+    // Out of Trash or Archive, back to the Inbox (F3). Spam has "Not spam" for that.
+    inbox: special === '\\Trash' || special === '\\Archive',
     trash: special !== '\\Trash',
   };
 

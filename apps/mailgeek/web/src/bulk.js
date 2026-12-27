@@ -15,6 +15,7 @@ export const BULK_ACTIONS = Object.freeze({
   archive: { body: { action: 'move', to: 'archive' }, moves: true, did: 'archived', to: 'archived' },
   junk: { body: { action: 'move', to: 'junk' }, moves: true, did: 'moved to Spam', to: 'moved to Spam' },
   trash: { body: { action: 'move', to: 'trash' }, moves: true, did: 'moved to Trash', to: 'moved to Trash' },
+  inbox: { body: { action: 'move', to: 'inbox' }, moves: true, did: 'moved to the Inbox', to: 'moved to the Inbox' },
   notJunk: { body: { action: 'not-junk' }, moves: true, did: 'moved to the Inbox', to: 'moved to the Inbox' },
 });
 

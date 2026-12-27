@@ -38,9 +38,10 @@ const FORBIDDEN = /delete|expunge/i;
  *
  * `live`: a move really takes the message out of the folder (bulk moves look
  * again after moving). `stuck`: UIDs a live move leaves behind. `searchAnswer`:
- * what search resolves, in place of the UIDs that are there.
+ * what search resolves, in place of the UIDs that are there. `copyUid`: the
+ * new UID a move reports for each message; without it a move reports none.
  */
-function fakeImap({ folders = FOLDERS, uids = [7], capabilities = ['IMAP4rev1', 'MOVE', 'UIDPLUS'], fail = {}, live = false, stuck = [], searchAnswer } = {}) {
+function fakeImap({ folders = FOLDERS, uids = [7], capabilities = ['IMAP4rev1', 'MOVE', 'UIDPLUS'], fail = {}, live = false, stuck = [], searchAnswer, copyUid = null } = {}) {
   const setOf = (range) => String(range).split(',').map(Number);
   const log = [];
   const handlers = {};
@@ -60,7 +61,8 @@ function fakeImap({ folders = FOLDERS, uids = [7], capabilities = ['IMAP4rev1', 
       if (live) {
         for (const u of setOf(range)) if (!stuck.includes(u) && uids.includes(u)) uids.splice(uids.indexOf(u), 1);
       }
-      return { path: 'x', destination: path, uidMap: new Map([[Number(range), 99]]) };
+      // `copyUid`: what the server's COPYUID answer maps each UID to (UIDPLUS); null = it gave none.
+      return { path: 'x', destination: path, ...(copyUid ? { uidMap: new Map(setOf(range).map((u) => [u, copyUid(u)]).filter(([, to]) => to !== undefined)) } : null) };
     },
   };
   const client = new Proxy(impl, {
@@ -652,4 +654,41 @@ test('bulk: onWrite fires once for the whole call', async () => {
   await request(app).post(bulkUrl('INBOX')).send({ action: 'seen', seen: true, uids: [7, 8, 9] }).expect(200);
   await request(app).post(bulkUrl('INBOX')).send({ action: 'move', to: 'archive', uids: [7, 8, 9] }).expect(200);
   assert.deepEqual(calls, [['INBOX'], ['INBOX', 'Archiv']]);
+});
+
+// ── Where a moved message went (Undo, M5): the server's COPYUID answer or nothing ──
+test('a move says where the message is now, from the server\'s own answer', async () => {
+  const { app } = build({ imap: fakeImap({ copyUid: (u) => u + 1000 }) });
+  const r = await request(app).post(url('INBOX', 7, 'move')).send({ to: 'trash' });
+  assert.deepEqual(r.body, { ok: true, folder: 'Papierkorb', uidMap: { 7: 1007 } });
+  const nj = await request(build({ imap: fakeImap({ copyUid: (u) => u + 1000 }) }).app).post(url('Spam', 7, 'not-junk')).send({});
+  assert.deepEqual(nj.body, { ok: true, folder: 'INBOX', uidMap: { 7: 1007 } });
+});
+
+test('a server that gives no new UID: the move is done and no uidMap is made up', async () => {
+  for (const copyUid of [null, () => undefined, () => 0, () => -4, () => 1.5, () => '12', () => 2 ** 32, () => NaN]) {
+    const { app } = build({ imap: fakeImap({ copyUid }) });
+    const r = await request(app).post(url('INBOX', 7, 'move')).send({ to: 'archive' });
+    assert.deepEqual(r.body, { ok: true, folder: 'Archiv' }, String(copyUid));
+  }
+});
+
+test('a bulk move maps only what really moved, and only what the server named', async () => {
+  const imap = fakeImap({ uids: [7, 8, 9], live: true, stuck: [8], copyUid: (u) => (u === 9 ? undefined : u + 1000) });
+  const { app } = build({ imap });
+  const r = await request(app).post('/api/folders/INBOX/bulk').send({ action: 'move', to: 'trash', uids: [7, 8, 9, 10] });
+  assert.equal(r.status, 200);
+  // 8 stayed (no entry, though the server "mapped" it); 9 moved but was not named; 10 was never there.
+  assert.deepEqual(r.body, { ok: false, done: [7, 9], failed: [{ uid: 8, error: 'move_failed' }, { uid: 10, error: 'not_found' }], folder: 'Papierkorb', uidMap: { 7: 1007 } });
+  const none = await request(build({ imap: fakeImap({ uids: [7, 8], live: true }) }).app).post('/api/folders/INBOX/bulk').send({ action: 'move', to: 'trash', uids: [7, 8] });
+  assert.deepEqual(none.body, { ok: true, done: [7, 8], failed: [], folder: 'Papierkorb' });
+});
+
+test('the way back is a move like any other: out of Trash, Archive or Spam to the Inbox, by the new UIDs, and nothing is deleted', async () => {
+  const imap = fakeImap({ uids: [1007, 1008], live: true, copyUid: (u) => u - 1000 });
+  const { app } = build({ imap });
+  const r = await request(app).post('/api/folders/Papierkorb/bulk').send({ action: 'move', to: 'inbox', uids: [1007, 1008] });
+  assert.deepEqual(r.body, { ok: true, done: [1007, 1008], failed: [], folder: 'INBOX', uidMap: { 1007: 7, 1008: 8 } });
+  assert.deepEqual(imap.log.find((l) => l[0] === 'messageMove'), ['messageMove', '1007,1008', 'INBOX', { uid: true }]);
+  assert.ok(!imap.names().some((n) => FORBIDDEN.test(n)));
 });

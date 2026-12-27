@@ -31,7 +31,7 @@ describe('bulkSummary', () => {
       expect(JSON.stringify(a.body), kind).not.toMatch(/delete|expunge/i);
       if (a.moves) expect(['move', 'not-junk']).toContain(a.body.action);
     }
-    expect(Object.values(BULK_ACTIONS).filter((a) => a.body.action === 'move').map((a) => a.body.to).sort()).toEqual(['archive', 'junk', 'trash']);
+    expect(Object.values(BULK_ACTIONS).filter((a) => a.body.action === 'move').map((a) => a.body.to).sort()).toEqual(['archive', 'inbox', 'junk', 'trash']);
   });
 
   it('goneUids and keptUids split the failures', () => {
@@ -63,7 +63,14 @@ describe('bulkAction', () => {
     const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { ok: false, done: [1, 3], failed: [gone(2)], folder: 'Papierkorb' } });
     const out = await bulkAction('Projects/2026 old', [1, 2, 3], { action: 'move', to: 'trash' });
     expect(post).toHaveBeenCalledWith('/folders/Projects%2F2026%20old/bulk', { action: 'move', to: 'trash', uids: [1, 2, 3] });
-    expect(out).toEqual({ done: [1, 3], failed: [gone(2)] });
+    expect(out).toEqual({ done: [1, 3], failed: [gone(2)], folder: 'Papierkorb' });
+  });
+
+  it('a move passes on where the messages went, for the ones the server named and that were done; none are made up', async () => {
+    vi.spyOn(api, 'post').mockResolvedValue({ data: { ok: false, done: [1, 3], failed: [gone(2)], folder: 'Papierkorb', uidMap: { 1: 41, 2: 42, 3: 'x', 99: 7 } } });
+    expect(await bulkAction('INBOX', [1, 2, 3], { action: 'move', to: 'trash' })).toEqual({ done: [1, 3], failed: [gone(2)], folder: 'Papierkorb', uidMap: { 1: 41 } });
+    vi.spyOn(api, 'post').mockResolvedValue({ data: { ok: true, done: [1], failed: [], folder: 'Papierkorb', uidMap: 'nope' } });
+    expect(await bulkAction('INBOX', [1], { action: 'move', to: 'trash' })).toEqual({ done: [1], failed: [], folder: 'Papierkorb' });
   });
 
   it('a UID the server says nothing about is failed, and one it never asked about is ignored', async () => {
