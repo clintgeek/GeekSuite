@@ -160,10 +160,33 @@ export function createApp(deps) {
     } catch (err) { next(err); }
   });
 
+  // A preview line for list rows, where it costs nothing: the local mirror
+  // already holds each letter's text for search, so a ready folder's rows get
+  // the first words from there, and the mail server is not asked for anything
+  // more. No mirror, a folder still syncing, a letter the mirror has not
+  // reached, or a failed read: the row goes out without a snippet, as before.
+  // A snippet is used only when the mirror's row has the same subject as the
+  // row the mail server just listed, so a UID that has come to mean another
+  // letter never lends its text.
+  const withSnippets = (folder, messages) => {
+    if (!mirror || !Array.isArray(messages) || messages.length === 0) return messages;
+    if (typeof mirror.store?.snippets !== 'function' || !mirror.isReady(folder)) return messages;
+    try {
+      const found = mirror.store.snippets(folder, messages.map((m) => m.uid));
+      return messages.map((m) => {
+        const hit = found.get(m.uid);
+        return hit && hit.snippet && hit.subject === (m.subject || '') ? { ...m, snippet: hit.snippet } : m;
+      });
+    } catch (err) {
+      logger.warn?.({ err: { message: err?.message } }, 'list: snippets failed, sending rows without');
+      return messages;
+    }
+  };
+
   api.get('/folders/:folder/messages', async (req, res, next) => {
     try {
       const out = await mailbox.listMessages(req.params.folder, { page: req.query.page, pageSize: req.query.pageSize });
-      res.json(out);
+      res.json({ ...out, messages: withSnippets(req.params.folder, out.messages) });
     } catch (err) { next(err); }
   });
 
@@ -177,7 +200,7 @@ export function createApp(deps) {
     if (mirror && mirror.isReady(folder)) {
       try {
         const out = mirror.store.search(toFtsMatch(q), { folder });
-        return res.json({ query: q, ...out, source: 'mirror' });
+        return res.json({ query: q, ...out, messages: withSnippets(folder, out.messages), source: 'mirror' });
       } catch (err) {
         logger.warn?.({ err: { message: err?.message } }, 'search: mirror failed, using IMAP');
       }

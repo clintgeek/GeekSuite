@@ -398,3 +398,79 @@ test('test push goes only to the asking device, at most once per 10 s', async ()
   assert.equal(push.sends[0][1].onlyFamily, 'fam-1');
   assert.equal((await request(app).post('/api/push/test')).status, 429);
 });
+
+// ── list previews from the mirror (UI/UX batch H) ──
+import { snippetOf, SNIPPET_MAX } from '../src/mirrorStore.js';
+
+const listOf = (messages) => fakeMailbox({ async listMessages() { return { total: messages.length, page: 1, pageSize: 50, messages }; } });
+
+test('snippetOf: one line, invisible padding dropped, cut on a whole character', () => {
+  assert.equal(snippetOf('  Hello​‌ \n\n  there­﻿  '), 'Hello there');
+  assert.equal(snippetOf(null), '');
+  assert.equal(Array.from(snippetOf('é'.repeat(500))).length, SNIPPET_MAX);
+  assert.equal(snippetOf('😀'.repeat(200)), '😀'.repeat(SNIPPET_MAX));
+});
+
+test('list: rows of a ready folder carry the first words from the mirror; the mail server is asked once, for the list only', async () => {
+  const m = mirrorWith(['INBOX']);
+  try {
+    const mailbox = fakeMailbox({ async listMessages(folder, opts) { mailbox.calls.push(['listMessages', folder, opts]); return { total: 3, page: 1, pageSize: 50, messages: [{ uid: 42, subject: 'Other' }, { uid: 41, subject: 'Mirror hit' }, { uid: 7, subject: 'Not mirrored yet' }] }; } });
+    const { app } = build({ mirror: m.mirror, mailbox });
+    const r = await request(app).get('/api/folders/INBOX/messages');
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.messages, [
+      { uid: 42, subject: 'Other', snippet: 'unrelated' },
+      { uid: 41, subject: 'Mirror hit', snippet: 'hello from the index AND more' },
+      { uid: 7, subject: 'Not mirrored yet' },
+    ]);
+    assert.equal(r.body.total, 3);
+    assert.deepEqual(mailbox.calls.map((c) => c[0]), ['listMessages']);
+  } finally { m.done(); }
+});
+
+test('list: a UID whose mirror row is another letter (a different subject) lends no text', async () => {
+  const m = mirrorWith(['INBOX']);
+  try {
+    const { app } = build({ mirror: m.mirror, mailbox: listOf([{ uid: 41, subject: 'A different letter now' }, { uid: 42, subject: 'Other' }]) });
+    const r = await request(app).get('/api/folders/INBOX/messages');
+    assert.deepEqual(r.body.messages, [{ uid: 41, subject: 'A different letter now' }, { uid: 42, subject: 'Other', snippet: 'unrelated' }]);
+  } finally { m.done(); }
+});
+
+test('list: no snippets from a folder still syncing, without a mirror, or when the read fails', async () => {
+  const rows = [{ uid: 41, subject: 'Mirror hit' }];
+  const m = mirrorWith([]);
+  try {
+    let r = await request(build({ mirror: m.mirror, mailbox: listOf(rows) }).app).get('/api/folders/INBOX/messages');
+    assert.deepEqual(r.body.messages, rows);
+    r = await request(build({ mailbox: listOf(rows) }).app).get('/api/folders/INBOX/messages');
+    assert.deepEqual(r.body.messages, rows);
+  } finally { m.done(); }
+  const broken = mirrorWith(['INBOX']);
+  try {
+    broken.mirror.store.snippets = () => { throw new Error('database disk image is malformed'); };
+    const r = await request(build({ mirror: broken.mirror, mailbox: listOf(rows) }).app).get('/api/folders/INBOX/messages');
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.messages, rows);
+  } finally { broken.done(); }
+});
+
+test('list: snippets stay inside the folder asked for, and odd UIDs are ignored', async () => {
+  const m = mirrorWith(['INBOX', 'Archiv']);
+  try {
+    m.mirror.store.syncFolderState('Archiv', 1);
+    m.mirror.store.upsert('Archiv', { uid: 41, subject: 'Mirror hit', bodyText: 'the archive copy' });
+    const r = await request(build({ mirror: m.mirror, mailbox: listOf([{ uid: 41, subject: 'Mirror hit' }]) }).app).get('/api/folders/Archiv/messages');
+    assert.deepEqual(r.body.messages, [{ uid: 41, subject: 'Mirror hit', snippet: 'the archive copy' }]);
+    assert.equal(m.mirror.store.snippets('INBOX', ['x', -1, 0, 1.5, null, "41 OR 1=1"]).size, 0);
+    assert.equal(m.mirror.store.snippets('INBOX', []).size, 0);
+  } finally { m.done(); }
+});
+
+test('search on the mirror: results carry the same preview', async () => {
+  const m = mirrorWith(['INBOX']);
+  try {
+    const r = await request(build({ mirror: m.mirror }).app).get('/api/folders/INBOX/search').query({ q: 'hello index' });
+    assert.equal(r.body.messages[0].snippet, 'hello from the index AND more');
+  } finally { m.done(); }
+});

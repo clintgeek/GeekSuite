@@ -11,6 +11,19 @@ import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 export const SEARCH_LIMIT = 100;
+/** How much of a letter's text a list row previews, and how many rows one call may ask for. */
+export const SNIPPET_MAX = 140;
+export const SNIPPET_ROWS_MAX = 200;
+
+/**
+ * The start of a letter's text as one quiet line: the invisible padding
+ * newsletters put before their first words is dropped, runs of space are one
+ * space, and it is cut at SNIPPET_MAX on a whole character.
+ */
+export function snippetOf(text) {
+  const clean = String(text || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0]|\u034F/gu, '').replace(/\s+/g, ' ').trim();
+  return Array.from(clean).slice(0, SNIPPET_MAX).join('');
+}
 const SHA_RE = /^[0-9a-f]{64}$/;
 
 const SCHEMA = `
@@ -215,6 +228,23 @@ export function openMirrorStore(dir) {
       const rows = db.prepare(`SELECT m.* FROM msg_fts JOIN messages m ON m.id = msg_fts.rowid WHERE ${where}
         ORDER BY m.date DESC, m.uid DESC LIMIT ?`).all(...args, lim);
       return { total, truncated: total > rows.length, messages: rows.map(row) };
+    },
+
+    /**
+     * The first words of the letters with these UIDs, for list previews: a
+     * Map of uid → { subject, snippet }. One local read by row id, no mail
+     * server involved. UIDs the mirror does not hold are simply absent. The
+     * subject comes back so the caller can check the row is the same letter.
+     */
+    snippets(folderPath, uids) {
+      const out = new Map();
+      const want = [...new Set((uids || []).map(Number).filter((u) => Number.isSafeInteger(u) && u > 0))].slice(0, SNIPPET_ROWS_MAX);
+      if (want.length === 0) return out;
+      const rows = db.prepare(`SELECT m.uid AS uid, m.subject AS subject, substr(f.body, 1, 600) AS body
+        FROM messages m JOIN msg_fts f ON f.rowid = m.id
+        WHERE m.folder = ? AND m.uid IN (${want.map(() => '?').join(',')})`).all(folderPath, ...want);
+      for (const r of rows) out.set(r.uid, { subject: r.subject, snippet: snippetOf(r.body) });
+      return out;
     },
 
     /** Keep a raw message by content hash; returns the hash. Mode 600. */
