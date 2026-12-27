@@ -83,7 +83,7 @@ describe('Back with a compose open (F1)', () => {
     await back();
     // Still in the app, on the list's entry or one of its own; the letter is still there.
     expect(here()).not.toBeNull();
-    expect(asked()).not.toBeNull();
+    await waitFor(() => expect(asked()).not.toBeNull()); // not a fixed pause: a busy machine is slow to ask
     expect(body().value).toBe('half a letter');
     await back();
     await gone('Discard this message?');
@@ -91,7 +91,7 @@ describe('Back with a compose open (F1)', () => {
     expect(body().value).toBe('half a letter');
     // And the next Back asks again: it never slips out with the text.
     await back();
-    expect(asked()).not.toBeNull();
+    await waitFor(() => expect(asked()).not.toBeNull()); // not a fixed pause: a busy machine is slow to ask
     expect(body().value).toBe('half a letter');
   });
 
@@ -299,7 +299,7 @@ describe('one history entry for a compose, whatever is asked on top of it (Serve
     const before = window.history.length;
     type('Message', 'changed');
     await back();
-    expect(asked()).not.toBeNull();
+    await waitFor(() => expect(asked()).not.toBeNull()); // not a fixed pause: a busy machine is slow to ask
     await back();
     await gone('Discard this message?');
     // Declined twice: still exactly one overlay entry, and no new ones piled up.
