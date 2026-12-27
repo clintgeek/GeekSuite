@@ -16,6 +16,7 @@ import { createSender, createSendRouter } from './send.js';
 import { createDraftsRouter } from './drafts.js';
 import { createImageSigner } from './imageToken.js';
 import { createImageRouter, createImageSendersRouter } from './images.js';
+import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_WAITING, downloadHeaders, findAttachment, parseAttachmentIndex } from './attachments.js';
 
 const require = createRequire(import.meta.url);
 const userServer = require('@geeksuite/user/server');
@@ -53,6 +54,7 @@ function forwardSetCookie(res, headers) {
  * @param {ReturnType<import('./drafts.js').createDrafts> | null} [deps.drafts] drafts (DRAFTS_SPEC); absent = DRAFTS off, routes not mounted
  * @param {ReturnType<typeof createImageSigner>} [deps.imageSigner] /img/ tokens; default: a fresh random key
  * @param {(url: string) => Promise<{ type: string, body: Buffer }>} [deps.fetchImage] remote image fetch (tests inject)
+ * @param {number} [deps.attachmentMaxBytes] largest attachment served (tests inject a small one)
  * @param {object | null} [deps.imageSenders] the "always show images" list; default: the mirror store, if on
  */
 export function createApp(deps) {
@@ -69,6 +71,7 @@ export function createApp(deps) {
   const imageSenders = deps.imageSenders !== undefined
     ? deps.imageSenders
     : (typeof mirror?.store?.hasImageSender === 'function' ? mirror.store : null);
+  const attachmentMaxBytes = Number.isInteger(deps.attachmentMaxBytes) ? deps.attachmentMaxBytes : ATTACHMENT_MAX_BYTES;
   let lastTestPush = 0;
   const authGated = deps.authGated || userServer.attachUser({ app: APP_ID, baseGeekUrl: config.baseGeekUrl });
   const authSession = deps.authSession || userServer.attachUser({ baseGeekUrl: config.baseGeekUrl });
@@ -210,6 +213,55 @@ export function createApp(deps) {
         canAlwaysLoadImages: Boolean(imageSenders),
       });
     } catch (err) { return next(err); }
+  });
+
+  // One attachment, as a download only (INBOX_SPEC §4.2 item 7). Behind the
+  // same gate as the message itself: session + passkey + owner (api.use above).
+  // The index is the file's place in the message's `attachments` list.
+  // One at a time (Server #5278): a download holds the whole message and the
+  // decoded file in memory, up to 70 MB each, on a machine shared with many
+  // other containers. The next one starts when the one before has left the
+  // socket; with two already waiting, a further one is told to come back.
+  let downloadTail = Promise.resolve();
+  let downloadsWaiting = 0;
+  api.get('/folders/:folder/messages/:uid/attachments/:index', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const uid = parseUid(req.params.uid);
+    if (!uid) return res.status(400).json({ error: 'bad_uid' });
+    const index = parseAttachmentIndex(req.params.index);
+    if (index === null) return res.status(400).json({ error: 'bad_attachment' });
+    if (downloadsWaiting >= ATTACHMENT_MAX_WAITING) {
+      res.set('Retry-After', '5');
+      return res.status(429).json({ error: 'busy', message: 'Another download is running. Try again in a moment.' });
+    }
+    downloadsWaiting += 1;
+    const turn = downloadTail.then(async () => {
+      downloadsWaiting -= 1;
+      // The person may give up at any point. A response that is already
+      // closed never emits 'finish' or 'close' again, so waiting for either
+      // would hold the line forever (Gemmy #5334): look before each step.
+      const gone = () => req.destroyed || res.destroyed || res.closed || res.writableEnded;
+      if (gone()) return undefined; // gave up while waiting
+      const raw = await mailbox.fetchSource(req.params.folder, uid);
+      if (gone()) return undefined; // gave up during the read: do not parse it
+      if (!raw) return res.status(404).json({ error: 'not_found' });
+      const file = await findAttachment(raw.source, index);
+      if (gone()) return undefined;
+      if (!file) return res.status(404).json({ error: 'not_found' });
+      if (file.content.length > attachmentMaxBytes) return res.status(413).json({ error: 'attachment_too_large' });
+      res.set(downloadHeaders(file.filename, file.content.length));
+      // Hold the turn until the bytes are out, or the socket is gone.
+      await new Promise((resolve) => {
+        if (gone()) { resolve(); return; }
+        res.once('finish', resolve);
+        res.once('close', resolve);
+        res.once('error', resolve);
+        res.status(200).end(file.content, () => resolve());
+      });
+      return undefined;
+    });
+    downloadTail = turn.catch(() => {});
+    try { return await turn; } catch (err) { return next(err); }
   });
 
   // ── push (INBOX_SPEC §4.4): subscriptions are bound to the device (basegeek family) ──

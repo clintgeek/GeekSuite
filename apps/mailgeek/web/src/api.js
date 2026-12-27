@@ -25,6 +25,12 @@ export async function getMessage(folder, uid, { images = false } = {}) {
   return data;
 }
 
+/** One attachment's bytes (a Blob). `index` is the file's place in the message's `attachments`. */
+export async function downloadAttachment(folder, uid, index) {
+  const { data } = await api.get(`/folders/${enc(folder)}/messages/${uid}/attachments/${index}`, { responseType: 'blob', timeout: 300000 });
+  return data;
+}
+
 /** "Always show images from this sender": the server keeps the lowercased address. */
 export async function addImageSender(address) {
   const { data } = await api.post('/image-senders', { address });

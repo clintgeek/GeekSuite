@@ -25,3 +25,25 @@ export function parseMessageLink(search) {
   if (q.get('folder') !== 'INBOX' || !Number.isInteger(uid) || uid <= 0 || uid >= 2 ** 32) return null;
   return { uid };
 }
+
+/** 1536 -> "1.5 KB". Nothing for an unknown size. */
+export function sizeText(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ['KB', 'MB', 'GB'];
+  let n = bytes / 1024;
+  let u = 0;
+  while (n >= 1024 && u < units.length - 1) { n /= 1024; u += 1; }
+  return `${n >= 10 ? Math.round(n) : Math.round(n * 10) / 10} ${units[u]}`;
+}
+
+/** The name to save under: the sender's, with nothing that is a path or a control character. The server cleans its own copy. */
+export function saveName(raw) {
+  const name = String(raw || '')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '')
+    .replace(/[/\\:*?"<>|]/g, '_')
+    .replace(/^[.\s_]+/, '')
+    .trim();
+  return name || 'attachment';
+}

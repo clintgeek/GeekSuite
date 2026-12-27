@@ -11,6 +11,7 @@
 
 import { simpleParser } from 'mailparser';
 import { sanitizeMailHtml, PUBLIC_ORIGIN_DEFAULT } from './sanitize.js';
+import { listedAttachments } from './attachments.js';
 
 const addrList = (a) => {
   if (!a) return [];
@@ -87,8 +88,8 @@ export async function renderMessage(source, opts = {}) {
     // Pictures carried in the message, which always load. When some show,
     // the reader drops the "images hidden" bar (Chef #4800).
     inlineImages,
-    attachments: (parsed.attachments || [])
-      .filter((a) => a.contentDisposition !== 'inline' || !a.contentId)
-      .map((a) => ({ filename: a.filename || '', contentType: a.contentType || '', size: a.size || 0 })),
+    // `index` is the file's place in this list: GET …/attachments/<index> downloads it.
+    attachments: listedAttachments(parsed)
+      .map((a, index) => ({ index, filename: a.filename || '', contentType: a.contentType || '', size: a.size || 0 })),
   };
 }

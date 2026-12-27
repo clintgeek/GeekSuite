@@ -31,7 +31,6 @@ import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
 import ReportGmailerrorredIcon from '@mui/icons-material/ReportGmailerrorred';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import MarkunreadMailboxOutlinedIcon from '@mui/icons-material/MarkunreadMailboxOutlined';
-import AttachFileIcon from '@mui/icons-material/AttachFile';
 import ReplyIcon from '@mui/icons-material/Reply';
 import ReplyAllIcon from '@mui/icons-material/ReplyAll';
 import ForwardIcon from '@mui/icons-material/Forward';
@@ -59,6 +58,7 @@ import { useMailScreen } from './layout.js';
 import DockButton from './DockButton.jsx';
 import MessageBody from './MessageBody.jsx';
 import { whenOverlayEntryGone } from './overlayEntry.js';
+import Attachments from './Attachments.jsx';
 import ImagesBar from './ImagesBar.jsx';
 import { BulkDock, SelectMark, SelectionBar } from './Selection.jsx';
 import { BULK_ACTIONS, bulkErrorText, bulkSummary, goneUids, keptUids } from './bulk.js';
@@ -463,7 +463,7 @@ export function ReaderActions({ message, show = ['answer', 'mark', 'file'], labe
  *   neither (a phone on its side) the owner draws all of them in the top bar,
  *                            so the letter keeps the little height there is.
  */
-export function MessageReader({ message, loading, error, onRetry, onBack, showBack, can = {}, busy = false, dock = false, topRow = true, fit = true, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit, imagesBusy = false, onShowImages, onAlwaysImages }) {
+export function MessageReader({ message, loading, error, onRetry, onBack, showBack, can = {}, busy = false, dock = false, topRow = true, fit = true, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit, imagesBusy = false, onShowImages, onAlwaysImages, onNotice }) {
   const a = useAirmail();
   const actions = { message, can, busy, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit };
   const sender = message ? senderName(message.from) : '';
@@ -518,16 +518,7 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
                 onAlways={onAlwaysImages}
               />
             )}
-            {message.attachments?.length > 0 && (
-              <Stack direction="row" alignItems="center" sx={{ mb: '12px', gap: '8px', flexWrap: 'wrap', color: a.ink2 }}>
-                {message.attachments.map((att, i) => (
-                  <Box key={i} sx={{ display: 'inline-flex', alignItems: 'center', gap: '6px', maxWidth: '100%', minHeight: 32, pl: '8px', pr: '12px', border: `1px solid ${a.rule}`, borderRadius: '8px', bgcolor: a.sheet }}>
-                    <AttachFileIcon sx={{ fontSize: 16 }} />
-                    <Typography noWrap sx={{ fontSize: '0.8125rem', lineHeight: 1.3 }}>{att.filename || 'attachment'}</Typography>
-                  </Box>
-                ))}
-              </Stack>
-            )}
+            <Attachments folder={message.folder} uid={message.uid} files={message.attachments} onError={onNotice} />
             <Box sx={{ borderTop: `1px solid ${a.rule}`, pt: '16px' }}>
               <MessageBody html={message.html} text={message.text} height={fit && paneHeight ? Math.max(200, paneHeight - FRAME_GAP) : undefined} />
             </Box>
@@ -1158,6 +1149,7 @@ function Mailbox({ user, barSlot }) {
       {...letterActions}
       imagesBusy={imagesBusy}
       onShowImages={() => loadImages()}
+      onNotice={toastError}
       onAlwaysImages={() => loadImages({ always: true })}
     />
   );

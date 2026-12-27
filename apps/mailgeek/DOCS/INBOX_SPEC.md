@@ -148,6 +148,19 @@ SVG animation, namespaced attributes, etc.). We copy no Roundcube code (GPL).
    `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: default-src 'none'; sandbox`.
    HTML/SVG attachments are never displayed inline.
 
+**As built (2026-12-26, item 7):** `GET /api/folders/:folder/messages/:uid/attachments/:index`
+(`inbox/src/attachments.js`), behind the same session + passkey + owner gate as the message.
+`index` is the file's place in the message's `attachments` list (inline `cid:` pictures are
+not in it). Every answer is `application/octet-stream` whatever the sender claimed, with
+`Content-Disposition: attachment; filename="<ASCII>"; filename*=UTF-8''<RFC 5987>`, nosniff,
+the CSP above and `Cache-Control: no-store`. The name loses control and direction characters,
+path separators, quotes and leading dots; an empty one becomes `attachment`. A file over
+70 MB is refused whole (413). Downloads run one at a time on the server, since each holds
+the message and the file in memory; two more may wait, a further one gets 429 `busy`
+(Server #5278). The web client fetches the bytes through its API client (so
+the token refresh and the passkey gate apply) and hands the browser a Blob to save: a file
+is never opened in the app.
+
 **As built (2026-12-25, items 3, 5, 6):**
 - **cid: images load automatically**: they are inside the message, so nothing tracks.
   A cid that names no part of the message stays a placeholder.
