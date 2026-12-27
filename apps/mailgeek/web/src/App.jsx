@@ -52,7 +52,7 @@ import { createLocalDrafts } from './localDrafts.js';
 import Compose from './Compose.jsx';
 import SendProblems from './SendProblems.jsx';
 import { dismiss, loadDismissed, problemRows } from './sendProblems.js';
-import { addressLine, parseMessageLink, senderName, shortDate } from './format.js';
+import { addressLine, parseMessageLink, readerDate, rowWho, senderName, shortDate } from './format.js';
 import { createRequestGuard } from './requestGuard.js';
 import { navOf, navState, planFor } from './historyNav.js';
 import { useMailScreen } from './layout.js';
@@ -206,7 +206,7 @@ function ListSkeleton() {
  * onStart, onToggle(uid), onAll, onNone, onDone, onAction(kind), dockRef, dockAtTop }. A row's
  * stamp picks it; while `active`, so does the row itself, and nothing opens.
  */
-export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection, scrollMemory }) {
+export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection, scrollMemory, showRecipients = false }) {
   const a = useAirmail();
   // The folder menu is a layer over the list, so the phone's Back closes it
   // and does not leave the app (F1). While it is open it holds one history
@@ -316,7 +316,7 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
           const selected = m.uid === selectedUid;
           const picked = Boolean(selection?.selected.has(m.uid));
           const lit = selected || picked;
-          const who = senderName(m.from);
+          const { text: who, name: whoName } = rowWho(m, showRecipients);
           return (
             // The row is the stamp (which picks the message) and the rest (which opens it).
             // The grounds and the hairline belong to the row, so the two read as one.
@@ -332,7 +332,7 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
             >
               {selection && (
                 <SelectMark
-                  checked={picked} disabled={selection.busy} name={who} unread={unread}
+                  checked={picked} disabled={selection.busy} name={whoName} unread={unread}
                   label={`Select: ${who}, ${m.subject || '(no subject)'}`}
                   onToggle={() => selection.onToggle(m.uid)}
                 />
@@ -348,7 +348,7 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
                   '&.Mui-disabled': { opacity: 1 },
                 }}
               >
-                {!selection && <Stamp name={who} unread={unread} />}
+                {!selection && <Stamp name={whoName} unread={unread} />}
                 <Box sx={{ minWidth: 0, flex: 1 }}>
                   <Stack direction="row" alignItems="baseline" sx={{ gap: '8px' }}>
                     <Typography noWrap sx={{ flex: 1, fontSize: '0.9375rem', lineHeight: 1.4, color: a.ink, fontWeight: unread ? 700 : 400 }}>{who}</Typography>
@@ -524,7 +524,7 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
                   To {addressLine(message.to)}{message.cc?.length ? ` · Cc ${addressLine(message.cc)}` : ''}
                 </Typography>
                 <Typography component="div" sx={{ fontSize: '0.75rem', lineHeight: 1.45, color: a.ink2, fontVariantNumeric: 'tabular-nums' }}>
-                  {message.date ? new Date(message.date).toLocaleString() : ''}
+                  {readerDate(message.date)}
                 </Typography>
               </Box>
             </Stack>
@@ -650,7 +650,7 @@ function MailTopBar({ user, reading, composeInBar = false, readerActions = null,
           <Tooltip title="Notifications"><IconButton onClick={onNotifications} aria-label="Notifications" sx={{ ...TAP, color: a.ink2 }}><NotificationsNoneIcon /></IconButton></Tooltip>
           {/* Not while the list's floating button is on screen: one New message at a time. */}
           {canSend && !fabShown && (
-            <Button variant="contained" onClick={onCompose} aria-label="New message" startIcon={<EditOutlinedIcon />} sx={{ minHeight: 40, mx: '4px', px: '16px', borderRadius: '20px', whiteSpace: 'nowrap' }}>
+            <Button variant="contained" onClick={onCompose} aria-label="New message" startIcon={<EditOutlinedIcon />} sx={{ minHeight: 44, mx: '4px', px: '16px', borderRadius: '20px', whiteSpace: 'nowrap' }}>
               New message
             </Button>
           )}
@@ -1144,8 +1144,9 @@ function Mailbox({ user, barSlot }) {
     }
   };
   const can = {
-    archive: special !== '\\Archive',
-    junk: special !== '\\Junk',
+    // A draft is not filed or reported, and your own sent mail is not spam (F14).
+    archive: special !== '\\Archive' && special !== '\\Drafts',
+    junk: special !== '\\Junk' && special !== '\\Sent' && special !== '\\Drafts',
     notJunk: special === '\\Junk',
     // Out of Trash or Archive, back to the Inbox (F3). Spam has "Not spam" for that.
     inbox: special === '\\Trash' || special === '\\Archive',
@@ -1170,6 +1171,7 @@ function Mailbox({ user, barSlot }) {
       onClearSearch={clearSearch}
       fabSpace={canSend && !wide}
       scrollMemory={listScroll}
+      showRecipients={special === '\\Sent' || special === '\\Drafts'}
       selection={{
         active: selecting,
         selected,

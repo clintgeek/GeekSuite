@@ -156,7 +156,7 @@ export function createAutosave({ draftId, client, local, onStatus, delayMs = AUT
 
 /** The status line under Compose (§4, [N3], [N4]), or '' when there is nothing to say. */
 export function statusText(status, { files = 0 } = {}) {
-  const time = (at) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const time = (at) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   switch (status?.kind) {
     case 'saving': return 'Saving…';
     case 'saved': return `Saved ${time(status.at)}${files > 0 ? ' · attached files not saved' : ''}`;

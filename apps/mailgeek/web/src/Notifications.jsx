@@ -120,8 +120,8 @@ export default function NotificationsDialog({ open, onClose }) {
   // The phone's Back closes this; it does not leave the app (F1).
   useBackToClose(open, onClose);
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
-      <DialogTitle>Notifications</DialogTitle>
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="notifications-title">
+      <DialogTitle id="notifications-title">Notifications</DialogTitle>
       <DialogContent>
         <NotificationsView support={support} devices={devices} busy={busy} error={error} info={info}
           onEnable={onEnable} onTest={onTest} onRemove={onRemove} />

@@ -47,3 +47,27 @@ export function saveName(raw) {
     .trim();
   return name || 'attachment';
 }
+
+/**
+ * Who a list row is about. In Sent and Drafts every letter is from you, so
+ * the row names who it went to (F9): `text` is what the row says, `name` is
+ * the one the stamp's initial and the select label are taken from.
+ */
+export function rowWho(message, showRecipients = false) {
+  if (!showRecipients) {
+    const name = senderName(message?.from);
+    return { text: name, name };
+  }
+  const first = (message?.to || [])[0];
+  const name = first ? (first.name || first.address || '') : '';
+  if (!name) return { text: '(no recipient)', name: '(no recipient)' };
+  const more = (message.to.length - 1);
+  return { text: `To ${name}${more > 0 ? ` +${more}` : ''}`, name };
+}
+
+/** The reader's date: "Dec 26, 2026, 9:12 AM". No seconds (F28). */
+export function readerDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+}
