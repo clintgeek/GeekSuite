@@ -44,7 +44,7 @@ import MailOutlineIcon from '@mui/icons-material/MailOutline';
 import ChecklistIcon from '@mui/icons-material/Checklist';
 import { SecondFactorGate, getMe, loginRedirect, logout, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
 import { useThemeMode, useUser } from '@geeksuite/user';
-import { GeekErrorState, GeekShell, GeekToastProvider, GeekTopBar, useBackToClose, useGeekShell, useGeekToastClearance, useToast } from '@geeksuite/ui';
+import { GeekErrorState, GeekShell, GeekToastProvider, GeekTopBar, useBackToClose, useGeekShell, useGeekToastClearance, useRefetchOnResume, useToast } from '@geeksuite/ui';
 import { addImageSender, api, bulkAction, getMessage, listFolders, getSendSetup, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
 import { createSendClient } from './sendClient.js';
 import { createDraftClient } from './draftClient.js';
@@ -82,6 +82,10 @@ function errorText(err) {
 }
 
 /** A failed triage action, in words. 501: the server has no MOVE and we refuse to fake one. */
+/** The list reads itself again this often while on screen, and at most this often on a return to the app. */
+export const AUTO_REFRESH_POLL_MS = 60_000;
+export const AUTO_REFRESH_MIN_MS = 30_000;
+
 function triageErrorText(err) {
   const s = err?.response?.status;
   if (s === 501) return "This mail server doesn't support moving messages.";
@@ -852,7 +856,8 @@ function Mailbox({ user, barSlot }) {
       const full = await getMessage(folder, m.uid);
       setMessage(full.seen ? full : { ...full, seen: true });
       if (!full.seen) {
-        setSeen(folder, m.uid, true).catch(() => {});
+        // The folder's unread count follows once the server has the change (F5: the pill stayed at 3 after reading).
+        setSeen(folder, m.uid, true).then(() => loadFolders()).catch(() => {});
         setItems((prev) => prev.map((x) => (x.uid === m.uid ? { ...x, seen: true } : x)));
       }
     } catch (err) {
@@ -1000,6 +1005,7 @@ function Mailbox({ user, barSlot }) {
   const toggleRead = () => triage(async (uid) => {
     const next = !message?.seen;
     await setSeen(folder, uid, next);
+    loadFolders();
     patchOpen(uid, { seen: next });
     if (!next) closeReader(); // marking unread leaves the message, as it always has
   });
@@ -1131,6 +1137,30 @@ function Mailbox({ user, barSlot }) {
       setBulkBusy(false);
     }
   };
+
+  // The mailbox keeps itself fresh (F5): when the person comes back to the
+  // app, and once a minute while it is on screen, the first page and the
+  // unread counts are read again, quietly: no spinner, no jump, the open
+  // letter left alone. It stands back whenever a fresh list would get in
+  // the way (Gemmy #4965 "M6"): while picking messages, while a search is
+  // showing, while an action or a load is running, and once older pages are
+  // loaded. The same test is made again when the answer arrives, so a list
+  // read before a tap never lands after it.
+  const quietOk = React.useRef(() => false);
+  quietOk.current = () => !selecting && !search && !busy && !bulkBusy && !listLoading && !listError && page === 1
+    && (typeof document === 'undefined' || document.visibilityState !== 'hidden');
+  const refreshQuietly = async () => {
+    if (!quietOk.current()) return;
+    const from = folderNow.current;
+    loadFolders();
+    try {
+      const res = await listGuard.current.run((signal) => listMessages(from, 1, signal));
+      if (res.stale || folderNow.current !== from || !quietOk.current()) return;
+      setTotal(res.value.total);
+      setItems(res.value.messages);
+    } catch { /* a quiet read that fails says nothing: the list on screen stays */ }
+  };
+  useRefetchOnResume(refreshQuietly, { minIntervalMs: AUTO_REFRESH_MIN_MS, pollMs: AUTO_REFRESH_POLL_MS });
 
   const special = folders.find((f) => f.path === folder)?.specialUse;
   // In Drafts, with drafts on, a message is edited, not replied to (§8).
