@@ -216,3 +216,12 @@ visually hidden "Unread", and the count pill reads "3 unread".
 Not done here, because each would be new behaviour rather than a new look:
 swipe to archive or trash on a list row, pull to refresh, a message preview
 line (the list API sends no snippet), opening an attachment from its chip.
+
+Later (2026-12-26, UI/UX batches D and H): attachments download from their
+chips, and the list API sends a `snippet` for rows of a folder the local
+mirror has fully synced (the first 140 characters of the letter's text, read
+from the mirror; nothing more is asked of the mail server). Wide layouts show
+it after the subject, in the secondary ink, in whatever room the subject
+leaves; the phone's rows are unchanged. A real keyboard gets J and K (next,
+previous letter), R (reply), E (archive) and # or Delete (Trash); they rest
+while a field has focus or any layer is open (`web/src/shortcuts.js`).

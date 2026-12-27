@@ -9,11 +9,11 @@ import { useAirmail } from './theme/airmail.js';
  * are easy to mix up. `label` is the full accessible name ("Move 3 selected
  * to Trash"); `text` is the word on show ("Trash") and is part of that name.
  */
-export default function DockButton({ label, text, onClick, disabled = false, color, children }) {
+export default function DockButton({ label, text, onClick, disabled = false, color, keys, children }) {
   const a = useAirmail();
   return (
     <ButtonBase
-      onClick={onClick} disabled={disabled} aria-label={label}
+      onClick={onClick} disabled={disabled} aria-label={label} aria-keyshortcuts={keys || undefined}
       sx={{
         flex: '1 1 0', minWidth: 44, minHeight: 48, px: '2px', display: 'flex', flexDirection: 'column', gap: '2px',
         borderRadius: '8px', color: color || 'inherit',

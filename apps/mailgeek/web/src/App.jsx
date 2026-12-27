@@ -61,6 +61,7 @@ import MessageBody from './MessageBody.jsx';
 import { whenOverlayEntryGone } from './overlayEntry.js';
 import { MOVED_TEXT, undoPlan, undoSummary } from './undo.js';
 import Attachments from './Attachments.jsx';
+import { SHORTCUT_KEYS, neighbour, shortcutFor } from './shortcuts.js';
 import ImagesBar from './ImagesBar.jsx';
 import { BulkDock, SelectMark, SelectionBar } from './Selection.jsx';
 import { BULK_ACTIONS, bulkErrorText, bulkSummary, goneUids, keptUids } from './bulk.js';
@@ -210,7 +211,7 @@ function ListSkeleton() {
  * onStart, onToggle(uid), onAll, onNone, onDone, onAction(kind), dockRef, dockAtTop }. A row's
  * stamp picks it; while `active`, so does the row itself, and nothing opens.
  */
-export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection, scrollMemory, showRecipients = false, focusUid }) {
+export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection, scrollMemory, showRecipients = false, focusUid, snippets = false }) {
   const a = useAirmail();
   // The folder menu is a layer over the list, so the phone's Back closes it
   // and does not leave the app (F1). While it is open it holds one history
@@ -390,6 +391,12 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
                   </Stack>
                   <Typography noWrap sx={{ fontSize: '0.875rem', lineHeight: 1.45, fontWeight: unread ? 600 : 400, color: unread ? a.ink : a.ink2 }}>
                     {m.subject || '(no subject)'}
+                    {/* The first words of the letter, in whatever room the subject leaves (a long subject leaves none). */}
+                    {snippets && m.snippet ? (
+                      <Box component="span" data-snippet sx={{ fontWeight: 400, color: a.ink2 }}>
+                        <Box component="span" aria-hidden sx={{ mx: '6px', opacity: 0.6 }}>·</Box>{m.snippet}
+                      </Box>
+                    ) : null}
                   </Typography>
                   {unread && <Box component="span" sx={visuallyHidden}>Unread</Box>}
                 </Box>
@@ -411,10 +418,11 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
   );
 }
 
-function ActionButton({ label, onClick, disabled, children, color }) {
+/** `keys`: the keyboard shortcut for this action, shown in the tooltip and told to assistive tech. */
+function ActionButton({ label, onClick, disabled, children, color, keys }) {
   return (
-    <Tooltip title={label} describeChild>
-      <span><IconButton onClick={onClick} disabled={disabled} aria-label={label} sx={{ ...TAP, ...(color && { color }) }}>{children}</IconButton></span>
+    <Tooltip title={keys ? `${label} (${keys})` : label} describeChild>
+      <span><IconButton onClick={onClick} disabled={disabled} aria-label={label} aria-keyshortcuts={keys || undefined} sx={{ ...TAP, ...(color && { color }) }}>{children}</IconButton></span>
     </Tooltip>
   );
 }
@@ -465,7 +473,7 @@ export function ReaderActions({ message, show = ['answer', 'mark', 'file'], labe
       {has('answer') && (
         <>
           {onEdit && <B label="Edit draft" text="Edit" onClick={onEdit} disabled={busy} color={a.accent}><EditOutlinedIcon /></B>}
-          {onReply && <B label="Reply" text="Reply" onClick={onReply} color={a.accent}><ReplyIcon /></B>}
+          {onReply && <B label="Reply" text="Reply" onClick={onReply} color={a.accent} keys={SHORTCUT_KEYS.reply}><ReplyIcon /></B>}
           {onReplyAll && <B label="Reply all" text="Reply all" onClick={onReplyAll}><ReplyAllIcon /></B>}
           {onForward && <B label="Forward" text="Forward" onClick={onForward}><ForwardIcon /></B>}
         </>
@@ -482,11 +490,11 @@ export function ReaderActions({ message, show = ['answer', 'mark', 'file'], labe
       )}
       {has('file') && (
         <>
-          {can.archive && <B label="Archive" text="Archive" onClick={() => onMove('archive')} disabled={busy}><ArchiveOutlinedIcon /></B>}
+          {can.archive && <B label="Archive" text="Archive" onClick={() => onMove('archive')} disabled={busy} keys={SHORTCUT_KEYS.archive}><ArchiveOutlinedIcon /></B>}
           {can.junk && <B label="Spam" text="Spam" onClick={() => onMove('junk')} disabled={busy}><ReportGmailerrorredIcon /></B>}
           {can.notJunk && <B label="Not spam" text="Not spam" onClick={onNotJunk} disabled={busy}><MarkunreadMailboxOutlinedIcon /></B>}
           {can.inbox && <B label="Move to Inbox" text="Inbox" onClick={() => onMove('inbox')} disabled={busy}><MoveToInboxOutlinedIcon /></B>}
-          {can.trash && <B label="Trash" text="Trash" onClick={() => onMove('trash')} disabled={busy}><DeleteOutlineIcon /></B>}
+          {can.trash && <B label="Trash" text="Trash" onClick={() => onMove('trash')} disabled={busy} keys={SHORTCUT_KEYS.trash}><DeleteOutlineIcon /></B>}
         </>
       )}
     </>
@@ -1276,6 +1284,8 @@ function Mailbox({ user, barSlot }) {
       focusUid={wide ? undefined : focusUid}
       scrollMemory={listScroll}
       showRecipients={special === '\\Sent' || special === '\\Drafts'}
+      // Previews where a row has the room: not in the phone's one narrow pane.
+      snippets={wide}
       selection={{
         active: selecting,
         selected,
@@ -1308,6 +1318,51 @@ function Mailbox({ user, barSlot }) {
     onReplyAll: canSend && message && !inDrafts ? () => startCompose({ mode: 'all', folder, uid: open?.uid, subject: message.subject, message }) : undefined,
     onForward: canSend && message && !inDrafts ? () => startCompose({ mode: 'forward', folder, uid: open?.uid, subject: message.subject, message }) : undefined,
   };
+  // Keyboard shortcuts (shortcuts.js says when a key is left alone). Next and
+  // previous open the neighbouring letter exactly as a click on its row does,
+  // so the history gets what a click gives it: one entry for the first letter,
+  // the same entry rewritten for each one after. Reply, archive and trash are
+  // the open letter's own buttons, and do nothing until that letter is on
+  // screen. While picking messages, or with a write under way, keys rest.
+  const keyActions = React.useRef(null);
+  keyActions.current = {
+    next: () => neighbour(items, open?.uid ?? null, 1),
+    prev: () => neighbour(items, open?.uid ?? null, -1),
+    ready: Boolean(open && message && message.uid === open.uid && !msgLoading),
+    idle: !selecting && !busy && !bulkBusy && !compose,
+    reply: letterActions.onReply,
+    archive: can.archive ? () => move('archive') : null,
+    trash: can.trash ? () => move('trash') : null,
+    openMessage,
+  };
+  React.useEffect(() => {
+    const onKey = (e) => {
+      const action = shortcutFor(e);
+      const now = keyActions.current;
+      if (!action || !now.idle) return;
+      if (action === 'next' || action === 'prev') {
+        const to = now[action]();
+        if (!to) return;
+        e.preventDefault();
+        now.openMessage(to);
+        // The row comes into view, and takes focus when focus was in the list (or nowhere).
+        window.requestAnimationFrame(() => {
+          const row = document.querySelector(`[data-row="${to.uid}"]`);
+          if (!row) return;
+          row.scrollIntoView?.({ block: 'nearest' });
+          const at = document.activeElement;
+          if (!at || at === document.body || at.hasAttribute?.('data-row')) row.focus({ preventScroll: true });
+        });
+        return;
+      }
+      if (!now.ready || !now[action]) return;
+      e.preventDefault();
+      now[action]();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const reader = (
     <MessageReader
       message={message}
