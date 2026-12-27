@@ -15,7 +15,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Alert, Badge, Box, Button, CircularProgress, Fab, IconButton, InputBase, List, ListItemButton,
+  Alert, Badge, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Fab, IconButton, InputBase, List, ListItemButton,
   MenuItem, Select, Skeleton, Stack, Tooltip, Typography,
 } from '@mui/material';
 import { alpha, keyframes } from '@mui/material/styles';
@@ -44,7 +44,7 @@ import MailOutlineIcon from '@mui/icons-material/MailOutline';
 import ChecklistIcon from '@mui/icons-material/Checklist';
 import { SecondFactorGate, getMe, loginRedirect, logout, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
 import { useThemeMode, useUser } from '@geeksuite/user';
-import { GeekErrorState, GeekShell, GeekToastProvider, GeekTopBar, useGeekShell, useGeekToastClearance, useToast } from '@geeksuite/ui';
+import { GeekErrorState, GeekShell, GeekToastProvider, GeekTopBar, useBackToClose, useGeekShell, useGeekToastClearance, useToast } from '@geeksuite/ui';
 import { addImageSender, api, bulkAction, getMessage, listFolders, getSendSetup, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
 import { createSendClient } from './sendClient.js';
 import { createDraftClient } from './draftClient.js';
@@ -58,6 +58,7 @@ import { navOf, navState, planFor } from './historyNav.js';
 import { useMailScreen } from './layout.js';
 import DockButton from './DockButton.jsx';
 import MessageBody from './MessageBody.jsx';
+import { whenOverlayEntryGone } from './overlayEntry.js';
 import ImagesBar from './ImagesBar.jsx';
 import { BulkDock, SelectMark, SelectionBar } from './Selection.jsx';
 import { BULK_ACTIONS, bulkErrorText, bulkSummary, goneUids, keptUids } from './bulk.js';
@@ -205,6 +206,26 @@ function ListSkeleton() {
  */
 export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection, scrollMemory }) {
   const a = useAirmail();
+  // The folder menu is a layer over the list, so the phone's Back closes it
+  // and does not leave the app (F1). While it is open it holds one history
+  // entry. Picking a folder closes the menu first and changes folder once
+  // that entry is gone: the mailbox's own history then follows the change
+  // from the entry it knows, not from the menu's.
+  const [foldersOpen, setFoldersOpen] = React.useState(false);
+  useBackToClose(foldersOpen, () => setFoldersOpen(false));
+  // One change waiting at a time; a second pick replaces the first, and
+  // nothing fires once the list is gone (Gemmy #5245).
+  const pendingFolder = React.useRef(null);
+  React.useEffect(() => () => { pendingFolder.current?.(); pendingFolder.current = null; }, []);
+  const pickFolder = (value) => {
+    setFoldersOpen(false);
+    pendingFolder.current?.();
+    pendingFolder.current = null;
+    if (value === folder) return;
+    // With the menu closed (a key on the closed box) there is no entry to
+    // wait for, and whenOverlayEntryGone runs the change at once.
+    pendingFolder.current = whenOverlayEntryGone(() => { pendingFolder.current = null; onFolder(value); });
+  };
   // On a phone the list leaves the screen while a letter is open. It comes back
   // where it was: the place is kept as it scrolls and put back when it returns.
   const scroller = React.useRef(null);
@@ -232,7 +253,8 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
       ) : (
       <Stack direction="row" alignItems="center" sx={{ pl: '16px', pr: '8px', pt: '8px', pb: '4px', gap: '8px' }}>
         <Select
-          variant="standard" disableUnderline value={folder} onChange={(e) => onFolder(e.target.value)} inputProps={{ 'aria-label': 'Folder' }}
+          variant="standard" disableUnderline value={folder} onChange={(e) => pickFolder(e.target.value)} inputProps={{ 'aria-label': 'Folder' }}
+          open={foldersOpen} onOpen={() => setFoldersOpen(true)} onClose={() => setFoldersOpen(false)}
           renderValue={(value) => {
             const f = folders.find((x) => x.path === value);
             return (
@@ -722,6 +744,8 @@ function Mailbox({ user, barSlot }) {
   );
   // Local copies the server never confirmed (§10), offered once when the app opens.
   const [unsaved, setUnsaved] = React.useState([]);
+  const [discardUnsaved, setDiscardUnsaved] = React.useState(false);
+  useBackToClose(discardUnsaved && unsaved.length > 0, () => setDiscardUnsaved(false));
   React.useEffect(() => {
     if (!drafts) return undefined;
     let alive = true;
@@ -744,8 +768,16 @@ function Mailbox({ user, barSlot }) {
     setCompose(null);
     loadSendRows();
     // The draft that was open has a new UID now, or is gone (sent, discarded).
-    if (wasDraft) { setOpen(null); setMessage(null); loadPage(folder, 1, false); }
+    // Closed by a button, the compose still holds its history entry for a
+    // moment: the letter under it closes once that entry is gone, so the
+    // mailbox steps back once, from its own entry (Gemmy #5245).
+    if (wasDraft) {
+      pendingReaderClose.current?.();
+      pendingReaderClose.current = whenOverlayEntryGone(() => { pendingReaderClose.current = null; setOpen(null); setMessage(null); loadPage(folder, 1, false); });
+    }
   };
+  const pendingReaderClose = React.useRef(null);
+  React.useEffect(() => () => { pendingReaderClose.current?.(); pendingReaderClose.current = null; }, []);
   React.useEffect(() => { if (problems.length === 0) setProblemsOpen(false); }, [problems.length]);
 
   const loadFolders = React.useCallback(async () => {
@@ -898,6 +930,12 @@ function Mailbox({ user, barSlot }) {
         return;
       }
       if (!at) return;
+      // An entry an overlay holds (a compose, a menu, a dialog: the suite's
+      // back stack marks it) is not the mailbox's to act on. It carries a copy
+      // of the mailbox's state from when the overlay opened, which may be
+      // stale, and the back stack closes or steps past it by itself: acting
+      // here too would step twice (Gemmy #5215).
+      if (Array.isArray(e.state?.__geekBack) && e.state.__geekBack.length > 0) return;
       // An entry from another folder, or a letter no longer in the list
       // (moved, deleted): it cannot be shown, so step past it.
       if (at.folder !== shown.folder || (at.uid != null && at.uid !== shown.uid && !itemsNow.current.some((m) => m.uid === at.uid))) {
@@ -1182,13 +1220,28 @@ function Mailbox({ user, barSlot }) {
           action={(
             <>
               <Button color="inherit" size="small" onClick={() => { const [record, ...rest] = unsaved; setUnsaved(rest); startCompose({ mode: 'restored', record }); }}>Open</Button>
-              <Button color="inherit" size="small" onClick={() => { unsaved.forEach((r) => drafts.local.remove(r.draftId)); setUnsaved([]); }}>Discard</Button>
+              {/* These exist nowhere else, so one tap never removes them (F11). */}
+              <Button color="inherit" size="small" onClick={() => setDiscardUnsaved(true)}>{unsaved.length > 1 ? 'Discard all' : 'Discard'}</Button>
             </>
           )}
         >
           {unsaved.length} unsaved draft{unsaved.length === 1 ? '' : 's'} from this device
         </Alert>
       )}
+      <Dialog open={discardUnsaved && unsaved.length > 0} onClose={() => setDiscardUnsaved(false)} aria-labelledby="discard-unsaved-title">
+        <DialogTitle id="discard-unsaved-title">{unsaved.length === 1 ? 'Discard this unsaved draft?' : `Discard ${unsaved.length} unsaved drafts?`}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">
+            {unsaved.length === 1 ? 'It exists only on this device.' : 'They exist only on this device.'} Once discarded, {unsaved.length === 1 ? 'it' : 'they'} cannot be brought back.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDiscardUnsaved(false)}>Keep</Button>
+          <Button color="error" onClick={() => { unsaved.forEach((r) => drafts.local.remove(r.draftId)); setUnsaved([]); setDiscardUnsaved(false); }}>
+            {unsaved.length === 1 ? 'Discard draft' : `Discard ${unsaved.length} drafts`}
+          </Button>
+        </DialogActions>
+      </Dialog>
       <SendProblems
         open={problemsOpen && problems.length > 0}
         problems={problems}

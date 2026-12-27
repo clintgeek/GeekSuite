@@ -10,6 +10,7 @@ import {
   ListItemText, Stack, Typography,
 } from '@mui/material';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import { useBackToClose } from '@geeksuite/ui';
 import { useAirmail } from './theme/airmail.js';
 import { deviceLabel, pushSupport, urlBase64ToUint8Array } from './pushHelpers.js';
 import { addPushDevice, getPushKey, listPushDevices, removePushDevice, sendTestPush } from './api.js';
@@ -116,6 +117,8 @@ export default function NotificationsDialog({ open, onClose }) {
     await refresh();
   });
 
+  // The phone's Back closes this; it does not leave the app (F1).
+  useBackToClose(open, onClose);
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
       <DialogTitle>Notifications</DialogTitle>

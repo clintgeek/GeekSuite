@@ -10,6 +10,7 @@ import {
 import CloseIcon from '@mui/icons-material/Close';
 import { describe } from './sendProblems.js';
 import { shortDate } from './format.js';
+import { useBackToClose } from '@geeksuite/ui';
 import { useAirmail } from './theme/airmail.js';
 
 const SEVERITY = { uncertain: 'warning', failed: 'error', copy_lost: 'info' };
@@ -20,6 +21,8 @@ const SEVERITY = { uncertain: 'warning', failed: 'error', copy_lost: 'info' };
 export default function SendProblems({ open, problems, onDismiss, onClose }) {
   const phone = !useMediaQuery('(min-width:900px)');
   const a = useAirmail();
+  // The phone's Back closes this list; it does not leave the app (F1).
+  useBackToClose(open, onClose);
   return (
     <Dialog open={open} fullScreen={phone} fullWidth maxWidth="sm" onClose={onClose} aria-labelledby="send-problems-title">
       <DialogTitle id="send-problems-title" sx={{ display: 'flex', alignItems: 'center', gap: '8px', pr: '8px', pt: phone ? 'calc(12px + env(safe-area-inset-top))' : '12px', pb: '12px' }}>

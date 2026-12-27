@@ -23,6 +23,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const DRAFT_URL = /^\/drafts\/[0-9a-f-]{36}$/;
 
 const state = { drafts: true };
+// The clock in these tests is a fake, and jsdom's history steps ride on it:
+// move it a little (well under the 250 ms stop in whenOverlayEntryGone, so a
+// pass means the step back itself did the work), then let the events land.
+const realTimeout = globalThis.setTimeout;
+const settle = async () => {
+  for (let i = 0; i < 4; i += 1) {
+    await act(async () => { await vi.advanceTimersByTimeAsync(20); await new Promise((r) => realTimeout(r, 20)); });
+  }
+};
 const http = { get: vi.fn(), put: vi.fn(), delete: vi.fn() };
 vi.mock('../api.js', () => ({
   api: http,
@@ -93,6 +102,8 @@ async function openMessage(folder) {
   if (folder) {
     fireEvent.mouseDown(await screen.findByRole('combobox'));
     fireEvent.click(await screen.findByRole('option', { name: new RegExp(folder) }));
+    // The folder changes once the menu's history entry is gone (a moment later; the clock here is a fake one).
+    await wait(300);
   }
   fireEvent.click(await screen.findByText('Lunch'));
   await screen.findByLabelText('Mark unread');
@@ -375,4 +386,92 @@ test('a send that fails with nothing sent lets saving carry on under the same dr
   const [, second, third] = fake.send.mock.calls.map((c) => c[0]);
   expect(third.draftId).not.toBe(second.draftId);
   expect(third.clientId).not.toBe(second.clientId);
+});
+
+// F11: these texts exist nowhere but on this device, so one tap must not remove them.
+test('the unsaved-drafts banner asks before discarding, names how many, and Keep leaves them all', async () => {
+  const { createLocalDrafts } = await import('../localDrafts.js');
+  const local = createLocalDrafts();
+  for (const n of [1, 2, 3]) {
+    await local.put({ draftId: `11111111-1111-4111-8111-00000000000${n}`, fields: { identityId: 'clint', to: '', cc: '', bcc: '', subject: `Note ${n}`, text: `text ${n}` } });
+  }
+  expect(idb.records()).toHaveLength(3);
+  render(<Inbox user={{ id: 'u' }} />);
+  expect(await screen.findByText('3 unsaved drafts from this device')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+  press('Discard all');
+  // One tap removed nothing.
+  expect(await screen.findByText('Discard 3 unsaved drafts?')).toBeTruthy();
+  expect(idb.records()).toHaveLength(3);
+  press('Keep');
+  await gone('Discard 3 unsaved drafts?');
+  expect(idb.records()).toHaveLength(3);
+  expect(screen.getByText('3 unsaved drafts from this device')).toBeTruthy();
+  // Asked again, and answered yes: now they go.
+  press('Discard all');
+  press('Discard 3 drafts');
+  await waitFor(() => expect(idb.records()).toEqual([]));
+  await gone('3 unsaved drafts from this device');
+});
+
+test('a single unsaved draft: Discard asks too', async () => {
+  const { createLocalDrafts } = await import('../localDrafts.js');
+  await createLocalDrafts().put({ draftId: '11111111-1111-4111-8111-000000000009', fields: { identityId: 'clint', to: '', cc: '', bcc: '', subject: 'Only', text: 'one' } });
+  render(<Inbox user={{ id: 'u' }} />);
+  await screen.findByText('1 unsaved draft from this device');
+  press('Discard');
+  expect(await screen.findByText('Discard this unsaved draft?')).toBeTruthy();
+  expect(idb.records()).toHaveLength(1);
+  press('Discard draft');
+  await waitFor(() => expect(idb.records()).toEqual([]));
+});
+
+// ── A draft opened from Drafts, then closed: one step back, no entry left dead (Gemmy #5245) ──
+const DRAFT = { draftId: '11111111-1111-4111-8111-0000000000aa', identityId: 'clint', to: [{ name: 'Bob', address: 'bob@y.test' }], cc: [], bcc: [], subject: 'Re: Lunch', text: 'Half written', html: null, inReplyTo: null, replyGone: false, attachments: [], closed: null };
+const nav = () => window.history.state?.mailgeek;
+async function editDraft() {
+  http.get.mockResolvedValue({ data: DRAFT });
+  await openMessage('Entwürfe');
+  await settle();
+  expect(nav()).toMatchObject({ folder: 'Entwürfe', uid: 7, depth: 1 });
+  fireEvent.click(screen.getByLabelText('Edit draft'));
+  expect((await screen.findByLabelText('Message')).value).toBe('Half written');
+  await settle();
+  expect(window.history.state.__geekBack).toHaveLength(1);
+}
+/** On the Drafts list, on the list's own entry: not on the letter's old one with nothing open. */
+async function expectOnList() {
+  await waitFor(() => expect(screen.queryByLabelText('Message')).toBeNull());
+  await settle();
+  expect(screen.queryByLabelText('Edit draft')).toBeNull();
+  expect(nav()).toEqual({ folder: 'Entwürfe', uid: null, selecting: false, depth: 0 });
+  expect(window.history.state.__geekBack || []).toEqual([]);
+}
+
+test('an edited draft closed with the button: the compose and the letter under it both go, and the list is on its own entry', async () => {
+  await editDraft();
+  type('Message', 'More written');
+  closeCompose();
+  await expectOnList();
+  // Forward is the letter's entry, not a dead one that shows nothing.
+  window.history.forward();
+  await settle();
+  expect(nav()).toMatchObject({ uid: 7, depth: 1 });
+  expect(await screen.findByLabelText('Edit draft')).toBeTruthy();
+});
+
+test('an edited draft that is sent: the same single step back to the list', async () => {
+  fake.send.mockResolvedValue({ outcome: 'sent', copyPending: false });
+  await editDraft();
+  type('Message', 'Finished');
+  press('Send');
+  await waitFor(() => expect(fake.send).toHaveBeenCalledTimes(1));
+  await expectOnList();
+});
+
+test('an edited draft closed with Back: the same, and Back is not swallowed or doubled', async () => {
+  await editDraft();
+  type('Message', 'More written');
+  window.history.back();
+  await expectOnList();
 });

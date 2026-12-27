@@ -1,6 +1,7 @@
 // Vitest + Testing Library setup; mirrors bookgeek web's.
 import '@testing-library/jest-dom';
 import { afterEach } from 'vitest';
+import { cleanup } from '@testing-library/react';
 
 // jsdom has no matchMedia / ResizeObserver / IntersectionObserver; MUI's
 // useMediaQuery, GeekShell/GeekSheet breakpoints and the library sentinel
@@ -42,6 +43,27 @@ if (typeof window !== 'undefined') {
   // first test of a file must start at the phone size too, not only later ones.
   globalThis.setViewportSize(PHONE_WIDTH, DEFAULT_HEIGHT);
   afterEach(() => globalThis.setViewportSize(PHONE_WIDTH, DEFAULT_HEIGHT));
+
+  // An overlay that is still open when a test ends (a compose, a dialog) gives
+  // its history entry back as it unmounts, a moment later. Let that land in
+  // the test that caused it, then start the next one on a clean entry.
+  // Not a fixed pause: it waits only if an overlay's entry (the suite back
+  // stack's `__geekBack` mark) really is the one we are on, and then for the
+  // step back that removes it. The second is a stop for a history that never
+  // answers, not a timing the tests lean on.
+  const onOverlayEntry = () => Array.isArray(window.history.state?.__geekBack) && window.history.state.__geekBack.length > 0;
+  afterEach(async () => {
+    cleanup();
+    if (onOverlayEntry()) {
+      await new Promise((resolve) => {
+        const done = () => { window.removeEventListener('popstate', check); clearTimeout(stop); resolve(); };
+        const check = () => { if (!onOverlayEntry()) done(); };
+        const stop = setTimeout(done, 1000);
+        window.addEventListener('popstate', check);
+      });
+    }
+    window.history.replaceState(null, '', '/');
+  });
 
   if (!window.ResizeObserver) {
     window.ResizeObserver = class ResizeObserver {

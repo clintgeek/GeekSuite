@@ -349,6 +349,9 @@ test('forward: when the From pick cannot be read (or names an unknown identity) 
     await waitFor(() => expect(fake.send).toHaveBeenCalledTimes(n));
     expect(fake.send.mock.calls[n - 1][0].identityId).toBe('clint');
     view.unmount();
+    // A second app in the same window: let the first one's history settle, and start it on a clean entry.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    window.history.replaceState(null, '', '/');
   }
 });
 

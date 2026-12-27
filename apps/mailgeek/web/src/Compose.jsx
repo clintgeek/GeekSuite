@@ -27,6 +27,7 @@ import {
 import CloseIcon from '@mui/icons-material/Close';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import SendIcon from '@mui/icons-material/Send';
+import { useBackToClose } from '@geeksuite/ui';
 import { AirmailStripe } from './Postmark.jsx';
 import { SERIF, useAirmail } from './theme/airmail.js';
 import { checkAttachments, isFinal, newClientId, outcomeText, toAttachment } from './sendClient.js';
@@ -249,11 +250,14 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
   const [refs, setRefs] = React.useState({ inReplyTo: from.inReplyTo, forward: from.forward, replaces: from.replaces, replacesMessageId: from.replacesMessageId });
   const [draftId, setDraftId] = React.useState(from.draftId);
   const [saveStatus, setSaveStatus] = React.useState({ kind: 'idle' });
-  const [confirm, setConfirm] = React.useState(null); // 'files' | 'discard'
+  const [confirm, setConfirm] = React.useState(null); // 'files' | 'discard' | 'unsent'
   const [discardFailed, setDiscardFailed] = React.useState(false);
   const touched = React.useRef(start.mode === 'draft' || start.mode === 'restored');
   // The form as it stands right now (state lags one render behind a keystroke).
   const form = React.useRef({ identityId: from.identityId, to: from.to, cc: from.cc, bcc: from.bcc, subject: from.subject, text: from.text });
+  // The form as the app filled it in (the reply's recipients arrive later):
+  // what "nothing typed yet" looks like for this compose.
+  const filled = React.useRef({ to: from.to, cc: from.cc, bcc: from.bcc, subject: from.subject, text: from.text });
   const [files, setFiles] = React.useState([]); // File objects, read only when Send is pressed
   const [fileError, setFileError] = React.useState(null); // an `invalid` code from checkAttachments
   const fileInput = React.useRef(null);
@@ -294,6 +298,7 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
   const prefill = (key, setter, value) => {
     setter(value);
     form.current = { ...form.current, [key]: value };
+    if (key in filled.current) filled.current = { ...filled.current, [key]: value };
   };
 
   React.useEffect(() => {
@@ -426,11 +431,47 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
     autosave?.flush();
     onClose();
   };
-  /** [N3] Picked files are not in the draft, so closing with some attached asks first. */
-  const requestClose = () => {
-    if (drafts && files.length > 0 && result?.outcome !== 'sent') setConfirm('files');
+  /** Something the person would lose: a changed field or a picked file. An untouched reply or forward is not. */
+  const edited = () => files.length > 0
+    || ['to', 'cc', 'bcc', 'subject', 'text'].some((key) => (form.current[key] || '') !== (filled.current[key] || ''));
+  /**
+   * Every way out but Send and Discard comes through here: Close, the X,
+   * Escape, and the phone's Back. A click beside the dialog is not one of
+   * them: it is too easy to do by accident with a letter half written.
+   *   - Drafts on: the text is saved, so it closes; picked files are not in
+   *     the draft, so closing with some attached asks first [N3].
+   *   - Drafts off: nothing keeps the text, so closing with anything typed
+   *     or attached asks first.
+   */
+  const requestClose = (event, reason) => {
+    if (reason === 'backdropClick') return;
+    if (result?.outcome === 'sent') closeNow();
+    else if (drafts) { if (files.length > 0) setConfirm('files'); else closeNow(); }
+    else if (edited()) setConfirm('unsent');
     else closeNow();
   };
+  // The phone's Back is one more way out, never a way to leave the app with
+  // the letter open (F1). With the question up, Back answers "keep writing".
+  // Declining to close keeps the history entry, so the next Back asks again.
+  useBackToClose(true, () => {
+    if (sending) return;
+    if (confirm) setConfirm(null); else requestClose();
+  });
+
+  // Reload, a closed tab, a typed address: the browser asks before it throws
+  // away what no draft holds (the same test as requestClose). The browser
+  // shows its own words; nothing is asked for an untouched or sent letter.
+  const wouldLose = React.useRef(() => false);
+  wouldLose.current = () => result?.outcome !== 'sent' && (drafts ? files.length > 0 : edited());
+  React.useEffect(() => {
+    const warn = (event) => {
+      if (!wouldLose.current()) return;
+      event.preventDefault();
+      event.returnValue = ''; // Chromium asks only when this is set
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, []);
 
   const discard = async () => {
     setConfirm(null);
@@ -617,19 +658,21 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
         </Button>
       </DialogActions>
       <Dialog open={Boolean(confirm)} onClose={() => setConfirm(null)} aria-labelledby="compose-confirm">
-        <DialogTitle id="compose-confirm">{asking === 'discard' ? 'Discard this draft?' : 'Close without the attached files?'}</DialogTitle>
+        <DialogTitle id="compose-confirm">{asking === 'discard' ? 'Discard this draft?' : asking === 'unsent' ? 'Discard this message?' : 'Close without the attached files?'}</DialogTitle>
         <DialogContent>
           <Typography variant="body2">
             {asking === 'discard'
               ? 'It moves to Trash.'
-              : 'Attached files aren\u2019t saved in the draft. The text is kept; the files will need attaching again.'}
+              : asking === 'unsent'
+                ? 'It has not been sent and is not saved anywhere. Closing loses what you wrote.'
+                : 'Attached files aren\u2019t saved in the draft. The text is kept; the files will need attaching again.'}
           </Typography>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setConfirm(null)}>Keep writing</Button>
-          {asking === 'discard'
-            ? <Button color="error" onClick={discard}>Discard draft</Button>
-            : <Button onClick={() => { setConfirm(null); closeNow(); }}>Close anyway</Button>}
+          {asking === 'discard' && <Button color="error" onClick={discard}>Discard draft</Button>}
+          {asking === 'unsent' && <Button color="error" onClick={() => { setConfirm(null); closeNow(); }}>Discard message</Button>}
+          {asking === 'files' && <Button onClick={() => { setConfirm(null); closeNow(); }}>Close anyway</Button>}
         </DialogActions>
       </Dialog>
     </Dialog>
