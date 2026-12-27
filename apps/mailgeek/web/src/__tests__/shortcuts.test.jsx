@@ -315,3 +315,24 @@ describe('the preview line', () => {
     expect(screen.queryByText(/The first words/)).toBeNull();
   });
 });
+
+// Follow-up from the review (Gemmy #5536).
+describe('while a folder is loading', () => {
+  it('j does not ask the new folder for a letter of the old one', async () => {
+    await start();
+    let land;
+    api.listMessages.mockImplementationOnce(() => new Promise((resolve) => { land = () => resolve({ total: 1, messages: LISTS.Archiv }); }));
+    fireEvent.mouseDown(screen.getByRole('combobox'));
+    fireEvent.click(await screen.findByRole('option', { name: 'Archiv' }));
+    await waitFor(() => expect(land).toBeTypeOf('function'));
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    await waitFor(() => expect((window.history.state?.__geekBack || []).length).toBe(0));
+    key('j');
+    await quiet();
+    expect(api.getMessage).not.toHaveBeenCalled();
+    land();
+    await screen.findByText('Kept');
+    key('j');
+    await waitFor(() => expect(api.getMessage).toHaveBeenCalledWith('Archiv', 9));
+  });
+});

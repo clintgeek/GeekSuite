@@ -386,3 +386,56 @@ describe("the letter's frame at night", () => {
     expect(getComputedStyle(frame('light')).filter).toBe('');
   });
 });
+
+// Follow-ups from the review of batches G and H (Gemmy #5536).
+describe('which recipient line a refused send points at', () => {
+  it('recipientErrors: the line with the odd address; all filled lines when none stands out; To when there is nobody', async () => {
+    const { recipientErrors } = await import('../Compose.jsx');
+    expect(recipientErrors('no_recipients', { to: '', cc: '', bcc: '' })).toEqual(['to']);
+    expect(recipientErrors('bad_recipient', { to: 'ann@x.test', cc: 'bob at y', bcc: '' })).toEqual(['cc']);
+    expect(recipientErrors('bad_recipient', { to: 'Ann <ann@x.test>, nope', cc: 'bob@y.test', bcc: 'eve@' })).toEqual(['to', 'bcc']);
+    expect(recipientErrors('bad_recipient', { to: 'ann@x.test', cc: 'bob@y.test', bcc: '' })).toEqual(['to', 'cc']);
+    expect(recipientErrors('bad_recipient', {})).toEqual(['to']);
+    expect(recipientErrors('too_large', { to: 'nope' })).toEqual([]);
+    expect(recipientErrors(undefined, undefined)).toEqual([]);
+  });
+
+  it('a bad address in Cc marks Cc and moves focus there, not To', async () => {
+    fake.send.mockResolvedValue({ outcome: 'invalid', code: 'bad_recipient' });
+    await start();
+    fireEvent.click(screen.getByLabelText('New message'));
+    await screen.findByRole('dialog');
+    const to = screen.getByLabelText('To');
+    const cc = screen.getByLabelText('Cc');
+    fireEvent.change(to, { target: { value: 'ann@x.test' } });
+    fireEvent.change(cc, { target: { value: 'bob at y' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(cc).toHaveAttribute('aria-invalid', 'true'));
+    expect(document.activeElement).toBe(cc);
+    expect(to).not.toHaveAttribute('aria-invalid');
+    expect(to.closest('[data-error]')).toBeNull();
+    fireEvent.change(cc, { target: { value: 'bob@y.test' } });
+    expect(cc).not.toHaveAttribute('aria-invalid');
+  });
+});
+
+describe('back from a letter to the results on a phone', () => {
+  it('the field comes back holding the query and does not take focus: the row has it', async () => {
+    await start();
+    await search('sec');
+    fireEvent.click(screen.getByText('Second'));
+    await screen.findByText('body of Second');
+    fireEvent.click(screen.getByLabelText('Back to list'));
+    await screen.findByText(/1 match for/);
+    const box = screen.getByRole('searchbox');
+    expect(box).toHaveValue('sec');
+    expect(document.activeElement).not.toBe(box);
+    expect(document.activeElement).toBe(row('Second'));
+  });
+
+  it('opening the field by its button still puts the caret in it', async () => {
+    await start();
+    fireEvent.click(screen.getByRole('button', { name: 'Search mail' }));
+    expect(document.activeElement).toBe(screen.getByRole('searchbox'));
+  });
+});

@@ -119,9 +119,11 @@ function Wordmark({ compact = false, hidden = false }) {
 }
 
 /** Search box: Enter (or the search key on a phone keyboard) runs it; × clears. */
-export function SearchBox({ active, onSearch, onClear, autoFocus = false, onEscape, sx }) {
+export function SearchBox({ active, onSearch, onClear, autoFocus = false, onEscape, sx, query = '' }) {
   const a = useAirmail();
-  const [text, setText] = React.useState('');
+  // `query`: what is being searched when the field is drawn again over a
+  // search already showing (the phone's field after Back from a letter).
+  const [text, setText] = React.useState(query);
   React.useEffect(() => { if (!active) setText(''); }, [active]);
   const submit = (e) => {
     e.preventDefault();
@@ -660,7 +662,7 @@ function MailTopBar({ user, reading, composeInBar = false, readerActions = null,
 
   const closeSearch = () => { setSearchOpen(false); if (searching) onClearSearch(); };
   const field = (props) => (
-    <SearchBox active={searching} onSearch={onSearch} onClear={() => { setSearchOpen(false); onClearSearch(); }} {...props} />
+    <SearchBox active={searching} query={search?.query || ''} onSearch={onSearch} onClear={() => { setSearchOpen(false); onClearSearch(); }} {...props} />
   );
 
   const problemsButton = problemCount > 0 && (
@@ -712,7 +714,9 @@ function MailTopBar({ user, reading, composeInBar = false, readerActions = null,
       elevation={0}
       currentApp={APP}
       leading={leading}
-      title={phoneSearch ? field({ autoFocus: true, onEscape: closeSearch }) : <Wordmark compact={reading} hidden={reading && readerFull} />}
+      // The field takes focus when the person opens it, not when it comes back with results
+      // already showing: that would raise the keyboard over them and take focus from the row (Gemmy #5536).
+      title={phoneSearch ? field({ autoFocus: !searching, onEscape: closeSearch }) : <Wordmark compact={reading} hidden={reading && readerFull} />}
       search={isMobile || reading ? undefined : field({ sx: { maxWidth: 520, mx: 'auto' } })}
       themeMode={mode}
       onThemeToggle={toggleTheme}
@@ -1354,7 +1358,8 @@ function Mailbox({ user, barSlot }) {
     next: () => neighbour(items, open?.uid ?? null, 1),
     prev: () => neighbour(items, open?.uid ?? null, -1),
     ready: Boolean(open && message && message.uid === open.uid && !msgLoading),
-    idle: !selecting && !busy && !bulkBusy && !compose,
+    // Nor while the list is loading: after a folder change the rows on hand are the old folder's (Gemmy #5536).
+    idle: !selecting && !busy && !bulkBusy && !compose && !listLoading,
     reply: letterActions.onReply,
     archive: can.archive ? () => move('archive') : null,
     trash: can.trash ? () => move('trash') : null,

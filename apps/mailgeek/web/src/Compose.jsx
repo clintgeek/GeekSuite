@@ -59,6 +59,26 @@ export function parseRecipients(text) {
     });
 }
 
+const LOOKS_LIKE_ADDRESS = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/;
+
+/**
+ * Which recipient lines a refused send points at: a list of 'to' | 'cc' | 'bcc'.
+ * The server says only that some address is bad, not which, so the lines are
+ * found here: each one holding an entry that does not look like an address.
+ * When none stands out (the server is stricter than this look), every line
+ * with something in it is marked, since any could be the one. Nobody to send
+ * to at all is To's to fix.
+ */
+export function recipientErrors(code, fields) {
+  if (code === 'no_recipients') return ['to'];
+  if (code !== 'bad_recipient') return [];
+  const keys = ['to', 'cc', 'bcc'];
+  const odd = keys.filter((k) => parseRecipients(fields?.[k]).some((r) => !LOOKS_LIKE_ADDRESS.test(r.address)));
+  if (odd.length) return odd;
+  const filled = keys.filter((k) => String(fields?.[k] || '').trim());
+  return filled.length ? filled : ['to'];
+}
+
 /**
  * A subject taken from a received message, safe to pre-fill: line breaks and
  * other control characters become one space. The server refuses them outright
@@ -367,14 +387,18 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
     return () => clearTimeout(timer);
   }, [draftState, startInTo]);
 
-  // A send refused for its recipients (F23): the To line is marked and takes
-  // focus, so the message above the buttons is not the only sign. The mark
-  // goes as soon as To, Cc or Bcc is edited.
-  const [toError, setToError] = React.useState(false);
+  // A send refused for its recipients (F23): the line at fault (To, Cc or
+  // Bcc; see recipientErrors) is marked and the first of them takes focus, so
+  // the message above the buttons is not the only sign. The marks go as soon
+  // as any of the three is edited.
+  const [badLines, setBadLines] = React.useState([]);
+  const setToError = (on) => { if (!on) setBadLines((prev) => (prev.length ? [] : prev)); };
+  const toError = badLines.includes('to');
   React.useEffect(() => {
-    const bad = result?.outcome === 'invalid' && (result.code === 'no_recipients' || result.code === 'bad_recipient');
-    setToError(bad);
-    if (bad) document.getElementById('compose-to')?.focus();
+    const bad = result?.outcome === 'invalid' ? recipientErrors(result.code, form.current) : [];
+    setBadLines(bad);
+    if (bad.includes('bcc')) setShowBcc(true);
+    if (bad.length) document.getElementById(`compose-${bad[0]}`)?.focus();
   }, [result]);
 
   const addFiles = (picked) => {
@@ -622,14 +646,14 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
               <InputBase id="compose-to" fullWidth autoFocus={startInTo} value={to} onChange={(e) => { setToError(false); edit('to', setTo)(e.target.value); }} disabled={fieldsOff}
                 placeholder="Separate addresses with commas" inputProps={{ ...mailInput, 'aria-invalid': toError || undefined }} />
             </Line>
-            <Line a={a} label="Cc" htmlFor="compose-cc"
+            <Line a={a} label="Cc" htmlFor="compose-cc" error={badLines.includes('cc')}
               end={!showBcc && <Button size="small" onClick={() => setShowBcc(true)} disabled={fieldsOff} sx={{ minHeight: 44, mr: '-8px', flexShrink: 0, whiteSpace: 'nowrap' }}>Add Bcc</Button>}>
-              <InputBase id="compose-cc" fullWidth value={cc} onChange={(e) => { setToError(false); edit('cc', setCc)(e.target.value); }} disabled={fieldsOff} inputProps={mailInput} />
+              <InputBase id="compose-cc" fullWidth value={cc} onChange={(e) => { setToError(false); edit('cc', setCc)(e.target.value); }} disabled={fieldsOff} inputProps={{ ...mailInput, 'aria-invalid': badLines.includes('cc') || undefined }} />
             </Line>
             {showBcc && (
-              <Line a={a} label="Bcc" htmlFor="compose-bcc">
+              <Line a={a} label="Bcc" htmlFor="compose-bcc" error={badLines.includes('bcc')}>
                 <InputBase id="compose-bcc" fullWidth value={bcc} onChange={(e) => { setToError(false); edit('bcc', setBcc)(e.target.value); }} disabled={fieldsOff} autoFocus
-                  placeholder="Hidden from the other recipients" inputProps={mailInput} />
+                  placeholder="Hidden from the other recipients" inputProps={{ ...mailInput, 'aria-invalid': badLines.includes('bcc') || undefined }} />
               </Line>
             )}
             <Line a={a} label="Subject" htmlFor="compose-subject">
