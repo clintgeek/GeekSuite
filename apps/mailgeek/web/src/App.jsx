@@ -143,7 +143,7 @@ export function SearchBox({ active, onSearch, onClear, autoFocus = false, onEsca
         ) : null}
         sx={{
           height: 44, pl: '14px', pr: '12px', borderRadius: '22px', color: a.ink,
-          bgcolor: alpha(a.ink, a.tint.field), border: `1px solid ${alpha(a.ink, 0.1)}`,
+          bgcolor: alpha(a.ink, a.tint.field), border: `1px solid ${a.border}`,
           transition: 'background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease',
           '&.Mui-focused': { bgcolor: a.paper, borderColor: a.accent, boxShadow: `0 0 0 3px ${alpha(a.accent, 0.2)}` },
           '& input': { p: 0, height: '100%' },
@@ -175,7 +175,7 @@ const FOLDER_ICONS = {
 function UnreadCount({ count }) {
   const a = useAirmail();
   return (
-    <Box component="span" aria-label={`${count} unread`} sx={{
+    <Box component="span" role="img" aria-label={`${count} unread`} sx={{
       flexShrink: 0, minWidth: 22, height: 22, px: '7px', borderRadius: '11px', display: 'inline-grid', placeItems: 'center',
       bgcolor: a.accent, color: a.onAccent, fontFamily: SANS, fontSize: '0.75rem', fontWeight: 700, lineHeight: 1, letterSpacing: 0,
     }}>{count}</Box>
@@ -210,7 +210,7 @@ function ListSkeleton() {
  * onStart, onToggle(uid), onAll, onNone, onDone, onAction(kind), dockRef, dockAtTop }. A row's
  * stamp picks it; while `active`, so does the row itself, and nothing opens.
  */
-export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection, scrollMemory, showRecipients = false }) {
+export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection, scrollMemory, showRecipients = false, focusUid }) {
   const a = useAirmail();
   // The folder menu is a layer over the list, so the phone's Back closes it
   // and does not leave the app (F1). While it is open it holds one history
@@ -235,10 +235,33 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
   // On a phone the list leaves the screen while a letter is open. It comes back
   // where it was: the place is kept as it scrolls and put back when it returns.
   const scroller = React.useRef(null);
+  // One tab stop for the whole list (F16): the row last focused, else the
+  // open letter's, else the first. Up and Down move between rows, Home and End
+  // jump, Enter opens and Space picks. The stamps stay clickable but leave the
+  // tab order: fifty rows were a hundred stops before the letter.
+  const [cursorUid, setCursorUid] = React.useState(() => focusUid?.current ?? null);
+  const has = (uid) => uid != null && items.some((m) => m.uid === uid);
+  const stopUid = has(cursorUid) ? cursorUid : has(selectedUid) ? selectedUid : items[0]?.uid;
+  const onListKey = (e) => {
+    const row = e.target.closest?.('[data-row]');
+    if (!row || e.altKey || e.ctrlKey || e.metaKey) return;
+    const rows = [...e.currentTarget.querySelectorAll('[data-row]')];
+    const at = rows.indexOf(row);
+    const to = e.key === 'ArrowDown' ? at + 1 : e.key === 'ArrowUp' ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : null;
+    if (to == null) return;
+    e.preventDefault();
+    rows[Math.max(0, Math.min(rows.length - 1, to))]?.focus();
+  };
   React.useLayoutEffect(() => {
     if (scrollMemory && scroller.current && scrollMemory.current > 0) scroller.current.scrollTop = scrollMemory.current;
+    // Back from a letter on a phone: focus returns to the row it was opened from (F16).
+    if (focusUid && focusUid.current != null) {
+      scroller.current?.querySelector(`[data-row="${focusUid.current}"]`)?.focus({ preventScroll: true });
+      focusUid.current = null;
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const folderNow = folders.find((x) => x.path === folder);
   const searching = Boolean(search);
   const picking = Boolean(selection?.active);
   // The actions sit under the thumb on a phone, and under the count on a wide
@@ -251,6 +274,8 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
   );
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%', bgcolor: a.paper, color: a.ink }}>
+      {/* The folder title is a menu, so the list gets a heading of its own for screen readers (F32). */}
+      <Typography component="h2" sx={visuallyHidden}>{searching ? 'Search results' : `${folderNow ? folderLabel(folderNow) : folder} messages`}</Typography>
       {picking ? (
         <SelectionBar
           count={selection.selected.size} shown={items.length} total={total} searching={searching} busy={selection.busy}
@@ -301,7 +326,7 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
       {searching && !loading && !error && (
         <Stack direction="row" alignItems="center" sx={{ pl: '16px', pr: '8px', pb: '4px', gap: '4px' }}>
           <Typography variant="caption" sx={{ flex: 1, minWidth: 0, color: a.ink2, fontSize: '0.75rem' }} role="status">
-            {search.total === 0 ? `Nothing matches “${search.query}”.`
+            {search.total === 0 ? `No matches for “${search.query}”.`
               : `${search.total} match${search.total === 1 ? '' : 'es'} for “${search.query}”${search.truncated ? `, newest ${items.length} shown` : ''}.`}
           </Typography>
           {onClearSearch && <IconButton onClick={onClearSearch} aria-label="Clear search" sx={{ ...TAP, color: a.ink2 }}><CloseIcon fontSize="small" /></IconButton>}
@@ -314,7 +339,7 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
       {error && items.length === 0 && !loading && (
         <GeekErrorState title="Could not load this folder." description={error} onRetry={onRefresh} />
       )}
-      <List ref={scroller} onScroll={scrollMemory ? (e) => { scrollMemory.current = e.currentTarget.scrollTop; } : undefined} disablePadding sx={{ overflowY: 'auto', flex: 1, overscrollBehavior: 'contain', pb: fabSpace && !picking ? 'calc(88px + env(safe-area-inset-bottom))' : 0 }}>
+      <List ref={scroller} onKeyDown={onListKey} onScroll={scrollMemory ? (e) => { scrollMemory.current = e.currentTarget.scrollTop; } : undefined} disablePadding sx={{ overflowY: 'auto', flex: 1, overscrollBehavior: 'contain', pb: fabSpace && !picking ? 'calc(88px + env(safe-area-inset-bottom))' : 0 }}>
         {items.map((m) => {
           const unread = !m.seen;
           const selected = m.uid === selectedUid;
@@ -336,6 +361,7 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
             >
               {selection && (
                 <SelectMark
+                  tabIndex={-1}
                   checked={picked} disabled={selection.busy} name={whoName} unread={unread}
                   label={`Select: ${who}, ${m.subject || '(no subject)'}`}
                   onToggle={() => selection.onToggle(m.uid)}
@@ -343,6 +369,9 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
               )}
               <ListItemButton
                 onClick={() => (picking ? selection.onToggle(m.uid) : onOpen(m))} selected={selected} disabled={picking && selection.busy}
+                data-row={m.uid} tabIndex={m.uid === stopUid ? 0 : -1} onFocus={() => setCursorUid(m.uid)}
+                // Space picks the message; Enter (and a click) opens it.
+                onKeyUp={selection && !picking ? (e) => { if (e.key === ' ' && e.target === e.currentTarget) { e.preventDefault(); selection.onToggle(m.uid); } } : undefined}
                 sx={{
                   m: 0, borderRadius: 0, pl: selection ? 0 : '16px', pr: '16px', py: '10px', gap: '12px', minHeight: 68, minWidth: 0, flex: 1, alignItems: 'center',
                   bgcolor: 'transparent',
@@ -368,11 +397,13 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
             </Box>
           );
         })}
-        {!loading && !error && items.length === 0 && !searching && <EmptyState title="No messages." hint="Nothing has landed in this folder." />}
-        {loading && items.length === 0 && <ListSkeleton />}
-        {loading && items.length > 0 && <Box sx={{ p: '24px', display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
+        {/* Everything in the list is a list item, the notes at its foot too (F32). */}
+        {!loading && !error && items.length === 0 && !searching && <Box component="li" sx={{ listStyle: 'none' }}><EmptyState title="No messages." hint="Nothing has landed in this folder." /></Box>}
+        {!loading && !error && items.length === 0 && searching && <Box component="li" sx={{ listStyle: 'none' }}><EmptyState title="Nothing matches." hint="Search looks in this folder only." /></Box>}
+        {loading && items.length === 0 && <Box component="li" sx={{ listStyle: 'none' }}><ListSkeleton /></Box>}
+        {loading && items.length > 0 && <Box component="li" sx={{ listStyle: 'none', p: '24px', display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
         {!loading && !searching && items.length < total && (
-          <Box sx={{ p: '16px', textAlign: 'center' }}><Button variant="outlined" onClick={onMore} sx={{ minHeight: 44, px: '20px', borderRadius: '22px' }}>Load older</Button></Box>
+          <Box component="li" sx={{ listStyle: 'none', p: '16px', textAlign: 'center' }}><Button variant="outlined" onClick={onMore} sx={{ minHeight: 44, px: '20px', borderRadius: '22px' }}>Load older</Button></Box>
         )}
       </List>
       {picking && !selection.dockAtTop && dock}
@@ -398,6 +429,8 @@ function ActionButton({ label, onClick, disabled, children, color }) {
  */
 // The scroll box's top and bottom padding plus the frame's border.
 const FRAME_GAP = 48;
+/** More recipients than this and the reader folds the line (F18). */
+const RECIPIENTS_SHOWN = 3;
 
 /** The inner height of `ref`'s element while `on`, kept current on resize. */
 function usePaneHeight(ref, on) {
@@ -488,7 +521,7 @@ function ReaderDock({ actions }) {
   );
 }
 
-export function MessageReader({ message, loading, error, onRetry, onBack, showBack, can = {}, busy = false, dock = false, topRow = true, fit = true, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit, imagesBusy = false, onShowImages, onAlwaysImages, onNotice }) {
+export function MessageReader({ message, loading, error, onRetry, onBack, showBack, can = {}, busy = false, dock = false, topRow = true, fit = true, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit, imagesBusy = false, onShowImages, onAlwaysImages, onNotice, focusTitle = false }) {
   const a = useAirmail();
   const actions = { message, can, busy, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit };
   const sender = message ? senderName(message.from) : '';
@@ -498,6 +531,17 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
   // and for a phone on its side, and scrolled the pane and the frame at once.
   const scrollBox = React.useRef(null);
   const paneHeight = usePaneHeight(scrollBox, fit);
+  // Where the letter fills the screen, opening it moves focus to its subject,
+  // so a keyboard or a screen reader starts at the letter and not at <body> (F16).
+  const title = React.useRef(null);
+  const shownUid = message && !loading ? message.uid : null;
+  React.useEffect(() => {
+    if (focusTitle && shownUid != null) title.current?.focus({ preventScroll: true });
+  }, [focusTitle, shownUid]);
+  // A long To and Cc list is held to two lines until asked for (F18).
+  const [allTo, setAllTo] = React.useState(false);
+  React.useEffect(() => { setAllTo(false); }, [shownUid]);
+  const manyTo = message ? (message.to?.length || 0) + (message.cc?.length || 0) > RECIPIENTS_SHOWN : false;
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, height: '100%', bgcolor: a.paper, color: a.ink }}>
       {topRow && (
@@ -514,7 +558,7 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
         {error && !loading && <GeekErrorState title="Could not open this message." description={error} onRetry={onRetry} />}
         {message && !loading && (
           <Box sx={{ maxWidth: 820, mx: 'auto', ...riseIn }}>
-            <Typography component="h1" sx={{ fontFamily: SERIF, fontWeight: 700, fontSize: { xs: '1.375rem', md: '1.625rem' }, lineHeight: 1.25, letterSpacing: '-0.01em', wordBreak: 'break-word', mb: '16px' }}>
+            <Typography component="h1" ref={title} tabIndex={-1} sx={{ '&:focus': { outline: 'none' }, fontFamily: SERIF, fontWeight: 700, fontSize: { xs: '1.375rem', md: '1.625rem' }, lineHeight: 1.25, letterSpacing: '-0.01em', wordBreak: 'break-word', mb: '16px' }}>
               {message.subject || '(no subject)'}
             </Typography>
             <Stack direction="row" alignItems="flex-start" sx={{ gap: '12px', mb: '16px' }}>
@@ -524,9 +568,18 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
                   <b>{sender}</b>{' '}
                   <Box component="span" sx={{ color: a.ink2, fontSize: '0.8125rem' }}>{message.from?.[0]?.address && message.from[0].name ? `<${message.from[0].address}>` : ''}</Box>
                 </Typography>
-                <Typography component="div" sx={{ fontSize: '0.8125rem', lineHeight: 1.45, color: a.ink2, wordBreak: 'break-word' }}>
+                <Typography component="div" id="reader-recipients" sx={{
+                  fontSize: '0.8125rem', lineHeight: 1.45, color: a.ink2, wordBreak: 'break-word',
+                  ...(manyTo && !allTo && { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }),
+                }}>
                   To {addressLine(message.to)}{message.cc?.length ? ` · Cc ${addressLine(message.cc)}` : ''}
                 </Typography>
+                {manyTo && (
+                  <Button size="small" onClick={() => setAllTo((v) => !v)} aria-expanded={allTo} aria-controls="reader-recipients"
+                    sx={{ minHeight: 44, my: '-8px', ml: '-8px', px: '8px', fontSize: '0.8125rem' }}>
+                    {allTo ? 'Show fewer' : `Show all ${(message.to?.length || 0) + (message.cc?.length || 0)} recipients`}
+                  </Button>
+                )}
                 <Typography component="div" sx={{ fontSize: '0.75rem', lineHeight: 1.45, color: a.ink2, fontVariantNumeric: 'tabular-nums' }}>
                   {readerDate(message.date)}
                 </Typography>
@@ -580,7 +633,7 @@ function MailTopBar({ user, reading, composeInBar = false, readerActions = null,
   const { theme: mode, toggleTheme } = useThemeMode();
   const [searchOpen, setSearchOpen] = React.useState(false);
   const searching = Boolean(search);
-  const phoneSearch = isMobile && !reading && searchOpen;
+  const phoneSearch = isMobile && !reading && (searchOpen || searching);
 
   // Closing phone search hands focus back to the toggle, a new element by then.
   const toggleRef = React.useRef(null);
@@ -589,6 +642,13 @@ function MailTopBar({ user, reading, composeInBar = false, readerActions = null,
     if (wasSearching.current && !phoneSearch && isMobile && !reading) toggleRef.current?.focus();
     wasSearching.current = phoneSearch;
   }, [phoneSearch, isMobile, reading]);
+
+  // A search that ends by any road (the X, Back, a change of folder) takes the phone's field with it.
+  const wasActive = React.useRef(searching);
+  React.useEffect(() => {
+    if (wasActive.current && !searching) setSearchOpen(false);
+    wasActive.current = searching;
+  }, [searching]);
 
   const closeSearch = () => { setSearchOpen(false); if (searching) onClearSearch(); };
   const field = (props) => (
@@ -688,6 +748,7 @@ function Mailbox({ user, barSlot }) {
   const short = !wide && mailScreen.short;
   const stacked = layout === 'stacked';
   const a = useAirmail();
+  const { isMobile: barIsMobile } = useGeekShell();
   const { notify, dismiss: dismissToast } = useToast();
   const toastError = (text) => notify(text, { tone: 'error', duration: 5000 });
   const [folders, setFolders] = React.useState([{ path: 'INBOX', name: 'INBOX' }]);
@@ -702,6 +763,7 @@ function Mailbox({ user, barSlot }) {
   const [msgLoading, setMsgLoading] = React.useState(false);
   const [msgError, setMsgError] = React.useState('');
   const [search, setSearch] = React.useState(null); // { query, total, truncated }
+  const searchingNow = Boolean(search);
   const searchNow = React.useRef(search);
   searchNow.current = search;
   const [busy, setBusy] = React.useState(false);
@@ -903,17 +965,20 @@ function Mailbox({ user, barSlot }) {
     setMessage((prev) => (prev && prev.uid === uid ? { ...prev, ...patch } : prev));
   };
   const closeReader = () => { setOpen(null); setMessage(null); };
+  // The row a phone's letter was opened from: the list takes focus back there.
+  const focusUid = React.useRef(null);
+  if (open?.uid != null) focusUid.current = open.uid;
 
   // Back and forward (Chef #4832; see historyNav.js). The screen leads: when
   // the app opens or closes a layer, the history follows; when the user goes
   // back or forward, the screen follows the entry they land on.
   const screenNow = React.useRef(null);
-  screenNow.current = { folder, uid: open?.uid ?? null, selecting };
+  screenNow.current = { folder, uid: open?.uid ?? null, selecting, searching: Boolean(search) };
   const itemsNow = React.useRef(items);
   itemsNow.current = items;
   // The popstate listener is added once; it calls today's handlers, not the first render's.
   const navActions = React.useRef(null);
-  navActions.current = { closeReader, openMessage, stopSelecting };
+  navActions.current = { closeReader, openMessage, stopSelecting, clearSearch };
   // Set while the app itself steps back; the entry it lands on is then
   // rewritten to what the screen shows, never acted on.
   const steppingBack = React.useRef(false);
@@ -926,12 +991,12 @@ function Mailbox({ user, barSlot }) {
   React.useEffect(() => {
     if (steppingBack.current) return;
     const want = screenNow.current;
-    const current = navOf(window.history.state) || { ...want, uid: null, selecting: false, depth: 0 };
+    const current = navOf(window.history.state) || { ...want, uid: null, selecting: false, searching: false, depth: 0 };
     const plan = planFor(current, want);
     if (plan.kind === 'push') window.history.pushState(navState(want, plan.depth), '');
     else if (plan.kind === 'replace') window.history.replaceState({ ...(window.history.state || {}), ...navState(want, plan.depth) }, '');
     else if (plan.kind === 'back') stepBack(plan.by);
-  }, [folder, open?.uid, selecting]);
+  }, [folder, open?.uid, selecting, searchingNow]);
   React.useEffect(() => {
     const onPop = (e) => {
       const at = navOf(e.state);
@@ -955,6 +1020,11 @@ function Mailbox({ user, barSlot }) {
         return;
       }
       const act = navActions.current;
+      // Back off a search's entry ends the search (F15); the letter and the
+      // selection it held end with it. Forward never brings a search back:
+      // what it found is gone.
+      if (!at.searching && shown.searching) { act.clearSearch(); return; }
+      if (at.searching && !shown.searching) { stepBack(1); return; }
       // A selection is never brought back by Forward: its picks are gone.
       if (!at.selecting && shown.selecting) act.stopSelecting();
       // Nor is it brought back by Forward onto its entry: step back off it (Gemmy #4856).
@@ -1200,8 +1270,10 @@ function Mailbox({ user, barSlot }) {
       onRefresh={() => { loadFolders(); if (search) runSearch(search.query); else loadPage(folder, 1, false); }}
       selectedUid={open?.uid}
       search={search}
-      onClearSearch={clearSearch}
+      // Where the top bar shows the phone's search field, that field's X is the way out; a second one 90px under it is noise (F15).
+      onClearSearch={barIsMobile ? undefined : clearSearch}
       fabSpace={canSend && !wide}
+      focusUid={wide ? undefined : focusUid}
       scrollMemory={listScroll}
       showRecipients={special === '\\Sent' || special === '\\Drafts'}
       selection={{
@@ -1244,6 +1316,7 @@ function Mailbox({ user, barSlot }) {
       onRetry={() => openMessage({ uid: open?.uid })}
       dock={!wide && !short}
       topRow={wide}
+      focusTitle={!wide}
       {...letterActions}
       imagesBusy={imagesBusy}
       onShowImages={() => loadImages()}
@@ -1290,7 +1363,7 @@ function Mailbox({ user, barSlot }) {
         />,
         barSlot,
       )}
-      <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative', bgcolor: wide ? a.desk : a.paper, color: a.ink }}>
+      <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative', bgcolor: wide ? a.desk : a.paper, color: a.ink, pl: 'env(safe-area-inset-left)', pr: 'env(safe-area-inset-right)' }}>
       <AirmailStripe />
       {compose && (
         <Compose
@@ -1343,26 +1416,30 @@ function Mailbox({ user, barSlot }) {
         <Box
           data-layout={layout}
           sx={stacked
-            ? { flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'minmax(240px, 40%) minmax(0, 1fr)' }
+            // Upright, the list has the whole screen until a letter is open (F26).
+            ? { flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: open ? 'minmax(240px, 40%) minmax(0, 1fr)' : 'minmax(0, 1fr)' }
             : { flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(320px, 400px) 1fr' }}
         >
           {/* The same two boxes in both: turning the screen moves them, it does not rebuild them. */}
-          <Box sx={{ minHeight: 0, ...(stacked ? { borderBottom: `1px solid ${a.rule}` } : { borderRight: `1px solid ${a.rule}` }) }}>{list}</Box>
+          <Box sx={{ minHeight: 0, ...(stacked ? (open ? { borderBottom: `1px solid ${a.rule}` } : null) : { borderRight: `1px solid ${a.rule}` }) }}>{list}</Box>
           {/* The desk, with the open letter lying on it. */}
+          {(open || !stacked) && (
           <Box sx={{ minHeight: 0, minWidth: 0, display: 'flex', p: stacked ? '12px' : { md: '16px', lg: '24px' } }}>
             {open ? (
               <Box sx={{ flex: 1, minWidth: 0, display: 'flex', overflow: 'hidden', bgcolor: a.paper, border: `1px solid ${a.rule}`, borderRadius: '12px', boxShadow: a.shadow }}>{reader}</Box>
-            ) : (
-              <Box sx={{ m: 'auto' }}><EmptyState title="Pick a message." hint={stacked ? 'It opens here, below the list.' : 'It opens here, beside the list.'} /></Box>
-            )}
+            ) : items.length > 0 ? (
+              // Not beside an empty or failed list: that already says what there is to say.
+              <Box sx={{ m: 'auto' }}><EmptyState title="Pick a message." hint="It opens here, beside the list." /></Box>
+            ) : null}
           </Box>
+          )}
         </Box>
       ) : (
         <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{open ? reader : list}</Box>
       )}
       {fab && (
         <Fab ref={fabRef} color="primary" aria-label="New message" onClick={() => startCompose({ mode: 'new' })}
-          sx={{ position: 'absolute', right: 16, bottom: 'calc(16px + env(safe-area-inset-bottom))' }}>
+          sx={{ position: 'absolute', right: 'calc(16px + env(safe-area-inset-right))', bottom: 'calc(16px + env(safe-area-inset-bottom))' }}>
           <EditOutlinedIcon />
         </Fab>
       )}

@@ -444,7 +444,7 @@ async function expectOnList() {
   await waitFor(() => expect(screen.queryByLabelText('Message')).toBeNull());
   await settle();
   expect(screen.queryByLabelText('Edit draft')).toBeNull();
-  expect(nav()).toEqual({ folder: 'Entwürfe', uid: null, selecting: false, depth: 0 });
+  expect(nav()).toEqual({ folder: 'Entwürfe', uid: null, selecting: false, searching: false, depth: 0 });
   expect(window.history.state.__geekBack || []).toEqual([]);
 }
 

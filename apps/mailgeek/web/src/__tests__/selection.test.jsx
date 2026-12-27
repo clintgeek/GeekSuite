@@ -75,12 +75,16 @@ describe.each([['phone', 390], ['desktop', 1280]])('multi-select on a %s', (labe
     // Each action is the icon over its word (M8), so it is as wide as its share of the bar.
     for (const [name, word] of [['Mark 1 selected read', 'Read'], ['Flag 1 selected', 'Flag'], ['Archive 1 selected', 'Archive'], ['Move 1 selected to Spam', 'Spam'], ['Move 1 selected to Trash', 'Trash']]) {
       const b = screen.getByRole('button', { name });
-      expect(b).toHaveStyle({ minWidth: '44px', minHeight: '48px' });
+      expect(b).toHaveStyle({ minHeight: '48px' });
+      expect(parseFloat(getComputedStyle(b).minWidth)).toBeGreaterThanOrEqual(44);
       expect(b).toHaveTextContent(word);
     }
-    for (const name of ['Done selecting', 'Select all 3 loaded']) {
-      expect(screen.getByRole('button', { name })).toHaveStyle({ width: '44px', height: '44px' });
-    }
+    expect(screen.getByRole('button', { name: 'Done selecting' })).toHaveStyle({ width: '44px', height: '44px' });
+    // "Select all" is a word, not the double tick that elsewhere means "mark all read" (F20).
+    const all = screen.getByRole('button', { name: 'Select all 3 loaded' });
+    expect(all).toHaveTextContent(/^All$/);
+    expect(all).toHaveStyle({ minHeight: '44px' });
+    expect(all.querySelector('svg')).toBeNull();
     expect(screen.queryByLabelText(/delete/i)).toBeNull();
     // While picking, a tap on the row picks too, and still opens nothing.
     fireEvent.click(screen.getByText('Second'));

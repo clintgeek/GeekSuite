@@ -122,13 +122,16 @@ describe('an HTML letter', () => {
 describe('a tablet held upright', () => {
   beforeEach(() => globalThis.setViewportSize(800, 1280));
 
-  it('shows the list above an empty desk, then the letter below the list', async () => {
+  it('gives the list the whole screen, then the letter below the list (F26)', async () => {
     await start();
     expect(panes()).toHaveAttribute('data-layout', 'stacked');
-    expect(screen.getByText('Pick a message.')).toBeInTheDocument();
+    // No placeholder taking 60% of the screen: one pane until a letter is open.
+    expect(screen.queryByText('Pick a message.')).toBeNull();
+    expect(panes().children).toHaveLength(1);
     await openIt('Second');
     expect(screen.getByText('Third')).toBeInTheDocument();
     expect(screen.queryByText('Pick a message.')).toBeNull();
+    expect(panes().children).toHaveLength(2);
   });
 
   it('Back clears a selection first, then closes the letter, as side by side does', async () => {
@@ -141,7 +144,7 @@ describe('a tablet held upright', () => {
     expect(reading('Second')).not.toBeNull();
     await back();
     await waitFor(() => expect(reading('Second')).toBeNull());
-    expect(screen.getByText('Pick a message.')).toBeInTheDocument();
+    expect(panes().children).toHaveLength(1);
   });
 
   it('turning it keeps the letter, the selection and the list itself (so its scroll place)', async () => {

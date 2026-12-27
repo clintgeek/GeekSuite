@@ -112,8 +112,11 @@ describe('search', () => {
 
   it('says plainly when nothing matches', () => {
     render(<MessageListView {...base} items={[]} total={0} search={{ query: 'zzz', total: 0, truncated: false }} onSearch={() => {}} onClearSearch={() => {}} />);
-    expect(screen.getByRole('status')).toHaveTextContent('Nothing matches “zzz”.');
+    expect(screen.getByRole('status')).toHaveTextContent('No matches for “zzz”.');
     expect(screen.queryByText('No messages.')).toBeNull();
+    // Not a caption over a blank pane (F15): the pane says so too, and where the search looked.
+    expect(screen.getByText('Nothing matches.')).toBeInTheDocument();
+    expect(screen.getByText('Search looks in this folder only.')).toBeInTheDocument();
   });
 });
 

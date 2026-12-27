@@ -11,11 +11,9 @@
  * a search found. The bar says how many that is, and how many the folder has.
  */
 import React from 'react';
-import { Box, IconButton, Stack, Tooltip, Typography } from '@mui/material';
+import { Box, Button, IconButton, Stack, Tooltip, Typography } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import CheckIcon from '@mui/icons-material/Check';
-import DoneAllIcon from '@mui/icons-material/DoneAll';
-import RemoveDoneIcon from '@mui/icons-material/RemoveDone';
 import MarkEmailUnreadOutlinedIcon from '@mui/icons-material/MarkEmailUnreadOutlined';
 import MarkEmailReadOutlinedIcon from '@mui/icons-material/MarkEmailReadOutlined';
 import FlagIcon from '@mui/icons-material/Flag';
@@ -32,11 +30,11 @@ import { useAirmail } from './theme/airmail.js';
 const TAP = { width: 44, height: 44 };
 
 /** The stamp at the head of a row. Tapping it picks the message; picked, it is a tick on airmail blue. */
-export function SelectMark({ checked, onToggle, disabled = false, name, unread, label }) {
+export function SelectMark({ checked, onToggle, disabled = false, name, unread, label, tabIndex }) {
   const a = useAirmail();
   return (
     <Box
-      component="button" type="button" role="checkbox" aria-checked={checked} aria-label={label} disabled={disabled}
+      component="button" type="button" role="checkbox" aria-checked={checked} aria-label={label} disabled={disabled} tabIndex={tabIndex}
       onClick={onToggle}
       sx={{
         flexShrink: 0, width: 68, minHeight: 68, p: 0, pl: '16px', pr: '12px', m: 0, border: 0, background: 'none', color: 'inherit', font: 'inherit',
@@ -75,13 +73,14 @@ export function SelectionBar({ count, shown, total, searching = false, busy = fa
       </Box>
       <Tooltip title={all ? 'Select none' : `Select all ${shown} ${searching ? 'shown' : 'loaded'}`}>
         <span>
-          <IconButton
+          {/* A word, not the double tick: in most mail apps that tick means "mark all read" (F20). */}
+          <Button
             onClick={all ? onNone : onAll} disabled={busy || shown === 0}
             aria-label={all ? 'Select none' : `Select all ${shown} ${searching ? 'shown' : 'loaded'}`}
-            sx={{ ...TAP, color: all ? a.accent : a.ink2 }}
+            sx={{ minHeight: 44, minWidth: 56, px: '12px', fontWeight: 700 }}
           >
-            {all ? <RemoveDoneIcon /> : <DoneAllIcon />}
-          </IconButton>
+            {all ? 'None' : 'All'}
+          </Button>
         </span>
       </Tooltip>
     </Stack>
@@ -101,10 +100,11 @@ export function BulkDock({ count, busy = false, can = {}, readNext = 'read', fla
   const n = `${count} selected`;
   return (
     <Stack
-      ref={dockRef} direction="row" alignItems="center" justifyContent="space-around" role="toolbar" aria-label="Actions for the selected messages" aria-busy={busy}
+      ref={dockRef} direction="row" alignItems="center" justifyContent={top ? 'flex-start' : 'space-around'} role="toolbar" aria-label="Actions for the selected messages" aria-busy={busy}
       sx={{
         flexShrink: 0, px: '4px', gap: '2px', color: a.ink2, bgcolor: a.paper,
-        ...(top ? { pb: '4px' } : { pt: '4px', pb: 'calc(4px + env(safe-area-inset-bottom))', borderTop: `1px solid ${a.rule}` }),
+        // Under the bar on a wide screen the actions sit together at the left, not spread over 800px (F20).
+        ...(top ? { pb: '4px', px: '8px', gap: '4px', '&& > *': { flex: '0 0 auto', minWidth: 64 } } : { pt: '4px', pb: 'calc(4px + env(safe-area-inset-bottom))', borderTop: `1px solid ${a.rule}` }),
       }}
     >
       <DockButton label={readNext === 'read' ? `Mark ${n} read` : `Mark ${n} unread`} text={readNext === 'read' ? 'Read' : 'Unread'} onClick={() => onAction(readNext)} disabled={off}>

@@ -69,7 +69,7 @@ it('opening a letter adds one entry; Back returns to the list, still in the app'
   const before = window.history.length;
   await openIt('Second');
   expect(window.history.length).toBe(before + 1);
-  expect(here()).toEqual({ folder: 'INBOX', uid: 2, selecting: false, depth: 1 });
+  expect(here()).toEqual({ folder: 'INBOX', uid: 2, selecting: false, searching: false, depth: 1 });
   await back();
   await screen.findByText('First');
   expect(reading('Second')).toBeNull();
@@ -201,7 +201,7 @@ describe('desktop, reader beside the list', () => {
     await start();
     await openIt('Second');
     await goTo('Archiv', 'Kept');
-    await waitFor(() => expect(here()).toEqual({ folder: 'Archiv', uid: null, selecting: false, depth: 0 }));
+    await waitFor(() => expect(here()).toEqual({ folder: 'Archiv', uid: null, selecting: false, searching: false, depth: 0 }));
     expect(window.history.state.before).toBe('app');
   });
 
