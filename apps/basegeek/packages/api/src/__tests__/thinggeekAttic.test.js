@@ -450,14 +450,17 @@ describe('the Attic — expiry windows (Needs attention)', () => {
 
   test('at 7 PM Central a document expiring today is in date, not expired (S-D4)', async () => {
     // Only Date is faked: the UTC day is already the 16th, the household's is the 15th.
+    // The year is far in the future on purpose: vault sessions have a Mongo TTL
+    // index, and mongod sweeps by its own real clock, so a session stamped in
+    // the past can vanish mid-test (CI flake on 33c551bf).
     jest.useFakeTimers({
-      now: new Date('2026-11-16T01:00:00.000Z'),
+      now: new Date('2099-11-16T01:00:00.000Z'),
       doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'clearImmediate', 'queueMicrotask', 'hrtime', 'performance'],
     });
     try {
       for (const k of Object.keys(tokens)) delete tokens[k];
       const t = await types();
-      const d = await doc({ typeId: t.passport.id, expires: '2026-11-15' });
+      const d = await doc({ typeId: t.passport.id, expires: '2099-11-15' });
       const [row] = (await ok(EXPIRING)).atticExpiring;
       expect(row).toMatchObject({ daysUntil: 0, status: 'warning' });
       const one = await ok(`query($id: ID!) { atticDocument(id: $id) { expiry { daysUntil status } } }`, { id: d.id });
