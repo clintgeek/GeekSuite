@@ -50,6 +50,19 @@ export function useMailScreen() {
   return { layout: layoutFor(size), short: isShort(size) };
 }
 
+/**
+ * The compose is a full-screen sheet on a phone, upright or on its side, and
+ * a 760px dialog on anything with room for one: from 600px wide (F30), given
+ * the height a dialog needs.
+ */
+export const composeIsSheet = ({ width, height }) => width < STACK_MIN_WIDTH || height < SIDE_MIN_HEIGHT;
+
+/** Whether the compose is a sheet, and whether the screen is too short to pin a foot under it. */
+export function useComposeScreen() {
+  const size = useWindowSize();
+  return { sheet: composeIsSheet(size), short: size.height < SIDE_MIN_HEIGHT };
+}
+
 export function useMailLayout() {
   return useMailScreen().layout;
 }

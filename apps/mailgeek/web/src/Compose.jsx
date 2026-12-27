@@ -22,17 +22,18 @@
 import React from 'react';
 import {
   Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
-  IconButton, InputBase, MenuItem, Select, Slide, Stack, Typography, useMediaQuery,
+  IconButton, InputBase, MenuItem, Select, Slide, Stack, Typography,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import SendIcon from '@mui/icons-material/Send';
 import { useBackToClose } from '@geeksuite/ui';
 import { AirmailStripe } from './Postmark.jsx';
-import { SERIF, useAirmail } from './theme/airmail.js';
+import { SANS, SERIF, useAirmail } from './theme/airmail.js';
 import { checkAttachments, isFinal, newClientId, outcomeText, toAttachment } from './sendClient.js';
 import { createAutosave, statusText } from './draftClient.js';
 import { addressLine } from './format.js';
+import { useComposeScreen } from './layout.js';
 
 /** "Ann <ann@x.test>, bob@y.test" ↔ [{ name, address }]. Names with , ; < > " show as the bare address. */
 export function formatRecipients(list) {
@@ -195,14 +196,16 @@ const hint = { mt: '8px', fontSize: '0.75rem', lineHeight: 1.4, wordBreak: 'brea
  * both. The whole line shows focus (the label turns airmail blue and the
  * hairline thickens), so the bare input inside draws no ring of its own.
  */
-function Line({ a, label, htmlFor, labelId, end, children }) {
+function Line({ a, label, htmlFor, labelId, end, error = false, children }) {
   return (
-    <Box sx={{
+    <Box data-error={error ? '' : undefined} sx={{
       display: 'flex', alignItems: 'center', gap: '8px', minHeight: 48, px: { xs: '16px', md: '24px' },
       borderBottom: `1px solid ${a.rule}`, color: a.ink, fontSize: { xs: '1rem', sm: '0.9375rem' },
       transition: 'box-shadow 150ms ease',
       '&:focus-within': { boxShadow: `inset 0 -2px 0 ${a.accent}` },
       '&:focus-within > label': { color: a.accent },
+      // The line a refused send points at (F23): the error colour wins, focused or not.
+      ...(error && { boxShadow: `inset 0 -2px 0 ${a.error}`, '&:focus-within': { boxShadow: `inset 0 -2px 0 ${a.error}` }, '& > label, &:focus-within > label': { color: a.error } }),
       '& .MuiInputBase-root': { flex: 1, minWidth: 0, color: 'inherit', fontSize: 'inherit' },
       '& input': { py: '10px' },
       '& input:focus-visible': { outline: 'none' },
@@ -232,7 +235,7 @@ const TITLES = { new: 'New message', reply: 'Reply', all: 'Reply all', forward: 
  * }} props
  */
 export default function Compose({ start, identities, client, onClose, onSent, drafts = null }) {
-  const phone = !useMediaQuery('(min-width:900px)');
+  const { sheet: phone, short } = useComposeScreen();
   const a = useAirmail();
   const isReply = start.mode === 'reply' || start.mode === 'all';
   const isForward = start.mode === 'forward';
@@ -343,6 +346,36 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
 
   const locked = Boolean(tried && result && LOCKING.has(result.outcome));
   const fieldsOff = locked || sending || draftState !== 'ready';
+
+  // Writing starts where the letter needs it (F12): a new message or a forward
+  // has nobody to go to yet, so To; a reply, a draft or a restored copy has,
+  // so the letter itself (a reply's caret goes above the quoted original, see
+  // the body's onFocus). The fields are drawn once the compose is ready, and
+  // the one that starts takes focus as it appears.
+  const startInTo = start.mode === 'new' || start.mode === 'forward';
+  const bodyInput = React.useRef(null);
+  // `autoFocus` on the field does this as it is drawn. The dialog's focus trap
+  // can take focus back to the dialog itself just after (it does whenever its
+  // effect runs twice, as under React's StrictMode), so it is asked for once
+  // more a moment later, unless the person is already in a field.
+  React.useEffect(() => {
+    if (draftState !== 'ready') return undefined;
+    const timer = setTimeout(() => {
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
+      (startInTo ? document.getElementById('compose-to') : bodyInput.current)?.focus();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [draftState, startInTo]);
+
+  // A send refused for its recipients (F23): the To line is marked and takes
+  // focus, so the message above the buttons is not the only sign. The mark
+  // goes as soon as To, Cc or Bcc is edited.
+  const [toError, setToError] = React.useState(false);
+  React.useEffect(() => {
+    const bad = result?.outcome === 'invalid' && (result.code === 'no_recipients' || result.code === 'bad_recipient');
+    setToError(bad);
+    if (bad) document.getElementById('compose-to')?.focus();
+  }, [result]);
 
   const addFiles = (picked) => {
     const next = [...files, ...Array.from(picked || [])];
@@ -506,15 +539,54 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
   const mailInput = { inputMode: 'email', autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false };
   const pad = { px: { xs: '16px', md: '24px' } };
 
+  const sendButton = (
+    <Button variant="contained" onClick={send} disabled={sending || draftState !== 'ready' || result?.outcome === 'sent' || result?.outcome === 'off'}
+      startIcon={sending ? <CircularProgress size={16} color="inherit" /> : null} endIcon={sending ? null : <SendIcon />}
+      sx={{ minHeight: 44, px: '20px', borderRadius: '22px', flexShrink: 0, whiteSpace: 'nowrap', fontFamily: SANS }}>
+      {sending ? 'Sending…' : locked ? 'Send again' : 'Send'}
+    </Button>
+  );
+  const editAsNewButton = locked && <Button onClick={editAsNew} disabled={sending}>Edit as a new message</Button>;
+  const discardButton = drafts && !locked && result?.outcome !== 'sent' && (
+    <Button color="inherit" onClick={() => setConfirm('discard')} disabled={sending || draftState !== 'ready'} sx={{ color: a.ink2 }}>Discard</Button>
+  );
+  const statusLine = status && (
+    <Typography aria-label="Draft status" sx={{ px: '4px', flex: phone ? 1 : undefined, minWidth: 0, fontSize: '0.75rem', fontVariantNumeric: 'tabular-nums', color: saveStatus.kind === 'failed' || saveStatus.kind === 'too_long' ? a.warning : a.ink2 }}>
+      {status}
+    </Typography>
+  );
+  // The foot of the letter. On a phone Send and Close are in the title row, so
+  // what is left is Discard and the draft's status, on one line with room to
+  // spare (F21: at 390px the status used to push Send onto a row of its own);
+  // with neither, there is no foot at all.
+  const foot = phone ? ((editAsNewButton || discardButton || statusLine) ? (
+    <DialogActions sx={{ pl: '8px', pr: pad.px, pt: '8px', pb: short ? '8px' : 'calc(8px + env(safe-area-inset-bottom))', flexWrap: 'wrap', justifyContent: 'flex-start', gap: '4px', borderTop: `1px solid ${a.rule}`, mt: '8px', flexShrink: 0, '& > :not(style) ~ :not(style)': { ml: 0 } }}>
+      {editAsNewButton}
+      {discardButton}
+      {statusLine}
+    </DialogActions>
+  ) : null) : (
+    <DialogActions sx={{ pl: { xs: '8px', md: '16px' }, pr: pad.px, pt: '8px', pb: '12px', flexWrap: 'wrap', gap: '4px', borderTop: `1px solid ${a.rule}`, mt: '8px', '& > :not(style) ~ :not(style)': { ml: 0 } }}>
+      {editAsNewButton}
+      {discardButton}
+      {statusLine}
+      <Box sx={{ flex: 1 }} />
+      <Button onClick={requestClose} disabled={sending}>Close</Button>
+      {sendButton}
+    </DialogActions>
+  );
+
   return (
     <Dialog open fullScreen={phone} fullWidth maxWidth="md" onClose={sending ? undefined : requestClose} aria-labelledby="compose-title"
       TransitionComponent={phone ? SlideUp : undefined}
-      PaperProps={{ sx: { bgcolor: a.paper, color: a.ink, backgroundImage: 'none', maxWidth: { md: 760 }, overflow: 'hidden' } }}>
+      PaperProps={{ sx: { bgcolor: a.paper, color: a.ink, backgroundImage: 'none', overflow: 'hidden', ...(phone ? { pl: 'env(safe-area-inset-left)', pr: 'env(safe-area-inset-right)' } : { maxWidth: 760 }) } }}>
       {/* The edge of the envelope. */}
       <AirmailStripe sx={{ mt: phone ? 'env(safe-area-inset-top)' : 0 }} />
-      <DialogTitle id="compose-title" sx={{ display: 'flex', alignItems: 'center', gap: '8px', pl: pad.px, pr: '8px', py: '8px', fontFamily: SERIF, fontWeight: 700, fontSize: '1.25rem' }}>
-        <Box component="span" sx={{ flex: 1 }}>{TITLES[start.mode] || TITLES.new}</Box>
-        <IconButton onClick={requestClose} disabled={sending} aria-label="Close" sx={{ width: 44, height: 44, color: a.ink2 }}><CloseIcon /></IconButton>
+      {/* On a phone Send is up here, where the keyboard cannot cover it (F8), and the X on the left closes. */}
+      <DialogTitle component="div" sx={{ display: 'flex', alignItems: 'center', gap: '8px', pl: phone ? '4px' : pad.px, pr: phone ? '12px' : '8px', py: '8px', fontFamily: SERIF, fontWeight: 700, fontSize: '1.25rem' }}>
+        {phone && <IconButton onClick={requestClose} disabled={sending} aria-label="Close" sx={{ width: 44, height: 44, color: a.ink2 }}><CloseIcon /></IconButton>}
+        <Box component="h2" id="compose-title" sx={{ flex: 1, minWidth: 0, m: 0, font: 'inherit', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{TITLES[start.mode] || TITLES.new}</Box>
+        {phone ? sendButton : <IconButton onClick={requestClose} disabled={sending} aria-label="Close" sx={{ width: 44, height: 44, color: a.ink2 }}><CloseIcon /></IconButton>}
       </DialogTitle>
       <DialogContent sx={{ p: 0, borderTop: `1px solid ${a.rule}`, display: 'flex', flexDirection: 'column' }}>
         {draftState === 'loading' && <Box sx={{ p: '24px', display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
@@ -541,21 +613,22 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
               </Line>
             )}
             {identities.length === 1 && (
-              <Box sx={{ ...pad, minHeight: 44, display: 'flex', alignItems: 'center', borderBottom: `1px solid ${a.rule}` }}>
-                <Typography sx={{ fontSize: '0.875rem', color: a.ink2, wordBreak: 'break-word' }}>From {identities[0].address}</Typography>
-              </Box>
+              // On the same label grid as the lines under it (F30); nothing to choose, so plain text.
+              <Line a={a} label="From">
+                <Typography sx={{ flex: 1, minWidth: 0, py: '10px', fontSize: 'inherit', color: a.ink2, wordBreak: 'break-word' }}>{identities[0].address}</Typography>
+              </Line>
             )}
-            <Line a={a} label="To" htmlFor="compose-to">
-              <InputBase id="compose-to" fullWidth value={to} onChange={(e) => edit('to', setTo)(e.target.value)} disabled={fieldsOff}
-                placeholder="Separate addresses with commas" inputProps={mailInput} />
+            <Line a={a} label="To" htmlFor="compose-to" error={toError}>
+              <InputBase id="compose-to" fullWidth autoFocus={startInTo} value={to} onChange={(e) => { setToError(false); edit('to', setTo)(e.target.value); }} disabled={fieldsOff}
+                placeholder="Separate addresses with commas" inputProps={{ ...mailInput, 'aria-invalid': toError || undefined }} />
             </Line>
             <Line a={a} label="Cc" htmlFor="compose-cc"
               end={!showBcc && <Button size="small" onClick={() => setShowBcc(true)} disabled={fieldsOff} sx={{ minHeight: 44, mr: '-8px', flexShrink: 0, whiteSpace: 'nowrap' }}>Add Bcc</Button>}>
-              <InputBase id="compose-cc" fullWidth value={cc} onChange={(e) => edit('cc', setCc)(e.target.value)} disabled={fieldsOff} inputProps={mailInput} />
+              <InputBase id="compose-cc" fullWidth value={cc} onChange={(e) => { setToError(false); edit('cc', setCc)(e.target.value); }} disabled={fieldsOff} inputProps={mailInput} />
             </Line>
             {showBcc && (
               <Line a={a} label="Bcc" htmlFor="compose-bcc">
-                <InputBase id="compose-bcc" fullWidth value={bcc} onChange={(e) => edit('bcc', setBcc)(e.target.value)} disabled={fieldsOff} autoFocus
+                <InputBase id="compose-bcc" fullWidth value={bcc} onChange={(e) => { setToError(false); edit('bcc', setBcc)(e.target.value); }} disabled={fieldsOff} autoFocus
                   placeholder="Hidden from the other recipients" inputProps={mailInput} />
               </Line>
             )}
@@ -563,7 +636,7 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
               <InputBase id="compose-subject" fullWidth value={subject} onChange={(e) => edit('subject', setSubject)(e.target.value)} disabled={fieldsOff}
                 inputProps={{ maxLength: 998 }} sx={{ fontWeight: 600 }} />
             </Line>
-            <InputBase multiline fullWidth minRows={phone ? 10 : 12} value={text} onChange={(e) => edit('text', setText)(e.target.value)} disabled={fieldsOff}
+            <InputBase multiline fullWidth autoFocus={!startInTo} inputRef={bodyInput} minRows={phone ? 10 : 12} value={text} onChange={(e) => edit('text', setText)(e.target.value)} disabled={fieldsOff}
               // A reply or forward starts with the original under two empty lines: writing starts above it.
               onFocus={(e) => { if (!touched.current && from.text.startsWith('\n\n') && e.target.value === from.text) e.target.setSelectionRange?.(0, 0); }}
               placeholder="Write your message" inputProps={{ 'aria-label': 'Message' }}
@@ -618,6 +691,8 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
             </Box>
           </>
         )}
+        {/* Too little height to pin a foot under the letter: it follows the letter instead (F8). */}
+        {phone && short && foot}
       </DialogContent>
       {result && (
         <Box sx={{ ...pad, pt: '8px' }} role="status">
@@ -639,24 +714,7 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
           <Alert severity="error">Could not discard the draft. It is still in Drafts. Try again.</Alert>
         </Box>
       )}
-      <DialogActions sx={{ pl: { xs: '8px', md: '16px' }, pr: pad.px, pt: '8px', pb: phone ? 'calc(8px + env(safe-area-inset-bottom))' : '12px', flexWrap: 'wrap', gap: '4px', borderTop: `1px solid ${a.rule}`, mt: '8px', '& > :not(style) ~ :not(style)': { ml: 0 } }}>
-        {locked && <Button onClick={editAsNew} disabled={sending}>Edit as a new message</Button>}
-        {drafts && !locked && result?.outcome !== 'sent' && (
-          <Button color="inherit" onClick={() => setConfirm('discard')} disabled={sending || draftState !== 'ready'} sx={{ color: a.ink2 }}>Discard</Button>
-        )}
-        {status && (
-          <Typography aria-label="Draft status" sx={{ px: '4px', fontSize: '0.75rem', fontVariantNumeric: 'tabular-nums', color: saveStatus.kind === 'failed' || saveStatus.kind === 'too_long' ? a.warning : a.ink2 }}>
-            {status}
-          </Typography>
-        )}
-        <Box sx={{ flex: 1 }} />
-        <Button onClick={requestClose} disabled={sending}>Close</Button>
-        <Button variant="contained" onClick={send} disabled={sending || draftState !== 'ready' || result?.outcome === 'sent' || result?.outcome === 'off'}
-          startIcon={sending ? <CircularProgress size={16} color="inherit" /> : null} endIcon={sending ? null : <SendIcon />}
-          sx={{ minHeight: 44, px: '20px', borderRadius: '22px' }}>
-          {sending ? 'Sending…' : locked ? 'Send again' : 'Send'}
-        </Button>
-      </DialogActions>
+      {!(phone && short) && foot}
       <Dialog open={Boolean(confirm)} onClose={() => setConfirm(null)} aria-labelledby="compose-confirm">
         <DialogTitle id="compose-confirm">{asking === 'discard' ? 'Discard this draft?' : asking === 'unsent' ? 'Discard this message?' : 'Close without the attached files?'}</DialogTitle>
         <DialogContent>
