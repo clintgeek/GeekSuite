@@ -173,8 +173,9 @@ what it sends (`sendMessage.js`), and nothing reads them. The mirror stores no M
 
 ### As built, web side (2026-12-27)
 - **One letter is open at a time.** This departs from rule 4 ("the newest and any unread are
-  open"). A letter's frame is sandboxed without same-origin, so the page cannot measure it:
-  several open letters would each be a fixed box scrolling inside the page. So the open
+  open"). When this was built a letter's frame was sandboxed without same-origin, so the page
+  could not measure it (it can since 2026-12-28, INBOX_SPEC §4.2 item 4; this rule was not
+  revisited): several open letters would each be a fixed box scrolling inside the page. So the open
   letter gets the pane, as a single letter always has, and the others are one-line rows
   above and below it (who, first words, when). Pressing one opens it in place of the other.
 - A conversation opens at its first unread letter, else its newest. Opening it marks every
@@ -363,6 +364,12 @@ changed:
   now); the letter pane and the PDF's pages could be scrolled but not reached by keyboard
   (both take focus now, as regions named "Letter" and "Pages").
 
+- **The letter's frame fits the letter (2026-12-28, Chef: "i do not love the iframe email
+  view").** The sandbox gained `allow-same-origin` (INBOX_SPEC §4.2 item 4 has the
+  reasoning and what it costs); scripts stay off. `MessageBody.jsx` reads the letter's
+  height when it loads and again as pictures arrive, and the frame takes it. The pane's
+  height is only the first guess, and stays if the letter cannot be read. The letter's
+  wrapper lost its `min-height:100vh`, which would have kept a frame from ever shrinking.
 - **Later the same day:** two more scenes (the app switcher; a move with its Undo toast),
   write answers and the order of calls kept in the recording, and a test in the inbox's
   suite that replays them against a fresh demo so a stale recording fails CI. The app

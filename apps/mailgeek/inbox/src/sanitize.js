@@ -1,7 +1,8 @@
 // Safe rendering for mail HTML (INBOX_SPEC §4.2 items 1–3, 6).
 //
 // The output is a whole document meant for
-//   <iframe sandbox="allow-popups allow-popups-to-escape-sandbox" srcdoc=…>
+//   <iframe sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcdoc=…>
+// (never allow-scripts: INBOX_SPEC §4.2 item 4)
 // and is never inserted into the app's own DOM. Defence in depth: this
 // sanitizer, then the CSP <meta> it puts first in <head>, then the sandbox.
 //
@@ -56,7 +57,9 @@ export const FIT_CSS =
   // A letter that names no font is not set in the browser's Times; one that
   // names its own (in a style block, or on its body: see bodyWrap) wins.
   'body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.5;color:#1a1a1a}' +
-  `.${BODY_CLASS}{box-sizing:border-box;min-height:100vh;padding:12px}` +
+  // No minimum height: the page sizes the frame to the letter (MessageBody.jsx),
+  // and a floor tied to the frame's own height could never shrink again.
+  `.${BODY_CLASS}{box-sizing:border-box;padding:12px}` +
   'html,body{max-width:100%}' +
   'body{overflow-wrap:break-word;word-wrap:break-word}' +
   'img,table{max-width:100%!important}' +

@@ -378,9 +378,9 @@ describe("the letter's frame at night", () => {
     expect(getComputedStyle(el).filter).toBe(`brightness(${FRAME_DIM})`);
     expect(FRAME_DIM).toBeGreaterThanOrEqual(0.8);
     expect(FRAME_DIM).toBeLessThan(1);
-    // The sandbox is exactly what it was: no scripts, no same-origin.
+    // The dimming adds nothing to the sandbox, and scripts stay off.
     expect(el.getAttribute('sandbox')).toBe(IFRAME_SANDBOX);
-    expect(IFRAME_SANDBOX).toBe('allow-popups allow-popups-to-escape-sandbox');
+    expect(IFRAME_SANDBOX).toBe('allow-same-origin allow-popups allow-popups-to-escape-sandbox');
   });
   it('is left alone in light mode', () => {
     expect(getComputedStyle(frame('light')).filter).toBe('');

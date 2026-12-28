@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
-import MessageBody, { IFRAME_SANDBOX } from '../MessageBody.jsx';
+import MessageBody, { IFRAME_SANDBOX, letterHeight } from '../MessageBody.jsx';
 import { MessageListView, MessageReader, SearchBox } from '../App.jsx';
 import { NotificationsView } from '../Notifications.jsx';
 import { pushSupport, deviceLabel, urlBase64ToUint8Array } from '../pushHelpers.js';
@@ -13,12 +13,50 @@ vi.mock('@geeksuite/auth', () => ({
 }));
 
 describe('MessageBody', () => {
-  it('shows HTML only in a sandboxed srcdoc iframe with no scripts and no same-origin', () => {
+  // jsdom lays nothing out, so the letter's document is stood in for.
+  const letterDoc = (tall, { wide = false } = {}) => ({
+    documentElement: { getBoundingClientRect: () => ({ height: tall }), scrollWidth: wide ? 900 : 300, clientWidth: 300 },
+  });
+  const loaded = (frame, doc) => {
+    Object.defineProperty(frame, 'contentDocument', { configurable: true, get: () => doc });
+    fireEvent.load(frame);
+  };
+  it('makes the frame as tall as its letter, so the reader scrolls and the frame does not', () => {
+    const { container } = render(<MessageBody html="<!doctype html><p>hi</p>" height={500} />);
+    const frame = container.querySelector('iframe');
+    expect(getComputedStyle(frame).height).toBe('500px');
+    loaded(frame, letterDoc(1234.2));
+    expect(getComputedStyle(frame).height).toBe('1235px');
+    expect(frame.hasAttribute('data-fitted')).toBe(true);
+  });
+  it('leaves room for a sideways scrollbar under a letter wider than the frame', () => {
+    expect(letterHeight(letterDoc(100, { wide: true }))).toBeGreaterThan(100);
+    expect(letterHeight(letterDoc(100))).toBe(100);
+  });
+  it('keeps the height it was given when the letter cannot be measured', () => {
+    const { container } = render(<MessageBody html="<!doctype html><p>hi</p>" height={500} />);
+    const frame = container.querySelector('iframe');
+    Object.defineProperty(frame, 'contentDocument', { configurable: true, get: () => { throw new Error('blocked'); } });
+    fireEvent.load(frame);
+    expect(getComputedStyle(frame).height).toBe('500px');
+    loaded(frame, letterDoc(0));
+    expect(getComputedStyle(frame).height).toBe('500px');
+  });
+  it('does not keep one letter\'s height for the next', () => {
+    const { container, rerender } = render(<MessageBody html="<!doctype html><p>one</p>" height={500} />);
+    loaded(container.querySelector('iframe'), letterDoc(900));
+    rerender(<MessageBody html="<!doctype html><p>two</p>" height={500} />);
+    expect(getComputedStyle(container.querySelector('iframe')).height).toBe('500px');
+  });
+
+  it('shows HTML only in a sandboxed srcdoc iframe that never allows scripts', () => {
     const { container } = render(<MessageBody html="<!doctype html><p>hi</p>" text="hi" />);
     const frame = container.querySelector('iframe');
     expect(frame).not.toBeNull();
-    expect(frame.getAttribute('sandbox')).toBe('allow-popups allow-popups-to-escape-sandbox');
-    expect(IFRAME_SANDBOX).not.toMatch(/allow-scripts|allow-same-origin|allow-forms|allow-top-navigation/);
+    // Same-origin is there so the page can measure the letter (INBOX_SPEC §4.2
+    // item 4). It is safe only while scripts stay off: never both.
+    expect(frame.getAttribute('sandbox')).toBe('allow-same-origin allow-popups allow-popups-to-escape-sandbox');
+    expect(IFRAME_SANDBOX).not.toMatch(/allow-scripts|allow-forms|allow-top-navigation|allow-modals|allow-downloads/);
     expect(frame.getAttribute('srcdoc')).toContain('<p>hi</p>');
     expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer');
     expect(container.innerHTML).not.toContain('<p>hi</p></div>');

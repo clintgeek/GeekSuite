@@ -123,13 +123,23 @@ SVG animation, namespaced attributes, etc.). We copy no Roundcube code (GPL).
    `default-src 'none'; img-src data: https://mail.clintgeek.com/img/; style-src 'unsafe-inline'`.
 3. **Remote images** are rewritten to a placeholder. "Load images" (or per-sender "always
    load") rewrites them to `/img/<token>`: a short-lived (10 min) HMAC token bound to that
-   one URL and message, minted by the authenticated API. The iframe's origin is opaque, so
-   it can't send the login cookie; the token is what authorizes the fetch, and it can't be
-   reused for another URL. The sender never sees Chef's IP or device.
-4. **The iframe:** `<iframe sandbox="allow-popups allow-popups-to-escape-sandbox" srcdoc>`.
-   Those two tokens make links open in a new tab (without them the browser silently blocks
-   every click). Never `allow-scripts`, never `allow-same-origin`. The real URL is shown on
-   long-press/hover.
+   one URL and message, minted by the authenticated API. The token is what authorizes the
+   fetch, never the login cookie (which the frame's requests do carry since 2026-12-28,
+   see item 4), and it can't be reused for another URL. The sender never sees Chef's IP
+   or device.
+4. **The iframe:**
+   `<iframe sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcdoc>`.
+   The two popup tokens make links open in a new tab (without them the browser silently
+   blocks every click). The real URL is shown on long-press/hover.
+   **Never `allow-scripts`**, and never forms, top navigation, modals or downloads.
+   `allow-same-origin` was added on 2026-12-28 (Chef's decision; it was "never" before):
+   it lets the page read the letter's height, so the frame is as tall as the letter and
+   the reader scrolls it, not a fixed box scrolling inside the page. What still stops a
+   letter running code: the sanitizer, the letter's own CSP (`default-src 'none'`) and
+   the sandbox's script block. What was given up: the fallback that a script which ran
+   anyway would be in an origin with no reach into the app. The two tokens together
+   (`allow-scripts` with `allow-same-origin`) would undo the sandbox entirely; a test
+   pins that scripts stay off (`web/src/__tests__/inbox.test.jsx`).
 5. **Image proxy (`/img/`)**:
    - Only http(s) URLs. Redirects are not followed.
    - The hostname is resolved once and the connection made to that IP, which must not be
