@@ -195,6 +195,20 @@ export function createApp(deps) {
     } catch (err) { next(err); }
   });
 
+  // People to offer while an address is typed (READING_SPEC R3): from the
+  // mirror only, at most 8. No mirror → none, and compose works as it did.
+  api.get('/correspondents', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    if (!mirror || typeof mirror.store?.correspondents !== 'function') return res.json({ people: [] });
+    try {
+      return res.json({ people: mirror.store.correspondents(q) });
+    } catch (err) {
+      logger.warn?.({ err: { message: err?.message } }, 'correspondents: lookup failed');
+      return res.json({ people: [] });
+    }
+  });
+
   // What this server can do, so the app asks only for what is on.
   api.get('/features', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');

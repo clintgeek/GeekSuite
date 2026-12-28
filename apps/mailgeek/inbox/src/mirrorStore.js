@@ -97,6 +97,14 @@ function chmodIfExists(file, mode) {
 /**
  * @param {string} dir  local data directory (created 700 if missing)
  */
+/** Machines that send mail nobody answers: never offered as someone to write to. */
+const AUTOMATED = /no-?reply|do-?not-?reply|bounce|mailer-daemon|postmaster/i;
+/** True for an address a person could be written to at: one @, something on both sides, not a machine's. */
+export function isPersonAddress(address) {
+  const a = String(address || '').trim();
+  return a.length <= 254 && /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(a) && !AUTOMATED.test(a);
+}
+
 export function openMirrorStore(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.chmodSync(dir, 0o700);
@@ -165,6 +173,8 @@ export function openMirrorStore(dir) {
   };
 
   const senderKey = (a) => String(a || '').trim().toLowerCase();
+  db.exec(`CREATE TABLE IF NOT EXISTS correspondents (address TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '',
+    sent INTEGER NOT NULL DEFAULT 0, received INTEGER NOT NULL DEFAULT 0, last_seen TEXT)`);
 
   const tx = (fn) => {
     db.exec('BEGIN');
@@ -412,6 +422,75 @@ export function openMirrorStore(dir) {
      * Archive, Sent and Drafts. From Spam or Trash it is that folder alone,
      * and neither is ever part of anyone else's search.
      */
+    // ── people to offer while an address is typed (READING_SPEC R3) ──
+
+    /**
+     * Rebuild the `correspondents` table from the mirror: who you wrote to (To
+     * and Cc of Sent) and who wrote to you (From in Inbox and Archive). Never
+     * from Spam, Trash or any other folder; automated senders are left out.
+     * Everything in it comes from `messages`, so a wipe loses nothing.
+     * @returns {number} how many people it holds
+     */
+    rebuildCorrespondents() {
+      const meta = q.usePaths.all();
+      const paths = (uses, inbox = false) => meta.filter((f) => uses.includes(f.specialUse) || (inbox && String(f.path).toUpperCase() === 'INBOX')).map((f) => f.path);
+      const marks = (list) => list.map(() => '?').join(',');
+      const people = new Map();
+      const note = (address, name, kind, date) => {
+        const key = senderKey(address);
+        if (!isPersonAddress(key)) return;
+        const p = people.get(key) || { address: key, name: '', named: '', sent: 0, received: 0, last: '' };
+        p[kind] += 1;
+        const when = date || '';
+        if (when > p.last) p.last = when;
+        // The name as it was most recently written.
+        const shown = String(name || '').trim().slice(0, 200);
+        if (shown && shown.toLowerCase() !== key && when >= p.named) { p.name = shown; p.named = when; }
+        people.set(key, p);
+      };
+      const list = (json) => { try { const v = JSON.parse(json || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+      const sentIn = paths(['\\Sent']);
+      if (sentIn.length) {
+        for (const r of db.prepare(`SELECT to_json, cc_json, date FROM messages WHERE folder IN (${marks(sentIn)})`).all(...sentIn)) {
+          for (const a of [...list(r.to_json), ...list(r.cc_json)]) note(a?.address, a?.name, 'sent', r.date);
+        }
+      }
+      const gotIn = paths(['\\Inbox', '\\Archive'], true);
+      if (gotIn.length) {
+        for (const r of db.prepare(`SELECT from_addr, from_name, date FROM messages WHERE folder IN (${marks(gotIn)})`).all(...gotIn)) note(r.from_addr, r.from_name, 'received', r.date);
+      }
+      tx(() => {
+        db.exec('DELETE FROM correspondents');
+        const add = db.prepare('INSERT INTO correspondents (address, name, sent, received, last_seen) VALUES (?, ?, ?, ?, ?)');
+        for (const p of people.values()) add.run(p.address, p.name, p.sent, p.received, p.last || null);
+      });
+      return people.size;
+    },
+
+    /**
+     * People whose name or address has a word starting with `text`, best
+     * first: those you have written to (often and lately), then those who
+     * wrote to you. At most `limit` (8).
+     */
+    correspondents(text, { limit = 8, now = Date.now() } = {}) {
+      const want = String(text || '').trim().toLowerCase().slice(0, 100);
+      if (!want) return [];
+      const lim = Math.min(Math.max(1, Number(limit) || 8), 8);
+      const starts = (words) => words.some((w) => w.startsWith(want));
+      const hit = (p) => p.address.startsWith(want) || starts(p.address.split(/[@._+-]+/)) || starts(p.name.toLowerCase().split(/[^\p{L}\p{N}]+/u)) || p.name.toLowerCase().startsWith(want);
+      // How often, worn down by how long ago: a count halves in weight every 180 days.
+      const weight = (count, last) => {
+        const age = last ? Math.max(0, (now - Date.parse(last)) / 86400000) : 3650;
+        return count * 0.5 ** ((Number.isFinite(age) ? age : 3650) / 180);
+      };
+      return db.prepare('SELECT address, name, sent, received, last_seen AS last FROM correspondents').all()
+        .filter(hit)
+        .map((p) => ({ p, wrote: p.sent > 0 ? 1 : 0, score: weight(p.sent > 0 ? p.sent : p.received, p.last) }))
+        .sort((x, y) => y.wrote - x.wrote || y.score - x.score || x.p.address.localeCompare(y.p.address))
+        .slice(0, lim)
+        .map(({ p }) => ({ name: p.name, address: p.address }));
+    },
+
     searchScope(folderPath) {
       const meta = q.usePaths.all();
       const use = meta.find((f) => f.path === folderPath)?.specialUse;

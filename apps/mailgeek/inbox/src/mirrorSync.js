@@ -161,6 +161,7 @@ export function createMirrorSync(deps) {
   }
 
   /** One pass over every mirrored folder. Serialized: a call during a pass waits for it. */
+  let peopleBuilt = false;
   async function sync() {
     if (running) return running;
     running = (async () => {
@@ -172,6 +173,10 @@ export function createMirrorSync(deps) {
         const resets = results.filter((r) => r.reset).map((r) => r.folder);
         last = { at: new Date().toISOString(), ms: Date.now() - started, ok: !results.some((r) => r.error), added, removed, resets };
         if (added || removed || resets.length || !last.ok) logger.info?.(last, 'mirror: synced');
+        // Who to offer while an address is typed (READING_SPEC R3): rebuilt when the mail changed, and once at start.
+        if (added || removed || resets.length || !peopleBuilt) {
+          try { store.rebuildCorrespondents?.(); peopleBuilt = true; } catch (err) { logger.warn?.({ err: { message: err?.message } }, 'mirror: correspondents not rebuilt'); }
+        }
         return results;
       } catch (err) {
         last = { at: new Date().toISOString(), ms: Date.now() - started, ok: false };

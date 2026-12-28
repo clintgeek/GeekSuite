@@ -49,10 +49,16 @@ const nudge = mirrorSync ? createNudger(() => mirrorSync.syncFresh(), { logger }
 // thread routes answer 503 and the app shows the plain list.
 let threads = null;
 let stopping = false;
-if (config.threads) {
+// The index is made whenever there is a mirror, flag or no flag: it is local
+// work on local files, and the people offered while an address is typed
+// (READING_SPEC R3) need each letter's Cc, which only the index holds.
+if (mirrorStore) {
   const { indexWaiting } = await import('./src/threads.js');
   indexWaiting({ store: mirrorStore, logger, isStopped: () => stopping })
-    .catch((err) => logger.warn({ err: { message: err?.message } }, 'mirror: conversation index failed'));
+    .then((n) => { if (n > 0) mirrorStore.rebuildCorrespondents(); })
+    .catch((err) => logger.warn({ err: { message: err?.message } }, 'mirror: index failed'));
+}
+if (config.threads) {
   threads = { store: mirrorStore, isReady: (f) => mirrorSync.isReady(f) && mirrorStore.unindexedCount() === 0 };
   logger.info('inbox: conversations on');
 }
