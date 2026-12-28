@@ -351,8 +351,17 @@ changed:
 - **Seen and left alone, because each is a decision in INBOX_SPEC §4.2:** an HTML letter
   sits in a frame of fixed height that scrolls inside the page (measuring it needs
   `allow-same-origin` on the sandbox); a remote image that redirects is refused.
-- **Seen and not fixed:** the first words of an HTML letter can come out in capitals (the
-  text made from a heading).
+- **First words in capitals** (fixed later the same day): an HTML-only letter's words came
+  from the parser's converter, which writes headings in capitals, so a list row read
+  "THANKS FOR YOUR ORDER". They are now read by `textOfHtml` (`threads.js`) in the case
+  they were written in. Index version 3: every row's words are written again from its raw
+  file at the next start (a row with no raw file keeps what it had), and conversations
+  wait, as they do for any reindex, until that is done.
+- **The mobile harness** now walks the app (`tools/mobile-harness/apps/mailgeek`, 20
+  scenes, from a recording of the demo). What it found and what was changed: the Subject
+  field was 43px tall and a recipient chip's remove button 32px (both 44 for a finger
+  now); the letter pane and the PDF's pages could be scrolled but not reached by keyboard
+  (both take focus now, as regions named "Letter" and "Pages").
 
 ### As built: PDF (2026-12-28)
 - `pdfjs-dist` 6.5.438 (exact), in `web/` only. Its chunk and its worker are built apart

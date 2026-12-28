@@ -224,8 +224,14 @@ Small, found in review of `apps/mailgeek/DOCS/SUITE_FIT_SPEC.md`; none blocked t
 - **Search box empties after Back** (Gemmy #4627). On the phone, open a message from search
   results and tap Back: `MailTopBar`'s `searchOpen` is still true, so `SearchBox` remounts
   empty with focus, while the list still shows the results and Clear. Keep the query, or close it.
-- **No harness scenes.** MailGeek is not in `tools/mobile-harness`, so CI never draws it.
-  Add list, reader, compose, switcher and toast scenes, phone and desktop, light and dark.
+- ~~No harness scenes.~~ Done 2026-12-28: `tools/mobile-harness/apps/mailgeek`, 20 scenes,
+  drawn from a recording of the demo server (`record.mjs` makes it again). Phone and
+  desktop gate in CI; the tablet is not walked.
+- **Not PWA-audited.** `tools/pwa-audit.mjs` does not know MailGeek. Tried 2026-12-28: it
+  reads `dist/` (this app builds into `inbox/public`), and it then reports three things:
+  no auth bypass for `/api/me` in the form the standard asks, `/graphql` not on the
+  fallback denylist (MailGeek has none), and the PDF engine not precached (left out on
+  purpose, READING_SPEC R5). Needs a decision on the last one before it can gate.
 
 ### FitnessGeek body data — deferred from `DOCS/FITNESSGEEK_BODY_DATA_PLAN.md` §5
 

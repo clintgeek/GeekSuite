@@ -64,14 +64,18 @@ export const CI_APPS = [
   })),
   // MailGeek is two services in one app folder: the relay (backend/) and the
   // inbox (inbox/ + its PWA in web/). One row runs all three suites and the
-  // PWA build. `web` stays '' until the inbox PWA has its PNG icons and a
-  // harness entry; until then it is not PWA-audited (INBOX_SPEC follow-up).
+  // PWA build. `web` stays '' because the PWA audit does not pass for it yet
+  // (2026-12-28: the audit reads dist/, and this app builds into
+  // inbox/public; it also asks for the PDF engine to be precached, which
+  // was left out on purpose). `harness` says its screens are walked by the
+  // mobile harness all the same (tools/mobile-harness/apps/mailgeek).
   {
     app: 'mailgeek',
     be: 'apps/mailgeek/backend',
     be_cmd: 'npm test && cd ../inbox && pnpm test && cd ../web && npx vitest run && npm run build',
     fe: '',
     web: '',
+    harness: true,
     // The inbox's mirror uses node:sqlite (Node 22.5+); its image is node:24.
     node: '24',
   },

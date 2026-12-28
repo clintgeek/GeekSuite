@@ -15,6 +15,9 @@ export const APPS = {
   flockgeek: { dir: 'apps/flockgeek/frontend', pkg: 'flockgeek-frontend', pm: 'pnpm', devBase: 'http://localhost:1901' },
   storygeek: { dir: 'apps/storygeek/frontend', pkg: 'storygeek-frontend', pm: 'pnpm', devBase: 'http://localhost:1871' },
   basegeek: { dir: 'apps/basegeek/packages/ui', pkg: '@basegeek/ui', pm: 'pnpm', devBase: 'http://localhost:5173' },
+  // MailGeek's PWA builds into ../inbox/public (the inbox service serves it);
+  // `vite preview` serves that folder, the config's outDir.
+  mailgeek: { dir: 'apps/mailgeek/web', pkg: 'mailgeek-web', pm: 'pnpm', devBase: 'http://localhost:1861' },
   startgeek: { dir: 'apps/startgeek', pkg: 'startgeek', pm: 'npm', devBase: 'http://localhost:1891' },
 };
 

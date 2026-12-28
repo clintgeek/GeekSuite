@@ -50,7 +50,16 @@ export async function runApp({
           const cdp = await ctx.newCDPSession(p);
           await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
         }
-        p.on('pageerror', (e) => pageErrors.push(String(e.message || e)));
+        p.on('pageerror', (e) => {
+          const message = String(e.message || e);
+          // Not the app's: `serviceWorkers: 'block'` (contexts.mjs) makes
+          // Playwright run a script of its own in every frame, and in a
+          // sandboxed frame without allow-same-origin (MailGeek shows an
+          // HTML letter in one) that script's read of navigator.serviceWorker
+          // throws. The app's own scripts cannot run in such a frame at all.
+          if (/Service worker is disabled because the context is sandboxed/.test(message)) return;
+          pageErrors.push(message);
+        });
         return p;
       };
       let page = await openPage();

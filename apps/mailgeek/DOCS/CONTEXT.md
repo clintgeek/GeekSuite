@@ -93,6 +93,11 @@ password = its key. From a script:
 conversations on; nothing is kept and no mail leaves. The page still asks basegeek who
 you are, so sign in to the suite first, or answer those calls in a Playwright route.
 
+The mobile harness draws MailGeek from a recording of this demo
+(`tools/mobile-harness/apps/mailgeek/recorded.json`). After a change to what the inbox
+answers, to the demo mail or to a scene, make it again:
+`node tools/mobile-harness/apps/mailgeek/record.mjs` (Node 22.5+, after the web build).
+
 ## Tests
 
 `cd apps/mailgeek/backend && npm test` (22: both doors against a fake upstream, including

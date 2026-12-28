@@ -36,8 +36,13 @@ main. **Both flags are off on the live container**, so only the search change is
   over made-up mail. Fixed from what it showed: first words and a paperclip on phone rows,
   pictures no longer listed twice, long conversations fold their middle, HTML letters keep
   their own font and ground. Details in READING_SPEC, "After the build".
+- **List previews keep their case** (2026-12-28): an HTML-only letter no longer shouts its
+  headings in the list. Index version 3; rows are re-read from their raw files at start.
+- **In the mobile harness** (2026-12-28): 20 MailGeek scenes over a recording of the demo
+  server, gating at phone and desktop. Its first run found two tap targets under 44px in
+  compose and two scroll areas a keyboard could not reach; all four fixed.
 - Not done: Gemmy's review (asked 2026-12-28 in `#mailgeek`, no answer), any look at it on
-  a real phone with real mail, MailGeek scenes in the mobile harness.
+  a real phone with real mail, the PWA audit (SUITE_TODO).
 
 ## 2026-12-26 — MailGeek joins the suite: shell, top bar, switcher, theme
 

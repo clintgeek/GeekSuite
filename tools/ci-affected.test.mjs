@@ -61,10 +61,10 @@ test('an app this table does not know means everything', () => {
 test('the table covers every app directory, every harness app, and real paths', () => {
   const dirs = fs.readdirSync(new URL('../apps', import.meta.url)).sort();
   assert.deepEqual([...APP_NAMES].sort(), dirs);
-  // The harness walks screens, so it lists every app that has some. MailGeek
-  // is a relay with no frontend (`web: ''`); the harness workflow filters the
-  // affected list through its own registry, so it is never given a shard.
-  const withScreens = CI_APPS.filter((row) => row.web).map((row) => row.app).sort();
+  // The harness walks screens, so it lists every app that has some: every
+  // row with a `web` folder, and MailGeek, whose PWA is not PWA-audited yet
+  // (`web: ''`) but is walked (`harness: true`).
+  const withScreens = CI_APPS.filter((row) => row.web || row.harness).map((row) => row.app).sort();
   assert.deepEqual([...HARNESS_APPS].sort(), withScreens);
   for (const row of CI_APPS) {
     for (const key of ['be', 'fe', 'web']) {

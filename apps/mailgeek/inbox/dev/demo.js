@@ -143,7 +143,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const quiet = { info() {}, warn: console.warn, error: console.error, debug() {}, fatal: console.error };
   const port = Number(process.env.PORT) || 1869;
   // Picture links in a letter are absolute: they must point back at this server.
-  const demo = await buildDemo({ logger: quiet, origin: `http://127.0.0.1:${port}` });
+  // DEMO_NOW=2026-12-28T15:30:00Z: every letter dated from that moment, not
+  // this one, so two runs give the same mailbox (the mobile harness records one).
+  const now = process.env.DEMO_NOW ? new Date(process.env.DEMO_NOW) : new Date();
+  if (Number.isNaN(now.getTime())) throw new Error('DEMO_NOW is not a date');
+  const demo = await buildDemo({ now, logger: quiet, origin: `http://127.0.0.1:${port}` });
   const server = demo.app.listen(port, '127.0.0.1', () => console.log(`mailgeek demo: http://127.0.0.1:${port}`));
   const stop = () => { server.close(); demo.close(); process.exit(0); };
   process.on('SIGINT', stop);
