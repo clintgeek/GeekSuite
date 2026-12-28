@@ -3,6 +3,14 @@
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
 
+## 2026-12-28 — MailGeek: the letter's frame fits the letter; BookGeek on the relay
+
+- **Letter frame.** An HTML letter no longer sits in a fixed box with its own scrollbar:
+  the frame is as tall as the letter and the reader scrolls. The sandbox gained
+  `allow-same-origin` and still never allows scripts (INBOX_SPEC §4.2 item 4, Chef's call).
+- **BookGeek** sends through the relay (client `bookgeek`). Key accepted by the relay from
+  inside the container; no real Kindle mail sent yet. The SMTP path stays as the way back.
+
 ## 2026-12-28 — MailGeek: PWA audit, a recording that cannot go stale quietly
 
 - **PWA audit passes and gates in CI.** `tools/pwa-audit.mjs` knows MailGeek and that it

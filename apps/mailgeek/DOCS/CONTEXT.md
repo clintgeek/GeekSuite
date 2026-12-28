@@ -110,6 +110,8 @@ real SMTP sessions). `cd packages/mail && npm test` (3).
 - No TLS on the SMTP door. A certificate could be mounted later; clients would have to trust it.
 - No queue: if the upstream is down, the caller is told and must try again itself.
 - Rate counters and "last used" are in memory between changes.
-- BookGeek keeps its direct `SMTP_*` path until `MAILGEEK_URL`/`MAILGEEK_KEY` are set
-  (`apps/bookgeek/api/src/services/emailService.js`); remove that path and its nodemailer
-  dependency once MailGeek has carried Kindle mail.
+- BookGeek sends through the relay since 2026-12-28 (client `bookgeek`; `MAILGEEK_URL` and
+  `MAILGEEK_KEY` in its env file; the key was checked against the relay, no real Kindle
+  mail has gone through yet). Its direct `SMTP_*` path is still in the code and the env
+  file as the way back (`apps/bookgeek/api/src/services/emailService.js`): remove it and
+  the nodemailer dependency once MailGeek has carried Kindle mail.
