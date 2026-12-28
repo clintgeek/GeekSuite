@@ -15,7 +15,13 @@ Status (2026-12-27):
 - **R5** built: pictures and PDF, server and web. No flag.
 
 Every slice is built. What none of it has had: Gemmy's review, or a look on a real phone
-with real mail. `READS=mirror` and `THREADS=on` are still off on the live container.
+with real mail.
+
+**2026-12-28:** `READS=mirror` and `THREADS=on` are **on** on the live container (Chef's
+sign-off; `mailgeek-inbox` recreated with `docker-compose.reads.yml` and
+`docker-compose.threads.yml` added to the files it already ran with). Undo: the same
+command without those two files. Any later `docker compose up` for this container must
+name them, or both switch off again.
 
 Goal: the inbox is ready for real volume before the Gmail cutover (INBOX_SPEC phase 3).
 Today it is proven on 24 messages.
@@ -321,6 +327,32 @@ Independent of R2–R4.
 - A token lasts ten minutes. A thumbnail that fails to load is dropped (the file stays in
   the list); in the viewer a line says to open the letter again. No renewal is built.
 - No pinch-zoom of its own: the picture fits the screen.
+
+### After the build: looked at, and what changed (2026-12-28)
+The app was looked at for the first time in a browser (the harness's Chromium at phone,
+tablet and desktop size, light and dark), against `inbox/dev/demo.js`: the real routes,
+mirror, search, conversations and sanitizer over made-up mail, with stand-ins for the mail
+server and the sign-in. Not real mail, and not a real phone. What it showed, and what was
+changed:
+- **Phone list:** a row showed no first words and no sign of an attachment. It now has a
+  third line with the letter's first words, and any row whose letter carries files has a
+  paperclip by its date (all sizes). The two-line phone row was an earlier choice with no
+  reason recorded; undo is `snippets={wide}` in `App.jsx`.
+- **Pictures:** a picture was shown twice, as a thumbnail and as a chip under it. A file
+  drawn as a thumbnail is no longer listed; one whose thumbnail fails to load is.
+- **Conversations:** folded rows are centred and marked with a paperclip. A run of more
+  than four folded letters shows its first, its last and "Show N more letters".
+- **HTML letters** (`sanitize.js`): the cleaned letter lost its `<body>` tag and with it
+  the font and ground set there, so most letters fell back to Times, and one with light
+  words on a dark body would have been unreadable. The body's `style`, `bgcolor` and
+  `text` are now carried onto a wrapper (`bodyWrap`): the style cleaned like every other,
+  the two attributes only when a plain colour, nothing else carried. A letter that names
+  no font gets a sans default. A hidden picture's placeholder is at most 72px tall.
+- **Seen and left alone, because each is a decision in INBOX_SPEC §4.2:** an HTML letter
+  sits in a frame of fixed height that scrolls inside the page (measuring it needs
+  `allow-same-origin` on the sandbox); a remote image that redirects is refused.
+- **Seen and not fixed:** the first words of an HTML letter can come out in capitals (the
+  text made from a heading).
 
 ### As built: PDF (2026-12-28)
 - `pdfjs-dist` 6.5.438 (exact), in `web/` only. Its chunk and its worker are built apart

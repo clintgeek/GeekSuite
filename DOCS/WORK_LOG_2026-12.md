@@ -31,8 +31,13 @@ main. **Both flags are off on the live container**, so only the search change is
 - **R5, PDF** (2026-12-28): a PDF opens in the app, drawn to canvases by pdf.js (new
   dependency, loaded only when a PDF is first opened). Its script sandbox is never loaded.
   Checked in the harness's Chromium at phone and desktop size; not on a real phone.
-- Not done: Gemmy's review, any look at it on a real phone with real mail, switching on
-  `READS=mirror` and `THREADS=on`.
+- **Switched on** (2026-12-28): `READS=mirror` and `THREADS=on` on the live container.
+- **First look at it** (2026-12-28): `apps/mailgeek/inbox/dev/demo.js` serves the real app
+  over made-up mail. Fixed from what it showed: first words and a paperclip on phone rows,
+  pictures no longer listed twice, long conversations fold their middle, HTML letters keep
+  their own font and ground. Details in READING_SPEC, "After the build".
+- Not done: Gemmy's review (asked 2026-12-28 in `#mailgeek`, no answer), any look at it on
+  a real phone with real mail, MailGeek scenes in the mobile harness.
 
 ## 2026-12-26 — MailGeek joins the suite: shell, top bar, switcher, theme
 

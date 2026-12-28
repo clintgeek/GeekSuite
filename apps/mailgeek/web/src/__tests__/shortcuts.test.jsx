@@ -308,11 +308,14 @@ describe('the preview line', () => {
     expect(document.querySelector('[data-row="1"]')).toHaveTextContent('Third begins like this');
   });
 
-  it("the phone's one narrow pane keeps its two-line rows", async () => {
+  // Changed 2026-12-28: the phone used to show no first words at all.
+  it("the phone's one narrow pane gives the first words a line of their own, under the subject", async () => {
     globalThis.setViewportSize(390, 844);
     await start();
-    expect(document.querySelector('[data-snippet]')).toBeNull();
-    expect(screen.queryByText(/The first words/)).toBeNull();
+    const line = document.querySelector('[data-row="3"] [data-snippet]');
+    expect(line).toHaveTextContent('The first words of the first letter');
+    expect(screen.getByText('First').contains(line)).toBe(false);
+    expect(document.querySelector('[data-row="2"] [data-snippet]')).toBeNull();
   });
 });
 

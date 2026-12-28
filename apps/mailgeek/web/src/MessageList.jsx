@@ -8,6 +8,7 @@ import { alpha } from '@mui/material/styles';
 import SearchIcon from '@mui/icons-material/Search';
 import CloseIcon from '@mui/icons-material/Close';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import AttachFileIcon from '@mui/icons-material/AttachFile';
 import FlagIcon from '@mui/icons-material/Flag';
 import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
 import ReportGmailerrorredIcon from '@mui/icons-material/ReportGmailerrorred';
@@ -329,18 +330,23 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
                       {m.count > 1 && <Box component="span" data-count aria-label={`${m.count} letters`} sx={{ ml: '6px', fontSize: '0.75rem', fontWeight: 400, color: a.ink2, fontVariantNumeric: 'tabular-nums' }}>{m.count}</Box>}
                     </Typography>
                     {elsewhere && <Box component="span" data-elsewhere sx={{ flexShrink: 0, maxWidth: '35%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.75rem', lineHeight: 1.4, color: a.ink2, border: `1px solid ${a.rule}`, borderRadius: '4px', px: '6px' }}>{elsewhere}</Box>}
+                    {m.hasAttachments && <AttachFileIcon data-clip titleAccess="Has attachments" sx={{ flexShrink: 0, alignSelf: 'center', fontSize: 14, color: a.ink2 }} />}
                     {m.flagged && <FlagIcon titleAccess="Flagged" sx={{ flexShrink: 0, alignSelf: 'center', fontSize: 16, color: a.red }} />}
                     <Typography sx={{ flexShrink: 0, fontSize: '0.75rem', lineHeight: 1.4, fontVariantNumeric: 'tabular-nums', color: unread ? a.accent : a.ink2, fontWeight: unread ? 700 : 400 }}>{shortDate(m.date)}</Typography>
                   </Stack>
                   <Typography noWrap sx={{ fontSize: '0.875rem', lineHeight: 1.45, fontWeight: unread ? 600 : 400, color: unread ? a.ink : a.ink2 }}>
                     {m.subject || '(no subject)'}
                     {/* The first words of the letter, in whatever room the subject leaves (a long subject leaves none). */}
-                    {snippets && m.snippet ? (
+                    {snippets === true && m.snippet ? (
                       <Box component="span" data-snippet sx={{ fontWeight: 400, color: a.ink2 }}>
                         <Box component="span" aria-hidden sx={{ mx: '6px', opacity: 0.6 }}>·</Box>{m.snippet}
                       </Box>
                     ) : null}
                   </Typography>
+                  {/* A narrow row has no room beside the subject: the first words get a line of their own. */}
+                  {snippets === 'line' && m.snippet ? (
+                    <Typography noWrap data-snippet sx={{ fontSize: '0.8125rem', lineHeight: 1.45, color: a.ink2 }}>{m.snippet}</Typography>
+                  ) : null}
                   {unread && <Box component="span" sx={visuallyHidden}>Unread</Box>}
                 </Box>
               </ListItemButton>

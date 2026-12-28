@@ -5,6 +5,7 @@
 import React from 'react';
 import { Box, Button, ButtonBase, CircularProgress, IconButton, Stack, Tooltip, Typography } from '@mui/material';
 import { alpha, keyframes } from '@mui/material/styles';
+import AttachFileIcon from '@mui/icons-material/AttachFile';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import MarkEmailUnreadOutlinedIcon from '@mui/icons-material/MarkEmailUnreadOutlined';
 import MarkEmailReadOutlinedIcon from '@mui/icons-material/MarkEmailReadOutlined';
@@ -149,21 +150,42 @@ function ReaderDock({ actions }) {
  * words, when). One that was unread when the conversation was opened is bold.
  * Pressing one opens it in place of the letter that is open.
  */
-function FoldedLetters({ letters, self, busy, onShow, sx }) {
+/** More folded letters than this in one run, and the middle of the run is folded again into one line. */
+export const FOLD_RUN = 4;
+
+function FoldedLetters({ letters: all, self, busy, onShow, sx }) {
   const a = useAirmail();
+  // A long run shows its first and its last letter, and one line for the rest.
+  const [open, setOpen] = React.useState(false);
+  const run = all.map((l) => `${l.folder}:${l.uid}`).join(',');
+  React.useEffect(() => { setOpen(false); }, [run]);
+  const hidden = !open && all.length > FOLD_RUN ? all.length - 2 : 0;
+  const letters = hidden ? [all[0], { more: hidden }, all[all.length - 1]] : all;
   return (
     <Stack component="ul" aria-label="Other letters in this conversation" sx={{ listStyle: 'none', p: 0, m: 0, border: `1px solid ${a.rule}`, borderRadius: '8px', overflow: 'hidden', ...sx }}>
       {letters.map((l, i) => {
+        if (l.more) {
+          return (
+            <Box component="li" key="more" sx={{ borderTop: `1px solid ${a.rule}` }}>
+              <ButtonBase onClick={() => setOpen(true)} data-folded-more
+                sx={{ display: 'flex', width: '100%', justifyContent: 'flex-start', minHeight: 44, px: '12px', fontSize: '0.8125rem', lineHeight: 1.4, color: a.accent, fontWeight: 600,
+                  '&.Mui-focusVisible': { outline: `2px solid ${a.accent}`, outlineOffset: -2 }, '@media (hover: hover)': { '&:hover': { bgcolor: alpha(a.accent, 0.04) } } }}>
+                {`Show ${l.more} more letters`}
+              </ButtonBase>
+            </Box>
+          );
+        }
         const who = l.from?.[0] || {};
         const name = self?.has(String(who.address || '').toLowerCase()) ? 'me' : (who.name || who.address || '(no sender)');
         return (
           <Box component="li" key={`${l.folder}:${l.uid}`} sx={{ borderTop: i > 0 ? `1px solid ${a.rule}` : 0 }}>
             <ButtonBase onClick={() => onShow?.(l)} disabled={busy || !onShow} data-folded={l.uid}
               aria-label={`Open the letter from ${name}, ${shortDate(l.date)}`}
-              sx={{ display: 'flex', width: '100%', alignItems: 'baseline', gap: '8px', minHeight: 48, px: '12px', py: '8px', textAlign: 'left', color: a.ink,
+              sx={{ display: 'flex', width: '100%', alignItems: 'center', gap: '8px', minHeight: 48, px: '12px', py: '8px', textAlign: 'left', color: a.ink, lineHeight: 1.4,
                 '&.Mui-focusVisible': { outline: `2px solid ${a.accent}`, outlineOffset: -2 }, '@media (hover: hover)': { '&:hover': { bgcolor: alpha(a.accent, 0.04) } } }}>
-              <Typography component="span" noWrap sx={{ flexShrink: 0, maxWidth: '40%', fontSize: '0.875rem', fontWeight: l.seen ? 400 : 700 }}>{name}</Typography>
-              <Typography component="span" noWrap sx={{ flex: 1, minWidth: 0, fontSize: '0.8125rem', color: a.ink2 }}>{l.snippet || ''}</Typography>
+              <Typography component="span" noWrap sx={{ flexShrink: 0, maxWidth: '40%', fontSize: '0.875rem', lineHeight: 1.4, fontWeight: l.seen ? 400 : 700 }}>{name}</Typography>
+              <Typography component="span" noWrap sx={{ flex: 1, minWidth: 0, fontSize: '0.8125rem', lineHeight: 1.4, color: a.ink2 }}>{l.snippet || ''}</Typography>
+              {l.hasAttachments && <AttachFileIcon titleAccess="Has attachments" sx={{ flexShrink: 0, fontSize: 14, color: a.ink2 }} />}
               <Typography component="span" sx={{ flexShrink: 0, fontSize: '0.75rem', color: a.ink2, fontVariantNumeric: 'tabular-nums' }}>{shortDate(l.date)}</Typography>
             </ButtonBase>
           </Box>

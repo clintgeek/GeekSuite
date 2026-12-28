@@ -27,12 +27,14 @@ afterEach(() => vi.restoreAllMocks());
 const thumbs = () => within(screen.getByRole('list', { name: 'Pictures' })).getAllByRole('button');
 const stage = () => document.querySelector('[data-stage] img');
 
-test('only the files the server marks as pictures get a thumbnail; every file keeps its download', () => {
+test('only the files the server marks as pictures get a thumbnail; a file is shown once, as a thumbnail or in the list', () => {
   render(<Attachments folder="INBOX" uid={7} files={FILES} />);
   expect(thumbs().map((b) => b.getAttribute('aria-label'))).toEqual(['Open picture beach.jpg', 'Open picture cat.png']);
   expect(thumbs().map((b) => b.querySelector('img').getAttribute('src'))).toEqual([U(0), U(2)]);
-  // Five files, each with its download; the PDF has an Open of its own as well.
-  expect(within(screen.getByRole('list', { name: 'Attachments' })).getAllByRole('button', { name: /^Download / })).toHaveLength(5);
+  // The two pictures are not listed again under their thumbnails; the other three keep their download.
+  const listed = within(screen.getByRole('list', { name: 'Attachments' })).getAllByRole('button', { name: /^Download / });
+  expect(listed).toHaveLength(3);
+  expect(listed.map((x) => x.getAttribute('aria-label')).join(' ')).not.toMatch(/beach\.jpg|cat\.png/);
   // Nothing in the page points an image at a file by any road but its token.
   for (const img of document.querySelectorAll('img')) expect(img.getAttribute('src')).toMatch(/\/img\/token\d\.sig$/);
 });
@@ -95,7 +97,14 @@ test('a picture whose token has run out: the thumbnail goes, the file stays in t
   fireEvent.error(stage());
   expect(screen.getByRole('alert')).toHaveTextContent('This picture could not be loaded');
   fireEvent.click(within(screen.getByRole('dialog')).getByLabelText('Close picture'));
+  expect(screen.queryByRole('button', { name: /Download beach\.jpg/ })).toBeNull();
   fireEvent.error(thumbs()[0].querySelector('img'));
   expect(thumbs().map((b) => b.getAttribute('aria-label'))).toEqual(['Open picture cat.png']);
   expect(screen.getByRole('button', { name: /Download beach\.jpg/ })).toBeInTheDocument();
+});
+
+test('a letter whose files are all pictures has no list under the thumbnails', () => {
+  render(<Attachments folder="INBOX" uid={7} files={[FILES[0], FILES[2]]} />);
+  expect(thumbs()).toHaveLength(2);
+  expect(screen.queryByRole('list', { name: 'Attachments' })).toBeNull();
 });

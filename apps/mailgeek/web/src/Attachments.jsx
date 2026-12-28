@@ -54,6 +54,9 @@ export default function Attachments({ folder, uid, files, onError, pdfEngine }) 
   const pictures = files
     .filter((f) => f.preview === 'image' && typeof f.previewUrl === 'string' && !dead.has(f.previewUrl))
     .map((f) => ({ name: f.filename || 'picture', url: f.previewUrl, index: f.index, size: f.size }));
+  // A file drawn as a thumbnail is not listed a second time; one whose thumbnail would not load still is.
+  const drawn = new Set(pictures.map((p) => p.index));
+  const listed = files.filter((f) => !drawn.has(f.index));
   const download = async (att) => {
     if (busy !== null) return;
     setBusy(att.index);
@@ -71,7 +74,7 @@ export default function Attachments({ folder, uid, files, onError, pdfEngine }) 
   return (
     <>
     {pictures.length > 0 && (
-      <Stack component="ul" aria-label="Pictures" direction="row" sx={{ listStyle: 'none', p: 0, m: 0, mb: '8px', gap: '8px', flexWrap: 'wrap' }}>
+      <Stack component="ul" aria-label="Pictures" direction="row" sx={{ listStyle: 'none', p: 0, m: 0, mb: '12px', gap: '8px', flexWrap: 'wrap' }}>
         {pictures.map((p, i) => (
           <Box component="li" key={p.url} sx={{ display: 'flex' }}>
             <ButtonBase onClick={() => setViewing(i)} aria-label={`Open picture ${p.name}`}
@@ -93,8 +96,9 @@ export default function Attachments({ folder, uid, files, onError, pdfEngine }) 
       <PdfViewer name={reading.filename || 'attachment'} load={() => downloadAttachment(folder, uid, reading.index)} engine={pdfEngine}
         onClose={() => setReading(null)} onDownload={() => download(reading)} />
     )}
+    {listed.length > 0 && (
     <Stack component="ul" aria-label="Attachments" direction="row" alignItems="center" sx={{ listStyle: 'none', p: 0, m: 0, mb: '12px', gap: '8px', flexWrap: 'wrap', color: a.ink2 }}>
-      {files.map((att, i) => {
+      {listed.map((att, i) => {
         const name = att.filename || 'attachment';
         const size = sizeText(att.size);
         const can = Number.isInteger(att.index) && folder != null && uid != null;
@@ -137,6 +141,7 @@ export default function Attachments({ folder, uid, files, onError, pdfEngine }) 
         );
       })}
     </Stack>
+    )}
     </>
   );
 }

@@ -891,8 +891,8 @@ function Mailbox({ user, barSlot }) {
       scrollMemory={listScroll}
       self={self}
       showRecipients={special === '\\Sent' || special === '\\Drafts'}
-      // Previews where a row has the room: not in the phone's one narrow pane.
-      snippets={wide}
+      // Previews: beside the subject where a row has the room, on a line of their own on a phone.
+      snippets={wide ? true : 'line'}
       // All-mail results are opened one at a time: a pick across folders has no one folder to act in.
       selection={search?.scope === 'all' ? null : {
         active: selecting,

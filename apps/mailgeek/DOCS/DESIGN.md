@@ -222,6 +222,8 @@ chips, and the list API sends a `snippet` for rows of a folder the local
 mirror has fully synced (the first 140 characters of the letter's text, read
 from the mirror; nothing more is asked of the mail server). Wide layouts show
 it after the subject, in the secondary ink, in whatever room the subject
-leaves; the phone's rows are unchanged. A real keyboard gets J and K (next,
+leaves. (The phone's rows were left alone then; since 2026-12-28 a phone row
+shows the first words on a third line of its own, and a row whose letter
+carries files shows a paperclip beside its date.) A real keyboard gets J and K (next,
 previous letter), R (reply), E (archive) and # or Delete (Trash); they rest
 while a field has focus or any layer is open (`web/src/shortcuts.js`).
