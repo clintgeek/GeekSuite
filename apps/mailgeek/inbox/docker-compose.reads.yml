@@ -1,0 +1,13 @@
+# MailGeek inbox: read lists and letters from the local mirror (READING_SPEC R1).
+# An OVERRIDE, applied on top of the mirror override (it needs MIRROR=on):
+#   docker compose -p mailgeek-inbox -f docker-compose.yml -f docker-compose.push.yml -f docker-compose.mirror.yml -f docker-compose.reads.yml up -d
+# (keep whichever of the send and drafts overrides are in use in the same command)
+# With it, the folder list, a folder's rows, a letter and its attachments come
+# from /data/mirror; the mail server is asked only when the mirror cannot
+# answer. Reading then works while the mail server is down; writes do not.
+# Undo: the same command without `-f docker-compose.reads.yml` (every read goes
+# back to IMAP). Nothing is stored by this switch, so there is nothing to clean up.
+services:
+  mailgeek-inbox:
+    environment:
+      READS: "mirror"

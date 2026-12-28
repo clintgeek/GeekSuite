@@ -87,10 +87,15 @@ function errorText(err) {
 export const AUTO_REFRESH_POLL_MS = 60_000;
 export const AUTO_REFRESH_MIN_MS = 30_000;
 
+/** The folder was renumbered on the mail server since the list was read: the write was refused whole (READING_SPEC R1). */
+const changedUnder = (err) => err?.response?.status === 409 && err.response.data?.error === 'uid_validity_changed';
+const FOLDER_CHANGED_TEXT = 'This folder has changed on the mail server. Nothing was changed; the list has been read again.';
+
 function triageErrorText(err) {
   const s = err?.response?.status;
   if (s === 501) return "This mail server doesn't support moving messages.";
   if (s === 404) return 'That message is no longer there. Refresh the list.';
+  if (changedUnder(err)) return FOLDER_CHANGED_TEXT;
   if (s === 409) return 'This mailbox has no folder for that.';
   if (!err?.response) return 'Offline or the server is unreachable.';
   return errorText(err);
@@ -214,7 +219,7 @@ function ListSkeleton() {
  * onStart, onToggle(uid), onAll, onNone, onDone, onAction(kind), dockRef, dockAtTop }. A row's
  * stamp picks it; while `active`, so does the row itself, and nothing opens.
  */
-export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection, scrollMemory, showRecipients = false, focusUid, snippets = false }) {
+export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection, scrollMemory, showRecipients = false, focusUid, snippets = false, stale = false }) {
   const a = useAirmail();
   // The folder menu is a layer over the list, so the phone's Back closes it
   // and does not leave the app (F1). While it is open it holds one history
@@ -338,6 +343,12 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
       )}
       {picking && selection.dockAtTop && dock}
       <Box aria-hidden sx={{ height: '1px', bgcolor: a.rule, flexShrink: 0 }} />
+      {/* Saved mail, shown while the mail server is out of reach: said once, quietly (READING_SPEC R1). */}
+      {stale && !error && (
+        <Typography role="status" data-stale sx={{ px: '16px', py: '8px', fontSize: '0.75rem', lineHeight: 1.4, color: a.ink2, borderBottom: `1px solid ${a.rule}` }}>
+          Showing saved mail. The mail server can&rsquo;t be reached.
+        </Typography>
+      )}
       {/* With mail on screen a failure is a note above it; it never hides what is already loaded. */}
       {error && items.length > 0 && <Alert severity="error" sx={{ m: '12px' }}>{error}</Alert>}
       {error && items.length === 0 && !loading && (
@@ -775,6 +786,15 @@ function Mailbox({ user, barSlot }) {
   const [message, setMessage] = React.useState(null);
   const [msgLoading, setMsgLoading] = React.useState(false);
   const [msgError, setMsgError] = React.useState('');
+  // Which numbering the rows on screen belong to (the folder's UIDVALIDITY, as
+  // the list that filled them said). Set exactly where the rows are set; every
+  // read and write of one of those rows sends it along, and the server refuses
+  // a write if the folder has been renumbered since (READING_SPEC R1). null:
+  // the server named none, and calls go out as they always did.
+  const listValidity = React.useRef(null);
+  const stamp = () => (listValidity.current ? [listValidity.current] : []);
+  // The list on screen is saved mail: the mail server could not be reached.
+  const [stale, setStale] = React.useState(false);
   const [search, setSearch] = React.useState(null); // { query, total, truncated }
   const searchingNow = Boolean(search);
   const searchNow = React.useRef(search);
@@ -859,7 +879,7 @@ function Mailbox({ user, barSlot }) {
     // mailbox steps back once, from its own entry (Gemmy #5245).
     if (wasDraft) {
       pendingReaderClose.current?.();
-      pendingReaderClose.current = whenOverlayEntryGone(() => { pendingReaderClose.current = null; setOpen(null); setMessage(null); loadPage(folder, 1, false); });
+      pendingReaderClose.current = whenOverlayEntryGone(() => { pendingReaderClose.current = null; setOpen(null); setMessage(null); loadPage(folder, 1, false, { fresh: true }); });
     }
   };
   const pendingReaderClose = React.useRef(null);
@@ -888,15 +908,23 @@ function Mailbox({ user, barSlot }) {
   // Restarts the quiet refresh's clock after a read the person made themselves.
   const markFresh = React.useRef(null);
 
-  const loadPage = React.useCallback(async (f, p, append) => {
+  const loadPage = React.useCallback(async (f, p, append, { fresh = false } = {}) => {
     fgLoading.current = true;
     setListLoading(true);
     setListError('');
     try {
-      const res = await listGuard.current.run((signal) => listMessages(f, p, signal));
+      const res = await listGuard.current.run((signal) => listMessages(f, p, signal, ...(fresh ? [{ fresh: true }] : [])));
       if (res.stale) return;
-      fgLoading.current = false;
       const out = res.value;
+      // An older page that comes back under another numbering cannot be joined
+      // to the rows on screen: the folder is read again from the top.
+      if (append && listValidity.current && out.uidValidity && out.uidValidity !== listValidity.current) {
+        loadPageAgain.current(f);
+        return;
+      }
+      fgLoading.current = false;
+      listValidity.current = out.uidValidity || null;
+      setStale(out.stale === true);
       setTotal(out.total);
       setPage(p);
       setItems((prev) => (append ? [...prev, ...out.messages] : out.messages));
@@ -909,10 +937,12 @@ function Mailbox({ user, barSlot }) {
     }
   }, []);
 
+  const loadPageAgain = React.useRef(() => {});
+  loadPageAgain.current = (f) => loadPage(f, 1, false);
   React.useEffect(() => { loadFolders(); }, [loadFolders]);
   const [notifOpen, setNotifOpen] = React.useState(false);
   const listScroll = React.useRef(0);
-  React.useEffect(() => { listScroll.current = 0; setOpen(null); setMessage(null); setSearch(null); stopSelecting(); loadPage(folder, 1, false); }, [folder, loadPage, stopSelecting]);
+  React.useEffect(() => { listScroll.current = 0; listValidity.current = null; setStale(false); setOpen(null); setMessage(null); setSearch(null); stopSelecting(); loadPage(folder, 1, false); }, [folder, loadPage, stopSelecting]);
 
   const runSearch = async (q) => {
     fgLoading.current = true;
@@ -928,6 +958,8 @@ function Mailbox({ user, barSlot }) {
       fgLoading.current = false;
       const out = res.value;
       setSearch({ query: out.query, total: out.total, truncated: out.truncated });
+      listValidity.current = out.uidValidity || null;
+      setStale(false);
       setItems(out.messages);
       setTotal(out.messages.length);
       setListLoading(false);
@@ -948,12 +980,12 @@ function Mailbox({ user, barSlot }) {
     setMsgError('');
     setMsgLoading(true);
     try {
-      const full = await getMessage(folder, m.uid);
+      const full = await getMessage(folder, m.uid, ...stamp().map((uidValidity) => ({ uidValidity })));
       setMessage(full.seen ? full : { ...full, seen: true });
       if (!full.seen) {
         touchList();
         // The folder's unread count follows once the server has the change (F5: the pill stayed at 3 after reading).
-        setSeen(folder, m.uid, true).then(() => loadFolders()).catch(() => {});
+        setSeen(folder, m.uid, true, ...stamp()).then(() => loadFolders()).catch(() => {});
         setItems((prev) => prev.map((x) => (x.uid === m.uid ? { ...x, seen: true } : x)));
       }
     } catch (err) {
@@ -973,7 +1005,7 @@ function Mailbox({ user, barSlot }) {
     setImagesBusy(true);
     try {
       if (always && address) await addImageSender(address);
-      const full = await getMessage(folder, uid, { images: true });
+      const full = await getMessage(folder, uid, { images: true, ...(listValidity.current ? { uidValidity: listValidity.current } : null) });
       if (openKey.current === key) setMessage((prev) => (prev ? { ...full, seen: prev.seen, flagged: prev.flagged } : prev));
     } catch {
       toastError(always ? 'Could not remember this sender. Try again.' : 'Could not load the images. Try again.');
@@ -1081,6 +1113,7 @@ function Mailbox({ user, barSlot }) {
       await fn(open.uid);
     } catch (err) {
       toastError(triageErrorText(err));
+      if (changedUnder(err)) rereadAfterChange();
     } finally {
       triageBusy.current = false;
       setBusy(false);
@@ -1108,16 +1141,25 @@ function Mailbox({ user, barSlot }) {
     }
   };
 
+  // A write was refused because the folder was renumbered: the rows on screen
+  // name letters by numbers that no longer hold. Read the folder again.
+  const rereadAfterChange = () => {
+    closeReader();
+    stopSelecting();
+    loadFolders();
+    if (searchNow.current?.query) runSearch(searchNow.current.query); else loadPage(folderNow.current, 1, false, { fresh: true });
+  };
+
   const toggleRead = () => triage(async (uid) => {
     const next = !message?.seen;
-    await setSeen(folder, uid, next);
+    await setSeen(folder, uid, next, ...stamp());
     loadFolders();
     patchOpen(uid, { seen: next });
     if (!next) closeReader(); // marking unread leaves the message, as it always has
   });
   const toggleFlag = () => triage(async (uid) => {
     const next = !message?.flagged;
-    await setFlagged(folder, uid, next);
+    await setFlagged(folder, uid, next, ...stamp());
     patchOpen(uid, { flagged: next });
   });
   // A move is said, and can be taken back from the toast that says it when
@@ -1157,14 +1199,14 @@ function Mailbox({ user, barSlot }) {
   };
   const move = (to) => triage(async (uid) => {
     const from = folder;
-    const out = await moveMessage(from, uid, to);
+    const out = await moveMessage(from, uid, to, ...stamp());
     removeFromList(uid);
     loadFolders();
     sayMoved(MOVED_TEXT[to] || 'Moved.', from, [uid], out);
   });
   const markNotJunk = () => triage(async (uid) => {
     const from = folder;
-    const out = await notJunk(from, uid);
+    const out = await notJunk(from, uid, ...stamp());
     removeFromList(uid);
     loadFolders();
     sayMoved(MOVED_TEXT.notJunk, from, [uid], out);
@@ -1192,7 +1234,7 @@ function Mailbox({ user, barSlot }) {
     const uids = [...selected].sort((x, y) => x - y);
     setBulkBusy(true);
     try {
-      const out = await bulkAction(from, uids, action.body);
+      const out = await bulkAction(from, uids, listValidity.current ? { ...action.body, uidValidity: listValidity.current } : action.body);
       touchList();
       if (folderNow.current === from) {
         const done = new Set(out.done);
@@ -1230,7 +1272,10 @@ function Mailbox({ user, barSlot }) {
       if (action.moves) sayMoved(said.text, from, out.done, out, tone); else notify(said.text, tone);
     } catch (err) {
       const said = bulkErrorText(err);
-      if (!said.unknown) {
+      if (changedUnder(err)) {
+        toastError(FOLDER_CHANGED_TEXT);
+        if (folderNow.current === from) rereadAfterChange();
+      } else if (!said.unknown) {
         toastError(`${said.text} Nothing was changed.`);
       } else {
         // The call may have gone through in part: show what the server has now.
@@ -1264,6 +1309,8 @@ function Mailbox({ user, barSlot }) {
     try {
       const res = await listGuard.current.run((signal) => listMessages(from, 1, signal));
       if (res.stale || folderNow.current !== from || !quietOk.current() || localEdits.current !== edits) return;
+      listValidity.current = res.value.uidValidity || null;
+      setStale(res.value.stale === true);
       setTotal(res.value.total);
       setItems(res.value.messages);
     } catch { /* a quiet read that fails says nothing: the list on screen stays */ }
@@ -1305,7 +1352,9 @@ function Mailbox({ user, barSlot }) {
       error={listError}
       onOpen={openMessage}
       onMore={() => loadPage(folder, page + 1, true)}
-      onRefresh={() => { loadFolders(); if (search) runSearch(search.query); else loadPage(folder, 1, false); }}
+      // Refresh asks the server to look at the mail server first (READING_SPEC R1).
+      onRefresh={() => { if (search) { loadFolders(); runSearch(search.query); } else { loadPage(folder, 1, false, { fresh: true }).then(loadFolders); } }}
+      stale={stale}
       selectedUid={open?.uid}
       search={search}
       // Where the top bar shows the phone's search field, that field's X is the way out; a second one 90px under it is noise (F15).

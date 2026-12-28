@@ -26,28 +26,6 @@ try {
 
 const mailbox = createImapMailbox(config.imap, { logger });
 
-// Push (INBOX_SPEC §4.4): only when VAPID keys and the service key are mounted.
-let pusher = null;
-let watcher = null;
-let pushStore = null;
-if (config.push) {
-  pushStore = createPushStore(config.dataDir);
-  const liveFamilies = createFamilyCheck({ baseGeekUrl: config.baseGeekUrl, serviceKey: config.push.serviceKey, userId: config.ownerUserId });
-  pusher = createPusher({ store: pushStore, webpush, vapid: config.push.vapid, liveFamilies, logger });
-  watcher = createInboxWatcher({
-    imap: config.imap,
-    store: pushStore,
-    logger,
-    onNew: async (msgs, { quiet }) => {
-      const out = await pusher.send(planPushes(msgs, { quiet }));
-      if (msgs.length) logger.info({ new: msgs.length, ...out }, 'watcher: new mail');
-    },
-  });
-  watcher.start();
-} else {
-  logger.info('inbox: push is off (no VAPID_KEYS_FILE)');
-}
-
 // Mirror (INBOX_SPEC §5): loaded only when on, so node:sqlite is never
 // imported by a build that doesn't use it.
 let mirrorSync = null;
@@ -64,6 +42,48 @@ if (config.mirror) {
 }
 
 const nudge = mirrorSync ? createNudger(() => mirrorSync.syncFresh(), { logger }) : null;
+
+// Reading (READING_SPEC R1): READS=mirror → lists and letters come from the
+// mirror, the mail server only when the mirror cannot answer. Otherwise the
+// reader is the IMAP mailbox itself, as before.
+let reading = mailbox;
+if (config.reads === 'mirror') {
+  const { createReads } = await import('./src/reads.js');
+  reading = createReads({ mailbox, store: mirrorStore, sync: mirrorSync, logger });
+  logger.info('inbox: reading from the mirror');
+}
+
+// Push (INBOX_SPEC §4.4): only when VAPID keys and the service key are mounted.
+// The INBOX watcher runs for push, and also whenever lists are read from the
+// mirror (READING_SPEC R1): new mail then nudges the mirror, so it shows in
+// the list within moments and not at the next five-minute sync.
+let pusher = null;
+let watcher = null;
+let pushStore = null;
+if (config.push) {
+  pushStore = createPushStore(config.dataDir);
+  const liveFamilies = createFamilyCheck({ baseGeekUrl: config.baseGeekUrl, serviceKey: config.push.serviceKey, userId: config.ownerUserId });
+  pusher = createPusher({ store: pushStore, webpush, vapid: config.push.vapid, liveFamilies, logger });
+} else {
+  logger.info('inbox: push is off (no VAPID_KEYS_FILE)');
+}
+if (pusher || reading !== mailbox) {
+  // Without push there is no push store to keep the watcher's mark in: it is kept in memory.
+  let memoryMark = null;
+  const markStore = pushStore || { getWatch: () => memoryMark, setWatch: (m) => { memoryMark = m; } };
+  watcher = createInboxWatcher({
+    imap: config.imap,
+    store: markStore,
+    logger,
+    onNew: async (msgs, { quiet }) => {
+      if (nudge && reading !== mailbox) nudge.nudge();
+      if (!pusher) return;
+      const out = await pusher.send(planPushes(msgs, { quiet }));
+      if (msgs.length) logger.info({ new: msgs.length, ...out }, 'watcher: new mail');
+    },
+  });
+  watcher.start();
+}
 
 // Sending (SENDING_SPEC §2, §9): off unless docker-compose.send.yml sets
 // SEND=on and mounts a valid identities.json. A bad setup turns sending off
@@ -107,7 +127,12 @@ if (drafts) logger.info('inbox: drafts on');
 else if (draftsSwitch.reason) logger.error({ reason: draftsSwitch.reason }, 'inbox: drafts are OFF (misconfigured); reading and sending are unaffected');
 else logger.info('inbox: drafts are off');
 
-const app = createApp({ sender, drafts, mailbox, config, logger, onTriageWrite: nudge ? () => nudge.nudge() : undefined, mirror: mirrorSync ? { store: mirrorStore, isReady: (f) => mirrorSync.isReady(f) } : null, push: pusher ? { store: pushStore, pusher, publicKey: config.push.vapid.publicKey } : null });
+const app = createApp({
+  sender, drafts, mailbox: reading, config, logger,
+  // The app's own write: the mirror is told at once, then synced to confirm it.
+  onTriageWrite: nudge ? (folders, change) => { reading.applyWrite?.(change); nudge.nudge(); } : undefined,
+  // A send or a draft save changes Sent or Drafts on the mail server: sync soon.
+  onMailWrite: nudge ? () => nudge.nudge() : undefined, mirror: mirrorSync ? { store: mirrorStore, isReady: (f) => mirrorSync.isReady(f) } : null, push: pusher ? { store: pushStore, pusher, publicKey: config.push.vapid.publicKey } : null });
 const server = app.listen(config.port, config.host, () => {
   logger.info({ port: config.port, host: config.host, imapHost: config.imap.host }, 'inbox: listening');
 });

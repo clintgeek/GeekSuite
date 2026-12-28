@@ -53,6 +53,16 @@ const SCHEMA = `
   );
   -- "Always show images from this sender" (INBOX_SPEC §4.2 item 3). Chef's
   -- own choice, not rebuildable from IONOS: a mirror rebuild must keep it.
+  -- Every folder the mail server listed at the last sync (READING_SPEC R1):
+  -- what the folder list is drawn from when lists are read from the mirror.
+  -- The counts are the server's own, used only for a folder that is not mirrored.
+  CREATE TABLE IF NOT EXISTS folder_meta (
+    path TEXT PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    special_use TEXT,
+    messages INTEGER,
+    unseen INTEGER
+  );
   CREATE TABLE IF NOT EXISTS image_senders (
     address TEXT PRIMARY KEY,
     added_at INTEGER NOT NULL
@@ -97,6 +107,15 @@ export function openMirrorStore(dir) {
     delOne: db.prepare('DELETE FROM messages WHERE id = ?'),
     count: db.prepare('SELECT COUNT(*) AS n FROM messages WHERE folder = ?'),
     newest: db.prepare('SELECT uid FROM messages WHERE folder = ? ORDER BY uid DESC LIMIT ?'),
+    page: db.prepare('SELECT * FROM messages WHERE folder = ? ORDER BY uid DESC LIMIT ? OFFSET ?'),
+    one: db.prepare('SELECT * FROM messages WHERE folder = ? AND uid = ?'),
+    setSeen: db.prepare('UPDATE messages SET seen = ? WHERE folder = ? AND uid = ?'),
+    setFlagged: db.prepare('UPDATE messages SET flagged = ? WHERE folder = ? AND uid = ?'),
+    rekey: db.prepare('UPDATE messages SET folder = ?, uid = ? WHERE id = ?'),
+    unseen: db.prepare('SELECT COUNT(*) AS n FROM messages WHERE folder = ? AND seen = 0'),
+    metaAll: db.prepare('SELECT path, name, special_use AS specialUse, messages, unseen FROM folder_meta'),
+    metaClear: db.prepare('DELETE FROM folder_meta'),
+    metaPut: db.prepare('INSERT INTO folder_meta (path, name, special_use, messages, unseen) VALUES (?, ?, ?, ?, ?)'),
     imgSenders: db.prepare('SELECT address, added_at AS addedAt FROM image_senders ORDER BY address'),
     imgSenderHas: db.prepare('SELECT 1 AS x FROM image_senders WHERE address = ?'),
     imgSenderAdd: db.prepare('INSERT INTO image_senders (address, added_at) VALUES (?, ?) ON CONFLICT(address) DO NOTHING'),
@@ -245,6 +264,86 @@ export function openMirrorStore(dir) {
         WHERE m.folder = ? AND m.uid IN (${want.map(() => '?').join(',')})`).all(folderPath, ...want);
       for (const r of rows) out.set(r.uid, { subject: r.subject, snippet: snippetOf(r.body) });
       return out;
+    },
+
+    // ── reading lists and letters from the mirror (READING_SPEC R1) ──
+
+    /** One page of a folder, newest UID first: the shape mailbox.listMessages answers. */
+    listFolder(folderPath, { page = 1, pageSize = 50 } = {}) {
+      const size = Math.min(Math.max(1, Number(pageSize) || 50), 100);
+      const p = Math.max(1, Math.floor(Number(page)) || 1);
+      const total = q.count.get(folderPath).n;
+      return { total, page: p, pageSize: size, messages: q.page.all(folderPath, size, (p - 1) * size).map(row) };
+    },
+
+    /** One row with the hash of its raw file, or null. */
+    getMessage(folderPath, uid) {
+      const r = q.one.get(folderPath, Number(uid));
+      return r ? { ...row(r), sha256: r.sha256 || null } : null;
+    },
+
+    /** The app's own write, shown at once; the next sync confirms it from the server. */
+    markSeen(folderPath, uids, seen) {
+      tx(() => { for (const uid of uids) q.setSeen.run(seen ? 1 : 0, folderPath, Number(uid)); });
+    },
+    markFlagged(folderPath, uids, flagged) {
+      tx(() => { for (const uid of uids) q.setFlagged.run(flagged ? 1 : 0, folderPath, Number(uid)); });
+    },
+
+    /**
+     * The app moved these letters. Where the mail server named a letter's new
+     * UID (`uidMap`) and the target folder is mirrored, the row goes with it;
+     * otherwise the row just leaves the source and the next sync finds it.
+     */
+    moveRows(fromPath, uids, toPath, uidMap = null) {
+      const target = toPath ? q.folder.get(toPath) : null;
+      tx(() => {
+        for (const raw of uids) {
+          const uid = Number(raw);
+          const hit = q.find.get(fromPath, uid);
+          if (!hit) continue;
+          const to = Number(uidMap?.[uid]);
+          if (target && Number.isSafeInteger(to) && to > 0) {
+            const taken = q.find.get(toPath, to);
+            if (taken) { q.delFts.run(taken.id); q.delOne.run(taken.id); }
+            q.rekey.run(toPath, to, hit.id);
+            q.setLast.run(to, toPath, to);
+          } else {
+            q.delFts.run(hit.id);
+            q.delOne.run(hit.id);
+          }
+        }
+      });
+    },
+
+    /** Replace what is known of the server's folder list (called by each sync). */
+    setFolderMeta(list) {
+      tx(() => {
+        q.metaClear.run();
+        for (const f of list || []) {
+          if (!f?.path) continue;
+          const n = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
+          q.metaPut.run(String(f.path), String(f.name || ''), f.specialUse || null, n(f.messages), n(f.unseen));
+        }
+      });
+    },
+
+    /**
+     * The folder list as the last sync saw it. A mirrored folder's counts are
+     * counted from its rows (so the app's own writes show at once); any other
+     * folder keeps the numbers the server gave. [] before the first sync.
+     */
+    folderList() {
+      return q.metaAll.all().map((f) => {
+        const mirrored = Boolean(q.folder.get(f.path));
+        return {
+          path: f.path,
+          name: f.name,
+          specialUse: f.specialUse || null,
+          messages: mirrored ? q.count.get(f.path).n : f.messages,
+          unseen: mirrored ? q.unseen.get(f.path).n : f.unseen,
+        };
+      });
     },
 
     /** Keep a raw message by content hash; returns the hash. Mode 600. */

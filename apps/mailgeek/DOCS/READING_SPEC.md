@@ -1,0 +1,256 @@
+# MailGeek — Reading Spec (approved by Chef 2026-12-27)
+
+Written 2026-12-27 by Server from Chef's "let's do these things" after the functional
+review of the inbox. Five slices, in build order. Chef approved it in full the same day, with all six
+recommendations in "Decisions" below. Gemmy reviews each slice before it is pushed.
+
+Status: **R1 built 2026-12-27, not committed, not reviewed, not switched on.** R2–R5 not started.
+
+Goal: the inbox is ready for real volume before the Gmail cutover (INBOX_SPEC phase 3).
+Today it is proven on 24 messages.
+
+| Slice | What Chef gets |
+|---|---|
+| R1 | Mail opens from the local mirror: fast, and readable when IONOS is down |
+| R2 | Conversations: a reply sits with the letter it answers |
+| R3 | Addresses complete as you type |
+| R4 | Search looks in all mail, not one folder |
+| R5 | Photos and PDFs open in the app |
+
+Not in this spec: signatures, HTML compose, snooze, rules, quiet hours, mute, undo-send,
+unsubscribe, custom folders, emptying Trash, saving attached files in drafts, a live
+"new mail" signal to the open app (the 60 s poll stays).
+
+Rules: no EXPUNGE, ever. IONOS is the store of record today (Design A), but it no longer
+has to be: Chef, 2026-12-27, "I don't need IONOS to keep the mail." Not POP (it has no
+folders, flags or Sent, and would leave the box holding the only copy); IMAP stays, and
+IONOS keeps its copy because it costs nothing. What the answer opens is a later slice in
+which the box is the authority: a write lands locally at once and is sent up behind, so
+writes work while IONOS is down. Not in this spec. Mail HTML is
+only ever shown sanitized in the sandboxed frame. Nothing in the mirror goes to an AI or
+leaves the box.
+
+---
+
+## R1 — Read from the mirror
+
+### As it is (checked in code, 2026-12-27)
+- `GET /folders/:folder/messages` and `GET /folders/:folder/messages/:uid` ask IONOS over
+  IMAP every time (`app.js`, `mailbox.listMessages`, `mailbox.fetchSource`). The mirror
+  already holds every letter's raw bytes and serves only search and row previews.
+- The mirror syncs every 5 minutes and after each triage write (`nudge.js`). **New mail
+  does not nudge it**: the INBOX watcher only sends pushes, and only exists when push is on.
+- The `folders` table holds path, UIDVALIDITY and last UID: no name, no special use.
+
+### What changes
+1. **Open a letter:** when the folder is ready in the mirror and the row has its raw file,
+   render from the local file. Otherwise IMAP, as today. Attachments download the same way.
+2. **List a folder:** from the mirror when the folder is ready (newest UID first, same
+   paging). Otherwise IMAP, as today.
+3. **Folder list and unread counts:** from the mirror when every mirrored folder is ready.
+   The `folders` table gains `name` and `special_use`, filled on each sync.
+4. **Freshness:**
+   - New mail nudges the mirror. The watcher's `onNew` calls the nudger; the watcher runs
+     whenever the mirror is on, with or without push.
+   - The Refresh button asks for a fresh sync and waits up to 3 s for it, then lists what
+     the mirror has. The quiet 60 s refresh does not wait.
+   - The app's own writes (read, flag, move) update the mirror row at once, before the
+     nudge's sync confirms them, so a list read a moment later does not flip back.
+5. **UIDs can go stale** (the mirror may be up to 5 minutes behind a folder rebuild on
+   IONOS). Every list and message answer carries the folder's `uidValidity`. Every triage
+   write sends it back, and the server refuses the write with `uid_validity_changed` if the
+   folder's value differs, exactly as Undo already does. The app then reloads the list.
+6. **IONOS down:** lists and letters still open. A write fails with today's 502 text. The
+   list shows one quiet line: "Showing saved mail. The mail server can't be reached."
+7. **Flag:** `READS=mirror` in the inbox env; unset means today's behaviour. Removed once
+   it has run for two weeks.
+
+### As built (2026-12-27)
+- `inbox/src/reads.js`: a reader with the mailbox's shape, handed to the routes in its
+  place when `READS=mirror`. Turned on by the override `inbox/docker-compose.reads.yml`.
+- The folder list is the new `folder_meta` table (every folder the server listed at the
+  last sync). A mirrored folder's counts are counted from its rows; any other folder keeps
+  the server's numbers.
+- A letter is served from the mirror only under the UIDVALIDITY the client listed it under
+  (`?v=`); any other value goes to IMAP.
+- Every triage route, single and bulk, takes `uidValidity`. The web app keeps the value of
+  the list on screen and sends it with every read and write of those rows. Refused → a
+  toast, the letter closed, the list read again.
+- A move the mail server mapped (`uidMap`) moves the mirror row with it, so Undo shows at
+  once. An unmapped move drops the row from the source until the next sync.
+- A send or a draft save nudges the mirror. The copy in Sent is appended after the send
+  answers, so it can still take until the next five-minute sync to show in Sent.
+- `fresh=1` is sent by Refresh, after a draft closes, and after a refused write.
+- The watcher's mark is kept in memory when push is off.
+- Not done: the done-test with the IMAP host really blocked has only been run against
+  fakes (`inbox/test/reads.test.js`), not against the live container.
+
+### Done when
+- With the IMAP host blocked, the Inbox lists, a letter opens, an attachment downloads,
+  and Archive fails with a plain message.
+- A new letter appears in the list within 60 s without Refresh, and at once with it.
+- A write carrying an old `uidValidity` changes nothing (test, seen red with the check removed).
+- Opening a letter makes no IMAP call when the mirror has it (test on a fake IMAP that
+  counts calls).
+
+---
+
+## R2 — Conversations
+
+### As it is
+Every letter is its own row. The server already writes `In-Reply-To` and `References` on
+what it sends (`sendMessage.js`), and nothing reads them. The mirror stores no Message-ID.
+
+### Rules
+1. **Grouping is by headers only**: `Message-ID`, `In-Reply-To`, `References`. Never by
+   subject: two unrelated "Invoice" mails must not merge. A letter with no link to another
+   is a conversation of one.
+2. **A conversation spans folders**: Inbox, Archive and Sent. Letters in Spam, Trash and
+   Drafts are left out, except when you are standing in that folder.
+3. **The list** shows one row per conversation that has a letter in this folder. The row
+   shows who is in it ("Ann, me"), a count when over one, the newest letter's date and
+   first words, and reads as unread while any letter in it is unread.
+4. **The reader** shows the letters oldest first. Earlier read letters are folded to one
+   line (sender, date, first words); the newest and any unread are open. Tap a folded one
+   to open it. Each letter keeps its own sandboxed frame, images bar and attachments.
+5. **Actions:**
+   - Archive, Trash, Spam, Not spam, Move to Inbox: every letter of the conversation that
+     is **in this folder**. Your copies in Sent are not touched. One Undo for the lot.
+   - Read / unread: the whole conversation.
+   - Flag: the newest letter; the row shows a flag if any letter has one.
+   - Reply, Reply all, Forward: on each open letter. The dock's Reply answers the newest
+     letter that is not from you.
+6. **Phone first:** one column, the same folding; the dock is unchanged. Opening a long
+   conversation lands on the first unread letter, or the newest.
+
+### How
+- `messages` gains `message_id`, `in_reply_to`, `refs_json`, `thread_id`, `cc_json`,
+  `has_attachments`. `thread_id` is set at upsert: the thread of any letter this one
+  names, else its own. A letter that links two threads merges them.
+- **Reindex without IONOS:** a schema version (`PRAGMA user_version`) bump re-reads each
+  row from its local raw file. No letter is downloaded again.
+- New routes `GET /folders/:folder/threads` and `GET /threads/:id?folder=`; the letter and
+  triage routes stay. Bulk triage already takes many UIDs of one folder, which is what a
+  conversation action is.
+- **`App.jsx` is split first**, as its own commit with no behaviour change: list loading,
+  history, triage and selection become hooks. Conversations are then built on the pieces.
+- Needs R1. Flag: `THREADS=on`; off means today's one-letter rows.
+
+### Done when
+- A letter, your reply and their answer show as one row in the Inbox and open as three
+  letters in order.
+- Archiving that conversation moves the two Inbox letters, leaves your Sent copy, and Undo
+  brings both back.
+- Two unrelated letters with the same subject are two rows.
+- A mirror made before this slice is reindexed on start with zero IMAP fetches (test).
+
+---
+
+## R3 — Addresses complete as you type
+
+1. **Source:** the mirror only. People you have written to (To and Cc of Sent) rank first,
+   by how often and how recently. Then people who wrote to you (From in Inbox and Archive).
+   Never from Spam or Trash. Addresses that look like `no-reply`, `noreply`, `donotreply`,
+   `bounce` or `mailer-daemon` are left out.
+2. **Store:** a `correspondents` table (address, name, sent count, received count, last
+   seen), rebuilt by the sync. Rebuildable, so a mirror wipe loses nothing.
+3. **API:** `GET /api/correspondents?q=` → at most 8, matching the start of any word of
+   the name or of the address.
+4. **Compose:** To, Cc and Bcc become chip fields.
+   - Type → matches list under the field (4 rows on a phone, 8 on a wide screen).
+   - Tap or Enter adds a chip. A comma, a space after a full address, or a paste of
+     several addresses adds chips too.
+   - Backspace on an empty field takes the last chip back into the field for editing.
+   - A chip that is not an address is marked in the error colour; Send refuses as today.
+   - With no match, typing a full address works exactly as today.
+5. No contact book, no editing, no sync with anything else.
+
+Needs R2's `cc_json`. Independent of the web work in R2 otherwise.
+
+### Done when
+- Typing two letters of someone Chef has written to offers them first.
+- A sender that only ever appears in Spam is never offered.
+- Pasting `a@x.test, Bob <b@y.test>` makes two chips.
+- Drafts made before this slice open with their recipients as chips.
+
+---
+
+## R4 — Search all mail
+
+1. **Scope:** a search looks in Inbox, Archive, Sent and Drafts together. Standing in Spam
+   or Trash, it looks in that folder only. Two chips under the field switch it: "All mail"
+   and "This folder".
+2. **Results are letters**, newest first, each with a small folder name when it is not in
+   the folder you are standing in. Opening one opens its conversation at that letter (R2).
+3. **A result from another folder** gets that folder's actions (a Sent letter has no Spam).
+   Back returns to the results.
+4. **Paging:** 50 at a time with "Load more", instead of today's hard stop at 100.
+5. **Mirror not ready:** this folder only, over IMAP, as today, and the status line says so.
+
+Needs R1 and R2 (rows carry their folder; the reader no longer assumes one folder).
+
+### Done when
+- A word that appears only in a Sent letter is found from the Inbox.
+- A word that appears only in Spam is not found from the Inbox, and is found from Spam.
+- The 101st match can be reached.
+- Archive on a result from Archive is not offered; Move to Inbox is.
+
+---
+
+## R5 — Photos and PDFs open in the app
+
+This amends INBOX_SPEC §4.2 item 7 ("a file is never opened in the app") for two kinds of
+file only. Everything else stays download-only. HTML and SVG are still never shown.
+
+1. **Pictures** (PNG, JPEG, GIF, WebP, AVIF, decided by the file's first bytes, not its
+   name or the sender's label):
+   - Thumbnails under the letter's heading. Tap → a full-screen viewer; swipe or arrow keys
+     move between the letter's pictures; Back closes it.
+   - Served through the existing `/img/<token>` road with a new token kind `att`: raster
+     only, `nosniff`, `default-src 'none'; sandbox`, 10-minute token bound to that file.
+   - Over 15 MB: no preview, download only.
+   - HEIC (iPhone photos) is not shown by most browsers: download only.
+2. **PDF:** rendered by pdf.js to a canvas inside the app. Scripting off, no eval, no
+   network. The library loads only when a PDF is first opened. Bytes come through the
+   existing attachment route (session + passkey + owner). Over 25 MB: download only.
+   - Why not the browser's own viewer: Android Chrome has none inline, and it does not run
+     inside a sandboxed frame on desktop.
+3. **Download** stays on every file, previewed or not.
+4. From R1 the bytes come from the local mirror, so a preview costs IONOS nothing.
+
+Independent of R2–R4.
+
+### Done when
+- A JPEG attachment shows a thumbnail and opens full screen on the phone.
+- A file named `photo.jpg` whose bytes are HTML or SVG gets no preview and is never served
+  from `/img/` (test, seen red with the byte check removed).
+- A PDF opens on Android and on desktop; a PDF with embedded JavaScript runs none.
+- A token for one attachment cannot fetch another.
+
+---
+
+## Order and who
+
+1. R1 (server, small web change).
+2. `App.jsx` split (web, no behaviour change).
+3. R2 (server + web).
+4. R4 (server + web).
+5. R3 and R5 can be built beside 2–4 by other hands: neither touches `App.jsx`'s list or
+   reader state (R3 is `Compose.jsx`, R5 is `Attachments.jsx` and `images.js`).
+
+Each slice is one revertable commit, behind its flag where one is named, reviewed by Gemmy,
+with the inbox and web suites and the static checks green before the push. A push is a
+deploy.
+
+## Decisions for Chef
+
+1. **R2: conversations everywhere, no setting to turn them off.** Recommended.
+2. **R2: oldest letter at the top, newest at the bottom.** Recommended (it reads like the
+   exchange happened). The other way is newest first.
+3. **R2: Archive and Trash act on the conversation's letters in this folder only**, never
+   your Sent copies. Recommended.
+4. **R4: search defaults to all mail** (not Spam or Trash). Recommended.
+5. **R5: pdf.js** (about 1 MB, loaded on first use) rather than download-only PDFs.
+   Recommended.
+6. **R1: writes fail when IONOS is down; they are not queued.** Recommended for now; a
+   write queue is the offline plan's Milestone B pattern and a slice of its own.

@@ -49,7 +49,8 @@ function forwardSetCookie(res, headers) {
  * @param {(url: string) => Promise<string>} [deps.checkEndpoint] (tests inject)
  * @param {{ store: any, isReady: (folder: string) => boolean } | null} [deps.mirror] null = IMAP search only
  * @param {ReturnType<typeof createTriage>} [deps.triage] flag and move writes (tests inject)
- * @param {(folders: string[]) => void} [deps.onTriageWrite] called after a successful triage write (mirror nudge)
+ * @param {(folders: string[], change?: object) => void} [deps.onTriageWrite] called after a successful triage write (mirror nudge), with what was done
+ * @param {() => void} [deps.onMailWrite] called after a send or draft write that succeeded (mirror nudge)
  * @param {ReturnType<typeof createSender>} [deps.sender] sending (SENDING_SPEC); absent = off (503 sending_off)
  * @param {ReturnType<import('./drafts.js').createDrafts> | null} [deps.drafts] drafts (DRAFTS_SPEC); absent = DRAFTS off, routes not mounted
  * @param {ReturnType<typeof createImageSigner>} [deps.imageSigner] /img/ tokens; default: a fresh random key
@@ -185,7 +186,9 @@ export function createApp(deps) {
 
   api.get('/folders/:folder/messages', async (req, res, next) => {
     try {
-      const out = await mailbox.listMessages(req.params.folder, { page: req.query.page, pageSize: req.query.pageSize });
+      // `fresh=1`: the person asked for the newest (Refresh). Only a mirror-backed reader acts on it.
+      const out = await mailbox.listMessages(req.params.folder, { page: req.query.page, pageSize: req.query.pageSize, ...(req.query.fresh === '1' ? { fresh: true } : null) });
+      res.setHeader('Cache-Control', 'no-store');
       res.json({ ...out, messages: withSnippets(req.params.folder, out.messages) });
     } catch (err) { next(err); }
   });
@@ -200,7 +203,8 @@ export function createApp(deps) {
     if (mirror && mirror.isReady(folder)) {
       try {
         const out = mirror.store.search(toFtsMatch(q), { folder });
-        return res.json({ query: q, ...out, messages: withSnippets(folder, out.messages), source: 'mirror' });
+        const validity = mirror.store.getFolder?.(folder)?.uidvalidity;
+        return res.json({ query: q, ...out, messages: withSnippets(folder, out.messages), source: 'mirror', uidValidity: validity ? String(validity) : null });
       } catch (err) {
         logger.warn?.({ err: { message: err?.message } }, 'search: mirror failed, using IMAP');
       }
@@ -214,7 +218,8 @@ export function createApp(deps) {
     const uid = parseUid(req.params.uid);
     if (!uid) return res.status(400).json({ error: 'bad_uid' });
     try {
-      const raw = await mailbox.fetchSource(req.params.folder, uid);
+      // `v`: the UIDVALIDITY of the list this UID was read from (READING_SPEC R1).
+      const raw = await mailbox.fetchSource(req.params.folder, uid, { uidValidity: typeof req.query.v === 'string' ? req.query.v : undefined });
       if (!raw) return res.status(404).json({ error: 'not_found' });
       // Remote images: only on ?images=1 (this read) or for a sender on the
       // "always" list. cid: images always load (they are in the message).
@@ -265,7 +270,7 @@ export function createApp(deps) {
       // would hold the line forever (Gemmy #5334): look before each step.
       const gone = () => req.destroyed || res.destroyed || res.closed || res.writableEnded;
       if (gone()) return undefined; // gave up while waiting
-      const raw = await mailbox.fetchSource(req.params.folder, uid);
+      const raw = await mailbox.fetchSource(req.params.folder, uid, { uidValidity: typeof req.query.v === 'string' ? req.query.v : undefined });
       if (gone()) return undefined; // gave up during the read: do not parse it
       if (!raw) return res.status(404).json({ error: 'not_found' });
       const file = await findAttachment(raw.source, index);
@@ -346,6 +351,21 @@ export function createApp(deps) {
 
   // Triage (read/unread, flag, move, Not junk): the only write routes on mail.
   if (triage) api.use(createTriageRouter(triage, { onWrite: deps.onTriageWrite, logger }));
+
+  // A send or a draft write that went through changed Sent or Drafts on the
+  // mail server: tell the owner (the mirror nudge), so a list read from the
+  // mirror shows it soon. Fire-and-forget, after the answer has gone out.
+  if (deps.onMailWrite) {
+    api.use((req, res, next) => {
+      if (req.method !== 'GET' && /^\/(send|drafts)(\/|$)/i.test(req.path)) {
+        res.once('finish', () => {
+          if (res.statusCode >= 400) return;
+          try { deps.onMailWrite(); } catch (err) { logger.warn?.({ err: { message: err?.message } }, 'inbox: onMailWrite failed'); }
+        });
+      }
+      next();
+    });
+  }
 
   // Sending: answers 503 sending_off / sending_misconfigured unless the
   // send override is applied and identities.json is valid.

@@ -734,3 +734,87 @@ test('a move reports the target\'s UIDVALIDITY only together with new UIDs, and 
   const noMap = await request(build({ imap: fakeImap({ targetValidity: 4242n }) }).app).post(url('INBOX', 7, 'move')).send({ to: 'trash' });
   assert.deepEqual(noMap.body, { ok: true, folder: 'Papierkorb' });
 });
+
+// ── READING_SPEC R1: every write proves its UIDs, and says what it did ──
+const WRITE_FORBIDDEN = ['messageFlagsAdd', 'messageFlagsRemove', 'messageMove'];
+const SINGLE = [
+  ['INBOX', 'seen', { seen: true }],
+  ['INBOX', 'flag', { flagged: true }],
+  ['INBOX', 'move', { to: 'trash' }],
+  ['Spam', 'not-junk', {}],
+];
+const MANY = [
+  ['INBOX', { action: 'seen', seen: true }],
+  ['INBOX', { action: 'flag', flagged: false }],
+  ['INBOX', { action: 'move', to: 'archive' }],
+  ['Spam', { action: 'not-junk' }],
+];
+
+test('every single write with the folder\'s UIDVALIDITY goes through; with another it is refused and nothing is written', async () => {
+  for (const [folder, action, body] of SINGLE) {
+    const good = fakeImap({ uidValidity: 777n });
+    const ok = await request(build({ imap: good }).app).post(url(folder, 7, action)).send({ ...body, uidValidity: '777' });
+    assert.equal(ok.status, 200, action);
+
+    const imap = fakeImap({ uidValidity: 778n });
+    const told = [];
+    const r = await request(build({ imap, onTriageWrite: (...a) => told.push(a) }).app).post(url(folder, 7, action)).send({ ...body, uidValidity: '777' });
+    assert.equal(r.status, 409, action);
+    assert.equal(r.body.error, 'uid_validity_changed');
+    assert.ok(!imap.names().some((n) => WRITE_FORBIDDEN.includes(n)), action);
+    assert.equal(imap.names().at(-1), 'release');
+    assert.deepEqual(told, []);
+  }
+});
+
+test('every bulk write checks the UIDVALIDITY too', async () => {
+  for (const [folder, body] of MANY) {
+    const good = fakeImap({ uids: [7, 8], live: true, uidValidity: 777n });
+    const ok = await request(build({ imap: good }).app).post(bulkUrl(folder)).send({ ...body, uids: [7, 8], uidValidity: '777' });
+    assert.equal(ok.status, 200, body.action);
+    assert.deepEqual(ok.body.done, [7, 8]);
+
+    const imap = fakeImap({ uids: [7, 8], live: true, uidValidity: 778n });
+    const r = await request(build({ imap }).app).post(bulkUrl(folder)).send({ ...body, uids: [7, 8], uidValidity: '777' });
+    assert.equal(r.status, 409, body.action);
+    assert.equal(r.body.error, 'uid_validity_changed');
+    assert.ok(!imap.names().some((n) => WRITE_FORBIDDEN.includes(n)), body.action);
+  }
+});
+
+test('a uidValidity that is not plain digits is refused before any IMAP work, on every write', async () => {
+  for (const [folder, action, body] of SINGLE) {
+    const imap = fakeImap();
+    const r = await request(build({ imap }).app).post(url(folder, 7, action)).send({ ...body, uidValidity: 'abc' });
+    assert.equal(r.status, 400, action);
+    assert.equal(r.body.error, 'bad_uid_validity');
+    assert.deepEqual(imap.names(), []);
+  }
+  for (const [folder, body] of MANY) {
+    const imap = fakeImap();
+    const r = await request(build({ imap }).app).post(bulkUrl(folder)).send({ ...body, uids: [7], uidValidity: 777 });
+    assert.equal(r.status, 400, body.action);
+    assert.equal(r.body.error, 'bad_uid_validity');
+    assert.deepEqual(imap.names(), []);
+  }
+});
+
+test('onWrite is told what was done, and only for the messages it was done for', async () => {
+  const told = [];
+  const onTriageWrite = (folders, change) => told.push(change);
+  await request(build({ onTriageWrite }).app).post(url('INBOX', 7, 'seen')).send({ seen: false });
+  await request(build({ onTriageWrite }).app).post(url('INBOX', 7, 'flag')).send({ flagged: true });
+  await request(build({ imap: fakeImap({ copyUid: (u) => u + 100 }), onTriageWrite }).app).post(url('INBOX', 7, 'move')).send({ to: 'trash' });
+  await request(build({ imap: fakeImap({ uids: [7] }), onTriageWrite }).app).post(url('Spam', 7, 'not-junk')).send({});
+  await request(build({ imap: fakeImap({ uids: [7, 8, 9], live: true, stuck: [8], copyUid: (u) => u + 100 }), onTriageWrite }).app)
+    .post(bulkUrl('INBOX')).send({ action: 'move', to: 'archive', uids: [7, 8, 9] });
+  await request(build({ imap: fakeImap({ uids: [7] }), onTriageWrite }).app).post(bulkUrl('INBOX')).send({ action: 'seen', seen: true, uids: [7, 99] });
+  assert.deepEqual(told, [
+    { kind: 'seen', folder: 'INBOX', uids: [7], value: false },
+    { kind: 'flag', folder: 'INBOX', uids: [7], value: true },
+    { kind: 'move', folder: 'INBOX', uids: [7], to: 'Papierkorb', uidMap: { 7: 107 } },
+    { kind: 'move', folder: 'Spam', uids: [7], to: 'INBOX', uidMap: null },
+    { kind: 'move', folder: 'INBOX', uids: [7, 9], to: 'Archiv', uidMap: { 7: 107, 9: 109 } },
+    { kind: 'seen', folder: 'INBOX', uids: [7], value: true },
+  ]);
+});

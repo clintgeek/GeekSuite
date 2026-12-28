@@ -131,7 +131,16 @@ export function createMirrorSync(deps) {
 
   async function syncOnce() {
     const c = await connection();
-    const folders = pickFolders(await c.list());
+    const listed = await c.list({ statusQuery: { messages: true, unseen: true } });
+    // The folder list itself is mirrored too, so it can be drawn without the mail server (READING_SPEC R1).
+    try {
+      store.setFolderMeta?.(listed
+        .filter((f) => !(f.flags instanceof Set ? f.flags : new Set(f.flags || [])).has('\\Noselect'))
+        .map((f) => ({ path: f.path, name: f.name, specialUse: f.specialUse || null, messages: f.status?.messages, unseen: f.status?.unseen })));
+    } catch (err) {
+      logger.warn?.({ err: { message: err?.message } }, 'mirror: folder list not saved');
+    }
+    const folders = pickFolders(listed);
     const results = [];
     for (const folder of folders) {
       if (halted) break;

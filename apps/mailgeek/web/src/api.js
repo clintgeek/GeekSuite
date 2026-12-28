@@ -14,14 +14,27 @@ export async function listFolders() {
   return data.folders || [];
 }
 
-export async function listMessages(folder, page = 1, signal) {
-  const { data } = await api.get(`/folders/${enc(folder)}/messages`, { params: { page, pageSize: 50 }, signal });
+/**
+ * One page of a folder. The answer names the folder's `uidValidity` (which
+ * numbering its UIDs belong to; every write sends it back, READING_SPEC R1)
+ * and `stale: true` when it is saved mail shown while the mail server is out
+ * of reach. `fresh`: the person asked for the newest, so the server looks first.
+ */
+export async function listMessages(folder, page = 1, signal, { fresh = false } = {}) {
+  const { data } = await api.get(`/folders/${enc(folder)}/messages`, { params: { page, pageSize: 50, ...(fresh ? { fresh: 1 } : null) }, signal });
   return data;
 }
 
-/** `images: true` asks for this message's remote images too (INBOX_SPEC §4.2 item 3). */
-export async function getMessage(folder, uid, { images = false } = {}) {
-  const { data } = await api.get(`/folders/${enc(folder)}/messages/${uid}`, images ? { params: { images: 1 } } : undefined);
+/** What a write adds when the list it works from named its numbering. */
+const stamped = (body, uidValidity) => (uidValidity ? { ...body, uidValidity } : body);
+
+/**
+ * `images: true` asks for this message's remote images too (INBOX_SPEC §4.2 item 3).
+ * `uidValidity`: the numbering of the list this UID was read from.
+ */
+export async function getMessage(folder, uid, { images = false, uidValidity } = {}) {
+  const params = { ...(images ? { images: 1 } : null), ...(uidValidity ? { v: uidValidity } : null) };
+  const { data } = await api.get(`/folders/${enc(folder)}/messages/${uid}`, Object.keys(params).length ? { params } : undefined);
   return data;
 }
 
@@ -41,26 +54,28 @@ export async function removeImageSender(address) {
   await api.delete(`/image-senders/${enc(address)}`);
 }
 
-export async function setSeen(folder, uid, seen) {
-  await api.post(`/folders/${enc(folder)}/messages/${uid}/seen`, { seen });
+// Every write may name the `uidValidity` its UID was listed under: the server
+// then refuses (409 uid_validity_changed) if the folder has been renumbered.
+export async function setSeen(folder, uid, seen, uidValidity) {
+  await api.post(`/folders/${enc(folder)}/messages/${uid}/seen`, stamped({ seen }, uidValidity));
 }
 
-export async function setFlagged(folder, uid, flagged) {
-  await api.post(`/folders/${enc(folder)}/messages/${uid}/flag`, { flagged });
+export async function setFlagged(folder, uid, flagged, uidValidity) {
+  await api.post(`/folders/${enc(folder)}/messages/${uid}/flag`, stamped({ flagged }, uidValidity));
 }
 
 /**
  * to: 'inbox' | 'archive' | 'junk' | 'trash' (the server picks the folder).
  * Resolves { ok, folder, uidMap? }: `uidMap` is { <uid here>: <uid there> } when the mail server reported it.
  */
-export async function moveMessage(folder, uid, to) {
-  const { data } = await api.post(`/folders/${enc(folder)}/messages/${uid}/move`, { to });
+export async function moveMessage(folder, uid, to, uidValidity) {
+  const { data } = await api.post(`/folders/${enc(folder)}/messages/${uid}/move`, stamped({ to }, uidValidity));
   return data;
 }
 
 /** Only from the Junk folder; goes to the Inbox. Resolves { ok, folder, uidMap? } like a move. */
-export async function notJunk(folder, uid) {
-  const { data } = await api.post(`/folders/${enc(folder)}/messages/${uid}/not-junk`, {});
+export async function notJunk(folder, uid, uidValidity) {
+  const { data } = await api.post(`/folders/${enc(folder)}/messages/${uid}/not-junk`, stamped({}, uidValidity));
   return data;
 }
 

@@ -30,6 +30,12 @@ export function sortFolders(folders) {
   return [...folders].sort((a, b) => rank(a) - rank(b) || a.path.localeCompare(b.path));
 }
 
+/** A folder's UIDVALIDITY as plain digits, or null. */
+function validityText(raw) {
+  const text = raw === undefined || raw === null ? '' : String(raw);
+  return /^[0-9]{1,10}$/.test(text) && text !== '0' ? text : null;
+}
+
 const addr = (list) => (list || []).map((a) => ({ name: a.name || '', address: a.address || '' }));
 
 export function summarize(msg) {
@@ -115,16 +121,18 @@ export function createImapMailbox(imap, deps = {}) {
       const p = Math.max(1, Number(page) || 1);
       return withMailbox(path, async (c) => {
         const total = c.mailbox.exists || 0;
-        if (total === 0) return { total: 0, page: p, pageSize: size, messages: [] };
+        // Which numbering these UIDs belong to: a write sends it back to be checked (READING_SPEC R1).
+        const uidValidity = validityText(c.mailbox.uidValidity);
+        if (total === 0) return { total: 0, page: p, pageSize: size, messages: [], uidValidity };
         const hi = total - (p - 1) * size;
-        if (hi < 1) return { total, page: p, pageSize: size, messages: [] };
+        if (hi < 1) return { total, page: p, pageSize: size, messages: [], uidValidity };
         const lo = Math.max(1, hi - size + 1);
         const out = [];
         for await (const msg of c.fetch(`${lo}:${hi}`, { uid: true, envelope: true, flags: true, size: true, internalDate: true })) {
           out.push(summarize(msg));
         }
         out.sort((a, b) => b.uid - a.uid);
-        return { total, page: p, pageSize: size, messages: out };
+        return { total, page: p, pageSize: size, messages: out, uidValidity };
       });
     },
 
@@ -156,7 +164,7 @@ export function createImapMailbox(imap, deps = {}) {
           }
         }
         out.sort((a, b) => b.uid - a.uid);
-        return { query, total: uids.length, truncated: uids.length > pick.length, messages: out };
+        return { query, total: uids.length, truncated: uids.length > pick.length, messages: out, uidValidity: validityText(c.mailbox.uidValidity) };
       });
     },
 

@@ -29,13 +29,14 @@ Live, checked with `docker ps` and env names (names only) on 2026-12-26:
 - **basegeek** has `MAILGEEK_URL` and `MAILGEEK_KEY`: the client key its passkey enrollment
   notices send with (`secondFactorService.js`).
 
-Not done (each checked the same day):
-1. **basegeek's Mail admin page is not wired.** basegeek has no `MAILGEEK_ADMIN_KEY`, and
-   `routes/mailgeek.js` needs it beside `MAILGEEK_URL`, so the page answers 503
-   `MAILGEEK_NOT_CONFIGURED`. Fix: add the relay's admin key to basegeek's `.env.production`
-   by name and recreate basegeek (`compose up -d --no-deps basegeek`, not a restart).
-2. **A real message through the relay.** The relay's log since its 2026-12-26 restart shows
-   no sends, and no earlier proof is recorded. Once step 1 is done, send one from basegeek → Mail.
+Done since (checked 2026-12-27): basegeek has `MAILGEEK_ADMIN_KEY` and its Mail admin page
+reaches the relay; Chef sent a real test from it (send log: client `mailgeek-test`, `sent`).
+
+In flight: `apps/mailgeek/DOCS/READING_SPEC.md` (approved 2026-12-27): read from the mirror,
+conversations, search all mail, address autocomplete, photo and PDF preview. Its Status line
+says what is built. R1 is built behind `READS=mirror`, not committed, not reviewed, not on.
+
+Not done:
 3. **BookGeek** still sends directly: its container has `SMTP_*` and no `MAILGEEK_*`. Create
    client `bookgeek`, set `MAILGEEK_URL` and `MAILGEEK_KEY`, send a book to a Kindle, then
    remove `SMTP_*` and the direct path in `emailService.js`.

@@ -52,7 +52,7 @@ export function bulkErrorText(err) {
   const code = err?.response?.data?.error;
   if (!err?.response) return { text: 'Offline or the server is unreachable.', unknown: true };
   if (s === 501) return { text: "This mail server doesn't support moving messages.", unknown: false };
-  if (s === 409) return { text: 'This mailbox has no folder for that.', unknown: false };
+  if (s === 409) return { text: code === 'uid_validity_changed' ? 'This folder has changed on the mail server.' : 'This mailbox has no folder for that.', unknown: false };
   if (s === 404) return { text: 'That folder is no longer there.', unknown: false };
   if (s === 400) return { text: code === 'too_many_uids' ? 'That is too many messages at once.' : 'That cannot be done in this folder.', unknown: false };
   if (s === 403) return { text: code === 'not_owner' ? 'This mailbox belongs to someone else.' : 'Something went wrong.', unknown: false };

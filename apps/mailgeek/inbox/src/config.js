@@ -35,6 +35,7 @@ export function loadConfig(env = process.env, deps = {}) {
 
   const port = Number(env.PORT || 1860);
   const push = loadPushConfig(env, readSecret);
+  const mirror = loadMirrorConfig(env);
   const imapPort = Number(env.IMAP_PORT || 993);
   return {
     port,
@@ -48,7 +49,11 @@ export function loadConfig(env = process.env, deps = {}) {
     dataDir: env.DATA_DIR || '/data',
     // Local mirror + FTS5 search (INBOX_SPEC §5). Off unless MIRROR=on; it
     // needs Node 22.5+ (node:sqlite) and a private DATA_DIR on local disk.
-    mirror: loadMirrorConfig(env),
+    mirror,
+    // Where lists and letters are read from (READING_SPEC R1): 'imap' (the
+    // mail server, every time) or 'mirror' (the local copy, the mail server
+    // only when it cannot answer).
+    reads: loadReadsConfig(env, mirror),
     push,
     imap: {
       host: env.IMAP_HOST || 'imap.ionos.com',
@@ -96,4 +101,13 @@ export function loadMirrorConfig(env) {
   const [major, minor] = process.versions.node.split('.').map(Number);
   if (major < 22 || (major === 22 && minor < 5)) throw new ConfigError('MIRROR=on needs Node 22.5+ (node:sqlite)');
   return { dir: `${String(env.DATA_DIR).replace(/\/+$/, '')}/mirror` };
+}
+
+/** READS=mirror → 'mirror' (needs MIRROR=on); unset/imap → 'imap'; anything else is a startup error. */
+export function loadReadsConfig(env, mirror) {
+  const v = String(env.READS || '').trim().toLowerCase();
+  if (!v || v === 'imap') return 'imap';
+  if (v !== 'mirror') throw new ConfigError('READS must be "mirror" or "imap"');
+  if (!mirror) throw new ConfigError('READS=mirror needs MIRROR=on');
+  return 'mirror';
 }
