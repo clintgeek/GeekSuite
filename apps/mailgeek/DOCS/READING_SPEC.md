@@ -12,8 +12,8 @@ Status (2026-12-27):
 - **R4** built, server and web. It needs no flag: the app asks for all mail, and the server
   answers for all mail once every folder of the scope is mirrored, else for this folder.
 - **R3** built, server and web. No flag: it works wherever the mirror is on.
-- **R5**: the server's part for pictures is built (which files may be shown, and the
-  `att` token road). **Nothing shows in the app yet**: no thumbnails, no viewer, no PDF.
+- **R5 pictures** built, server and web. No flag. **PDF is not built**: a PDF is marked by
+  the server (`preview: 'pdf'`) and the app still only downloads it.
 
 Goal: the inbox is ready for real volume before the Gmail cutover (INBOX_SPEC phase 3).
 Today it is proven on 24 messages.
@@ -304,6 +304,21 @@ file only. Everything else stays download-only. HTML and SVG are still never sho
 4. From R1 the bytes come from the local mirror, so a preview costs IONOS nothing.
 
 Independent of R2–R4.
+
+### As built: pictures (2026-12-27)
+- `attachments.js` `previewKind(bytes)`: `image` for PNG, JPEG, GIF, WebP or AVIF up to
+  15 MB, `pdf` for `%PDF-` up to 25 MB, else nothing. The name and the sender's type are
+  not looked at.
+- A picture in the letter's attachment list carries `preview: 'image'` and `previewUrl`
+  (`/img/<token>`, kind `att`, bound to folder, UID and the file's index). The route sniffs
+  the bytes again before serving.
+- App: 96px thumbnails over the file list (`Attachments.jsx`); a tap opens
+  `PictureViewer.jsx` on the whole screen. Arrow keys, on-screen arrows and a sideways
+  swipe move between the letter's pictures; Back, Escape or the X closes; Download is in
+  the viewer and stays on every file in the list.
+- A token lasts ten minutes. A thumbnail that fails to load is dropped (the file stays in
+  the list); in the viewer a line says to open the letter again. No renewal is built.
+- No pinch-zoom of its own: the picture fits the screen.
 
 ### Done when
 - A JPEG attachment shows a thumbnail and opens full screen on the phone.

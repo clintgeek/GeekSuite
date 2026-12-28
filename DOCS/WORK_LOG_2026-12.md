@@ -25,10 +25,10 @@ main. **Both flags are off on the live container**, so only the search change is
   not threaded.
 - **R3, addresses complete as you type**: To, Cc and Bcc are chip fields; people come from
   the mirror (written to first, then written from; never Spam or Trash; no machines).
-- **R5, server part for pictures**: a file is a picture or a PDF by its first bytes, never
-  its name; a picture gets a ten-minute `/img/` token for that one file.
-- Not done: R5 in the app (thumbnails, viewer, PDF reader), Gemmy's review, any look at it
-  on a real phone.
+- **R5, pictures**: a file is a picture by its first bytes, never its name; it gets a
+  ten-minute `/img/` token for that one file, a thumbnail over the file list and a
+  full-screen viewer (swipe, arrows, Back).
+- Not done: the PDF reader, Gemmy's review, any look at it on a real phone.
 
 ## 2026-12-26 — MailGeek joins the suite: shell, top bar, switcher, theme
 

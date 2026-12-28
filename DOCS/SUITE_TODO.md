@@ -37,8 +37,8 @@ conversations, search all mail, address autocomplete, photo and PDF preview. Its
 says what is built. As of 2026-12-27: R1 (`READS=mirror`), R2 conversations (`THREADS=on`)
 R4 search all mail and R3 address autocomplete are built and on main; both flags are **off**
 on the live container (R4 and R3 need none and are live), none of it is reviewed by Gemmy,
-and none has been seen on a real screen. R5 photo and PDF preview: only the server's part
-for pictures is built; the thumbnails, the viewer and the PDF reader are not. Next: switch `READS` and `THREADS` on (recreate `mailgeek-inbox` with
+and none has been seen on a real screen. R5: pictures are built (thumbnails and a
+full-screen viewer); the PDF reader (pdf.js, a new dependency) is not. Next: switch `READS` and `THREADS` on (recreate `mailgeek-inbox` with
 `docker-compose.reads.yml` and `docker-compose.threads.yml`) and look at it on a phone.
 
 Not done:

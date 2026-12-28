@@ -5,6 +5,7 @@ import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
 import { useAirmail } from './theme/airmail.js';
 import { downloadAttachment } from './api.js';
 import { saveName, sizeText } from './format.js';
+import PictureViewer from './PictureViewer.jsx';
 
 /** Hand the bytes to the browser as a file to save. Never opened, never shown. */
 function saveBlob(blob, name) {
@@ -25,15 +26,28 @@ function saveBlob(blob, name) {
  * The letter's files (F6, INBOX_SPEC \u00a74.2 item 7). Each is a button that
  * downloads the file through the app's own API client, so the session, its
  * refresh and the passkey gate apply as for any other read; the browser then
- * saves the bytes. A file is never opened in the app.
+ * saves the bytes.
  * A file with no `index` (an older server) is listed but cannot be downloaded.
+ *
+ * Pictures (READING_SPEC R5): a file the server marks `preview: 'image'`, with
+ * a `previewUrl`, also shows as a thumbnail over the list, and a tap opens it
+ * on the whole screen. The server decides that from the file's bytes; a name
+ * or a type the sender wrote is never what makes a file a picture here. Every
+ * other kind of file is still download only, and Download stays on every file.
  */
 export default function Attachments({ folder, uid, files, onError }) {
   const a = useAirmail();
   const [busy, setBusy] = React.useState(null);
   const alive = React.useRef(true);
   React.useEffect(() => () => { alive.current = false; }, []);
+  // The picture on the whole screen: its place among this letter's pictures, or null.
+  const [viewing, setViewing] = React.useState(null);
+  // A thumbnail that would not load (its ten-minute token ran out) is not drawn; the file is still in the list.
+  const [dead, setDead] = React.useState(() => new Set());
   if (!files?.length) return null;
+  const pictures = files
+    .filter((f) => f.preview === 'image' && typeof f.previewUrl === 'string' && !dead.has(f.previewUrl))
+    .map((f) => ({ name: f.filename || 'picture', url: f.previewUrl, index: f.index, size: f.size }));
   const download = async (att) => {
     if (busy !== null) return;
     setBusy(att.index);
@@ -49,6 +63,26 @@ export default function Attachments({ folder, uid, files, onError }) {
     }
   };
   return (
+    <>
+    {pictures.length > 0 && (
+      <Stack component="ul" aria-label="Pictures" direction="row" sx={{ listStyle: 'none', p: 0, m: 0, mb: '8px', gap: '8px', flexWrap: 'wrap' }}>
+        {pictures.map((p, i) => (
+          <Box component="li" key={p.url} sx={{ display: 'flex' }}>
+            <ButtonBase onClick={() => setViewing(i)} aria-label={`Open picture ${p.name}`}
+              sx={{ width: 96, height: 96, borderRadius: '8px', overflow: 'hidden', border: `1px solid ${a.rule}`, bgcolor: a.sheet,
+                '&.Mui-focusVisible': { outline: `2px solid ${a.accent}`, outlineOffset: 2 }, '@media (hover: hover)': { '&:hover': { borderColor: a.accent } } }}>
+              <Box component="img" src={p.url} alt="" loading="lazy" referrerPolicy="no-referrer" draggable={false}
+                onError={() => setDead((prev) => new Set(prev).add(p.url))}
+                sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+            </ButtonBase>
+          </Box>
+        ))}
+      </Stack>
+    )}
+    {viewing !== null && pictures.length > 0 && (
+      <PictureViewer pictures={pictures} at={viewing} onClose={() => setViewing(null)}
+        onDownload={folder != null && uid != null ? (p) => download({ index: p.index, filename: p.name }) : undefined} />
+    )}
     <Stack component="ul" aria-label="Attachments" direction="row" alignItems="center" sx={{ listStyle: 'none', p: 0, m: 0, mb: '12px', gap: '8px', flexWrap: 'wrap', color: a.ink2 }}>
       {files.map((att, i) => {
         const name = att.filename || 'attachment';
@@ -79,5 +113,6 @@ export default function Attachments({ folder, uid, files, onError }) {
         );
       })}
     </Stack>
+    </>
   );
 }
