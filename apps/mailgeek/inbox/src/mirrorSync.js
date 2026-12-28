@@ -16,6 +16,7 @@
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import { summarize } from './mailbox.js';
+import { parseForIndex } from './threads.js';
 
 export const SYNC_MS = 5 * 60 * 1000;
 export const BATCH = 25;
@@ -57,7 +58,11 @@ export function createMirrorSync(deps) {
   const { imap, store } = deps;
   const logger = deps.logger || console;
   const createClient = deps.createClient || ((opts) => new ImapFlow(opts));
-  const toText = deps.extractText || extractText;
+  // One parse gives the search text and the reply headers. A caller that
+  // supplies its own text extractor (tests) still gets the headers parsed.
+  const toIndex = deps.extractText
+    ? async (source) => ({ text: await deps.extractText(source), meta: (await parseForIndex(source)).meta })
+    : parseForIndex;
   const setIntervalFn = deps.setInterval || setInterval;
   const clearIntervalFn = deps.clearInterval || clearInterval;
 
@@ -108,8 +113,8 @@ export function createMirrorSync(deps) {
         for (const msg of got) {
           if (!msg.source) continue;
           const sha256 = store.putRaw(msg.source);
-          const bodyText = await toText(msg.source);
-          store.upsert(folder, { ...summarize(msg), sha256, bodyText });
+          const { text: bodyText, meta } = await toIndex(msg.source);
+          store.upsert(folder, { ...summarize(msg), sha256, bodyText, meta });
           out.added += 1;
         }
       }

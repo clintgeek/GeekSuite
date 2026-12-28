@@ -50,6 +50,7 @@ function forwardSetCookie(res, headers) {
  * @param {{ store: any, isReady: (folder: string) => boolean } | null} [deps.mirror] null = IMAP search only
  * @param {ReturnType<typeof createTriage>} [deps.triage] flag and move writes (tests inject)
  * @param {(folders: string[], change?: object) => void} [deps.onTriageWrite] called after a successful triage write (mirror nudge), with what was done
+ * @param {{ store: any, isReady: (folder: string) => boolean } | null} [deps.threads] conversations (READING_SPEC R2); null = off
  * @param {() => void} [deps.onMailWrite] called after a send or draft write that succeeded (mirror nudge)
  * @param {ReturnType<typeof createSender>} [deps.sender] sending (SENDING_SPEC); absent = off (503 sending_off)
  * @param {ReturnType<import('./drafts.js').createDrafts> | null} [deps.drafts] drafts (DRAFTS_SPEC); absent = DRAFTS off, routes not mounted
@@ -64,6 +65,7 @@ export function createApp(deps) {
   const fetchImpl = deps.fetchImpl || fetch;
   const push = deps.push || null;
   const mirror = deps.mirror || null;
+  const threads = deps.threads || null;
   const checkEndpoint = deps.checkEndpoint || checkPushEndpoint;
   const triage = deps.triage || (config.imap ? createTriage(config.imap, { logger }) : null);
   const sender = deps.sender || createSender({ sendConfig: { state: 'off' }, logger });
@@ -191,6 +193,41 @@ export function createApp(deps) {
       res.setHeader('Cache-Control', 'no-store');
       res.json({ ...out, messages: withSnippets(req.params.folder, out.messages) });
     } catch (err) { next(err); }
+  });
+
+  // What this server can do, so the app asks only for what is on.
+  api.get('/features', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ threads: Boolean(threads) });
+  });
+
+  // Conversations (READING_SPEC R2): a folder as one row per conversation, and
+  // one conversation's letters. From the mirror only. Off → 404; a folder the
+  // mirror has not finished reading or indexing → 503, and the app shows the
+  // plain list instead. The letters themselves are read by the message route.
+  const threadsOff = (res) => res.status(404).json({ error: 'threads_off' });
+  api.get('/folders/:folder/threads', async (req, res, next) => {
+    if (!threads) return threadsOff(res);
+    res.setHeader('Cache-Control', 'no-store');
+    const folder = req.params.folder;
+    try {
+      if (req.query.fresh === '1') await mailbox.freshen?.();
+      if (!threads.isReady(folder)) return res.status(503).json({ error: 'threads_not_ready' });
+      const out = threads.store.listThreads(folder, { page: req.query.page, pageSize: req.query.pageSize });
+      const validity = threads.store.getFolder(folder)?.uidvalidity;
+      return res.json({ ...out, uidValidity: validity ? String(validity) : null, ...(mailbox.isBehind?.() ? { stale: true } : null) });
+    } catch (err) { return next(err); }
+  });
+  api.get('/threads/:id', (req, res, next) => {
+    if (!threads) return threadsOff(res);
+    res.setHeader('Cache-Control', 'no-store');
+    const folder = typeof req.query.folder === 'string' ? req.query.folder : '';
+    if (!folder || req.params.id.length > 600) return res.status(400).json({ error: 'bad_thread' });
+    try {
+      if (!threads.isReady(folder)) return res.status(503).json({ error: 'threads_not_ready' });
+      const out = threads.store.getThread(req.params.id, folder);
+      return out ? res.json(out) : res.status(404).json({ error: 'not_found' });
+    } catch (err) { return next(err); }
   });
 
   api.get('/folders/:folder/search', async (req, res, next) => {

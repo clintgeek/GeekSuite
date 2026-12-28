@@ -26,6 +26,19 @@ export function snippetOf(text) {
 }
 const SHA_RE = /^[0-9a-f]{64}$/;
 
+/** The version of what is indexed per letter. 2: reply headers, Cc and "has files" (READING_SPEC R2). */
+export const INDEX_VERSION = 2;
+/** The folders a conversation is gathered from, besides the one being looked at. */
+export const THREAD_USES = ['\\Inbox', '\\Archive', '\\Sent'];
+const REFS_MAX = 60;
+const ID_MAX = 500;
+
+/** A Message-ID as a plain key: no angle brackets, no spaces; '' when there is none. */
+export function cleanId(raw) {
+  const text = String(raw || '').trim().replace(/^<+|>+$/g, '').replace(/\s+/g, '');
+  return text && text.length <= ID_MAX ? text : '';
+}
+
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS folders (
     path TEXT PRIMARY KEY,
@@ -63,6 +76,14 @@ const SCHEMA = `
     messages INTEGER,
     unseen INTEGER
   );
+  -- Every Message-ID a letter is tied to: its own, the one it answers and the
+  -- ones it refers to. Two letters that share a key are one conversation.
+  CREATE TABLE IF NOT EXISTS msg_refs (
+    msg_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    ref TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS msg_refs_ref ON msg_refs (ref);
+  CREATE INDEX IF NOT EXISTS msg_refs_msg ON msg_refs (msg_id);
   CREATE TABLE IF NOT EXISTS image_senders (
     address TEXT PRIMARY KEY,
     added_at INTEGER NOT NULL
@@ -84,6 +105,15 @@ export function openMirrorStore(dir) {
   for (const f of [file, `${file}-wal`, `${file}-shm`]) chmodIfExists(f, 0o600);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
+  // Columns added after the first release (READING_SPEC R2). A mirror made
+  // before them keeps its rows; they are filled in from the raw files already
+  // on disk (rowsToIndex / setMeta), never by downloading a letter again.
+  const have = new Set(db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name));
+  for (const [name, type] of [
+    ['message_id', "TEXT NOT NULL DEFAULT ''"], ['thread_id', 'TEXT'], ['cc_json', "TEXT NOT NULL DEFAULT '[]'"],
+    ['has_attachments', 'INTEGER NOT NULL DEFAULT 0'], ['indexed_v', 'INTEGER NOT NULL DEFAULT 0'],
+  ]) if (!have.has(name)) db.exec(`ALTER TABLE messages ADD COLUMN ${name} ${type}`);
+  db.exec('CREATE INDEX IF NOT EXISTS messages_thread ON messages (thread_id)');
   for (const f of [file, `${file}-wal`, `${file}-shm`]) chmodIfExists(f, 0o600);
 
   const emlDir = path.join(dir, 'eml');
@@ -116,6 +146,18 @@ export function openMirrorStore(dir) {
     metaAll: db.prepare('SELECT path, name, special_use AS specialUse, messages, unseen FROM folder_meta'),
     metaClear: db.prepare('DELETE FROM folder_meta'),
     metaPut: db.prepare('INSERT INTO folder_meta (path, name, special_use, messages, unseen) VALUES (?, ?, ?, ?, ?)'),
+    delRefs: db.prepare('DELETE FROM msg_refs WHERE msg_id = ?'),
+    insRef: db.prepare('INSERT INTO msg_refs (msg_id, ref) VALUES (?, ?)'),
+    tiedThreads: db.prepare('SELECT DISTINCT m.thread_id AS t FROM msg_refs r JOIN messages m ON m.id = r.msg_id WHERE r.ref = ? AND m.id <> ? AND m.thread_id IS NOT NULL'),
+    mergeThread: db.prepare('UPDATE messages SET thread_id = ? WHERE thread_id = ?'),
+    setMeta: db.prepare('UPDATE messages SET message_id = ?, cc_json = ?, has_attachments = ?, thread_id = ?, indexed_v = ? WHERE id = ?'),
+    toIndex: db.prepare('SELECT id, folder, uid, sha256 FROM messages WHERE indexed_v < ? ORDER BY id DESC LIMIT ?'),
+    toIndexCount: db.prepare('SELECT COUNT(*) AS n FROM messages WHERE indexed_v < ?'),
+    snippetOf: db.prepare('SELECT substr(body, 1, 600) AS body FROM msg_fts WHERE rowid = ?'),
+    threadCount: db.prepare('SELECT COUNT(DISTINCT thread_id) AS n FROM messages WHERE folder = ?'),
+    threadPage: db.prepare('SELECT thread_id AS t, MAX(uid) AS top FROM messages WHERE folder = ? GROUP BY thread_id ORDER BY top DESC LIMIT ? OFFSET ?'),
+    threadRows: db.prepare('SELECT * FROM messages WHERE thread_id = ? ORDER BY date, uid'),
+    usePaths: db.prepare('SELECT path, special_use AS specialUse FROM folder_meta'),
     imgSenders: db.prepare('SELECT address, added_at AS addedAt FROM image_senders ORDER BY address'),
     imgSenderHas: db.prepare('SELECT 1 AS x FROM image_senders WHERE address = ?'),
     imgSenderAdd: db.prepare('INSERT INTO image_senders (address, added_at) VALUES (?, ?) ON CONFLICT(address) DO NOTHING'),
@@ -146,7 +188,54 @@ export function openMirrorStore(dir) {
     seen: !!r.seen,
     flagged: !!r.flagged,
     size: r.size,
+    cc: JSON.parse(r.cc_json || '[]'),
+    hasAttachments: !!r.has_attachments,
+    threadId: r.thread_id || null,
   });
+
+  /**
+   * Tie row `id` to its conversation (call inside a transaction). Its keys are
+   * its own Message-ID and every one it answers or refers to. It joins the
+   * conversation of any other letter that shares a key; when that ties two
+   * conversations together they become one. With no tie it starts its own.
+   * By headers only, never by subject.
+   */
+  const link = (id, meta) => {
+    const own = cleanId(meta?.messageId);
+    const keys = [...new Set([own, cleanId(meta?.inReplyTo), ...(Array.isArray(meta?.references) ? meta.references : []).slice(-REFS_MAX).map(cleanId)].filter(Boolean))];
+    q.delRefs.run(id);
+    for (const k of keys) q.insRef.run(id, k);
+    const tied = new Set();
+    for (const k of keys) for (const r of q.tiedThreads.all(k, id)) tied.add(r.t);
+    const all = [...tied].sort();
+    const thread = all[0] || (own ? `m:${own}` : `x:${id}`);
+    for (const other of all.slice(1)) q.mergeThread.run(thread, other);
+    q.setMeta.run(own, JSON.stringify(meta?.cc || []), meta?.hasAttachments ? 1 : 0, thread, INDEX_VERSION, id);
+    return thread;
+  };
+
+  /** The folders a conversation is gathered from when looked at from `folderPath`. */
+  const scopeOf = (folderPath) => {
+    const paths = new Set([folderPath]);
+    for (const f of q.usePaths.all()) {
+      if (String(f.path).toUpperCase() === 'INBOX' || THREAD_USES.includes(f.specialUse)) paths.add(f.path);
+    }
+    return paths;
+  };
+
+  /** A conversation's letters as seen from `folderPath`, oldest first; a letter held twice (in two folders) shows once, the copy here winning. */
+  const lettersOf = (threadId, folderPath, scope) => {
+    const out = [];
+    const at = new Map(); // Message-ID → index in out
+    for (const r of q.threadRows.all(threadId)) {
+      if (!scope.has(r.folder)) continue;
+      const key = r.message_id || `x:${r.id}`;
+      const letter = { ...row(r), snippet: snippetOf(q.snippetOf.get(r.id)?.body) };
+      if (!at.has(key)) { at.set(key, out.length); out.push(letter); }
+      else if (r.folder === folderPath && out[at.get(key)].folder !== folderPath) out[at.get(key)] = letter;
+    }
+    return out;
+  };
 
   return {
     file,
@@ -198,7 +287,71 @@ export function openMirrorStore(dir) {
         }
         q.insFts.run(id, sender, vals[0], String(m.bodyText || ''));
         q.setLast.run(uid, folderPath, uid);
+        // `meta`: the letter's reply headers (threads.js metaOf). Without it
+        // the row waits to be indexed from its raw file (rowsToIndex).
+        if (m.meta) link(id, m.meta);
       });
+    },
+
+    // ── conversations (READING_SPEC R2) ──
+
+    /** Rows not yet indexed at this version, newest first: [{ id, folder, uid, sha256 }]. */
+    rowsToIndex(limit = 50) {
+      return q.toIndex.all(INDEX_VERSION, Math.max(1, Number(limit) || 50));
+    },
+    /** How many rows still wait. 0 = conversations can be shown. */
+    unindexedCount() {
+      return q.toIndexCount.get(INDEX_VERSION).n;
+    },
+    /** Index one waiting row from what its raw file says. A row with no raw file is given empty headers, so it never waits forever. */
+    setMeta(id, meta) {
+      return tx(() => link(Number(id), meta || {}));
+    },
+
+    /**
+     * One page of a folder as conversations, the one with the newest letter
+     * here first. Each: { id, count, uids (its letters in this folder, for an
+     * action), people, subject, date, snippet, unread, flagged, hasAttachments,
+     * top (its newest UID here) }.
+     */
+    listThreads(folderPath, { page = 1, pageSize = 50 } = {}) {
+      const size = Math.min(Math.max(1, Number(pageSize) || 50), 100);
+      const p = Math.max(1, Math.floor(Number(page)) || 1);
+      const scope = scopeOf(folderPath);
+      const total = q.threadCount.get(folderPath).n;
+      const threads = q.threadPage.all(folderPath, size, (p - 1) * size).map(({ t, top }) => {
+        const letters = lettersOf(t, folderPath, scope);
+        const newest = letters[letters.length - 1] || {};
+        const people = [];
+        for (const l of letters) {
+          const who = l.from?.[0] || {};
+          if (who.address && !people.some((x) => x.address.toLowerCase() === who.address.toLowerCase())) people.push({ name: who.name || '', address: who.address });
+        }
+        return {
+          id: t,
+          top,
+          count: letters.length,
+          uids: letters.filter((l) => l.folder === folderPath).map((l) => l.uid),
+          people,
+          to: newest.to || [],
+          subject: newest.subject || '',
+          date: newest.date || null,
+          snippet: newest.snippet || '',
+          unread: letters.some((l) => !l.seen),
+          flagged: letters.some((l) => l.flagged),
+          hasAttachments: letters.some((l) => l.hasAttachments),
+        };
+      });
+      return { total, page: p, pageSize: size, threads };
+    },
+
+    /** One conversation as seen from `folderPath`: its letters oldest first, each with the UIDVALIDITY of the folder it is in. null when none of it is in view. */
+    getThread(threadId, folderPath) {
+      const letters = lettersOf(String(threadId), folderPath, scopeOf(folderPath));
+      if (letters.length === 0) return null;
+      const validity = new Map();
+      const v = (f) => { if (!validity.has(f)) validity.set(f, String(q.folder.get(f)?.uidvalidity || '') || null); return validity.get(f); };
+      return { id: String(threadId), messages: letters.map((l) => ({ ...l, uidValidity: v(l.folder) })) };
     },
 
     setFlags(folderPath, uid, { seen, flagged }) {

@@ -8,6 +8,7 @@ import { createPushStore } from './src/pushStore.js';
 import { createPusher, createFamilyCheck, planPushes } from './src/push.js';
 import { createInboxWatcher } from './src/watcher.js';
 import { createNudger } from './src/nudge.js';
+import { applyWriteTo } from './src/reads.js';
 import { loadSendConfig, loadDraftsSwitch } from './src/sendConfig.js';
 import { createSender } from './src/send.js';
 
@@ -43,6 +44,19 @@ if (config.mirror) {
 
 const nudge = mirrorSync ? createNudger(() => mirrorSync.syncFresh(), { logger }) : null;
 
+// Conversations (READING_SPEC R2): THREADS=on. A mirror made before them is
+// indexed from its own raw files, in the background; until that is done the
+// thread routes answer 503 and the app shows the plain list.
+let threads = null;
+let stopping = false;
+if (config.threads) {
+  const { indexWaiting } = await import('./src/threads.js');
+  indexWaiting({ store: mirrorStore, logger, isStopped: () => stopping })
+    .catch((err) => logger.warn({ err: { message: err?.message } }, 'mirror: conversation index failed'));
+  threads = { store: mirrorStore, isReady: (f) => mirrorSync.isReady(f) && mirrorStore.unindexedCount() === 0 };
+  logger.info('inbox: conversations on');
+}
+
 // Reading (READING_SPEC R1): READS=mirror → lists and letters come from the
 // mirror, the mail server only when the mirror cannot answer. Otherwise the
 // reader is the IMAP mailbox itself, as before.
@@ -67,7 +81,8 @@ if (config.push) {
 } else {
   logger.info('inbox: push is off (no VAPID_KEYS_FILE)');
 }
-if (pusher || reading !== mailbox) {
+const mirrorIsRead = reading !== mailbox || Boolean(threads);
+if (pusher || mirrorIsRead) {
   // Without push there is no push store to keep the watcher's mark in: it is kept in memory.
   let memoryMark = null;
   const markStore = pushStore || { getWatch: () => memoryMark, setWatch: (m) => { memoryMark = m; } };
@@ -76,7 +91,7 @@ if (pusher || reading !== mailbox) {
     store: markStore,
     logger,
     onNew: async (msgs, { quiet }) => {
-      if (nudge && reading !== mailbox) nudge.nudge();
+      if (nudge && mirrorIsRead) nudge.nudge();
       if (!pusher) return;
       const out = await pusher.send(planPushes(msgs, { quiet }));
       if (msgs.length) logger.info({ new: msgs.length, ...out }, 'watcher: new mail');
@@ -130,14 +145,16 @@ else logger.info('inbox: drafts are off');
 const app = createApp({
   sender, drafts, mailbox: reading, config, logger,
   // The app's own write: the mirror is told at once, then synced to confirm it.
-  onTriageWrite: nudge ? (folders, change) => { reading.applyWrite?.(change); nudge.nudge(); } : undefined,
+  onTriageWrite: nudge ? (folders, change) => { applyWriteTo(mirrorStore, change, logger); nudge.nudge(); } : undefined,
   // A send or a draft save changes Sent or Drafts on the mail server: sync soon.
-  onMailWrite: nudge ? () => nudge.nudge() : undefined, mirror: mirrorSync ? { store: mirrorStore, isReady: (f) => mirrorSync.isReady(f) } : null, push: pusher ? { store: pushStore, pusher, publicKey: config.push.vapid.publicKey } : null });
+  onMailWrite: nudge ? () => nudge.nudge() : undefined,
+  threads, mirror: mirrorSync ? { store: mirrorStore, isReady: (f) => mirrorSync.isReady(f) } : null, push: pusher ? { store: pushStore, pusher, publicKey: config.push.vapid.publicKey } : null });
 const server = app.listen(config.port, config.host, () => {
   logger.info({ port: config.port, host: config.host, imapHost: config.imap.host }, 'inbox: listening');
 });
 
 const shutdown = async () => {
+  stopping = true;
   server.close();
   await mailbox.close();
   if (watcher) await watcher.stop();

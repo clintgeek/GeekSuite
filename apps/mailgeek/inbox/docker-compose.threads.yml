@@ -1,0 +1,15 @@
+# MailGeek inbox: conversations (READING_SPEC R2). An OVERRIDE, applied on top
+# of the mirror override (it needs MIRROR=on):
+#   docker compose -p mailgeek-inbox -f docker-compose.yml -f docker-compose.push.yml -f docker-compose.mirror.yml -f docker-compose.threads.yml up -d
+# (keep whichever of the send, drafts and reads overrides are in use in the same command)
+# With it the server groups letters by their reply headers and answers
+# /api/folders/<folder>/threads and /api/threads/<id>. A mirror made before
+# conversations is indexed from its own raw files at start: no letter is
+# downloaded again. Until that is done those routes answer 503 and the app
+# shows the plain list.
+# Undo: the same command without `-f docker-compose.threads.yml`. The index
+# stays in the mirror and does no harm.
+services:
+  mailgeek-inbox:
+    environment:
+      THREADS: "on"

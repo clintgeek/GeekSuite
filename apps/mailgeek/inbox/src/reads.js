@@ -70,6 +70,11 @@ export function createReads(deps) {
       return sortFolders(saved);
     },
 
+    /** A sync that starts now, waited for briefly (the person asked for the newest). */
+    freshen,
+    /** True when the last sync could not reach the mail server. */
+    isBehind: behind,
+
     /** `fresh`: the person asked for the newest (Refresh, or just after their own send or undo). */
     async listMessages(folder, opts = {}) {
       if (opts.fresh) await freshen();
@@ -103,20 +108,24 @@ export function createReads(deps) {
       return mailbox.fetchSource(folder, uid);
     },
 
-    /**
-     * The app's own write, told to the mirror at once so the next list does
-     * not show the old state; the sync that follows confirms it. Never throws.
-     * @param {{ kind: 'seen'|'flag'|'move', folder: string, uids: number[], value?: boolean, to?: string, uidMap?: object }} change
-     */
-    applyWrite(change) {
-      try {
-        if (!change || !Array.isArray(change.uids) || change.uids.length === 0) return;
-        if (change.kind === 'seen') store.markSeen(change.folder, change.uids, change.value === true);
-        else if (change.kind === 'flag') store.markFlagged(change.folder, change.uids, change.value === true);
-        else if (change.kind === 'move') store.moveRows(change.folder, change.uids, change.to || null, change.uidMap || null);
-      } catch (err) {
-        logger.warn?.({ err: { message: err?.message } }, 'reads: write not applied to the mirror');
-      }
-    },
+    /** See applyWriteTo. */
+    applyWrite(change) { applyWriteTo(store, change, logger); },
   };
+}
+
+/**
+ * The app's own write, told to the mirror at once so the next list does not
+ * show the old state; the sync that follows confirms it. Never throws.
+ * @param {ReturnType<import('./mirrorStore.js').openMirrorStore>} store
+ * @param {{ kind: 'seen'|'flag'|'move', folder: string, uids: number[], value?: boolean, to?: string, uidMap?: object }} change
+ */
+export function applyWriteTo(store, change, logger = console) {
+  try {
+    if (!change || !Array.isArray(change.uids) || change.uids.length === 0) return;
+    if (change.kind === 'seen') store.markSeen(change.folder, change.uids, change.value === true);
+    else if (change.kind === 'flag') store.markFlagged(change.folder, change.uids, change.value === true);
+    else if (change.kind === 'move') store.moveRows(change.folder, change.uids, change.to || null, change.uidMap || null);
+  } catch (err) {
+    logger.warn?.({ err: { message: err?.message } }, 'reads: write not applied to the mirror');
+  }
 }

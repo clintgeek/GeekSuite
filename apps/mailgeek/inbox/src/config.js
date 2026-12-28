@@ -54,6 +54,8 @@ export function loadConfig(env = process.env, deps = {}) {
     // mail server, every time) or 'mirror' (the local copy, the mail server
     // only when it cannot answer).
     reads: loadReadsConfig(env, mirror),
+    // Conversations (READING_SPEC R2): letters grouped by their reply headers. Needs the mirror.
+    threads: loadThreadsConfig(env, mirror),
     push,
     imap: {
       host: env.IMAP_HOST || 'imap.ionos.com',
@@ -110,4 +112,13 @@ export function loadReadsConfig(env, mirror) {
   if (v !== 'mirror') throw new ConfigError('READS must be "mirror" or "imap"');
   if (!mirror) throw new ConfigError('READS=mirror needs MIRROR=on');
   return 'mirror';
+}
+
+/** THREADS=on → true (needs MIRROR=on); unset/off → false; anything else is a startup error. */
+export function loadThreadsConfig(env, mirror) {
+  const v = String(env.THREADS || '').trim().toLowerCase();
+  if (!v || v === 'off') return false;
+  if (v !== 'on') throw new ConfigError('THREADS must be "on" or "off"');
+  if (!mirror) throw new ConfigError('THREADS=on needs MIRROR=on');
+  return true;
 }

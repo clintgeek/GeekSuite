@@ -4,7 +4,12 @@ Written 2026-12-27 by Server from Chef's "let's do these things" after the funct
 review of the inbox. Five slices, in build order. Chef approved it in full the same day, with all six
 recommendations in "Decisions" below. Gemmy reviews each slice before it is pushed.
 
-Status: **R1 built 2026-12-27, not committed, not reviewed, not switched on.** R2–R5 not started.
+Status (2026-12-27):
+- **R1** built and pushed (`4becc665`), flag off (`READS=mirror` not applied). Not reviewed by Gemmy.
+- **`App.jsx` split** done (`e8c7dc43`): no behaviour change.
+- **R2** server side built (grouping, index of an old mirror, routes), flag off (`THREADS=on`
+  not applied). **The web side is not built**: the app still shows one row per letter.
+- R3, R4, R5 not started.
 
 Goal: the inbox is ready for real volume before the Gmail cutover (INBOX_SPEC phase 3).
 Today it is proven on 24 messages.
@@ -134,7 +139,25 @@ what it sends (`sendMessage.js`), and nothing reads them. The mirror stores no M
   conversation action is.
 - **`App.jsx` is split first**, as its own commit with no behaviour change: list loading,
   history, triage and selection become hooks. Conversations are then built on the pieces.
-- Needs R1. Flag: `THREADS=on`; off means today's one-letter rows.
+- Needs the mirror (not R1's flag). Flag: `THREADS=on`; off means today's one-letter rows.
+
+### As built, server side (2026-12-27)
+- `mirrorStore.js` `link`: a letter's keys are its own Message-ID, the one it answers and
+  the ones it refers to (`msg_refs`). Letters that share a key are one conversation, so the
+  order they are indexed in does not matter, and two replies to a letter the mirror never
+  saw still meet. A letter that ties two conversations merges them.
+- New columns are added to an existing mirror in place; rows are indexed from their raw
+  files in the background at start (`threads.js` `indexWaiting`). Until none wait, the
+  thread routes answer 503 `threads_not_ready`.
+- `GET /api/features` → `{ threads }`. `GET /api/folders/:folder/threads` (paged, `fresh=1`)
+  and `GET /api/threads/:id?folder=`. A thread row carries `uids`: its letters in this
+  folder, which is what an action there acts on. Each letter of a thread carries its own
+  folder and that folder's `uidValidity`.
+- A letter held in two folders (mail to yourself) shows once, the copy in view winning.
+- Not threaded: the Drafts folder. A draft is edited, not read; the app keeps the plain
+  list there.
+- The row's people are From addresses in order of first appearance; "me" is the web app's
+  job (it knows the identities).
 
 ### Done when
 - A letter, your reply and their answer show as one row in the Inbox and open as three
