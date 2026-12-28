@@ -121,7 +121,7 @@ describe('small fits', () => {
     render(<Inbox user={{ id: 'u' }} />);
     await screen.findByText('Hello');
     // Sending is off in this file, so the button is not drawn: the height is read from the source instead.
-    const src = (await import('../App.jsx?raw')).default;
+    const src = (await import('../MailTopBar.jsx?raw')).default;
     expect(src).toMatch(/aria-label="New message" startIcon=\{<EditOutlinedIcon \/>\} sx=\{\{ minHeight: 44,/);
   });
 

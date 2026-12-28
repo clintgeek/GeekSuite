@@ -1,0 +1,232 @@
+/**
+ * The open letter: its actions, its heading, and the frame the letter is shown in.
+ * Split out of App.jsx (READING_SPEC, "App.jsx is split first"); nothing here changed.
+ */
+import React from 'react';
+import { Box, Button, CircularProgress, IconButton, Stack, Tooltip, Typography } from '@mui/material';
+import { keyframes } from '@mui/material/styles';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import MarkEmailUnreadOutlinedIcon from '@mui/icons-material/MarkEmailUnreadOutlined';
+import MarkEmailReadOutlinedIcon from '@mui/icons-material/MarkEmailReadOutlined';
+import FlagIcon from '@mui/icons-material/Flag';
+import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined';
+import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
+import ReportGmailerrorredIcon from '@mui/icons-material/ReportGmailerrorred';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import MarkunreadMailboxOutlinedIcon from '@mui/icons-material/MarkunreadMailboxOutlined';
+import MoveToInboxOutlinedIcon from '@mui/icons-material/MoveToInboxOutlined';
+import ReplyIcon from '@mui/icons-material/Reply';
+import ReplyAllIcon from '@mui/icons-material/ReplyAll';
+import ForwardIcon from '@mui/icons-material/Forward';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import { GeekErrorState, useGeekToastClearance } from '@geeksuite/ui';
+import { addressLine, readerDate, senderName } from './format.js';
+import DockButton from './DockButton.jsx';
+import MessageBody from './MessageBody.jsx';
+import Attachments from './Attachments.jsx';
+import { SHORTCUT_KEYS } from './shortcuts.js';
+import ImagesBar from './ImagesBar.jsx';
+import { Stamp } from './Postmark.jsx';
+import { SERIF, useAirmail } from './theme/airmail.js';
+import { TAP } from './shared.js';
+
+const rise = keyframes({ from: { opacity: 0, transform: 'translateY(6px)' }, to: { opacity: 1, transform: 'none' } });
+const riseIn = { animation: `${rise} 180ms cubic-bezier(0.2, 0, 0, 1)`, '@media (prefers-reduced-motion: reduce)': { animation: 'none' } };
+
+/** `keys`: the keyboard shortcut for this action, shown in the tooltip and told to assistive tech. */
+function ActionButton({ label, onClick, disabled, children, color, keys }) {
+  return (
+    <Tooltip title={keys ? `${label} (${keys})` : label} describeChild>
+      <span><IconButton onClick={onClick} disabled={disabled} aria-label={label} aria-keyshortcuts={keys || undefined} sx={{ ...TAP, ...(color && { color }) }}>{children}</IconButton></span>
+    </Tooltip>
+  );
+}
+
+/**
+ * The open message. `can` says which moves make sense in this folder:
+ * { archive, junk, notJunk, trash }. There is no "delete forever": Trash is a move.
+ *
+ * `dock` is the phone layout: answering and filing sit in a bar at the bottom,
+ * under the thumb, and only Back, read and flag stay at the top. Without it
+ * (a wide screen) every action is in the one bar above the letter.
+ */
+// The scroll box's top and bottom padding plus the frame's border.
+const FRAME_GAP = 48;
+/** More recipients than this and the reader folds the line (F18). */
+const RECIPIENTS_SHOWN = 3;
+
+/** The inner height of `ref`'s element while `on`, kept current on resize. */
+function usePaneHeight(ref, on) {
+  const [h, setH] = React.useState(0);
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (!on || !el) { setH(0); return undefined; }
+    const read = () => setH(el.clientHeight);
+    read();
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(read) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', read);
+    return () => { ro?.disconnect(); window.removeEventListener('resize', read); };
+  }, [ref, on]);
+  return h;
+}
+
+/**
+ * The buttons for the open message, in three groups: `answer` (edit, reply,
+ * reply all, forward), `mark` (read, flag) and `file` (archive, junk, trash).
+ * `show` picks the groups; `labeled` draws them as dock buttons with a word
+ * under each icon. One source, so the letter's own bar, the phone's dock and
+ * the top bar can never offer different things.
+ */
+export function ReaderActions({ message, show = ['answer', 'mark', 'file'], labeled = false, can = {}, busy = false, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit }) {
+  const a = useAirmail();
+  if (!message) return null;
+  const B = labeled ? DockButton : ActionButton;
+  const has = (group) => show.includes(group);
+  return (
+    <>
+      {has('answer') && (
+        <>
+          {onEdit && <B label="Edit draft" text="Edit" onClick={onEdit} disabled={busy} color={a.accent}><EditOutlinedIcon /></B>}
+          {onReply && <B label="Reply" text="Reply" onClick={onReply} color={a.accent} keys={SHORTCUT_KEYS.reply}><ReplyIcon /></B>}
+          {onReplyAll && <B label="Reply all" text="Reply all" onClick={onReplyAll}><ReplyAllIcon /></B>}
+          {onForward && <B label="Forward" text="Forward" onClick={onForward}><ForwardIcon /></B>}
+        </>
+      )}
+      {has('mark') && (
+        <>
+          <B label={message.seen ? 'Mark unread' : 'Mark read'} text={message.seen ? 'Unread' : 'Read'} onClick={onToggleRead} disabled={busy}>
+            {message.seen ? <MarkEmailUnreadOutlinedIcon /> : <MarkEmailReadOutlinedIcon />}
+          </B>
+          <B label={message.flagged ? 'Unflag' : 'Flag'} text={message.flagged ? 'Unflag' : 'Flag'} onClick={onToggleFlag} disabled={busy} color={message.flagged ? a.red : undefined}>
+            {message.flagged ? <FlagIcon /> : <FlagOutlinedIcon />}
+          </B>
+        </>
+      )}
+      {has('file') && (
+        <>
+          {can.archive && <B label="Archive" text="Archive" onClick={() => onMove('archive')} disabled={busy} keys={SHORTCUT_KEYS.archive}><ArchiveOutlinedIcon /></B>}
+          {can.junk && <B label="Spam" text="Spam" onClick={() => onMove('junk')} disabled={busy}><ReportGmailerrorredIcon /></B>}
+          {can.notJunk && <B label="Not spam" text="Not spam" onClick={onNotJunk} disabled={busy}><MarkunreadMailboxOutlinedIcon /></B>}
+          {can.inbox && <B label="Move to Inbox" text="Inbox" onClick={() => onMove('inbox')} disabled={busy}><MoveToInboxOutlinedIcon /></B>}
+          {can.trash && <B label="Trash" text="Trash" onClick={() => onMove('trash')} disabled={busy} keys={SHORTCUT_KEYS.trash}><DeleteOutlineIcon /></B>}
+        </>
+      )}
+    </>
+  );
+}
+
+/**
+ * Where the letter's buttons go:
+ *   topRow (a wide screen)   every action in one bar above the letter
+ *   dock (a phone, upright)  answering and filing in a labeled bar at the foot,
+ *                            under the thumb. Read and flag are then in the
+ *                            top bar (the owner passes topRow={false}); left
+ *                            alone, they keep a row here.
+ *   neither (a phone on its side) the owner draws all of them in the top bar,
+ *                            so the letter keeps the little height there is.
+ */
+/**
+ * The letter's actions at the foot of a phone. Toasts stay above it: one that
+ * says "Archived. Undo" must not cover Reply and Archive on the next letter.
+ */
+function ReaderDock({ actions }) {
+  const a = useAirmail();
+  const ref = React.useRef(null);
+  useGeekToastClearance(ref, true);
+  return (
+    <Stack ref={ref} direction="row" alignItems="center" justifyContent="space-around" role="toolbar" aria-label="Actions for this message" sx={{
+      flexShrink: 0, px: '4px', gap: '2px', pt: '4px', pb: 'calc(4px + env(safe-area-inset-bottom))', color: a.ink2,
+      bgcolor: a.paper, borderTop: `1px solid ${a.rule}`,
+    }}>
+      <ReaderActions {...actions} show={['answer', 'file']} labeled />
+    </Stack>
+  );
+}
+
+export function MessageReader({ message, loading, error, onRetry, onBack, showBack, can = {}, busy = false, dock = false, topRow = true, fit = true, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit, imagesBusy = false, onShowImages, onAlwaysImages, onNotice, focusTitle = false }) {
+  const a = useAirmail();
+  const actions = { message, can, busy, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit };
+  const sender = message ? senderName(message.from) : '';
+  // The letter's frame is sized to the pane it is in, whatever the layout:
+  // the header scrolls away, then the frame fills the pane and scrolls alone.
+  // A guess from the screen's height was too tall for the pane under the list
+  // and for a phone on its side, and scrolled the pane and the frame at once.
+  const scrollBox = React.useRef(null);
+  const paneHeight = usePaneHeight(scrollBox, fit);
+  // Where the letter fills the screen, opening it moves focus to its subject,
+  // so a keyboard or a screen reader starts at the letter and not at <body> (F16).
+  const title = React.useRef(null);
+  const shownUid = message && !loading ? message.uid : null;
+  React.useEffect(() => {
+    if (focusTitle && shownUid != null) title.current?.focus({ preventScroll: true });
+  }, [focusTitle, shownUid]);
+  // A long To and Cc list is held to two lines until asked for (F18).
+  const [allTo, setAllTo] = React.useState(false);
+  React.useEffect(() => { setAllTo(false); }, [shownUid]);
+  const manyTo = message ? (message.to?.length || 0) + (message.cc?.length || 0) > RECIPIENTS_SHOWN : false;
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, height: '100%', bgcolor: a.paper, color: a.ink }}>
+      {topRow && (
+        <Stack direction="row" alignItems="center" sx={{ px: '4px', minHeight: 52, flexShrink: 0, gap: '2px', color: a.ink2, borderBottom: `1px solid ${a.rule}` }}>
+          {showBack && <IconButton onClick={onBack} aria-label="Back to list" sx={{ ...TAP, color: a.ink }}><ArrowBackIcon /></IconButton>}
+          {!dock && <ReaderActions {...actions} show={['answer']} />}
+          <Box sx={{ flex: 1 }} />
+          <ReaderActions {...actions} show={['mark']} />
+          {!dock && <ReaderActions {...actions} show={['file']} />}
+        </Stack>
+      )}
+      <Box ref={scrollBox} sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', px: { xs: '16px', md: '32px' }, pt: { xs: '16px', md: '24px' }, pb: '16px' }}>
+        {loading && <Box sx={{ p: '24px', display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
+        {error && !loading && <GeekErrorState title="Could not open this message." description={error} onRetry={onRetry} />}
+        {message && !loading && (
+          <Box sx={{ maxWidth: 820, mx: 'auto', ...riseIn }}>
+            <Typography component="h1" ref={title} tabIndex={-1} sx={{ '&:focus': { outline: 'none' }, fontFamily: SERIF, fontWeight: 700, fontSize: { xs: '1.375rem', md: '1.625rem' }, lineHeight: 1.25, letterSpacing: '-0.01em', wordBreak: 'break-word', mb: '16px' }}>
+              {message.subject || '(no subject)'}
+            </Typography>
+            <Stack direction="row" alignItems="flex-start" sx={{ gap: '12px', mb: '16px' }}>
+              <Stamp name={sender} />
+              <Box sx={{ minWidth: 0, flex: 1 }}>
+                <Typography sx={{ fontSize: '0.9375rem', lineHeight: 1.4, wordBreak: 'break-word' }}>
+                  <b>{sender}</b>{' '}
+                  <Box component="span" sx={{ color: a.ink2, fontSize: '0.8125rem' }}>{message.from?.[0]?.address && message.from[0].name ? `<${message.from[0].address}>` : ''}</Box>
+                </Typography>
+                <Typography component="div" id="reader-recipients" sx={{
+                  fontSize: '0.8125rem', lineHeight: 1.45, color: a.ink2, wordBreak: 'break-word',
+                  ...(manyTo && !allTo && { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }),
+                }}>
+                  To {addressLine(message.to)}{message.cc?.length ? ` · Cc ${addressLine(message.cc)}` : ''}
+                </Typography>
+                {manyTo && (
+                  <Button size="small" onClick={() => setAllTo((v) => !v)} aria-expanded={allTo} aria-controls="reader-recipients"
+                    sx={{ minHeight: 44, my: '-8px', ml: '-8px', px: '8px', fontSize: '0.8125rem' }}>
+                    {allTo ? 'Show fewer' : `Show all ${(message.to?.length || 0) + (message.cc?.length || 0)} recipients`}
+                  </Button>
+                )}
+                <Typography component="div" sx={{ fontSize: '0.75rem', lineHeight: 1.45, color: a.ink2, fontVariantNumeric: 'tabular-nums' }}>
+                  {readerDate(message.date)}
+                </Typography>
+              </Box>
+            </Stack>
+            {/* Once the letter's own pictures show, the bar is noise (Chef #4800). */}
+            {message.remoteImages > 0 && !message.remoteImagesLoaded && !(message.inlineImages > 0) && (
+              <ImagesBar
+                count={message.remoteImages}
+                sender={message.from?.[0]?.address || ''}
+                canAlways={message.canAlwaysLoadImages === true && Boolean(onAlwaysImages)}
+                busy={imagesBusy}
+                onShow={onShowImages}
+                onAlways={onAlwaysImages}
+              />
+            )}
+            <Attachments folder={message.folder} uid={message.uid} files={message.attachments} onError={onNotice} />
+            <Box sx={{ borderTop: `1px solid ${a.rule}`, pt: '16px' }}>
+              <MessageBody html={message.html} text={message.text} height={fit && paneHeight ? Math.max(200, paneHeight - FRAME_GAP) : undefined} />
+            </Box>
+          </Box>
+        )}
+      </Box>
+      {dock && message && <ReaderDock actions={actions} />}
+    </Box>
+  );
+}
