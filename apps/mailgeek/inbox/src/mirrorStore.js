@@ -26,8 +26,11 @@ export function snippetOf(text) {
 }
 const SHA_RE = /^[0-9a-f]{64}$/;
 
-/** The version of what is indexed per letter. 2: reply headers, Cc and "has files" (READING_SPEC R2). */
-export const INDEX_VERSION = 2;
+/**
+ * The version of what is indexed per letter. 2: reply headers, Cc and "has
+ * files" (READING_SPEC R2). 3: the words of an HTML-only letter keep their case.
+ */
+export const INDEX_VERSION = 3;
 /** The folders a conversation is gathered from, besides the one being looked at. */
 export const THREAD_USES = ['\\Inbox', '\\Archive', '\\Sent'];
 const REFS_MAX = 60;
@@ -161,6 +164,7 @@ export function openMirrorStore(dir) {
     setMeta: db.prepare('UPDATE messages SET message_id = ?, cc_json = ?, has_attachments = ?, thread_id = ?, indexed_v = ? WHERE id = ?'),
     toIndex: db.prepare('SELECT id, folder, uid, sha256 FROM messages WHERE indexed_v < ? ORDER BY id DESC LIMIT ?'),
     toIndexCount: db.prepare('SELECT COUNT(*) AS n FROM messages WHERE indexed_v < ?'),
+    setBody: db.prepare('UPDATE msg_fts SET body = ? WHERE rowid = ?'),
     snippetOf: db.prepare('SELECT substr(body, 1, 600) AS body FROM msg_fts WHERE rowid = ?'),
     threadCount: db.prepare('SELECT COUNT(DISTINCT thread_id) AS n FROM messages WHERE folder = ?'),
     threadPage: db.prepare('SELECT thread_id AS t, MAX(uid) AS top FROM messages WHERE folder = ? GROUP BY thread_id ORDER BY top DESC LIMIT ? OFFSET ?'),
@@ -314,8 +318,11 @@ export function openMirrorStore(dir) {
       return q.toIndexCount.get(INDEX_VERSION).n;
     },
     /** Index one waiting row from what its raw file says. A row with no raw file is given empty headers, so it never waits forever. */
-    setMeta(id, meta) {
-      return tx(() => link(Number(id), meta || {}));
+    setMeta(id, meta, text) {
+      return tx(() => {
+        if (typeof text === 'string') q.setBody.run(text, Number(id));
+        return link(Number(id), meta || {});
+      });
     },
 
     /**

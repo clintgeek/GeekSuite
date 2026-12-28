@@ -8,7 +8,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import request from 'supertest';
 import { openMirrorStore, cleanId, INDEX_VERSION } from '../src/mirrorStore.js';
-import { parseForIndex, indexWaiting } from '../src/threads.js';
+import { parseForIndex, indexWaiting, textOfHtml } from '../src/threads.js';
 import { createApp } from '../src/app.js';
 import { loadThreadsConfig, ConfigError } from '../src/config.js';
 
@@ -212,7 +212,53 @@ test('a mirror made before conversations is indexed from its own raw files, and 
   assert.equal(store.unindexedCount(), 0);
   assert.deepEqual(ids(store, 'INBOX'), [[9], [3], [1, 2]]);
   assert.equal(await indexWaiting({ store, logger: quiet }), 0); // nothing waits twice
-  assert.equal(INDEX_VERSION, 2);
+  assert.equal(INDEX_VERSION, 3);
+});
+
+const htmlOnly = (html) => Buffer.from(['From: Shop <shop@x.test>', 'To: me@x.test', 'Subject: Receipt', 'Message-ID: <r@x>', 'MIME-Version: 1.0', 'Content-Type: text/html; charset=utf-8', '', html].join('\r\n'));
+const RECEIPT = '<html><head><title>Not this</title><style>h1{color:red}</style></head><body><!-- nor this --><h1>Thanks for your order</h1><table><tr><th>Item</th><td>Felt &amp; nails &pound;12 &#8212; paid&nbsp;in full</td></tr></table><script>alert(1)</script></body></html>';
+
+test('an HTML-only letter is indexed in the case it was written in, without its head, styles, scripts or comments', async () => {
+  const { text } = await parseForIndex(htmlOnly(RECEIPT));
+  assert.equal(text, 'Thanks for your order Item Felt & nails £12 — paid in full');
+});
+
+test('textOfHtml: unknown entities stay, absurd code points become a space, unclosed pieces end the text and cost one pass', () => {
+  assert.equal(textOfHtml('a &bogus; b &#0; c &#x41; d'), 'a &bogus; b c A d');
+  assert.equal(textOfHtml('kept <style>p{} never closed'), 'kept');
+  assert.equal(textOfHtml('kept <!-- never closed'), 'kept');
+  assert.equal(textOfHtml('<header>Masthead</header> words <b'), 'Masthead words');
+  assert.equal(textOfHtml(null), '');
+  const t0 = Date.now();
+  textOfHtml('<style '.repeat(200_000) + '<!-- '.repeat(100_000));
+  assert.ok(Date.now() - t0 < 1500, `took ${Date.now() - t0} ms`);
+});
+
+test('a letter that has its own plain text is indexed from that, not from its HTML', async () => {
+  const both = Buffer.from(['From: a@x.test', 'Subject: Both', 'MIME-Version: 1.0', 'Content-Type: multipart/alternative; boundary="b"', '', '--b', 'Content-Type: text/plain', '', 'the plain words', '--b', 'Content-Type: text/html', '', '<h1>the html words</h1>', '--b--', ''].join('\r\n'));
+  assert.equal((await parseForIndex(both)).text, 'the plain words');
+});
+
+test('a row indexed at an older version has its words written again from its raw file, and is found by them', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mg-reindex-'));
+  const store = openMirrorStore(dir);
+  store.syncFolderState('INBOX', 10);
+  store.setFolderMeta(FOLDERS);
+  const meta = (await parseForIndex(htmlOnly(RECEIPT))).meta;
+  store.upsert('INBOX', { uid: 1, subject: 'Receipt', from: [{ name: 'Shop', address: 'shop@x.test' }], to: [], sha256: store.putRaw(htmlOnly(RECEIPT)), bodyText: 'THANKS FOR YOUR ORDER old words', meta });
+  store.upsert('INBOX', { uid: 2, subject: 'No file', from: [], to: [], bodyText: 'kept as it was', meta });
+  assert.equal(store.unindexedCount(), 0);
+  const db = new DatabaseSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('.db') || f.endsWith('.sqlite'))));
+  db.exec('UPDATE messages SET indexed_v = 2');
+  db.close();
+  assert.equal(store.unindexedCount(), 2);
+  assert.equal(await indexWaiting({ store, logger: quiet }), 2);
+  assert.equal(store.snippets('INBOX', [1]).get(1).snippet, 'Thanks for your order Item Felt & nails £12 — paid in full');
+  // A row with no raw file keeps the words it had.
+  assert.equal(store.snippets('INBOX', [2]).get(2).snippet, 'kept as it was');
+  assert.equal(store.search('nails', { folder: 'INBOX' }).total, 1);
+  assert.equal(store.search('old', { folder: 'INBOX' }).total, 0);
+  store.close?.();
 });
 
 // ── the routes ──

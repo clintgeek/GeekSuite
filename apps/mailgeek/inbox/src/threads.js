@@ -10,6 +10,30 @@ export const TEXT_MAX = 100_000;
 const addr = (field) => (field?.value || []).map((a) => ({ name: a.name || '', address: a.address || '' })).filter((a) => a.address);
 const list = (v) => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\s+/) : []).filter(Boolean);
 
+const HTML_MAX = 2_000_000;
+const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', mdash: '\u2014', ndash: '\u2013', hellip: '\u2026', lsquo: '\u2018', rsquo: '\u2019', ldquo: '\u201C', rdquo: '\u201D', middot: '\u00B7', bull: '\u2022', copy: '\u00A9', reg: '\u00AE', trade: '\u2122', pound: '\u00A3', euro: '\u20AC', zwnj: '', zwj: '', shy: '' };
+const point = (n) => (Number.isInteger(n) && n > 31 && n <= 0x10FFFF && !(n >= 0xD800 && n <= 0xDFFF) ? String.fromCodePoint(n) : ' ');
+
+/**
+ * The words of an HTML letter, for search and for the list's first words: what
+ * is in its head, its styles, its scripts and its comments is dropped, every
+ * tag becomes a space, and the common entities are read. The words keep the
+ * case the sender wrote them in (a converter that makes headings capitals
+ * gives a list that shouts). One pass: each piece is consumed whole, closed or
+ * not, so a letter of unclosed tags costs no more than its length.
+ */
+export function textOfHtml(html) {
+  return String(html || '').slice(0, HTML_MAX)
+    .replace(/<!--[\s\S]*?(?:-->|$)|<(style|script|head|title)\b[\s\S]*?(?:<\/\1\s*>|$)|<[^>]*>?/gi, ' ')
+    .replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,8}));/gi, (all, dec, hex, name) => {
+      if (dec) return point(Number(dec));
+      if (hex) return point(parseInt(hex, 16));
+      const known = NAMED[name.toLowerCase()];
+      return known === undefined ? all : known;
+    })
+    .replace(/\s+/g, ' ').trim();
+}
+
 /**
  * One parse for the index: the letter's text for search, and its reply
  * headers. Never throws: a letter that cannot be parsed has no text and no ties.
@@ -18,9 +42,11 @@ const list = (v) => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\s+
 export async function parseForIndex(source) {
   const empty = { text: '', meta: { messageId: '', inReplyTo: '', references: [], cc: [], hasAttachments: false } };
   try {
-    const parsed = await simpleParser(source, { skipImageLinks: true, skipTextToHtml: true, skipHtmlToText: false });
+    // A letter's own plain text is used as it is. One that is HTML only is
+    // read by textOfHtml, not by the parser's converter.
+    const parsed = await simpleParser(source, { skipImageLinks: true, skipTextToHtml: true, skipHtmlToText: true });
     let text = typeof parsed.text === 'string' ? parsed.text : '';
-    if (!text && typeof parsed.html === 'string') text = parsed.html.replace(/<[^>]*>/g, ' ');
+    if (!text.trim() && typeof parsed.html === 'string') text = textOfHtml(parsed.html);
     return {
       text: text.replace(/\s+/g, ' ').trim().slice(0, TEXT_MAX),
       meta: {
@@ -53,8 +79,10 @@ export async function indexWaiting(deps) {
     if (rows.length === 0) break;
     for (const r of rows) {
       const raw = r.sha256 ? store.getRaw(r.sha256) : null;
-      const { meta } = raw ? await parse(raw) : { meta: null };
-      store.setMeta(r.id, meta);
+      const { meta, text } = raw ? await parse(raw) : { meta: null };
+      // The words are written again too: what is indexed of them can change
+      // between versions (3: an HTML letter's words keep their case).
+      store.setMeta(r.id, meta, raw ? text : undefined);
       done += 1;
     }
     await new Promise((resolve) => { setImmediate(resolve); });
