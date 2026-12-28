@@ -237,17 +237,37 @@ export function createApp(deps) {
     // Local FTS5 mirror once the folder is fully synced; IONOS SEARCH otherwise
     // (first backfill still running, mirror off, or the index fails).
     const folder = req.params.folder;
+    // `scope=all` (READING_SPEC R4): Inbox, Archive, Sent and Drafts together,
+    // 50 at a time from `offset`. From Spam or Trash it is that folder alone.
+    // Every folder searched must be fully mirrored; otherwise this falls
+    // through to a search of this folder, and the answer's `scope` says so.
+    if (req.query.scope === 'all' && mirror && typeof mirror.store.searchScope === 'function') {
+      try {
+        const folders = mirror.store.searchScope(folder);
+        if (folders.every((f) => mirror.isReady(f))) {
+          const out = mirror.store.search(toFtsMatch(q), { folders, limit: 50, offset: req.query.offset });
+          const uidValidities = {};
+          for (const f of folders) { const v = mirror.store.getFolder(f)?.uidvalidity; if (v) uidValidities[f] = String(v); }
+          // Each letter with its first words and its own folder's numbering: a result is acted on where it lives.
+          const words = new Map(folders.map((f) => [f, mirror.store.snippets(f, out.messages.filter((m) => m.folder === f).map((m) => m.uid))]));
+          out.messages = out.messages.map((m) => ({ ...m, uidValidity: uidValidities[m.folder] || null, snippet: words.get(m.folder)?.get(m.uid)?.snippet || '' }));
+          return res.json({ query: q, ...out, source: 'mirror', scope: folders.length > 1 ? 'all' : 'folder', folders, uidValidities, offset: Math.max(0, Math.floor(Number(req.query.offset)) || 0) });
+        }
+      } catch (err) {
+        logger.warn?.({ err: { message: err?.message } }, 'search: all-mail search failed, searching this folder');
+      }
+    }
     if (mirror && mirror.isReady(folder)) {
       try {
         const out = mirror.store.search(toFtsMatch(q), { folder });
         const validity = mirror.store.getFolder?.(folder)?.uidvalidity;
-        return res.json({ query: q, ...out, messages: withSnippets(folder, out.messages), source: 'mirror', uidValidity: validity ? String(validity) : null });
+        return res.json({ query: q, ...out, messages: withSnippets(folder, out.messages), source: 'mirror', scope: 'folder', uidValidity: validity ? String(validity) : null });
       } catch (err) {
         logger.warn?.({ err: { message: err?.message } }, 'search: mirror failed, using IMAP');
       }
     }
     try {
-      return res.json({ ...(await mailbox.searchMessages(folder, q)), source: 'imap' });
+      return res.json({ ...(await mailbox.searchMessages(folder, q)), source: 'imap', scope: 'folder' });
     } catch (err) { return next(err); }
   });
 

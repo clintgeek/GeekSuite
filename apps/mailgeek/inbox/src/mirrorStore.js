@@ -391,15 +391,33 @@ export function openMirrorStore(dir) {
      * Full-text search. `match` must already be a safe FTS5 expression (see
      * ftsQuery.js); a null match returns nothing. Newest first.
      */
-    search(match, { folder = null, limit = SEARCH_LIMIT } = {}) {
+    search(match, { folder = null, folders = null, limit = SEARCH_LIMIT, offset = 0 } = {}) {
       if (!match) return { total: 0, truncated: false, messages: [] };
       const lim = Math.min(Math.max(1, Number(limit) || SEARCH_LIMIT), SEARCH_LIMIT);
-      const where = folder ? 'msg_fts MATCH ? AND m.folder = ?' : 'msg_fts MATCH ?';
-      const args = folder ? [match, folder] : [match];
+      const off = Math.max(0, Math.floor(Number(offset)) || 0);
+      // `folders`: several folders at once (READING_SPEC R4, "all mail"). An empty list finds nothing.
+      const many = Array.isArray(folders) ? folders.map(String) : null;
+      if (many && many.length === 0) return { total: 0, truncated: false, messages: [] };
+      const where = many ? `msg_fts MATCH ? AND m.folder IN (${many.map(() => '?').join(',')})`
+        : folder ? 'msg_fts MATCH ? AND m.folder = ?' : 'msg_fts MATCH ?';
+      const args = many ? [match, ...many] : folder ? [match, folder] : [match];
       const total = db.prepare(`SELECT COUNT(*) AS n FROM msg_fts JOIN messages m ON m.id = msg_fts.rowid WHERE ${where}`).get(...args).n;
       const rows = db.prepare(`SELECT m.* FROM msg_fts JOIN messages m ON m.id = msg_fts.rowid WHERE ${where}
-        ORDER BY m.date DESC, m.uid DESC LIMIT ?`).all(...args, lim);
-      return { total, truncated: total > rows.length, messages: rows.map(row) };
+        ORDER BY m.date DESC, m.uid DESC, m.id DESC LIMIT ? OFFSET ?`).all(...args, lim, off);
+      return { total, truncated: total > off + rows.length, messages: rows.map(row) };
+    },
+
+    /**
+     * The folders "all mail" means when searched from `folderPath`: Inbox,
+     * Archive, Sent and Drafts. From Spam or Trash it is that folder alone,
+     * and neither is ever part of anyone else's search.
+     */
+    searchScope(folderPath) {
+      const meta = q.usePaths.all();
+      const use = meta.find((f) => f.path === folderPath)?.specialUse;
+      if (use === '\\Junk' || use === '\\Trash') return [folderPath];
+      const all = meta.filter((f) => String(f.path).toUpperCase() === 'INBOX' || ['\\Inbox', '\\Archive', '\\Sent', '\\Drafts'].includes(f.specialUse)).map((f) => f.path);
+      return all.length ? all : [folderPath];
     },
 
     /**
