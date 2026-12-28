@@ -86,6 +86,13 @@ SMTP client: host `192.168.1.17`, port `2525`, no TLS/STARTTLS, username = clien
 password = its key. From a script:
 `curl --url smtp://192.168.1.17:2525 --user "box-alerts:$KEY" --mail-rcpt you@example.com --upload-file msg.eml`
 
+## Looking at the inbox app without a mail server
+
+`pnpm --filter mailgeek-web build`, then `cd apps/mailgeek/inbox && node dev/demo.js`
+(port 1869, `PORT=` to change). Made-up mail, the real routes and mirror, reading and
+conversations on; nothing is kept and no mail leaves. The page still asks basegeek who
+you are, so sign in to the suite first, or answer those calls in a Playwright route.
+
 ## Tests
 
 `cd apps/mailgeek/backend && npm test` (22: both doors against a fake upstream, including
