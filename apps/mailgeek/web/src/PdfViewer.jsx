@@ -112,7 +112,7 @@ export default function PdfViewer({ name, load, onClose, onDownload, engine = lo
           )}
           {onDownload && <IconButton onClick={onDownload} aria-label={`Download ${name}`} sx={BAR}><FileDownloadOutlinedIcon /></IconButton>}
         </Box>
-        <Box ref={scroller} data-pdf-pages sx={{ flex: 1, minHeight: 0, overflow: 'auto', WebkitOverflowScrolling: 'touch', pb: 'env(safe-area-inset-bottom)' }}>
+        <Box ref={scroller} data-pdf-pages tabIndex={0} role="region" aria-label="Pages" sx={{ '&:focus-visible': { outline: '2px solid #fff', outlineOffset: -2 }, flex: 1, minHeight: 0, overflow: 'auto', WebkitOverflowScrolling: 'touch', pb: 'env(safe-area-inset-bottom)' }}>
           {state.phase === 'loading' && (
             <Box role="status" sx={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px' }}>
               <CircularProgress size={28} sx={{ color: '#fff' }} />

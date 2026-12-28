@@ -636,7 +636,7 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
             )}
             <Line a={a} label="Subject" htmlFor="compose-subject">
               <InputBase id="compose-subject" fullWidth value={subject} onChange={(e) => edit('subject', setSubject)(e.target.value)} disabled={fieldsOff}
-                inputProps={{ maxLength: 998 }} sx={{ fontWeight: 600 }} />
+                inputProps={{ maxLength: 998 }} sx={{ fontWeight: 600, '& input': { minHeight: 44, boxSizing: 'border-box' } }} />
             </Line>
             <InputBase multiline fullWidth autoFocus={!startInTo} inputRef={bodyInput} minRows={phone ? 10 : 12} value={text} onChange={(e) => edit('text', setText)(e.target.value)} disabled={fieldsOff}
               // A reply or forward starts with the original under two empty lines: writing starts above it.

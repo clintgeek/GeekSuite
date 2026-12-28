@@ -118,7 +118,9 @@ export default function RecipientField({ id, value, onChange, disabled = false, 
               <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</Box>
               {bad && <Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>, not an address</Box>}
               <ButtonBase onClick={(e) => { e.stopPropagation(); set(chips.filter((_, j) => j !== i), text); input.current?.focus(); }} disabled={disabled}
-                aria-label={`Remove ${label}`} sx={{ flexShrink: 0, width: 32, height: 32, borderRadius: '50%', color: 'inherit', '&.Mui-focusVisible': { outline: `2px solid ${a.accent}`, outlineOffset: -2 } }}>
+                aria-label={`Remove ${label}`} sx={{ flexShrink: 0, width: 32, height: 32, borderRadius: '50%', color: 'inherit',
+                  // A finger gets 44px; the chip stays the size it was.
+                  '@media (pointer: coarse)': { width: 44, height: 44, m: '-6px' }, '&.Mui-focusVisible': { outline: `2px solid ${a.accent}`, outlineOffset: -2 } }}>
                 <CloseIcon sx={{ fontSize: 16 }} />
               </ButtonBase>
             </Box>

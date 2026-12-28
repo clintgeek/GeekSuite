@@ -245,7 +245,7 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
           {!dock && <ReaderActions {...actions} show={['file']} />}
         </Stack>
       )}
-      <Box ref={scrollBox} sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', px: { xs: '16px', md: '32px' }, pt: { xs: '16px', md: '24px' }, pb: '16px' }}>
+      <Box ref={scrollBox} tabIndex={0} role="region" aria-label="Letter" sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', '&:focus-visible': { outline: `2px solid ${a.accent}`, outlineOffset: -2 }, px: { xs: '16px', md: '32px' }, pt: { xs: '16px', md: '24px' }, pb: '16px' }}>
         {loading && <Box sx={{ p: '24px', display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
         {error && !loading && <GeekErrorState title="Could not open this message." description={error} onRetry={onRetry} />}
         {message && !loading && (
