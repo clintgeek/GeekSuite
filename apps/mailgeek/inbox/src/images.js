@@ -13,6 +13,7 @@
 import express from 'express';
 import { simpleParser } from 'mailparser';
 import { fetchRemoteImage, sniffRasterType, ImageError } from './imageProxy.js';
+import { listedAttachments, parseAttachmentIndex, previewKind } from './attachments.js';
 import { findCidPart } from './message.js';
 
 const IMAGE_CSP = "default-src 'none'; sandbox";
@@ -50,6 +51,8 @@ export function createImageRouter(deps) {
     const parsed = await simpleParser(raw.source, { skipImageLinks: true, skipTextToHtml: true, skipTextLinks: true });
     const attachments = (parsed.attachments || []).filter((a) => a.cid || a.contentId)
       .map((a) => ({ cid: a.cid, contentId: a.contentId, content: a.content }));
+    // The listed files too, in the order the reader numbers them (READING_SPEC R5).
+    attachments.listed = listedAttachments(parsed).map((a) => a.content);
     parsedCache.delete(key);
     parsedCache.set(key, { at: Date.now(), attachments });
     while (parsedCache.size > CACHE_MAX) parsedCache.delete(parsedCache.keys().next().value);
@@ -75,6 +78,17 @@ export function createImageRouter(deps) {
         type = sniffRasterType(part.content);
         if (!type) return refuse(res, 415);
         body = part.content;
+      } else if (claim.kind === 'att') {
+        // An attached picture: the one file the token names, and only if its
+        // own bytes say it is a raster picture. HTML or SVG never leaves here.
+        const index = parseAttachmentIndex(claim.ref);
+        const parts = index === null ? null : await inlineParts(claim.folder, claim.uid);
+        const content = parts?.listed?.[index];
+        if (!Buffer.isBuffer(content)) return refuse(res, 404);
+        if (previewKind(content) !== 'image') return refuse(res, 415);
+        type = sniffRasterType(content);
+        if (!type) return refuse(res, 415);
+        body = content;
       } else {
         ({ type, body } = await fetchImage(claim.ref));
         // fetchRemoteImage already sniffed; check again so an injected or

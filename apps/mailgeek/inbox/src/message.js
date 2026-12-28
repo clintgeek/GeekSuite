@@ -11,7 +11,7 @@
 
 import { simpleParser } from 'mailparser';
 import { sanitizeMailHtml, PUBLIC_ORIGIN_DEFAULT } from './sanitize.js';
-import { listedAttachments } from './attachments.js';
+import { listedAttachments, previewKind } from './attachments.js';
 
 const addrList = (a) => {
   if (!a) return [];
@@ -89,7 +89,18 @@ export async function renderMessage(source, opts = {}) {
     // the reader drops the "images hidden" bar (Chef #4800).
     inlineImages,
     // `index` is the file's place in this list: GET …/attachments/<index> downloads it.
+    // `preview` (READING_SPEC R5): 'image' or 'pdf' when the app may show the
+    // file, decided by its bytes. A picture also gets `previewUrl`, a token
+    // for that one file; a PDF is read through the download route.
     attachments: listedAttachments(parsed)
-      .map((a, index) => ({ index, filename: a.filename || '', contentType: a.contentType || '', size: a.size || 0 })),
+      .map((a, index) => {
+        const preview = previewKind(a.content);
+        const token = preview === 'image' && canSign ? signer.sign({ kind: 'att', ref: String(index), folder: identity.folder, uid: identity.uid }) : null;
+        return {
+          index, filename: a.filename || '', contentType: a.contentType || '', size: a.size || 0,
+          ...(preview === 'pdf' || token ? { preview } : null),
+          ...(token ? { previewUrl: `${origin}/img/${token}` } : null),
+        };
+      }),
   };
 }

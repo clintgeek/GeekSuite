@@ -8,12 +8,33 @@
 // direction character, or a quote survives.
 
 import { simpleParser } from 'mailparser';
+import { sniffRasterType } from './imageProxy.js';
 
 /** IONOS takes mail up to 70 MB; one decoded file can never be larger. */
 export const ATTACHMENT_MAX_BYTES = 70 * 1024 * 1024;
 /** Downloads run one at a time; this many more may wait their turn before a 429. */
 export const ATTACHMENT_MAX_WAITING = 2;
 const NAME_MAX = 120;
+
+/** A picture larger than this is download only (READING_SPEC R5). */
+export const PREVIEW_IMAGE_MAX_BYTES = 15 * 1024 * 1024;
+/** A PDF larger than this is download only. */
+export const PREVIEW_PDF_MAX_BYTES = 25 * 1024 * 1024;
+
+/**
+ * What the app may show of a file, decided by its first bytes and its size:
+ * never by its name or by the type the sender wrote. A picture is one of the
+ * raster kinds a browser draws (PNG, JPEG, GIF, WebP, AVIF); so HTML or SVG
+ * named photo.jpg is nothing, and so is HEIC.
+ * @param {Buffer} content
+ * @returns {'image'|'pdf'|null}
+ */
+export function previewKind(content) {
+  if (!Buffer.isBuffer(content) || content.length === 0) return null;
+  if (content.length <= PREVIEW_IMAGE_MAX_BYTES && sniffRasterType(content)) return 'image';
+  if (content.length <= PREVIEW_PDF_MAX_BYTES && content.subarray(0, 5).toString('latin1') === '%PDF-') return 'pdf';
+  return null;
+}
 
 /** The files the reader lists: every part that is not an inline cid: picture. Order is the wire order. */
 export function listedAttachments(parsed) {

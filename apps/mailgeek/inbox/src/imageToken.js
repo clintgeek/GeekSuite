@@ -1,7 +1,8 @@
 // Signed /img/ tokens (INBOX_SPEC §4.2 items 3, 6).
 //
-// A token names one image of one message: its kind ('remote' or 'cid'), the
-// URL or Content-ID, the folder and UID, and an expiry ten minutes out. The
+// A token names one image of one message: its kind ('remote', 'cid', or
+// 'att' for an attached picture, READING_SPEC R5), the URL, Content-ID or
+// attachment index, the folder and UID, and an expiry ten minutes out. The
 // HMAC-SHA256 covers all of that plus the mailbox account, so a token can't
 // be stretched to another URL, another message or another mailbox. The key is
 // 32 random bytes made at process start (no env var: Watchtower never applies
@@ -19,7 +20,7 @@ import crypto from 'node:crypto';
 export const TOKEN_TTL_MS = 10 * 60 * 1000;
 /** Longer URLs are left blocked rather than minted into enormous paths. */
 export const MAX_REF_LENGTH = 2048;
-const KINDS = new Set(['remote', 'cid']);
+const KINDS = new Set(['remote', 'cid', 'att']);
 const TOKEN_RE = /^[A-Za-z0-9_-]{1,4096}\.[A-Za-z0-9_-]{43}$/;
 
 /**
@@ -42,7 +43,7 @@ export function createImageSigner(opts = {}) {
 
   return {
     /**
-     * @param {{ kind: 'remote'|'cid', ref: string, folder: string, uid: number }} p
+     * @param {{ kind: 'remote'|'cid'|'att', ref: string, folder: string, uid: number }} p
      * @returns {string|null} null when the input can't be signed (bad kind, too long)
      */
     sign({ kind, ref, folder, uid }) {
