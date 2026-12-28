@@ -7,6 +7,8 @@
 export function rowOfThread(t) {
   return {
     uid: t.top,
+    // The mark of a conversation row. Not `threadId`: a letter row from the mirror carries one too.
+    conversation: true,
     threadId: t.id,
     uids: Array.isArray(t.uids) && t.uids.length ? t.uids : [t.top],
     count: t.count || 1,

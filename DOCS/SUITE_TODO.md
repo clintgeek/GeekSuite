@@ -34,7 +34,11 @@ reaches the relay; Chef sent a real test from it (send log: client `mailgeek-tes
 
 In flight: `apps/mailgeek/DOCS/READING_SPEC.md` (approved 2026-12-27): read from the mirror,
 conversations, search all mail, address autocomplete, photo and PDF preview. Its Status line
-says what is built. R1 is built behind `READS=mirror`, not committed, not reviewed, not on.
+says what is built. As of 2026-12-27: R1 (`READS=mirror`), R2 conversations (`THREADS=on`)
+and R4 search all mail are built and on main; both flags are **off** on the live container,
+none of it is reviewed by Gemmy, and none has been seen on a real screen. R3 and R5 are not
+started. Next: switch `READS` and `THREADS` on (recreate `mailgeek-inbox` with
+`docker-compose.reads.yml` and `docker-compose.threads.yml`) and look at it on a phone.
 
 Not done:
 3. **BookGeek** still sends directly: its container has `SMTP_*` and no `MAILGEEK_*`. Create

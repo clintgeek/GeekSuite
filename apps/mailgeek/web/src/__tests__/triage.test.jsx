@@ -159,7 +159,7 @@ it('typing in search and pressing the X, with nothing searched, keeps the open l
   await openFirst();
   await screen.findByText('body');
   const lists = api.listMessages.mock.calls.length;
-  const box = screen.getByLabelText('Search this folder');
+  const box = screen.getByLabelText('Search your mail');
   fireEvent.change(box, { target: { value: 'inv' } });
   fireEvent.click(screen.getByLabelText('Clear search'));
   expect(box.value).toBe('');

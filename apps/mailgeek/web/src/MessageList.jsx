@@ -3,7 +3,7 @@
  * Split out of App.jsx (READING_SPEC, "App.jsx is split first"); nothing here changed.
  */
 import React from 'react';
-import { Alert, Box, Button, CircularProgress, IconButton, InputBase, List, ListItemButton, MenuItem, Select, Skeleton, Stack, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, CircularProgress, IconButton, InputBase, List, ListItemButton, MenuItem, Select, Skeleton, Stack, Tooltip, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import SearchIcon from '@mui/icons-material/Search';
 import CloseIcon from '@mui/icons-material/Close';
@@ -46,7 +46,7 @@ export function SearchBox({ active, onSearch, onClear, autoFocus = false, onEsca
       <InputBase
         fullWidth type="search" value={text} onChange={(e) => setText(e.target.value)} autoFocus={autoFocus}
         onKeyDown={onEscape ? (e) => { if (e.key === 'Escape') { e.stopPropagation(); onEscape(); } } : undefined}
-        placeholder="Search this folder" inputProps={{ 'aria-label': 'Search this folder', maxLength: 200, enterKeyHint: 'search' }}
+        placeholder="Search your mail" inputProps={{ 'aria-label': 'Search your mail', maxLength: 200, enterKeyHint: 'search' }}
         startAdornment={<SearchIcon fontSize="small" sx={{ mr: '8px', color: a.ink2 }} />}
         endAdornment={(active || text.length > 0) ? (
           <IconButton onClick={clear} aria-label="Clear search" sx={{ ...TAP, mr: '-10px', color: a.ink2 }}><CloseIcon fontSize="small" /></IconButton>
@@ -117,7 +117,7 @@ function ListSkeleton() {
  * onStart, onToggle(uid), onAll, onNone, onDone, onAction(kind), dockRef, dockAtTop }. A row's
  * stamp picks it; while `active`, so does the row itself, and nothing opens.
  */
-export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection, scrollMemory, showRecipients = false, focusUid, snippets = false, stale = false, self }) {
+export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection, scrollMemory, showRecipients = false, focusUid, snippets = false, stale = false, self, searchWide = true, onScope, onMoreResults, moreBusy = false }) {
   const a = useAirmail();
   // The folder menu is a layer over the list, so the phone's Back closes it
   // and does not leave the app (F1). While it is open it holds one history
@@ -239,6 +239,27 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
           {onClearSearch && <IconButton onClick={onClearSearch} aria-label="Clear search" sx={{ ...TAP, color: a.ink2 }}><CloseIcon fontSize="small" /></IconButton>}
         </Stack>
       )}
+      {/* Where the search looks (READING_SPEC R4). Not in Spam or Trash: a search there is of that folder alone. */}
+      {searching && search.choice && onScope && (
+        <Stack direction="row" role="group" aria-label="Where to search" sx={{ px: '16px', pb: '8px', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          {[[true, 'All mail'], [false, 'This folder']].map(([wide, label]) => {
+            const on = searchWide === wide;
+            return (
+              <ButtonBase key={label} onClick={() => { if (!on) onScope(wide); }} aria-pressed={on} disabled={loading}
+                sx={{ minHeight: 44, px: '16px', borderRadius: '22px', fontSize: '0.8125rem', fontWeight: on ? 700 : 400, color: on ? a.accent : a.ink2,
+                  border: `1px solid ${on ? a.accent : a.rule}`, bgcolor: on ? alpha(a.accent, 0.08) : 'transparent',
+                  '&.Mui-focusVisible': { outline: `2px solid ${a.accent}`, outlineOffset: 2 } }}>
+                {label}
+              </ButtonBase>
+            );
+          })}
+          {search.narrowed && !loading && (
+            <Typography role="status" sx={{ flexBasis: '100%', fontSize: '0.75rem', lineHeight: 1.4, color: a.ink2 }}>
+              Only this folder was searched: the rest of your mail is still being read in.
+            </Typography>
+          )}
+        </Stack>
+      )}
       {picking && selection.dockAtTop && dock}
       <Box aria-hidden sx={{ height: '1px', bgcolor: a.rule, flexShrink: 0 }} />
       {/* Saved mail, shown while the mail server is out of reach: said once, quietly (READING_SPEC R1). */}
@@ -259,7 +280,11 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
           const picked = Boolean(selection?.selected.has(m.uid));
           const lit = selected || picked;
           // A conversation row (it has `people`) names everyone in it; a letter row names its sender.
-          const { text: who, name: whoName } = m.people && !showRecipients ? threadWho(m, self) : rowWho(m, showRecipients);
+          // A search result from another folder says which (READING_SPEC R4), and one from Sent or Drafts names who it went to.
+          const from = m.at ? folders.find((f) => f.path === m.at.folder) : null;
+          const elsewhere = m.at && m.at.folder !== folder ? (from ? folderLabel(from) : m.at.folder) : '';
+          const toThem = m.at ? (from?.specialUse === '\\Sent' || from?.specialUse === '\\Drafts') : showRecipients;
+          const { text: who, name: whoName } = m.people && !toThem ? threadWho(m, self) : rowWho(m, toThem);
           return (
             // The row is the stamp (which picks the message) and the rest (which opens it).
             // The grounds and the hairline belong to the row, so the two read as one.
@@ -303,6 +328,7 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
                       {/* How many letters the conversation holds, when more than one. */}
                       {m.count > 1 && <Box component="span" data-count aria-label={`${m.count} letters`} sx={{ ml: '6px', fontSize: '0.75rem', fontWeight: 400, color: a.ink2, fontVariantNumeric: 'tabular-nums' }}>{m.count}</Box>}
                     </Typography>
+                    {elsewhere && <Box component="span" data-elsewhere sx={{ flexShrink: 0, maxWidth: '35%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.75rem', lineHeight: 1.4, color: a.ink2, border: `1px solid ${a.rule}`, borderRadius: '4px', px: '6px' }}>{elsewhere}</Box>}
                     {m.flagged && <FlagIcon titleAccess="Flagged" sx={{ flexShrink: 0, alignSelf: 'center', fontSize: 16, color: a.red }} />}
                     <Typography sx={{ flexShrink: 0, fontSize: '0.75rem', lineHeight: 1.4, fontVariantNumeric: 'tabular-nums', color: unread ? a.accent : a.ink2, fontWeight: unread ? 700 : 400 }}>{shortDate(m.date)}</Typography>
                   </Stack>
@@ -326,6 +352,9 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
         {!loading && !error && items.length === 0 && searching && <Box component="li" sx={{ listStyle: 'none' }}><EmptyState title="Nothing matches." hint="Search looks in this folder only." /></Box>}
         {loading && items.length === 0 && <Box component="li" sx={{ listStyle: 'none' }}><ListSkeleton /></Box>}
         {loading && items.length > 0 && <Box component="li" sx={{ listStyle: 'none', p: '24px', display: 'grid', placeItems: 'center' }}><CircularProgress size={24} aria-label="Loading" /></Box>}
+        {!loading && searching && search.scope === 'all' && search.truncated && onMoreResults && (
+          <Box component="li" sx={{ listStyle: 'none', p: '16px', textAlign: 'center' }}><Button variant="outlined" onClick={onMoreResults} disabled={moreBusy} sx={{ minHeight: 44, px: '20px', borderRadius: '22px' }}>Load more</Button></Box>
+        )}
         {!loading && !searching && items.length < total && (
           <Box component="li" sx={{ listStyle: 'none', p: '16px', textAlign: 'center' }}><Button variant="outlined" onClick={onMore} sx={{ minHeight: 44, px: '20px', borderRadius: '22px' }}>Load older</Button></Box>
         )}

@@ -20,6 +20,7 @@ import { useUser } from '@geeksuite/user';
 import { GeekErrorState, GeekShell, GeekToastProvider, useBackToClose, useGeekShell, useGeekToastClearance, useRefetchOnResume, useToast } from '@geeksuite/ui';
 import { addImageSender, api, bulkAction, getFeatures, getMessage, getThread, listThreads, listFolders, getSendSetup, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
 import { byFolder, firstToRead, letterUids, noThreads, rowOfThread, rowsOutcome } from './threads.js';
+import { canFor, newResults, rowsOfResults, searchedAlone } from './results.js';
 import { createSendClient } from './sendClient.js';
 import { createDraftClient } from './draftClient.js';
 import { createLocalDrafts } from './localDrafts.js';
@@ -304,7 +305,14 @@ function Mailbox({ user, barSlot }) {
   const listScroll = React.useRef(0);
   React.useEffect(() => { listScroll.current = 0; listValidity.current = null; setStale(false); setOpen(null); setMessage(null); setSearch(null); stopSelecting(); loadPage(folder, 1, false); }, [folder, loadPage, stopSelecting]);
 
-  const runSearch = async (q) => {
+  // Search looks in all mail unless "This folder" is chosen (READING_SPEC R4).
+  const [searchWide, setSearchWide] = React.useState(true);
+  const searchWideNow = React.useRef(true);
+  searchWideNow.current = searchWide;
+  const resultKeys = React.useRef(0); // keys handed out to this search's rows
+  const resultsRead = React.useRef(0); // results the server has sent for it
+  const [moreBusy, setMoreBusy] = React.useState(false);
+  const runSearch = async (q, { wide = searchWideNow.current } = {}) => {
     fgLoading.current = true;
     setListLoading(true);
     setListError('');
@@ -313,25 +321,56 @@ function Mailbox({ user, barSlot }) {
     stopSelecting();
     listScroll.current = 0;
     try {
-      const res = await listGuard.current.run((signal) => searchMessages(folder, q, signal));
+      const res = await listGuard.current.run((signal) => searchMessages(folder, q, signal, ...(wide ? [{ scope: 'all' }] : [])));
       if (res.stale) return;
       fgLoading.current = false;
       const out = res.value;
-      setSearch({ query: out.query, total: out.total, truncated: out.truncated });
-      listValidity.current = out.uidValidity || null;
+      const all = out.scope === 'all';
+      const alone = searchedAlone(foldersNow.current.find((f) => f.path === folder)?.specialUse);
+      // `narrowed`: all mail was asked for and could not be searched yet, so this is the folder alone.
+      setSearch({ query: out.query, total: out.total, truncated: out.truncated, scope: all ? 'all' : 'folder', choice: !alone, narrowed: wide && !all && !alone });
+      // All-mail rows each know their own folder and numbering; a folder's rows share the list's.
+      listValidity.current = all ? null : (out.uidValidity || null);
+      resultKeys.current = all ? out.messages.length : 0;
+      resultsRead.current = out.messages.length;
       setStale(false);
-      setItems(out.messages);
+      setItems(all ? rowsOfResults(out.messages) : out.messages);
       setTotal(out.messages.length);
       setListLoading(false);
     } catch (err) {
       fgLoading.current = false;
-      setSearch({ query: q, total: 0, truncated: false });
+      setSearch({ query: q, total: 0, truncated: false, scope: 'folder', choice: false, narrowed: false });
       setItems([]);
       setListError(errorText(err));
       setListLoading(false);
     }
   };
 
+  // The next 50 results of an all-mail search, added under the ones on screen.
+  const moreResults = async () => {
+    const now = searchNow.current;
+    if (!now || now.scope !== 'all' || !now.truncated || moreBusy) return;
+    setMoreBusy(true);
+    try {
+      const out = await searchMessages(folder, now.query, undefined, { scope: 'all', offset: resultsRead.current });
+      if (searchNow.current !== now || out.scope !== 'all') return;
+      const rows = rowsOfResults(out.messages, resultKeys.current);
+      resultKeys.current += out.messages.length;
+      resultsRead.current += out.messages.length;
+      const next = [...itemsNow.current, ...newResults(itemsNow.current, rows)];
+      setItems(next);
+      setTotal(next.length);
+      setSearch({ ...now, total: out.total, truncated: out.truncated });
+    } catch (err) {
+      toastError(errorText(err));
+    } finally {
+      setMoreBusy(false);
+    }
+  };
+  const setScope = (wide) => {
+    setSearchWide(wide);
+    if (searchNow.current?.query) runSearch(searchNow.current.query, { wide });
+  };
   const clearSearch = () => { setSearch(null); setOpen(null); setMessage(null); stopSelecting(); listScroll.current = 0; loadPage(folder, 1, false); };
 
   // The same action on letters that may sit in several folders: one call per folder, each under that folder's numbering.
@@ -351,7 +390,8 @@ function Mailbox({ user, barSlot }) {
       const first = firstToRead(t.messages);
       const full = await fullLetter(first);
       setThread({ id: t.id, rowUid: row.uid, messages: t.messages });
-      setMessage({ ...full, folder: first.folder, uid: first.uid, uidValidity: first.uidValidity, seen: true });
+      // `placed`: this letter knows its own folder and numbering; the list's are not assumed for it.
+      setMessage({ ...full, folder: first.folder, uid: first.uid, uidValidity: first.uidValidity, placed: true, seen: true });
       const unread = t.messages.filter((l) => !l.seen);
       if (unread.length > 0) {
         touchList();
@@ -370,7 +410,7 @@ function Mailbox({ user, barSlot }) {
     setLetterBusy(true);
     try {
       const full = await fullLetter(l);
-      setMessage({ ...full, folder: l.folder, uid: l.uid, uidValidity: l.uidValidity, seen: true });
+      setMessage({ ...full, folder: l.folder, uid: l.uid, uidValidity: l.uidValidity, placed: true, seen: true, flagged: l.flagged ?? full.flagged });
     } catch (err) {
       toastError(errorText(err));
     } finally {
@@ -378,8 +418,39 @@ function Mailbox({ user, barSlot }) {
     }
   };
 
-  const openMessage = async (m) => {
-    if (m.threadId) { openThread(m); return; }
+  // A result of an all-mail search: the letter, from the folder it is in. With
+  // conversations on it opens in its conversation, at that letter; what is
+  // done there is done to the letter on screen (a result is a letter).
+  const openResult = async (row) => {
+    const at = row.at;
+    setOpen({ uid: row.uid });
+    setMessage(null);
+    setThread(null);
+    setMsgError('');
+    setMsgLoading(true);
+    try {
+      const full = await fullLetter(at);
+      let t = null;
+      if (threadsOnNow.current && row.threadId) { try { t = await getThread(row.threadId, at.folder); } catch { t = null; } }
+      if (t?.messages?.length > 1 && t.messages.some((l) => l.folder === at.folder && l.uid === at.uid)) setThread({ id: t.id, rowUid: row.uid, messages: t.messages, single: true });
+      setMessage({ ...full, folder: at.folder, uid: at.uid, uidValidity: at.uidValidity, placed: true, seen: true });
+      if (!full.seen) {
+        touchList();
+        setSeen(at.folder, at.uid, true, ...(at.uidValidity ? [at.uidValidity] : [])).then(() => loadFolders()).catch(() => {});
+        setItems((prev) => prev.map((x) => (x.uid === row.uid ? { ...x, seen: true } : x)));
+      }
+    } catch (err) {
+      setMsgError(errorText(err));
+    } finally {
+      setMsgLoading(false);
+    }
+  };
+
+  const openMessage = async (given) => {
+    // Back, a shortcut key and Retry name a row by its key alone: the row itself says what it is.
+    const m = given.conversation || given.at ? given : (itemsNow.current.find((x) => x.uid === given.uid && (x.conversation || x.at)) || given);
+    if (m.conversation) { openThread(m); return; }
+    if (m.at) { openResult(m); return; }
     setThread(null);
     setOpen({ uid: m.uid });
     setMessage(null);
@@ -405,7 +476,7 @@ function Mailbox({ user, barSlot }) {
   // allowed. Read and flag state stay as the reader shows them.
   const loadImages = async ({ always = false } = {}) => {
     // In a conversation the letter on screen may be another folder's: it knows its own place.
-    const inThread = Boolean(activeThread && message);
+    const inThread = Boolean(message?.placed);
     const uid = inThread ? message.uid : open?.uid;
     const at = inThread ? message.folder : folder;
     const validity = inThread ? message.uidValidity : listValidity.current;
@@ -445,6 +516,26 @@ function Mailbox({ user, barSlot }) {
   // The conversation counts only while its own row is the one that is open.
   const activeThread = thread && open && thread.rowUid === open.uid ? thread : null;
   const openRow = () => itemsNow.current.find((x) => x.uid === open?.uid) || null;
+  // The letter on screen is acted on by itself, where it is: a search result (not a conversation row).
+  const single = Boolean(message?.placed && (!activeThread || activeThread.single));
+  const ownValidity = () => (message?.uidValidity ? [message.uidValidity] : []);
+  const isRowsLetter = (row) => Boolean(row?.at && message && row.at.folder === message.folder && row.at.uid === message.uid);
+  const patchSingle = (patch) => {
+    const row = openRow();
+    touchList();
+    if (isRowsLetter(row)) setItems((prev) => prev.map((x) => (x.uid === row.uid ? { ...x, ...patch } : x)));
+    setThread((prev) => (prev && message ? { ...prev, messages: prev.messages.map((l) => (l.folder === message.folder && l.uid === message.uid ? { ...l, ...patch } : l)) } : prev));
+    setMessage((prev) => (prev ? { ...prev, ...patch } : prev));
+  };
+  // The letter on screen was moved away. If it was the result itself, its row
+  // goes; if it was another letter of its conversation, the result comes back.
+  const afterSingleMove = () => {
+    const row = openRow();
+    if (!row || isRowsLetter(row)) { if (row) removeFromList(row.uid); else closeReader(); return; }
+    const gone = { folder: message.folder, uid: message.uid };
+    setThread((prev) => (prev ? { ...prev, messages: prev.messages.filter((l) => !(l.folder === gone.folder && l.uid === gone.uid)) } : prev));
+    showLetter(row.at);
+  };
   // The row a phone's letter was opened from: the list takes focus back there.
   const focusUid = React.useRef(null);
   if (open?.uid != null) focusUid.current = open.uid;
@@ -502,6 +593,14 @@ function Mailbox({ user, barSlot }) {
   };
 
   const toggleRead = () => triage(async (uid) => {
+    if (single) {
+      const next = !message.seen;
+      await setSeen(message.folder, message.uid, next, ...ownValidity());
+      loadFolders();
+      patchSingle({ seen: next });
+      if (!next) closeReader();
+      return;
+    }
     if (activeThread) {
       // The whole conversation, wherever its letters are.
       const next = !(openRow()?.seen ?? message?.seen);
@@ -520,6 +619,12 @@ function Mailbox({ user, barSlot }) {
     if (!next) closeReader(); // marking unread leaves the message, as it always has
   });
   const toggleFlag = () => triage(async (uid) => {
+    if (single) {
+      const next = !message.flagged;
+      await setFlagged(message.folder, message.uid, next, ...ownValidity());
+      patchSingle({ flagged: next });
+      return;
+    }
     if (activeThread && message) {
       // Flag: the letter on screen. Unflag: every flagged letter, so the row's flag really goes.
       const next = !message.flagged;
@@ -558,9 +663,9 @@ function Mailbox({ user, barSlot }) {
       // Show what the server has now, in whichever of the two folders is on screen.
       loadFolders();
       const here = folderNow.current;
-      if (here === from || here === plan.folder) {
-        if (searchNow.current?.query) runSearch(searchNow.current.query); else loadPage(here, 1, false);
-      }
+      // A search may show either folder's letters wherever it is run from.
+      if (searchNow.current?.query) runSearch(searchNow.current.query);
+      else if (here === from || here === plan.folder) loadPage(here, 1, false);
     }
   };
   const sayMoved = (text, from, moved, out, tone = { tone: 'success' }) => {
@@ -591,8 +696,17 @@ function Mailbox({ user, barSlot }) {
     sayMoved(text, from, out.done, out);
   };
   const move = (to) => triage(async (uid) => {
+    if (single) {
+      const from = message.folder;
+      const moved = message.uid;
+      const out = await moveMessage(from, moved, to, ...ownValidity());
+      loadFolders();
+      afterSingleMove();
+      sayMoved(MOVED_TEXT[to] || 'Moved.', from, [moved], out);
+      return;
+    }
     const row = openRow();
-    if (row?.threadId) { await moveRow(row, to, MOVED_TEXT[to] || 'Moved.'); return; }
+    if (row?.conversation) { await moveRow(row, to, MOVED_TEXT[to] || 'Moved.'); return; }
     const from = folder;
     const out = await moveMessage(from, uid, to, ...stamp());
     removeFromList(uid);
@@ -600,8 +714,17 @@ function Mailbox({ user, barSlot }) {
     sayMoved(MOVED_TEXT[to] || 'Moved.', from, [uid], out);
   });
   const markNotJunk = () => triage(async (uid) => {
+    if (single) {
+      const from = message.folder;
+      const moved = message.uid;
+      const out = await notJunk(from, moved, ...ownValidity());
+      loadFolders();
+      afterSingleMove();
+      sayMoved(MOVED_TEXT.notJunk, from, [moved], out);
+      return;
+    }
     const row = openRow();
-    if (row?.threadId) { await moveRow(row, 'notJunk', MOVED_TEXT.notJunk); return; }
+    if (row?.conversation) { await moveRow(row, 'notJunk', MOVED_TEXT.notJunk); return; }
     const from = folder;
     const out = await notJunk(from, uid, ...stamp());
     removeFromList(uid);
@@ -630,7 +753,7 @@ function Mailbox({ user, barSlot }) {
     const wasSearch = search?.query;
     // A picked conversation stands for its letters in this folder.
     const rows = items.filter((m) => selected.has(m.uid));
-    const threaded = rows.some((r) => r.threadId);
+    const threaded = rows.some((r) => r.conversation);
     const uids = threaded ? letterUids(rows) : [...selected].sort((x, y) => x - y);
     setBulkBusy(true);
     try {
@@ -720,27 +843,25 @@ function Mailbox({ user, barSlot }) {
   markFresh.current = useRefetchOnResume(refreshQuietly, { minIntervalMs: AUTO_REFRESH_MIN_MS, pollMs: AUTO_REFRESH_POLL_MS });
 
   const special = folders.find((f) => f.path === folder)?.specialUse;
-  // In Drafts, with drafts on, a message is edited, not replied to (§8).
-  const inDrafts = Boolean(drafts) && special === '\\Drafts';
+  // Where the letter on screen is: a placed one may be another folder's.
+  const letterAt = () => (message?.placed ? { folder: message.folder, uid: message.uid } : { folder, uid: open?.uid });
   const editDraft = async () => {
     setBusy(true);
     try {
-      startCompose({ mode: 'draft', draft: await drafts.client.open(folder, open.uid) });
+      const at = letterAt();
+      startCompose({ mode: 'draft', draft: await drafts.client.open(at.folder, at.uid) });
     } catch {
       toastError('Could not open the draft. Try again.');
     } finally {
       setBusy(false);
     }
   };
-  const can = {
-    // A draft is not filed or reported, and your own sent mail is not spam (F14).
-    archive: special !== '\\Archive' && special !== '\\Drafts',
-    junk: special !== '\\Junk' && special !== '\\Sent' && special !== '\\Drafts',
-    notJunk: special === '\\Junk',
-    // Out of Trash or Archive, back to the Inbox (F3). Spam has "Not spam" for that.
-    inbox: special === '\\Trash' || special === '\\Archive',
-    trash: special !== '\\Trash',
-  };
+  const can = canFor(special);
+  // A search result from another folder gets that folder's actions (READING_SPEC R4).
+  const letterSpecial = single ? folders.find((f) => f.path === message.folder)?.specialUse : special;
+  const letterCan = single ? canFor(letterSpecial) : can;
+  // In Drafts, with drafts on, a message is edited, not replied to (§8).
+  const letterIsDraft = Boolean(drafts) && letterSpecial === '\\Drafts';
 
   const picked = items.filter((m) => selected.has(m.uid));
   const list = (
@@ -759,6 +880,10 @@ function Mailbox({ user, barSlot }) {
       stale={stale}
       selectedUid={open?.uid}
       search={search}
+      searchWide={searchWide}
+      onScope={setScope}
+      onMoreResults={moreResults}
+      moreBusy={moreBusy}
       // Where the top bar shows the phone's search field, that field's X is the way out; a second one 90px under it is noise (F15).
       onClearSearch={barIsMobile ? undefined : clearSearch}
       fabSpace={canSend && !wide}
@@ -768,7 +893,8 @@ function Mailbox({ user, barSlot }) {
       showRecipients={special === '\\Sent' || special === '\\Drafts'}
       // Previews where a row has the room: not in the phone's one narrow pane.
       snippets={wide}
-      selection={{
+      // All-mail results are opened one at a time: a pick across folders has no one folder to act in.
+      selection={search?.scope === 'all' ? null : {
         active: selecting,
         selected,
         busy: bulkBusy,
@@ -789,18 +915,17 @@ function Mailbox({ user, barSlot }) {
   // What can be done with the open letter. The reader draws these on a wide
   // screen; on a phone the top bar takes read and flag, or (held sideways) all of them.
   // Where the letter on screen is: in a conversation it may be another folder's.
-  const letterAt = () => (activeThread && message ? { folder: message.folder, uid: message.uid } : { folder, uid: open?.uid });
   const letterActions = {
-    can,
+    can: letterCan,
     busy,
     onToggleRead: toggleRead,
     onToggleFlag: toggleFlag,
     onMove: move,
     onNotJunk: markNotJunk,
-    onEdit: inDrafts && message ? editDraft : undefined,
-    onReply: canSend && message && !inDrafts ? () => startCompose({ mode: 'reply', ...letterAt(), subject: message.subject, message }) : undefined,
-    onReplyAll: canSend && message && !inDrafts ? () => startCompose({ mode: 'all', ...letterAt(), subject: message.subject, message }) : undefined,
-    onForward: canSend && message && !inDrafts ? () => startCompose({ mode: 'forward', ...letterAt(), subject: message.subject, message }) : undefined,
+    onEdit: letterIsDraft && message ? editDraft : undefined,
+    onReply: canSend && message && !letterIsDraft ? () => startCompose({ mode: 'reply', ...letterAt(), subject: message.subject, message }) : undefined,
+    onReplyAll: canSend && message && !letterIsDraft ? () => startCompose({ mode: 'all', ...letterAt(), subject: message.subject, message }) : undefined,
+    onForward: canSend && message && !letterIsDraft ? () => startCompose({ mode: 'forward', ...letterAt(), subject: message.subject, message }) : undefined,
   };
   // Keyboard shortcuts (shortcuts.js says when a key is left alone). Next and
   // previous open the neighbouring letter exactly as a click on its row does,
@@ -812,12 +937,12 @@ function Mailbox({ user, barSlot }) {
   keyActions.current = {
     next: () => neighbour(items, open?.uid ?? null, 1),
     prev: () => neighbour(items, open?.uid ?? null, -1),
-    ready: Boolean(open && message && (activeThread || message.uid === open.uid) && !msgLoading),
+    ready: Boolean(open && message && (message.placed || message.uid === open.uid) && !msgLoading),
     // Nor while the list is loading: after a folder change the rows on hand are the old folder's (Gemmy #5536).
     idle: !selecting && !busy && !bulkBusy && !compose && !listLoading,
     reply: letterActions.onReply,
-    archive: can.archive ? () => move('archive') : null,
-    trash: can.trash ? () => move('trash') : null,
+    archive: letterCan.archive ? () => move('archive') : null,
+    trash: letterCan.trash ? () => move('trash') : null,
     openMessage,
   };
   useShortcutKeys(keyActions);

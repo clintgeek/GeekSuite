@@ -67,7 +67,7 @@ describe('search', () => {
     const onClear = vi.fn();
     // The field lives in the top bar now (SUITE_FIT_SPEC D1), so it is rendered on its own.
     render(<SearchBox active={false} onSearch={onSearch} onClear={onClear} />);
-    const box = screen.getByLabelText('Search this folder');
+    const box = screen.getByLabelText('Search your mail');
     fireEvent.change(box, { target: { value: '  invoice ' } });
     fireEvent.submit(screen.getByRole('search'));
     expect(onSearch).toHaveBeenCalledWith('invoice');
@@ -80,7 +80,7 @@ describe('search', () => {
   it('offers Clear while there is text, and Clear empties the field', () => {
     const onClear = vi.fn();
     render(<SearchBox active={false} onSearch={() => {}} onClear={onClear} />);
-    const box = screen.getByLabelText('Search this folder');
+    const box = screen.getByLabelText('Search your mail');
     expect(screen.queryByLabelText('Clear search')).toBeNull();
     fireEvent.change(box, { target: { value: 'inv' } });
     fireEvent.click(screen.getByLabelText('Clear search'));
@@ -93,7 +93,7 @@ describe('search', () => {
   it('Clear ends a search that is showing, and empties the field', () => {
     const onClear = vi.fn();
     render(<SearchBox active onSearch={() => {}} onClear={onClear} />);
-    const box = screen.getByLabelText('Search this folder');
+    const box = screen.getByLabelText('Search your mail');
     fireEvent.change(box, { target: { value: 'inv' } });
     fireEvent.click(screen.getByLabelText('Clear search'));
     expect(box.value).toBe('');

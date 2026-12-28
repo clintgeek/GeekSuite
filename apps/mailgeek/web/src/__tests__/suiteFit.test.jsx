@@ -63,8 +63,8 @@ describe('the top bar', () => {
     expect(top.getByRole('button', { name: 'Notifications' })).toBeInTheDocument();
     expect(top.getByRole('button', { name: /light mode|dark mode|theme/i })).toBeInTheDocument();
     // One search field on the whole screen, and it is the bar's.
-    expect(screen.getAllByLabelText('Search this folder')).toHaveLength(1);
-    expect(top.getByLabelText('Search this folder')).toBeInTheDocument();
+    expect(screen.getAllByLabelText('Search your mail')).toHaveLength(1);
+    expect(top.getByLabelText('Search your mail')).toBeInTheDocument();
     // No problems → no badge.
     await waitFor(() => expect(fake.recent).toHaveBeenCalled());
     expect(screen.queryByLabelText(/Sending problems/)).toBeNull();
@@ -94,7 +94,7 @@ describe('the top bar', () => {
     expect(top.queryByLabelText('New message')).toBeNull();
     // The bar: a search toggle, no field yet, no Notifications button, no standalone theme button.
     expect(top.getByRole('button', { name: 'Search mail' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('Search this folder')).toBeNull();
+    expect(screen.queryByLabelText('Search your mail')).toBeNull();
     expect(top.queryByRole('button', { name: 'Notifications' })).toBeNull();
     expect(bar().querySelector('[data-geek-topbar="theme"]')).toBeNull();
     expect(top.getByRole('button', { name: 'Switch app' })).toBeInTheDocument();
@@ -112,11 +112,11 @@ describe('the top bar', () => {
     render(<Inbox user={USER} />);
     const top = within(bar());
     fireEvent.click(await top.findByRole('button', { name: 'Search mail' }));
-    expect(top.getByLabelText('Search this folder')).toBeInTheDocument();
+    expect(top.getByLabelText('Search your mail')).toBeInTheDocument();
     expect(top.queryByText('MailGeek')).toBeNull();
     fireEvent.click(top.getByRole('button', { name: 'Close search' }));
     expect(top.getByText('MailGeek')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Search this folder')).toBeNull();
+    expect(screen.queryByLabelText('Search your mail')).toBeNull();
   });
 
   test('S2c phone reader: exactly one Back to list, in the bar, and it returns to the list', async () => {

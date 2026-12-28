@@ -2,6 +2,30 @@
 
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
+
+## 2026-12-27 — MailGeek: reading from the mirror, conversations, search all mail
+
+Spec: `apps/mailgeek/DOCS/READING_SPEC.md` (its "As built" sections have the detail). All on
+main. **Both flags are off on the live container**, so only the search change is in use.
+
+- **R1, `READS=mirror`** (`4becc665`): lists and letters are answered from the local mirror;
+  Refresh asks the mail server first; a "showing saved mail" line when it can't be reached.
+  Every read and write names the folder's UIDVALIDITY and is refused if it has changed.
+- **`App.jsx` split** (`e8c7dc43`): 1,636 lines into the list, the reader, the top bar and
+  two hooks. No behaviour change.
+- **R2, `THREADS=on`** (`41492433`, `d1d5fae4`): letters are grouped by their reply headers,
+  never by subject. One row per conversation; the reader shows one letter with the others
+  folded to a line each. Archive and Trash act on the conversation's letters in the folder
+  being looked at. An old mirror is indexed from its own files, with no download.
+- **R4, search all mail** (`9c0b9e80` + the web commit after it): a search looks in Inbox,
+  Archive, Sent and Drafts together, 50 at a time with "Load more"; Spam and Trash are
+  searched only from inside them. "All mail / This folder" chips. No flag.
+- Departures from the spec, each recorded in it: one letter open at a time in a
+  conversation; Reply acts on the open letter; no picking in all-mail results; Drafts is
+  not threaded.
+- Not done: R3 autocomplete, R5 photo and PDF preview, Gemmy's review, any look at it on a
+  real phone.
+
 ## 2026-12-26 — MailGeek joins the suite: shell, top bar, switcher, theme
 
 `apps/mailgeek/DOCS/SUITE_FIT_SPEC.md` rev 2 (Gemmy SHIP), on Chef's question (#4252) of

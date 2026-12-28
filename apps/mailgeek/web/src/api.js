@@ -102,8 +102,14 @@ export async function notJunk(folder, uid, uidValidity) {
   return data;
 }
 
-export async function searchMessages(folder, q, signal) {
-  const { data } = await api.get(`/folders/${enc(folder)}/search`, { params: { q }, signal });
+/**
+ * Search. `scope: 'all'` asks for Inbox, Archive, Sent and Drafts together
+ * (READING_SPEC R4), 50 at a time from `offset`; the answer's `scope` says
+ * what was really searched ('all', or 'folder' for this folder alone).
+ */
+export async function searchMessages(folder, q, signal, { scope, offset } = {}) {
+  const params = { q, ...(scope === 'all' ? { scope: 'all', ...(offset ? { offset } : null) } : null) };
+  const { data } = await api.get(`/folders/${enc(folder)}/search`, { params, signal });
   return data;
 }
 

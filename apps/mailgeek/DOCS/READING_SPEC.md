@@ -9,7 +9,9 @@ Status (2026-12-27):
 - **`App.jsx` split** done (`e8c7dc43`): no behaviour change.
 - **R2** built, server and web, flag off (`THREADS=on` not applied). With the flag off the app
   shows one row per letter, as before. Not reviewed by Gemmy; never seen on a real screen.
-- R3, R4, R5 not started.
+- **R4** built, server and web. It needs no flag: the app asks for all mail, and the server
+  answers for all mail once every folder of the scope is mirrored, else for this folder.
+- R3, R5 not started.
 
 Goal: the inbox is ready for real volume before the Gmail cutover (INBOX_SPEC phase 3).
 Today it is proven on 24 messages.
@@ -235,6 +237,23 @@ Needs R2's `cc_json`. Independent of the web work in R2 otherwise.
 5. **Mirror not ready:** this folder only, over IMAP, as today, and the status line says so.
 
 Needs R1 and R2 (rows carry their folder; the reader no longer assumes one folder).
+
+### As built (2026-12-27)
+- Server: `GET /api/folders/:folder/search?q=&scope=all&offset=`. The scope is worked out
+  by `mirrorStore.searchScope` from the folders' special uses. Each result carries
+  `folder`, `uidValidity`, `snippet` and `threadId`. The answer's `scope` is `all` or
+  `folder`; the app believes the answer, not what it asked for.
+- Two folders can use the same UID, so a result row's key in the app is a number of its
+  own, always negative, and the row carries `at: { folder, uid, uidValidity }`
+  (`web/src/results.js`). A key sent to the server by mistake is refused, never acted on.
+- A result is one letter. With conversations on it opens in its conversation at that
+  letter, but every action is on the letter on screen, in its own folder, with that
+  folder's actions. Moving it takes its row off the results.
+- **No picking in all-mail results** (the Select button is not shown): a pick across
+  folders has no single folder to act in. "This folder" results can be picked as before.
+- Rule 5's line reads "Only this folder was searched: the rest of your mail is still being
+  read in."
+- The field's label is now "Search your mail" (the phone's button that reveals it stays "Search mail").
 
 ### Done when
 - A word that appears only in a Sent letter is found from the Inbox.
