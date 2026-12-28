@@ -363,10 +363,17 @@ changed:
   now); the letter pane and the PDF's pages could be scrolled but not reached by keyboard
   (both take focus now, as regions named "Letter" and "Pages").
 
+- **Later the same day:** two more scenes (the app switcher; a move with its Undo toast),
+  write answers and the order of calls kept in the recording, and a test in the inbox's
+  suite that replays them against a fresh demo so a stale recording fails CI. The app
+  passes the PWA audit and CI gates on it.
+
 ### As built: PDF (2026-12-28)
 - `pdfjs-dist` 6.5.438 (exact), in `web/` only. Its chunk and its worker are built apart
-  from the app and left out of the service worker's precache: they are fetched the first
-  time a PDF is opened, so opening a PDF needs the server to be reachable.
+  from the app (`assets/pdf/`) and left out of the service worker's precache: they are
+  fetched the first time a PDF is opened and kept by the service worker from then on, so
+  the first PDF needs the server to be reachable and later ones do not need it for the
+  engine.
 - `pdfOptions.js` `PDF_OPTIONS` is the whole configuration: no XFA, no fetching by the
   library (`useWorkerFetch: false`, `useWasm: false`, no CMap, font or wasm address), the
   file handed over whole. This version has no eval option to turn off; it has none.

@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Makes recorded.json: starts MailGeek's demo server (made-up mail, the real
 // inbox routes), walks scenes.mjs against it at phone, tablet and desktop
-// size, and keeps the first answer to every read the app made.
+// size, and keeps the first answer to every call the app made, with the
+// order the calls were made in (`log`). The inbox's own tests replay that log
+// against a fresh demo (apps/mailgeek/inbox/test/harnessRecording.test.js):
+// when the answers no longer match, the recording is stale and CI says so.
 //
 //   pnpm --filter mailgeek-web build     # the demo serves the built app
 //   node tools/mobile-harness/apps/mailgeek/record.mjs
@@ -37,11 +40,20 @@ await new Promise((resolve, reject) => {
 
 const answers = {};
 const pending = [];
+// Every call to the inbox's API, in the order the app made them: [method, path, body?].
+const log = [];
+const note = (req) => {
+  const url = new URL(req.url());
+  if (url.origin !== base || !url.pathname.startsWith('/api/')) return;
+  const body = req.postData();
+  log.push(body ? [req.method(), url.pathname + url.search, body] : [req.method(), url.pathname + url.search]);
+};
 const keep = (res) => {
   const req = res.request();
   const url = new URL(req.url());
-  if (url.origin !== base || req.method() !== 'GET' || !/^\/(api|img)\//.test(url.pathname)) return;
-  const key = keyOf('GET', url);
+  if (url.origin !== base || !/^\/(api|img)\//.test(url.pathname)) return;
+  if (req.method() !== 'GET' && !url.pathname.startsWith('/api/')) return;
+  const key = keyOf(req.method(), url, req.postData());
   if (answers[key] || res.status() === 304) return;
   answers[key] = null; // claimed: a later answer to the same read is not the first
   pending.push(res.body().then((buf) => {
@@ -63,6 +75,7 @@ try {
     await ctx.route((url) => url.origin === base, (r) => r.continue());
     const page = await ctx.newPage();
     page.setDefaultTimeout(10000);
+    page.on('request', note);
     page.on('response', keep);
     const size = spec.overrides?.viewport || spec.viewport || { width: 390, height: 844 };
     const h = {
@@ -105,6 +118,7 @@ for (const k of Object.keys(answers)) {
 }
 const keys = Object.keys(answers).filter((k) => answers[k]).sort();
 const lines = keys.map((k) => `    ${JSON.stringify(k)}: ${JSON.stringify(answers[k])}`);
-fs.writeFileSync(path.join(HERE, 'recorded.json'), `{\n  "origin": ${JSON.stringify(base)},\n  "answers": {\n${lines.join(',\n')}\n  }\n}\n`);
+const calls = log.map((c) => `    ${JSON.stringify(c)}`);
+fs.writeFileSync(path.join(HERE, 'recorded.json'), `{\n  "origin": ${JSON.stringify(base)},\n  "now": ${JSON.stringify(NOW)},\n  "answers": {\n${lines.join(',\n')}\n  },\n  "log": [\n${calls.join(',\n')}\n  ]\n}\n`);
 console.log(`\n${keys.length} answers written to recorded.json${failed ? `; ${failed} scene walk(s) FAILED` : ''}`);
 process.exit(failed ? 1 : 0);

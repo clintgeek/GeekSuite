@@ -224,14 +224,16 @@ Small, found in review of `apps/mailgeek/DOCS/SUITE_FIT_SPEC.md`; none blocked t
 - **Search box empties after Back** (Gemmy #4627). On the phone, open a message from search
   results and tap Back: `MailTopBar`'s `searchOpen` is still true, so `SearchBox` remounts
   empty with focus, while the list still shows the results and Clear. Keep the query, or close it.
-- ~~No harness scenes.~~ Done 2026-12-28: `tools/mobile-harness/apps/mailgeek`, 20 scenes,
+- ~~No harness scenes.~~ Done 2026-12-28: `tools/mobile-harness/apps/mailgeek`, 22 scenes,
   drawn from a recording of the demo server (`record.mjs` makes it again). Phone and
-  desktop gate in CI; the tablet is not walked.
-- **Not PWA-audited.** `tools/pwa-audit.mjs` does not know MailGeek. Tried 2026-12-28: it
-  reads `dist/` (this app builds into `inbox/public`), and it then reports three things:
-  no auth bypass for `/api/me` in the form the standard asks, `/graphql` not on the
-  fallback denylist (MailGeek has none), and the PDF engine not precached (left out on
-  purpose, READING_SPEC R5). Needs a decision on the last one before it can gate.
+  desktop gate in CI. The tablet was walked once by hand (2026-12-28) and has no CI
+  shard: tablet shards are for NoteGeek, TodoGeek and GeekDay.
+- ~~Not PWA-audited.~~ Done 2026-12-28: the audit knows the app and its build folder,
+  and CI gates on it. The PDF engine stays out of the install and is cached on first use
+  (`assets/pdf/`, the Mermaid exception in `PWA_STANDARD.md`).
+- **A scene that asks for something unrecorded does not fail by itself.** The harness
+  prints "not in the recording" and answers 404; the scene fails only if it waits for
+  what never comes. A changed answer is caught (`inbox/test/harnessRecording.test.js`).
 
 ### FitnessGeek body data — deferred from `DOCS/FITNESSGEEK_BODY_DATA_PLAN.md` §5
 

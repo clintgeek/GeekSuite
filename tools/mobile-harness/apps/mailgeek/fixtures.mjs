@@ -17,7 +17,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FILE = path.join(HERE, 'recorded.json');
 
 export const USER = { id: 'demo-owner', username: 'sam', email: 'sam@example.test', displayName: 'Sam Rivers', firstName: 'Sam', lastName: 'Rivers', role: 'user' };
-export const keyOf = (method, url) => `${method} ${url.pathname}${url.search}`;
+// A write is told apart by what it sent: one road (bulk) carries every kind of change.
+export const keyOf = (method, url, body) => `${method} ${url.pathname}${url.search}${body ? ` ${body}` : ''}`;
 
 let recorded = null;
 const load = () => {
@@ -41,9 +42,10 @@ export async function routes(ctx, { base }) {
   await ctx.route((url) => url.origin === here && /^\/(api|img)\//.test(url.pathname), (r) => {
     const req = r.request();
     const url = new URL(req.url());
-    const hit = answers[keyOf(req.method(), url)];
+    const hit = answers[keyOf(req.method(), url, req.postData())];
     if (!hit) {
-      // A write changes nothing here; it is told it worked. A read nobody
+      // A write is answered with what the demo answered it; one nobody
+      // recorded changes nothing here and is told it worked. A read nobody
       // recorded is a hole in the recording: say so once, and answer 404.
       if (req.method() !== 'GET') return json(r, { ok: true });
       const key = keyOf('GET', url);

@@ -97,6 +97,8 @@ The mobile harness draws MailGeek from a recording of this demo
 (`tools/mobile-harness/apps/mailgeek/recorded.json`). After a change to what the inbox
 answers, to the demo mail or to a scene, make it again:
 `node tools/mobile-harness/apps/mailgeek/record.mjs` (Node 22.5+, after the web build).
+The inbox's own suite says when that is due: `test/harnessRecording.test.js` replays the
+recorded calls, in order, against a fresh demo and fails when an answer has changed.
 
 ## Tests
 

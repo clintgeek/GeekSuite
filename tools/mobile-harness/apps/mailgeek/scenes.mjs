@@ -189,6 +189,35 @@ export const scenes = [
     },
     teardown: (page, h) => h.esc(),
   },
+  {
+    // The suite's app switcher, from the top bar.
+    name: '19-app-switcher',
+    goto: '/',
+    async setup(page, h) {
+      await page.getByRole('button', { name: 'Switch app' }).first().click();
+      await page.getByRole('menu', { name: 'Switch app' }).waitFor({ timeout: 8000 });
+      await h.settle(400);
+    },
+    teardown: (page, h) => h.esc(),
+  },
+  {
+    // A move says what it did in a toast, with Undo. On a phone the toast
+    // sits above the list's foot, clear of the compose button. The teardown
+    // takes the move back, so the demo mailbox ends the scene as it began.
+    name: '20-archive-undo-toast',
+    goto: '/',
+    async setup(page, h) {
+      await open(page, h, 'Hall keys');
+      await page.getByRole('button', { name: 'Archive', exact: true }).first().click();
+      await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 8000 });
+      await h.settle(400);
+    },
+    async teardown(page, h) {
+      const undo = page.getByRole('button', { name: 'Undo' });
+      if (await undo.count()) await undo.click();
+      await h.settle(900);
+    },
+  },
 ];
 
 export const waivers = [];

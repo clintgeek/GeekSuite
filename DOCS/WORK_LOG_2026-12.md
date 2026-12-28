@@ -3,6 +3,20 @@
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
 
+## 2026-12-28 — MailGeek: PWA audit, a recording that cannot go stale quietly
+
+- **PWA audit passes and gates in CI.** `tools/pwa-audit.mjs` knows MailGeek and that it
+  builds into `inbox/public` (`BUILD_DIR`). The service worker has the standard's auth
+  rule first, `/graphql` on the fallback denylist, and the PDF engine with its worker in
+  `assets/pdf/`: out of the install, cached the first time a PDF is opened.
+- **Stale recording check.** `record.mjs` keeps the order of the app's calls and the
+  answers to its writes; `inbox/test/harnessRecording.test.js` replays them against a
+  fresh demo and fails when an answer differs. Seen red with one demo subject changed.
+- **Harness:** 22 scenes (added the app switcher and a move with its Undo toast).
+  The toast scene found the Undo button 36px tall on a touch screen (44 now); a tablet
+  walk by hand found the To and Cc inputs 43px tall (44 now).
+- Not changed: a remote image that redirects was already refused (INBOX_SPEC §4.2 item 5).
+
 ## 2026-12-27 — MailGeek: reading from the mirror, conversations, search all mail
 
 Spec: `apps/mailgeek/DOCS/READING_SPEC.md` (its "As built" sections have the detail). All on
