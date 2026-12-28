@@ -62,9 +62,8 @@ test('the table covers every app directory, every harness app, and real paths', 
   const dirs = fs.readdirSync(new URL('../apps', import.meta.url)).sort();
   assert.deepEqual([...APP_NAMES].sort(), dirs);
   // The harness walks screens, so it lists every app that has some: every
-  // row with a `web` folder, and MailGeek, whose PWA is not PWA-audited yet
-  // (`web: ''`) but is walked (`harness: true`).
-  const withScreens = CI_APPS.filter((row) => row.web || row.harness).map((row) => row.app).sort();
+  // row with a `web` folder.
+  const withScreens = CI_APPS.filter((row) => row.web).map((row) => row.app).sort();
   assert.deepEqual([...HARNESS_APPS].sort(), withScreens);
   for (const row of CI_APPS) {
     for (const key of ['be', 'fe', 'web']) {

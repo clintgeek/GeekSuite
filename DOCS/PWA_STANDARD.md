@@ -68,7 +68,9 @@ with the text/html guard covers that folder. The cost: an old client whose
 first use comes after a deploy cannot fetch them, and the feature must fail
 visibly (NoteGeek shows the diagram's source and the error). `pwa-audit.mjs`
 accepts such a folder only when the SW names it in a CacheFirst or
-StaleWhileRevalidate route.
+StaleWhileRevalidate route. MailGeek's PDF engine and its worker use the same
+exception (`assets/pdf/`, 2026-12-28); a PDF that cannot load its engine says
+so in the viewer.
 
 **The SW must reinstall on every deploy (suite rule, Q54, 2026-09-05).**
 A hand-rolled `public/sw.js` (Flavor B) has no build step, so its precache

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// PWA audit: checks each app's BUILT output (dist/) for the things that make a
+// PWA audit: checks each app's BUILT output (dist/, or its BUILD_DIR) for the things that make a
 // GeekSuite app installable, correctly branded and safe to deploy.
 //
 //   node tools/pwa-audit.mjs                     # every app; each must be built
@@ -40,7 +40,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-// The ten frontends, and where each one builds to. Keep in step with the
+// The frontends, and where each one's source lives. Keep in step with the
 // build-frontends matrix in .github/workflows/ci.yml and tools/pwa-icons.mjs.
 export const APPS = {
   basegeek: 'apps/basegeek/packages/ui',
@@ -55,7 +55,17 @@ export const APPS = {
   thinggeek: 'apps/thinggeek/frontend',
   newsgeek: 'apps/newsgeek/frontend',
   geekday: 'apps/geekday/frontend',
+  mailgeek: 'apps/mailgeek/web',
 };
+
+// Where an app builds to when it is not <its folder>/dist. MailGeek's inbox
+// server serves the build, so vite writes it there.
+export const BUILD_DIR = {
+  mailgeek: 'apps/mailgeek/inbox/public',
+};
+
+/** The folder an app's build lands in. */
+export const distOf = (name) => path.join(ROOT, BUILD_DIR[name] || path.join(APPS[name], 'dist'));
 
 // Paths no service worker may ever cache (DOCS/THINGGEEK_PLAN.md "The Attic").
 const NEVER_CACHED = {
@@ -349,7 +359,7 @@ function main(argv) {
   const unknown = names.filter((n) => !APPS[n]);
   if (unknown.length) { console.error(`unknown app(s): ${unknown.join(', ')}; known: ${Object.keys(APPS).join(', ')}`); return 2; }
 
-  const results = names.map((n) => auditApp(n, path.join(ROOT, APPS[n], 'dist')));
+  const results = names.map((n) => auditApp(n, distOf(n)));
   const total = results.reduce((s, r) => s + r.problems.length, 0);
   if (json) {
     console.log(JSON.stringify({ problems: total, apps: results }, null, 2));
