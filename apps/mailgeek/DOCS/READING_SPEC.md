@@ -11,7 +11,9 @@ Status (2026-12-27):
   shows one row per letter, as before. Not reviewed by Gemmy; never seen on a real screen.
 - **R4** built, server and web. It needs no flag: the app asks for all mail, and the server
   answers for all mail once every folder of the scope is mirrored, else for this folder.
-- R3, R5 not started.
+- **R3** built, server and web. No flag: it works wherever the mirror is on.
+- **R5**: the server's part for pictures is built (which files may be shown, and the
+  `att` token road). **Nothing shows in the app yet**: no thumbnails, no viewer, no PDF.
 
 Goal: the inbox is ready for real volume before the Gmail cutover (INBOX_SPEC phase 3).
 Today it is proven on 24 messages.
@@ -215,6 +217,23 @@ what it sends (`sendMessage.js`), and nothing reads them. The mirror stores no M
 5. No contact book, no editing, no sync with anything else.
 
 Needs R2's `cc_json`. Independent of the web work in R2 otherwise.
+
+### As built (2026-12-27)
+- `mirrorStore.rebuildCorrespondents()` empties and refills the table from `messages`; the
+  sync calls it when mail was added or removed, and once at start. Ranking: anyone you
+  have written to comes before anyone you have not; within each group, count worn down by
+  age (a count halves in weight every 180 days).
+- Also left out, beyond rule 1's list: `do-not-reply` and `postmaster`.
+- The reply-header and Cc index (R2's) is now made whenever the mirror is on, with or
+  without `THREADS=on`, because Cc is only in that index.
+- Compose still keeps To, Cc and Bcc as one string each, as before; `RecipientField.jsx`
+  draws that string as chips. So drafts, replies and Send did not change, and a full
+  address typed and never made a chip is still sent to.
+- Enter takes the suggestion arrowed to; else what is typed if it is a whole address; else
+  the first suggestion; else what is typed (which then shows as a bad chip).
+- Leaving the field makes what was typed a chip. Escape shuts the list first, and only a
+  second Escape reaches the compose screen.
+- A person already on the line is not offered again.
 
 ### Done when
 - Typing two letters of someone Chef has written to offers them first.

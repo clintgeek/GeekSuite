@@ -25,6 +25,16 @@ export async function listMessages(folder, page = 1, signal, { fresh = false } =
   return data;
 }
 
+/** People to offer while an address is typed (READING_SPEC R3): [{ name, address }], at most 8. A failure offers nobody. */
+export async function findPeople(q, signal) {
+  try {
+    const { data } = await api.get('/correspondents', { params: { q }, signal });
+    return Array.isArray(data?.people) ? data.people : [];
+  } catch {
+    return [];
+  }
+}
+
 // ── conversations (READING_SPEC R2) ──
 /** What this server can do: { threads: boolean }. */
 export async function getFeatures() {

@@ -65,7 +65,7 @@ async function openReply() {
   await start();
   fireEvent.click(screen.getByText('Lunch'));
   fireEvent.click(await screen.findByLabelText('Reply'));
-  await waitFor(() => expect(screen.getByLabelText('To').value).toContain('ann@x.test'));
+  await waitFor(() => expect(document.querySelector('[data-chip]')?.title).toBe('ann@x.test'));
   await tick();
 }
 

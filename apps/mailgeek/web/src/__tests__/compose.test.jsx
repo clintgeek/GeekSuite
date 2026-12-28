@@ -98,7 +98,9 @@ test('reply: starts from the draft, shows the footer as a preview, threads to th
   fireEvent.click(await screen.findByLabelText('Reply all'));
   expect(await screen.findByText('FOOTER LINE')).toBeTruthy();
   expect(fake.draft).toHaveBeenCalledWith('INBOX', 7, { all: true });
-  expect(screen.getByLabelText('To').value).toBe('Ann <ann@x.test>');
+  // The reply's recipient is a chip: the name on it, the address behind it.
+  expect(document.querySelector('[data-chip]')).toHaveTextContent('Ann');
+  expect(document.querySelector('[data-chip]')).toHaveAttribute('title', 'ann@x.test');
   expect(screen.getByLabelText('Subject').value).toBe('Re: Lunch');
   press('Send');
   await waitFor(() => expect(fake.send).toHaveBeenCalledTimes(1));
@@ -379,7 +381,7 @@ test('reply: the original is quoted under room to write, and goes out with the r
   fireEvent.click(await screen.findByText('Lunch'));
   fireEvent.click(await screen.findByLabelText('Reply'));
   await screen.findByRole('dialog');
-  await waitFor(() => expect(screen.getByLabelText('To').value).toContain('ann@x.test'));
+  await waitFor(() => expect(document.querySelector('[data-chip]')?.title).toBe('ann@x.test'));
   const body = screen.getByLabelText('Message');
   expect(body.value).toMatch(/^\n\nOn .+, Ann <ann@x\.test> wrote:\n/);
   expect(body.value).toMatch(/wrote:\n> Lunch on Thursday\?\n>\n>> earlier line\n> Ann\n$/);

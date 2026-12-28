@@ -35,9 +35,10 @@ reaches the relay; Chef sent a real test from it (send log: client `mailgeek-tes
 In flight: `apps/mailgeek/DOCS/READING_SPEC.md` (approved 2026-12-27): read from the mirror,
 conversations, search all mail, address autocomplete, photo and PDF preview. Its Status line
 says what is built. As of 2026-12-27: R1 (`READS=mirror`), R2 conversations (`THREADS=on`)
-and R4 search all mail are built and on main; both flags are **off** on the live container,
-none of it is reviewed by Gemmy, and none has been seen on a real screen. R3 and R5 are not
-started. Next: switch `READS` and `THREADS` on (recreate `mailgeek-inbox` with
+R4 search all mail and R3 address autocomplete are built and on main; both flags are **off**
+on the live container (R4 and R3 need none and are live), none of it is reviewed by Gemmy,
+and none has been seen on a real screen. R5 photo and PDF preview: only the server's part
+for pictures is built; the thumbnails, the viewer and the PDF reader are not. Next: switch `READS` and `THREADS` on (recreate `mailgeek-inbox` with
 `docker-compose.reads.yml` and `docker-compose.threads.yml`) and look at it on a phone.
 
 Not done:

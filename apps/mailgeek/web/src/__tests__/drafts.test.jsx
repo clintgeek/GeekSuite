@@ -112,7 +112,8 @@ async function openMessage(folder) {
 test('W21 an untouched Reply that is closed sends no PUT; edits → one PUT 3 s after the last one; page hidden → PUT now', async () => {
   await openMessage();
   fireEvent.click(await screen.findByLabelText('Reply'));
-  expect((await screen.findByLabelText('To')).value).toBe('Ann <ann@x.test>'); // filled in by the app: not an edit
+  await screen.findByLabelText('To');
+  await waitFor(() => expect(document.querySelector('[data-chip]')?.title).toBe('ann@x.test')); // filled in by the app: not an edit
   closeCompose();
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(http.put).not.toHaveBeenCalled();
@@ -272,8 +273,10 @@ test('Edit in Drafts: the message opens in Compose from /api/drafts/open; Send n
   fireEvent.click(screen.getByLabelText('Edit draft'));
   expect((await screen.findByLabelText('Message')).value).toBe('Half written');
   expect(http.get).toHaveBeenCalledWith('/drafts/open', { params: { folder: 'Entwürfe', uid: 7 } });
-  expect(screen.getByLabelText('To').value).toBe('Bob <bob@y.test>');
-  expect(screen.getByLabelText('Bcc').value).toBe('eve@v.test');
+  // A draft's recipients open as chips (READING_SPEC R3): Bob on the To line, eve on Bcc.
+  expect([...document.querySelectorAll('[data-chip]')].map((c) => [c.textContent, c.title])).toEqual([['Bob', 'bob@y.test'], ['eve@v.test', 'eve@v.test']]);
+  expect(screen.getByLabelText('To').value).toBe('');
+  expect(screen.getByLabelText('Bcc')).toBeInTheDocument();
   expect(screen.getByText('Saved in the draft: menu.pdf')).toBeTruthy();
   expect(fake.draft).not.toHaveBeenCalled();
 

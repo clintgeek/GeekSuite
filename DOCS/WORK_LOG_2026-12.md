@@ -23,8 +23,12 @@ main. **Both flags are off on the live container**, so only the search change is
 - Departures from the spec, each recorded in it: one letter open at a time in a
   conversation; Reply acts on the open letter; no picking in all-mail results; Drafts is
   not threaded.
-- Not done: R3 autocomplete, R5 photo and PDF preview, Gemmy's review, any look at it on a
-  real phone.
+- **R3, addresses complete as you type**: To, Cc and Bcc are chip fields; people come from
+  the mirror (written to first, then written from; never Spam or Trash; no machines).
+- **R5, server part for pictures**: a file is a picture or a PDF by its first bytes, never
+  its name; a picture gets a ten-minute `/img/` token for that one file.
+- Not done: R5 in the app (thumbnails, viewer, PDF reader), Gemmy's review, any look at it
+  on a real phone.
 
 ## 2026-12-26 — MailGeek joins the suite: shell, top bar, switcher, theme
 

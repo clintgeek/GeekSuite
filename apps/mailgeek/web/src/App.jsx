@@ -18,7 +18,7 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { SecondFactorGate, getMe, loginRedirect, logout, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
 import { useUser } from '@geeksuite/user';
 import { GeekErrorState, GeekShell, GeekToastProvider, useBackToClose, useGeekShell, useGeekToastClearance, useRefetchOnResume, useToast } from '@geeksuite/ui';
-import { addImageSender, api, bulkAction, getFeatures, getMessage, getThread, listThreads, listFolders, getSendSetup, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
+import { addImageSender, api, bulkAction, findPeople, getFeatures, getMessage, getThread, listThreads, listFolders, getSendSetup, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
 import { byFolder, firstToRead, letterUids, noThreads, rowOfThread, rowsOutcome } from './threads.js';
 import { canFor, newResults, rowsOfResults, searchedAlone } from './results.js';
 import { createSendClient } from './sendClient.js';
@@ -915,6 +915,8 @@ function Mailbox({ user, barSlot }) {
   // What can be done with the open letter. The reader draws these on a wide
   // screen; on a phone the top bar takes read and flag, or (held sideways) all of them.
   // Where the letter on screen is: in a conversation it may be another folder's.
+  // People offered under a recipient line (READING_SPEC R3). Asked for when typed, never at draw time.
+  const suggestPeople = React.useCallback((q) => findPeople(q), []);
   const letterActions = {
     can: letterCan,
     busy,
@@ -1017,6 +1019,7 @@ function Mailbox({ user, barSlot }) {
           onClose={closeCompose}
           onSent={(out) => { closeCompose(); notify(out.copyPending ? 'Sent. The copy in Sent is still being saved.' : 'Sent.', { tone: 'success' }); }}
           drafts={drafts}
+          suggest={suggestPeople}
         />
       )}
       {drafts && unsaved.length > 0 && !compose && (

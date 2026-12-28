@@ -34,32 +34,8 @@ import { checkAttachments, isFinal, newClientId, outcomeText, toAttachment } fro
 import { createAutosave, statusText } from './draftClient.js';
 import { addressLine } from './format.js';
 import { useComposeScreen } from './layout.js';
-
-/** "Ann <ann@x.test>, bob@y.test" ↔ [{ name, address }]. Names with , ; < > " show as the bare address. */
-export function formatRecipients(list) {
-  return (list || [])
-    .map((r) => {
-      const address = typeof r === 'string' ? r : r?.address;
-      const name = typeof r === 'string' ? '' : (r?.name || '').trim();
-      if (!address) return '';
-      return name && !/[,;<>"]/.test(name) ? `${name} <${address}>` : address;
-    })
-    .filter(Boolean)
-    .join(', ');
-}
-
-export function parseRecipients(text) {
-  return String(text || '')
-    .split(/[,;\n]/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map((s) => {
-      const m = /^(.*?)\s*<([^<>]+)>$/.exec(s);
-      return m ? { name: m[1].trim(), address: m[2].trim() } : { name: '', address: s };
-    });
-}
-
-const LOOKS_LIKE_ADDRESS = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/;
+import RecipientField from './RecipientField.jsx';
+import { LOOKS_LIKE_ADDRESS, formatRecipients, parseRecipients } from './recipients.js';
 
 /**
  * Which recipient lines a refused send points at: a list of 'to' | 'cc' | 'bcc'.
@@ -254,7 +230,7 @@ const TITLES = { new: 'New message', reply: 'Reply', all: 'Reply all', forward: 
  *   drafts?: { client: ReturnType<import('./draftClient.js').createDraftClient>, local: ReturnType<import('./localDrafts.js').createLocalDrafts> } | null,
  * }} props
  */
-export default function Compose({ start, identities, client, onClose, onSent, drafts = null }) {
+export default function Compose({ start, identities, client, onClose, onSent, drafts = null, suggest }) {
   const { sheet: phone, short } = useComposeScreen();
   const a = useAirmail();
   const isReply = start.mode === 'reply' || start.mode === 'all';
@@ -561,6 +537,8 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
       : result.outcome === 'uncertain' || result.outcome === 'unconfirmed' ? 'warning' : 'error';
 
   const mailInput = { inputMode: 'email', autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false };
+  // How many people are offered under a recipient line: fewer where the keyboard takes half the screen.
+  const peopleRows = phone ? 4 : 8;
   const pad = { px: { xs: '16px', md: '24px' } };
 
   const sendButton = (
@@ -643,17 +621,17 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
               </Line>
             )}
             <Line a={a} label="To" htmlFor="compose-to" error={toError}>
-              <InputBase id="compose-to" fullWidth autoFocus={startInTo} value={to} onChange={(e) => { setToError(false); edit('to', setTo)(e.target.value); }} disabled={fieldsOff}
-                placeholder="Separate addresses with commas" inputProps={{ ...mailInput, 'aria-invalid': toError || undefined }} />
+              <RecipientField id="compose-to" autoFocus={startInTo} value={to} onChange={(v) => { setToError(false); edit('to', setTo)(v); }} disabled={fieldsOff}
+                placeholder="Name or address" invalid={toError} inputProps={mailInput} suggest={suggest} rows={peopleRows} />
             </Line>
             <Line a={a} label="Cc" htmlFor="compose-cc" error={badLines.includes('cc')}
               end={!showBcc && <Button size="small" onClick={() => setShowBcc(true)} disabled={fieldsOff} sx={{ minHeight: 44, mr: '-8px', flexShrink: 0, whiteSpace: 'nowrap' }}>Add Bcc</Button>}>
-              <InputBase id="compose-cc" fullWidth value={cc} onChange={(e) => { setToError(false); edit('cc', setCc)(e.target.value); }} disabled={fieldsOff} inputProps={{ ...mailInput, 'aria-invalid': badLines.includes('cc') || undefined }} />
+              <RecipientField id="compose-cc" value={cc} onChange={(v) => { setToError(false); edit('cc', setCc)(v); }} disabled={fieldsOff} invalid={badLines.includes('cc')} inputProps={mailInput} suggest={suggest} rows={peopleRows} />
             </Line>
             {showBcc && (
               <Line a={a} label="Bcc" htmlFor="compose-bcc" error={badLines.includes('bcc')}>
-                <InputBase id="compose-bcc" fullWidth value={bcc} onChange={(e) => { setToError(false); edit('bcc', setBcc)(e.target.value); }} disabled={fieldsOff} autoFocus
-                  placeholder="Hidden from the other recipients" inputProps={{ ...mailInput, 'aria-invalid': badLines.includes('bcc') || undefined }} />
+                <RecipientField id="compose-bcc" value={bcc} onChange={(v) => { setToError(false); edit('bcc', setBcc)(v); }} disabled={fieldsOff} autoFocus
+                  placeholder="Hidden from the other recipients" invalid={badLines.includes('bcc')} inputProps={mailInput} suggest={suggest} rows={peopleRows} />
               </Line>
             )}
             <Line a={a} label="Subject" htmlFor="compose-subject">
