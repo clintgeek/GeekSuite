@@ -31,7 +31,8 @@ test('only the files the server marks as pictures get a thumbnail; every file ke
   render(<Attachments folder="INBOX" uid={7} files={FILES} />);
   expect(thumbs().map((b) => b.getAttribute('aria-label'))).toEqual(['Open picture beach.jpg', 'Open picture cat.png']);
   expect(thumbs().map((b) => b.querySelector('img').getAttribute('src'))).toEqual([U(0), U(2)]);
-  expect(within(screen.getByRole('list', { name: 'Attachments' })).getAllByRole('button')).toHaveLength(5);
+  // Five files, each with its download; the PDF has an Open of its own as well.
+  expect(within(screen.getByRole('list', { name: 'Attachments' })).getAllByRole('button', { name: /^Download / })).toHaveLength(5);
   // Nothing in the page points an image at a file by any road but its token.
   for (const img of document.querySelectorAll('img')) expect(img.getAttribute('src')).toMatch(/\/img\/token\d\.sig$/);
 });

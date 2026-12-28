@@ -12,8 +12,10 @@ Status (2026-12-27):
 - **R4** built, server and web. It needs no flag: the app asks for all mail, and the server
   answers for all mail once every folder of the scope is mirrored, else for this folder.
 - **R3** built, server and web. No flag: it works wherever the mirror is on.
-- **R5 pictures** built, server and web. No flag. **PDF is not built**: a PDF is marked by
-  the server (`preview: 'pdf'`) and the app still only downloads it.
+- **R5** built: pictures and PDF, server and web. No flag.
+
+Every slice is built. What none of it has had: Gemmy's review, or a look on a real phone
+with real mail. `READS=mirror` and `THREADS=on` are still off on the live container.
 
 Goal: the inbox is ready for real volume before the Gmail cutover (INBOX_SPEC phase 3).
 Today it is proven on 24 messages.
@@ -319,6 +321,30 @@ Independent of R2–R4.
 - A token lasts ten minutes. A thumbnail that fails to load is dropped (the file stays in
   the list); in the viewer a line says to open the letter again. No renewal is built.
 - No pinch-zoom of its own: the picture fits the screen.
+
+### As built: PDF (2026-12-28)
+- `pdfjs-dist` 6.5.438 (exact), in `web/` only. Its chunk and its worker are built apart
+  from the app and left out of the service worker's precache: they are fetched the first
+  time a PDF is opened, so opening a PDF needs the server to be reachable.
+- `pdfOptions.js` `PDF_OPTIONS` is the whole configuration: no XFA, no fetching by the
+  library (`useWorkerFetch: false`, `useWasm: false`, no CMap, font or wasm address), the
+  file handed over whole. This version has no eval option to turn off; it has none.
+- **Scripting:** only the drawing core and its worker are imported (`pdfEngine.js`). The
+  script sandbox (`pdf.sandbox`, quickjs) is never loaded, so a PDF's JavaScript has
+  nothing to run in. A test reads the engine's imports and fails if that changes.
+- Each page is a canvas: no links to follow, no forms to fill, no text to select or search.
+- Pages are drawn as they come into view; at most 6 keep their drawing. Fit to width, with
+  Smaller / Larger (1×, 1.5×, 2×, 3×).
+- In the file list a PDF's name opens it and the arrow at its end downloads it.
+- **Known gaps:** a scan stored as JBIG2 or JPEG 2000 may show blank, and some East Asian
+  text may not draw (both need files the library would have to fetch). Download is there
+  for those. A password-protected PDF says "could not be shown".
+- **Checked in a real browser** (the harness's Chromium, Pixel 7 emulation and 1440px
+  desktop, against the production build): three hand-made pages drew with their text; a
+  PDF with `/OpenAction`, `/AA` and named JavaScript raised no dialog, opened no window
+  and set nothing; the only requests were the page, the PDF, the engine chunk and the
+  worker; a broken file showed the "could not be shown" line. **Not checked:** a real
+  Android phone, iOS, or a real-world PDF.
 
 ### Done when
 - A JPEG attachment shows a thumbnail and opens full screen on the phone.

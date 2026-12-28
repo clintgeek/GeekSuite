@@ -22,6 +22,8 @@ export default defineConfig({
         clientsClaim: true,
         skipWaiting: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        // The PDF library is fetched when a PDF is first opened (READING_SPEC R5), not installed with the app.
+        globIgnores: ['**/pdfEngine-*.js'],
         navigateFallback: 'index.html',
         // /img/<token>: mail images (INBOX_SPEC §4.2), never the app shell, e.g. when opened in a tab.
         navigateFallbackDenylist: [/^\/api\//, /^\/img\//, /\/[^/?]+\.[^/]+$/],

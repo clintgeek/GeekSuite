@@ -2,10 +2,12 @@ import React from 'react';
 import { Box, ButtonBase, CircularProgress, Stack, Typography } from '@mui/material';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
+import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import { useAirmail } from './theme/airmail.js';
 import { downloadAttachment } from './api.js';
 import { saveName, sizeText } from './format.js';
 import PictureViewer from './PictureViewer.jsx';
+import PdfViewer from './PdfViewer.jsx';
 
 /** Hand the bytes to the browser as a file to save. Never opened, never shown. */
 function saveBlob(blob, name) {
@@ -33,15 +35,19 @@ function saveBlob(blob, name) {
  * a `previewUrl`, also shows as a thumbnail over the list, and a tap opens it
  * on the whole screen. The server decides that from the file's bytes; a name
  * or a type the sender wrote is never what makes a file a picture here. Every
- * other kind of file is still download only, and Download stays on every file.
+ * A PDF the server marks `preview: 'pdf'` opens in the app too (PdfViewer):
+ * its bytes come through the same download route as a save does.
+ * Every other kind of file is download only, and Download stays on every file.
  */
-export default function Attachments({ folder, uid, files, onError }) {
+export default function Attachments({ folder, uid, files, onError, pdfEngine }) {
   const a = useAirmail();
   const [busy, setBusy] = React.useState(null);
   const alive = React.useRef(true);
   React.useEffect(() => () => { alive.current = false; }, []);
   // The picture on the whole screen: its place among this letter's pictures, or null.
   const [viewing, setViewing] = React.useState(null);
+  // The PDF open on the whole screen: the file's entry, or null.
+  const [reading, setReading] = React.useState(null);
   // A thumbnail that would not load (its ten-minute token ran out) is not drawn; the file is still in the list.
   const [dead, setDead] = React.useState(() => new Set());
   if (!files?.length) return null;
@@ -83,6 +89,10 @@ export default function Attachments({ folder, uid, files, onError }) {
       <PictureViewer pictures={pictures} at={viewing} onClose={() => setViewing(null)}
         onDownload={folder != null && uid != null ? (p) => download({ index: p.index, filename: p.name }) : undefined} />
     )}
+    {reading && (
+      <PdfViewer name={reading.filename || 'attachment'} load={() => downloadAttachment(folder, uid, reading.index)} engine={pdfEngine}
+        onClose={() => setReading(null)} onDownload={() => download(reading)} />
+    )}
     <Stack component="ul" aria-label="Attachments" direction="row" alignItems="center" sx={{ listStyle: 'none', p: 0, m: 0, mb: '12px', gap: '8px', flexWrap: 'wrap', color: a.ink2 }}>
       {files.map((att, i) => {
         const name = att.filename || 'attachment';
@@ -99,7 +109,21 @@ export default function Attachments({ folder, uid, files, onError }) {
         );
         return (
           <Box component="li" key={i} sx={{ display: 'flex', maxWidth: '100%', minWidth: 0 }}>
-            {can ? (
+            {can && att.preview === 'pdf' ? (
+              // A PDF: the name opens it here; the arrow at its end still saves it.
+              <Box sx={{ ...chip, p: 0, gap: 0, overflow: 'hidden' }}>
+                <ButtonBase onClick={() => setReading(att)} aria-label={`Open ${name}${size ? `, ${size}` : ''}`}
+                  sx={{ display: 'inline-flex', alignItems: 'center', gap: '6px', minWidth: 0, minHeight: 44, pl: '8px', pr: '8px', textAlign: 'left', '&.Mui-focusVisible': { outline: `2px solid ${a.accent}`, outlineOffset: -2 }, '@media (hover: hover)': { '&:hover': { color: a.accent } } }}>
+                  <PictureAsPdfOutlinedIcon sx={{ fontSize: 16 }} />
+                  <Typography noWrap sx={{ fontSize: '0.8125rem', lineHeight: 1.3, minWidth: 0 }}>{name}</Typography>
+                  {size && <Typography component="span" sx={{ fontSize: '0.75rem', lineHeight: 1.3, flexShrink: 0, color: a.ink2 }}>{size}</Typography>}
+                </ButtonBase>
+                <ButtonBase onClick={() => download(att)} disabled={busy !== null} aria-label={`Download ${name}`}
+                  sx={{ flexShrink: 0, width: 44, minHeight: 44, borderLeft: `1px solid ${a.rule}`, color: a.accent, '&.Mui-focusVisible': { outline: `2px solid ${a.accent}`, outlineOffset: -2 } }}>
+                  {busy === att.index ? <CircularProgress size={16} color="inherit" /> : <FileDownloadOutlinedIcon sx={{ fontSize: 18 }} />}
+                </ButtonBase>
+              </Box>
+            ) : can ? (
               <ButtonBase
                 onClick={() => download(att)}
                 disabled={busy !== null}

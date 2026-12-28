@@ -28,7 +28,11 @@ main. **Both flags are off on the live container**, so only the search change is
 - **R5, pictures**: a file is a picture by its first bytes, never its name; it gets a
   ten-minute `/img/` token for that one file, a thumbnail over the file list and a
   full-screen viewer (swipe, arrows, Back).
-- Not done: the PDF reader, Gemmy's review, any look at it on a real phone.
+- **R5, PDF** (2026-12-28): a PDF opens in the app, drawn to canvases by pdf.js (new
+  dependency, loaded only when a PDF is first opened). Its script sandbox is never loaded.
+  Checked in the harness's Chromium at phone and desktop size; not on a real phone.
+- Not done: Gemmy's review, any look at it on a real phone with real mail, switching on
+  `READS=mirror` and `THREADS=on`.
 
 ## 2026-12-26 — MailGeek joins the suite: shell, top bar, switcher, theme
 
