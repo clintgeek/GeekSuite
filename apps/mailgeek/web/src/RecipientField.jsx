@@ -132,7 +132,7 @@ export default function RecipientField({ id, value, onChange, disabled = false, 
           role="combobox" aria-autocomplete="list" aria-expanded={open} aria-controls={open ? listId : undefined}
           aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined} aria-invalid={invalid || undefined}
           autoComplete="off" {...inputProps}
-          sx={{ flex: 1, minWidth: 120, border: 0, outline: 'none', bgcolor: 'transparent', color: 'inherit', font: 'inherit' }} />
+          sx={{ flex: 1, minWidth: 120, minHeight: 44, boxSizing: 'border-box', border: 0, outline: 'none', bgcolor: 'transparent', color: 'inherit', font: 'inherit' }} />
       </Box>
       {open && (
         <Box component="ul" role="listbox" id={listId} aria-label="People"

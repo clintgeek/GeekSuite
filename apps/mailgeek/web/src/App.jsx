@@ -674,7 +674,7 @@ function Mailbox({ user, barSlot }) {
     const toast = {};
     toast.id = notify(text, {
       tone: tone.tone, // an Undo gets the suite's longer life, not the caller's
-      action: <Button color="inherit" size="small" onClick={() => { dismissToast(toast.id); undoMove(plan, from); }} sx={{ fontWeight: 700, minHeight: 36 }}>Undo</Button>,
+      action: <Button color="inherit" size="small" onClick={() => { dismissToast(toast.id); undoMove(plan, from); }} sx={{ fontWeight: 700, minHeight: 36, '@media (pointer: coarse)': { minHeight: 44 } }}>Undo</Button>,
     });
   };
   // A conversation row is moved as its letters in this folder, in one call
