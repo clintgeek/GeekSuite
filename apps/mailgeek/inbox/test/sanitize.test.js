@@ -210,3 +210,33 @@ test('every letter carries our fit rules ahead of its own styles, and no script 
   assert.doesNotMatch(FIT_CSS, /url\s*\(|@import|expression|javascript:/i);
   assert.equal(doc.querySelectorAll('script').length, 0);
 });
+
+// ── the letter's own <body>: its look is carried onto a wrapper, nothing else is ──
+const wrapOf = (html) => /<body>(<div class="mg-body"[^>]*>)/.exec(sanitizeMailHtml(html).html)?.[1];
+
+test('a letter keeps the ground and the type its body set, by style or by the old attributes', () => {
+  assert.equal(wrapOf('<html><body style="font-family:Arial,sans-serif;background:#0b3d2e;color:#fff"><p>hi</p></body></html>'),
+    '<div class="mg-body" style="font-family:Arial,sans-serif;background:#0b3d2e;color:#fff">');
+  assert.equal(wrapOf('<body bgcolor="#102030" text="white"><p>hi</p></body>'), '<div class="mg-body" style="background-color:#102030;color:white">');
+  // No body of its own, or one that says nothing: a plain wrapper.
+  assert.equal(wrapOf('<p>hi</p>'), '<div class="mg-body">');
+  assert.equal(wrapOf('<body class="x" id="y" onload="alert(1)" data-z="1"><p>hi</p></body>'), '<div class="mg-body">');
+});
+
+test('nothing a body says can fetch, run, or break out of the wrapper tag', () => {
+  // A style that would fetch loses that declaration and keeps the rest.
+  assert.equal(wrapOf('<body style="background:url(https://evil.test/x.png);color:red">x</body>'), '<div class="mg-body" style="color:red">');
+  assert.equal(wrapOf('<body style="behavior:url(x.htc)">x</body>'), '<div class="mg-body">');
+  // An attribute that is not a plain colour is not carried.
+  assert.equal(wrapOf('<body bgcolor="red;background:url(https://evil.test/)">x</body>'), '<div class="mg-body">');
+  assert.equal(wrapOf(`<body bgcolor='red" onmouseover="alert(1)'>x</body>`), '<div class="mg-body">');
+  // A quote inside a style value stays inside the attribute.
+  const out = sanitizeMailHtml(`<body style='font-family:"A\\"><script>alert(1)</script>"'>x</body>`).html;
+  assert.doesNotMatch(out, /<script/i);
+  const tag = /<body>(<div class="mg-body"[^>]*>)/.exec(out)[1];
+  assert.doesNotMatch(tag.replace(/^<div class="mg-body"( style="[^"]*")?>$/, ''), /./, `the tag is the wrapper and nothing more: ${tag}`);
+  // And the wrapper is ours alone: a letter cannot pass for it.
+  for (const hostile of ['<body style="color:red" onclick="x()">x</body>', '<body background="https://evil.test/t.gif">x</body>']) {
+    assert.doesNotMatch(sanitizeMailHtml(hostile).html, /onclick|evil\.test/);
+  }
+});

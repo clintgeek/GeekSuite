@@ -36,6 +36,9 @@ const FORBID_ATTR = [
   'longdesc', 'usemap', 'target', 'xmlns', 'download', 'cite',
 ];
 
+/** The class of the element that stands in for the letter's own <body> (bodyWrap). */
+export const BODY_CLASS = 'mg-body';
+
 const CSS_BANNED = /url\s*\(|image-set\s*\(|@import|expression\s*\(|behavior|-moz-binding|\\/i;
 
 /**
@@ -50,10 +53,17 @@ const CSS_BANNED = /url\s*\(|image-set\s*\(|@import|expression\s*\(|behavior|-mo
  *   - long words, links and preformatted lines wrap.
  */
 export const FIT_CSS =
+  // A letter that names no font is not set in the browser's Times; one that
+  // names its own (in a style block, or on its body: see bodyWrap) wins.
+  'body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.5;color:#1a1a1a}' +
+  `.${BODY_CLASS}{box-sizing:border-box;min-height:100vh;padding:12px}` +
   'html,body{max-width:100%}' +
   'body{overflow-wrap:break-word;word-wrap:break-word}' +
   'img,table{max-width:100%!important}' +
   `img:not([src="${PLACEHOLDER_IMAGE}"]){height:auto!important}` +
+  // A hidden picture keeps its place but not the whole of it: a faint, short
+  // block, so a letter read without its pictures is not mostly empty space.
+  `img[src="${PLACEHOLDER_IMAGE}"]{max-height:72px!important;background:#f0f0ee}` +
   'pre{white-space:pre-wrap;overflow-wrap:anywhere}';
 
 /**
@@ -108,11 +118,46 @@ export function cleanCss(text, kind) {
   return out;
 }
 
+const COLOR_ATTR = /^#?[0-9a-z]{3,20}$/i;
+const escAttr = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * The opening tag of the element that stands in for the letter's <body>.
+ *
+ * The cleaned letter is a fragment: its <body> tag is gone, and with it the
+ * ground and the type the sender set there. A letter with white words on a
+ * dark body would then be white on white. So what the body said about its own
+ * look is carried onto a wrapper: `style` (cleaned like every other style),
+ * `bgcolor` and `text` (a plain colour name or hex, nothing else). No other
+ * attribute is carried, and the tag is built here from checked values, never
+ * copied.
+ * @param {string} html  the letter as it arrived
+ * @param {Document} doc  an inert document to parse it in
+ */
+export function bodyWrap(html, doc) {
+  let css = '';
+  try {
+    const body = new doc.defaultView.DOMParser().parseFromString(String(html || ''), 'text/html').body;
+    const bg = body?.getAttribute('bgcolor');
+    const ink = body?.getAttribute('text');
+    if (bg && COLOR_ATTR.test(bg.trim())) css += `background-color:${bg.trim()};`;
+    if (ink && COLOR_ATTR.test(ink.trim())) css += `color:${ink.trim()};`;
+    css += cleanCss(body?.getAttribute('style') || '', 'declarationList');
+    // What was put together must itself pass: a colour that is no colour drops the lot.
+    css = cleanCss(css, 'declarationList');
+  } catch {
+    css = '';
+  }
+  return `<div class="${BODY_CLASS}"${css ? ` style="${escAttr(css)}"` : ''}>`;
+}
+
 let purifier = null;
+let purifierDoc = null;
 function getPurifier() {
   if (!purifier) {
     const { window } = new JSDOM('');
     purifier = createDOMPurify(window);
+    purifierDoc = window.document;
   }
   return purifier;
 }
@@ -226,6 +271,6 @@ export function sanitizeMailHtml(html, opts = {}) {
     `<meta http-equiv="Content-Security-Policy" content="${csp}">` +
     '<meta charset="utf-8"><meta name="referrer" content="no-referrer">' +
     `<style>${FIT_CSS}</style>` +
-    '</head><body>' + body + '</body></html>';
+    '</head><body>' + bodyWrap(html, purifierDoc) + body + '</div></body></html>';
   return { html: doc, blockedImages, remoteImages, inlineImages };
 }
