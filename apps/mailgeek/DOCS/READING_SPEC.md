@@ -7,8 +7,8 @@ recommendations in "Decisions" below. Gemmy reviews each slice before it is push
 Status (2026-12-27):
 - **R1** built and pushed (`4becc665`), flag off (`READS=mirror` not applied). Not reviewed by Gemmy.
 - **`App.jsx` split** done (`e8c7dc43`): no behaviour change.
-- **R2** server side built (grouping, index of an old mirror, routes), flag off (`THREADS=on`
-  not applied). **The web side is not built**: the app still shows one row per letter.
+- **R2** built, server and web, flag off (`THREADS=on` not applied). With the flag off the app
+  shows one row per letter, as before. Not reviewed by Gemmy; never seen on a real screen.
 - R3, R4, R5 not started.
 
 Goal: the inbox is ready for real volume before the Gmail cutover (INBOX_SPEC phase 3).
@@ -158,6 +158,30 @@ what it sends (`sendMessage.js`), and nothing reads them. The mirror stores no M
   list there.
 - The row's people are From addresses in order of first appearance; "me" is the web app's
   job (it knows the identities).
+
+### As built, web side (2026-12-27)
+- **One letter is open at a time.** This departs from rule 4 ("the newest and any unread are
+  open"). A letter's frame is sandboxed without same-origin, so the page cannot measure it:
+  several open letters would each be a fixed box scrolling inside the page. So the open
+  letter gets the pane, as a single letter always has, and the others are one-line rows
+  above and below it (who, first words, when). Pressing one opens it in place of the other.
+- A conversation opens at its first unread letter, else its newest. Opening it marks every
+  unread letter in it read (it is on screen); the folded ones that were unread stay bold
+  for that viewing.
+- A row is keyed by its newest letter in the folder (`top`) and carries `uids`. Archive,
+  Trash, Spam, Not spam and Move to Inbox send those UIDs in one bulk call; if any letter
+  stays, the row stays and the list is read again.
+- Read / unread: every letter, one bulk call per folder, each under that folder's
+  `uidValidity`. Flag: the letter on screen. Unflag: every flagged letter, so the row's
+  flag really goes.
+- Reply, Reply all and Forward act on the letter that is open (not always the newest one
+  that is not from you, as rule 5 said): it is the one being read.
+- Picking rows and acting on them names every letter those rows hold in the folder.
+- Search results stay letters. Drafts stays a plain list. A notification opens its one
+  letter, not the conversation.
+- The app asks `GET /api/features` once, before the first list. A 404 `threads_off` or 503
+  `threads_not_ready` on a list falls back to letters for that read.
+- Files: `web/src/threads.js` (pure parts), `Reader.jsx` (`FoldedLetters`), `App.jsx`.
 
 ### Done when
 - A letter, your reply and their answer show as one row in the Inbox and open as three

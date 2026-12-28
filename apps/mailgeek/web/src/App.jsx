@@ -18,7 +18,8 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { SecondFactorGate, getMe, loginRedirect, logout, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
 import { useUser } from '@geeksuite/user';
 import { GeekErrorState, GeekShell, GeekToastProvider, useBackToClose, useGeekShell, useGeekToastClearance, useRefetchOnResume, useToast } from '@geeksuite/ui';
-import { addImageSender, api, bulkAction, getMessage, listFolders, getSendSetup, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
+import { addImageSender, api, bulkAction, getFeatures, getMessage, getThread, listThreads, listFolders, getSendSetup, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
+import { byFolder, firstToRead, letterUids, noThreads, rowOfThread, rowsOutcome } from './threads.js';
 import { createSendClient } from './sendClient.js';
 import { createDraftClient } from './draftClient.js';
 import { createLocalDrafts } from './localDrafts.js';
@@ -151,6 +152,28 @@ function Mailbox({ user, barSlot }) {
   // Sending: the From choices, or [] when sending is off or unreachable (then
   // no Compose, Reply, Reply all or Forward is shown at all).
   const [identities, setIdentities] = React.useState([]);
+  // Conversations (READING_SPEC R2): on when the server says so. A folder is
+  // then listed as conversations, except Drafts (a draft is edited, not read)
+  // and search results (which are letters).
+  const threadsOnNow = React.useRef(false);
+  const foldersNow = React.useRef(folders);
+  foldersNow.current = folders;
+  // Asked once, by the first list that is read, which waits for the answer:
+  // the folder is then drawn once, as what it is, not as letters and then
+  // again as conversations. No answer means off.
+  const featuresAsked = React.useRef(null);
+  const featuresKnown = () => {
+    if (!featuresAsked.current) {
+      featuresAsked.current = Promise.resolve().then(() => getFeatures())
+        .then((f) => { threadsOnNow.current = f?.threads === true; })
+        .catch(() => {});
+    }
+    return featuresAsked.current;
+  };
+  // The open conversation: { id, rowUid, messages } (its letters, oldest first), or null for a letter on its own.
+  const [thread, setThread] = React.useState(null);
+  const [letterBusy, setLetterBusy] = React.useState(false);
+  const self = React.useMemo(() => new Set(identities.map((i) => String(i.address || '').toLowerCase())), [identities]);
   const [compose, setCompose] = React.useState(null); // { key, mode, folder?, uid?, subject? }
   const sendClient = React.useMemo(() => createSendClient(api), []);
   // Drafts (DRAFTS_SPEC §9): only when the server says so. Off → no draft
@@ -233,7 +256,7 @@ function Mailbox({ user, barSlot }) {
     setListLoading(true);
     setListError('');
     try {
-      const res = await listGuard.current.run((signal) => listMessages(f, p, signal, ...(fresh ? [{ fresh: true }] : [])));
+      const res = await listGuard.current.run((signal) => fetchList.current(f, p, signal, fresh));
       if (res.stale) return;
       const out = res.value;
       // An older page that comes back under another numbering cannot be joined
@@ -257,6 +280,23 @@ function Mailbox({ user, barSlot }) {
     }
   }, []);
 
+  // One folder page, as conversations where there are any to show, else as
+  // letters. Both come back in the one shape the list is drawn from.
+  const fetchList = React.useRef(null);
+  fetchList.current = async (f, p, signal, fresh = false) => {
+    const opts = fresh ? [{ fresh: true }] : [];
+    await featuresKnown();
+    const special = foldersNow.current.find((x) => x.path === f)?.specialUse;
+    if (threadsOnNow.current && special !== '\\Drafts') {
+      try {
+        const out = await listThreads(f, p, signal, ...opts);
+        return { total: out.total, messages: (out.threads || []).map(rowOfThread), uidValidity: out.uidValidity, stale: out.stale };
+      } catch (err) {
+        if (!noThreads(err)) throw err;
+      }
+    }
+    return listMessages(f, p, signal, ...opts);
+  };
   const loadPageAgain = React.useRef(() => {});
   loadPageAgain.current = (f) => loadPage(f, 1, false);
   React.useEffect(() => { loadFolders(); }, [loadFolders]);
@@ -294,7 +334,53 @@ function Mailbox({ user, barSlot }) {
 
   const clearSearch = () => { setSearch(null); setOpen(null); setMessage(null); stopSelecting(); listScroll.current = 0; loadPage(folder, 1, false); };
 
+  // The same action on letters that may sit in several folders: one call per folder, each under that folder's numbering.
+  const onLetters = (letters, body) => Promise.all(byFolder(letters).map((g) => bulkAction(g.folder, g.uids, g.uidValidity ? { ...body, uidValidity: g.uidValidity } : body)));
+  const fullLetter = (l) => getMessage(l.folder, l.uid, ...(l.uidValidity ? [{ uidValidity: l.uidValidity }] : []));
+
+  // A conversation row: read its letters, open the first unread one (else the
+  // newest), and count the whole conversation as read, since it is now on screen.
+  const openThread = async (row) => {
+    setOpen({ uid: row.uid });
+    setMessage(null);
+    setThread(null);
+    setMsgError('');
+    setMsgLoading(true);
+    try {
+      const t = await getThread(row.threadId, folder);
+      const first = firstToRead(t.messages);
+      const full = await fullLetter(first);
+      setThread({ id: t.id, rowUid: row.uid, messages: t.messages });
+      setMessage({ ...full, folder: first.folder, uid: first.uid, uidValidity: first.uidValidity, seen: true });
+      const unread = t.messages.filter((l) => !l.seen);
+      if (unread.length > 0) {
+        touchList();
+        onLetters(unread, { action: 'seen', seen: true }).then(() => loadFolders()).catch(() => {});
+        setItems((prev) => prev.map((x) => (x.uid === row.uid ? { ...x, seen: true } : x)));
+      }
+    } catch (err) {
+      setMsgError(errorText(err));
+    } finally {
+      setMsgLoading(false);
+    }
+  };
+  // Another letter of the open conversation takes the place of the one that is open.
+  const showLetter = async (l) => {
+    if (letterBusy) return;
+    setLetterBusy(true);
+    try {
+      const full = await fullLetter(l);
+      setMessage({ ...full, folder: l.folder, uid: l.uid, uidValidity: l.uidValidity, seen: true });
+    } catch (err) {
+      toastError(errorText(err));
+    } finally {
+      setLetterBusy(false);
+    }
+  };
+
   const openMessage = async (m) => {
+    if (m.threadId) { openThread(m); return; }
+    setThread(null);
     setOpen({ uid: m.uid });
     setMessage(null);
     setMsgError('');
@@ -318,15 +404,19 @@ function Mailbox({ user, barSlot }) {
   // Remote images (INBOX_SPEC §4.2 item 3): refetch this message with them
   // allowed. Read and flag state stay as the reader shows them.
   const loadImages = async ({ always = false } = {}) => {
-    const uid = open?.uid;
-    const key = `${folder}\u0000${uid}`;
+    // In a conversation the letter on screen may be another folder's: it knows its own place.
+    const inThread = Boolean(activeThread && message);
+    const uid = inThread ? message.uid : open?.uid;
+    const at = inThread ? message.folder : folder;
+    const validity = inThread ? message.uidValidity : listValidity.current;
+    const key = `${folder}\u0000${open?.uid}`;
     const address = message?.from?.[0]?.address;
     if (!uid) return;
     setImagesBusy(true);
     try {
       if (always && address) await addImageSender(address);
-      const full = await getMessage(folder, uid, { images: true, ...(listValidity.current ? { uidValidity: listValidity.current } : null) });
-      if (openKey.current === key) setMessage((prev) => (prev ? { ...full, seen: prev.seen, flagged: prev.flagged } : prev));
+      const full = await getMessage(at, uid, { images: true, ...(validity ? { uidValidity: validity } : null) });
+      if (openKey.current === key) setMessage((prev) => (prev && (!inThread || (prev.uid === uid && prev.folder === at)) ? { ...full, folder: prev.folder ?? full.folder, uidValidity: prev.uidValidity, seen: prev.seen, flagged: prev.flagged } : prev));
     } catch {
       toastError(always ? 'Could not remember this sender. Try again.' : 'Could not load the images. Try again.');
     } finally {
@@ -351,7 +441,10 @@ function Mailbox({ user, barSlot }) {
     setItems((prev) => prev.map((x) => (x.uid === uid ? { ...x, ...patch } : x)));
     setMessage((prev) => (prev && prev.uid === uid ? { ...prev, ...patch } : prev));
   };
-  const closeReader = () => { setOpen(null); setMessage(null); };
+  const closeReader = () => { setOpen(null); setMessage(null); setThread(null); };
+  // The conversation counts only while its own row is the one that is open.
+  const activeThread = thread && open && thread.rowUid === open.uid ? thread : null;
+  const openRow = () => itemsNow.current.find((x) => x.uid === open?.uid) || null;
   // The row a phone's letter was opened from: the list takes focus back there.
   const focusUid = React.useRef(null);
   if (open?.uid != null) focusUid.current = open.uid;
@@ -409,6 +502,17 @@ function Mailbox({ user, barSlot }) {
   };
 
   const toggleRead = () => triage(async (uid) => {
+    if (activeThread) {
+      // The whole conversation, wherever its letters are.
+      const next = !(openRow()?.seen ?? message?.seen);
+      await onLetters(activeThread.messages, { action: 'seen', seen: next });
+      loadFolders();
+      touchList();
+      setItems((prev) => prev.map((x) => (x.uid === uid ? { ...x, seen: next } : x)));
+      setMessage((prev) => (prev ? { ...prev, seen: next } : prev));
+      if (!next) closeReader();
+      return;
+    }
     const next = !message?.seen;
     await setSeen(folder, uid, next, ...stamp());
     loadFolders();
@@ -416,6 +520,19 @@ function Mailbox({ user, barSlot }) {
     if (!next) closeReader(); // marking unread leaves the message, as it always has
   });
   const toggleFlag = () => triage(async (uid) => {
+    if (activeThread && message) {
+      // Flag: the letter on screen. Unflag: every flagged letter, so the row's flag really goes.
+      const next = !message.flagged;
+      const flagged = activeThread.messages.filter((l) => l.flagged || (l.uid === message.uid && l.folder === message.folder));
+      if (next) await setFlagged(message.folder, message.uid, true, ...(message.uidValidity ? [message.uidValidity] : []));
+      else await onLetters(flagged, { action: 'flag', flagged: false });
+      touchList();
+      const mark = (l) => (next ? (l.uid === message.uid && l.folder === message.folder ? { ...l, flagged: true } : l) : { ...l, flagged: false });
+      setThread((prev) => (prev ? { ...prev, messages: prev.messages.map(mark) } : prev));
+      setItems((prev) => prev.map((x) => (x.uid === uid ? { ...x, flagged: next } : x)));
+      setMessage((prev) => (prev ? { ...prev, flagged: next } : prev));
+      return;
+    }
     const next = !message?.flagged;
     await setFlagged(folder, uid, next, ...stamp());
     patchOpen(uid, { flagged: next });
@@ -455,7 +572,27 @@ function Mailbox({ user, barSlot }) {
       action: <Button color="inherit" size="small" onClick={() => { dismissToast(toast.id); undoMove(plan, from); }} sx={{ fontWeight: 700, minHeight: 36 }}>Undo</Button>,
     });
   };
+  // A conversation row is moved as its letters in this folder, in one call
+  // (never the copies in Sent or elsewhere). All or nothing on screen: if any
+  // letter stayed, the row stays and the list is read again.
+  const moveRow = async (row, kind, text) => {
+    const from = folder;
+    const body = BULK_ACTIONS[kind].body;
+    const out = await bulkAction(from, letterUids([row]), listValidity.current ? { ...body, uidValidity: listValidity.current } : body);
+    loadFolders();
+    if (keptUids(out.failed).length > 0) {
+      toastError(bulkSummary(kind, out).text);
+      closeReader();
+      loadPage(from, 1, false);
+      if (out.done.length > 0) sayMoved(text, from, out.done, out, { tone: 'error' });
+      return;
+    }
+    removeFromList(row.uid);
+    sayMoved(text, from, out.done, out);
+  };
   const move = (to) => triage(async (uid) => {
+    const row = openRow();
+    if (row?.threadId) { await moveRow(row, to, MOVED_TEXT[to] || 'Moved.'); return; }
     const from = folder;
     const out = await moveMessage(from, uid, to, ...stamp());
     removeFromList(uid);
@@ -463,6 +600,8 @@ function Mailbox({ user, barSlot }) {
     sayMoved(MOVED_TEXT[to] || 'Moved.', from, [uid], out);
   });
   const markNotJunk = () => triage(async (uid) => {
+    const row = openRow();
+    if (row?.threadId) { await moveRow(row, 'notJunk', MOVED_TEXT.notJunk); return; }
     const from = folder;
     const out = await notJunk(from, uid, ...stamp());
     removeFromList(uid);
@@ -489,10 +628,15 @@ function Mailbox({ user, barSlot }) {
     if (!action || bulkBusy || selected.size === 0) return;
     const from = folder;
     const wasSearch = search?.query;
-    const uids = [...selected].sort((x, y) => x - y);
+    // A picked conversation stands for its letters in this folder.
+    const rows = items.filter((m) => selected.has(m.uid));
+    const threaded = rows.some((r) => r.threadId);
+    const uids = threaded ? letterUids(rows) : [...selected].sort((x, y) => x - y);
     setBulkBusy(true);
     try {
-      const out = await bulkAction(from, uids, listValidity.current ? { ...action.body, uidValidity: listValidity.current } : action.body);
+      const answer = await bulkAction(from, uids, listValidity.current ? { ...action.body, uidValidity: listValidity.current } : action.body);
+      // What follows is about rows on screen; the Undo is about the letters themselves.
+      const out = threaded ? rowsOutcome(rows, answer) : answer;
       touchList();
       if (folderNow.current === from) {
         const done = new Set(out.done);
@@ -527,7 +671,7 @@ function Mailbox({ user, barSlot }) {
       loadFolders();
       const said = bulkSummary(kind, out);
       const tone = said.failed ? { tone: 'error', duration: 7000 } : { tone: 'success' };
-      if (action.moves) sayMoved(said.text, from, out.done, out, tone); else notify(said.text, tone);
+      if (action.moves) sayMoved(said.text, from, answer.done, answer, tone); else notify(said.text, tone);
     } catch (err) {
       const said = bulkErrorText(err);
       if (changedUnder(err)) {
@@ -565,7 +709,7 @@ function Mailbox({ user, barSlot }) {
     const edits = localEdits.current;
     loadFolders();
     try {
-      const res = await listGuard.current.run((signal) => listMessages(from, 1, signal));
+      const res = await listGuard.current.run((signal) => fetchList.current(from, 1, signal));
       if (res.stale || folderNow.current !== from || !quietOk.current() || localEdits.current !== edits) return;
       listValidity.current = res.value.uidValidity || null;
       setStale(res.value.stale === true);
@@ -620,6 +764,7 @@ function Mailbox({ user, barSlot }) {
       fabSpace={canSend && !wide}
       focusUid={wide ? undefined : focusUid}
       scrollMemory={listScroll}
+      self={self}
       showRecipients={special === '\\Sent' || special === '\\Drafts'}
       // Previews where a row has the room: not in the phone's one narrow pane.
       snippets={wide}
@@ -643,6 +788,8 @@ function Mailbox({ user, barSlot }) {
   );
   // What can be done with the open letter. The reader draws these on a wide
   // screen; on a phone the top bar takes read and flag, or (held sideways) all of them.
+  // Where the letter on screen is: in a conversation it may be another folder's.
+  const letterAt = () => (activeThread && message ? { folder: message.folder, uid: message.uid } : { folder, uid: open?.uid });
   const letterActions = {
     can,
     busy,
@@ -651,9 +798,9 @@ function Mailbox({ user, barSlot }) {
     onMove: move,
     onNotJunk: markNotJunk,
     onEdit: inDrafts && message ? editDraft : undefined,
-    onReply: canSend && message && !inDrafts ? () => startCompose({ mode: 'reply', folder, uid: open?.uid, subject: message.subject, message }) : undefined,
-    onReplyAll: canSend && message && !inDrafts ? () => startCompose({ mode: 'all', folder, uid: open?.uid, subject: message.subject, message }) : undefined,
-    onForward: canSend && message && !inDrafts ? () => startCompose({ mode: 'forward', folder, uid: open?.uid, subject: message.subject, message }) : undefined,
+    onReply: canSend && message && !inDrafts ? () => startCompose({ mode: 'reply', ...letterAt(), subject: message.subject, message }) : undefined,
+    onReplyAll: canSend && message && !inDrafts ? () => startCompose({ mode: 'all', ...letterAt(), subject: message.subject, message }) : undefined,
+    onForward: canSend && message && !inDrafts ? () => startCompose({ mode: 'forward', ...letterAt(), subject: message.subject, message }) : undefined,
   };
   // Keyboard shortcuts (shortcuts.js says when a key is left alone). Next and
   // previous open the neighbouring letter exactly as a click on its row does,
@@ -665,7 +812,7 @@ function Mailbox({ user, barSlot }) {
   keyActions.current = {
     next: () => neighbour(items, open?.uid ?? null, 1),
     prev: () => neighbour(items, open?.uid ?? null, -1),
-    ready: Boolean(open && message && message.uid === open.uid && !msgLoading),
+    ready: Boolean(open && message && (activeThread || message.uid === open.uid) && !msgLoading),
     // Nor while the list is loading: after a folder change the rows on hand are the old folder's (Gemmy #5536).
     idle: !selecting && !busy && !bulkBusy && !compose && !listLoading,
     reply: letterActions.onReply,
@@ -684,6 +831,10 @@ function Mailbox({ user, barSlot }) {
       dock={!wide && !short}
       topRow={wide}
       focusTitle={!wide}
+      thread={activeThread}
+      self={self}
+      onShowLetter={showLetter}
+      letterBusy={letterBusy}
       {...letterActions}
       imagesBusy={imagesBusy}
       onShowImages={() => loadImages()}

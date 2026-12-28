@@ -3,8 +3,8 @@
  * Split out of App.jsx (READING_SPEC, "App.jsx is split first"); nothing here changed.
  */
 import React from 'react';
-import { Box, Button, CircularProgress, IconButton, Stack, Tooltip, Typography } from '@mui/material';
-import { keyframes } from '@mui/material/styles';
+import { Box, Button, ButtonBase, CircularProgress, IconButton, Stack, Tooltip, Typography } from '@mui/material';
+import { alpha, keyframes } from '@mui/material/styles';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import MarkEmailUnreadOutlinedIcon from '@mui/icons-material/MarkEmailUnreadOutlined';
 import MarkEmailReadOutlinedIcon from '@mui/icons-material/MarkEmailReadOutlined';
@@ -20,7 +20,7 @@ import ReplyAllIcon from '@mui/icons-material/ReplyAll';
 import ForwardIcon from '@mui/icons-material/Forward';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { GeekErrorState, useGeekToastClearance } from '@geeksuite/ui';
-import { addressLine, readerDate, senderName } from './format.js';
+import { addressLine, readerDate, senderName, shortDate } from './format.js';
 import DockButton from './DockButton.jsx';
 import MessageBody from './MessageBody.jsx';
 import Attachments from './Attachments.jsx';
@@ -144,7 +144,36 @@ function ReaderDock({ actions }) {
   );
 }
 
-export function MessageReader({ message, loading, error, onRetry, onBack, showBack, can = {}, busy = false, dock = false, topRow = true, fit = true, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit, imagesBusy = false, onShowImages, onAlwaysImages, onNotice, focusTitle = false }) {
+/**
+ * The letters of a conversation that are not open: a line each (who, the first
+ * words, when). One that was unread when the conversation was opened is bold.
+ * Pressing one opens it in place of the letter that is open.
+ */
+function FoldedLetters({ letters, self, busy, onShow, sx }) {
+  const a = useAirmail();
+  return (
+    <Stack component="ul" aria-label="Other letters in this conversation" sx={{ listStyle: 'none', p: 0, m: 0, border: `1px solid ${a.rule}`, borderRadius: '8px', overflow: 'hidden', ...sx }}>
+      {letters.map((l, i) => {
+        const who = l.from?.[0] || {};
+        const name = self?.has(String(who.address || '').toLowerCase()) ? 'me' : (who.name || who.address || '(no sender)');
+        return (
+          <Box component="li" key={`${l.folder}:${l.uid}`} sx={{ borderTop: i > 0 ? `1px solid ${a.rule}` : 0 }}>
+            <ButtonBase onClick={() => onShow?.(l)} disabled={busy || !onShow} data-folded={l.uid}
+              aria-label={`Open the letter from ${name}, ${shortDate(l.date)}`}
+              sx={{ display: 'flex', width: '100%', alignItems: 'baseline', gap: '8px', minHeight: 48, px: '12px', py: '8px', textAlign: 'left', color: a.ink,
+                '&.Mui-focusVisible': { outline: `2px solid ${a.accent}`, outlineOffset: -2 }, '@media (hover: hover)': { '&:hover': { bgcolor: alpha(a.accent, 0.04) } } }}>
+              <Typography component="span" noWrap sx={{ flexShrink: 0, maxWidth: '40%', fontSize: '0.875rem', fontWeight: l.seen ? 400 : 700 }}>{name}</Typography>
+              <Typography component="span" noWrap sx={{ flex: 1, minWidth: 0, fontSize: '0.8125rem', color: a.ink2 }}>{l.snippet || ''}</Typography>
+              <Typography component="span" sx={{ flexShrink: 0, fontSize: '0.75rem', color: a.ink2, fontVariantNumeric: 'tabular-nums' }}>{shortDate(l.date)}</Typography>
+            </ButtonBase>
+          </Box>
+        );
+      })}
+    </Stack>
+  );
+}
+
+export function MessageReader({ message, loading, error, onRetry, onBack, showBack, can = {}, busy = false, dock = false, topRow = true, fit = true, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit, imagesBusy = false, onShowImages, onAlwaysImages, onNotice, focusTitle = false, thread = null, self, onShowLetter, letterBusy = false }) {
   const a = useAirmail();
   const actions = { message, can, busy, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit };
   const sender = message ? senderName(message.from) : '';
@@ -165,6 +194,24 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
   const [allTo, setAllTo] = React.useState(false);
   React.useEffect(() => { setAllTo(false); }, [shownUid]);
   const manyTo = message ? (message.to?.length || 0) + (message.cc?.length || 0) > RECIPIENTS_SHOWN : false;
+  // A conversation (READING_SPEC R2): one letter is open, the rest are folded
+  // to a line each, the earlier ones above it and the later ones below. One at
+  // a time, because a letter's frame cannot be measured from outside its
+  // sandbox: the open one gets the pane, as a single letter always has.
+  const letters = thread?.messages?.length > 1 ? thread.messages : [];
+  const openAt = message ? letters.findIndex((l) => l.uid === message.uid && (!message.folder || l.folder === message.folder)) : -1;
+  const earlier = openAt >= 0 ? letters.slice(0, openAt) : [];
+  const later = openAt >= 0 ? letters.slice(openAt + 1) : [];
+  // Opening another letter of the conversation brings its heading to the top.
+  const letterTop = React.useRef(null);
+  const shownFolder = message && !loading ? message.folder : null;
+  const firstShown = React.useRef(true);
+  React.useEffect(() => {
+    if (shownUid == null) { firstShown.current = true; return; }
+    if (letters.length > 1 && !(firstShown.current && earlier.length === 0)) letterTop.current?.scrollIntoView?.({ block: 'start' });
+    firstShown.current = false;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownUid, shownFolder]);
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, height: '100%', bgcolor: a.paper, color: a.ink }}>
       {topRow && (
@@ -184,7 +231,8 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
             <Typography component="h1" ref={title} tabIndex={-1} sx={{ '&:focus': { outline: 'none' }, fontFamily: SERIF, fontWeight: 700, fontSize: { xs: '1.375rem', md: '1.625rem' }, lineHeight: 1.25, letterSpacing: '-0.01em', wordBreak: 'break-word', mb: '16px' }}>
               {message.subject || '(no subject)'}
             </Typography>
-            <Stack direction="row" alignItems="flex-start" sx={{ gap: '12px', mb: '16px' }}>
+            {earlier.length > 0 && <FoldedLetters letters={earlier} self={self} busy={letterBusy} onShow={onShowLetter} sx={{ mb: '16px' }} />}
+            <Stack ref={letterTop} direction="row" alignItems="flex-start" sx={{ gap: '12px', mb: '16px', scrollMarginTop: '8px' }}>
               <Stamp name={sender} />
               <Box sx={{ minWidth: 0, flex: 1 }}>
                 <Typography sx={{ fontSize: '0.9375rem', lineHeight: 1.4, wordBreak: 'break-word' }}>
@@ -223,6 +271,7 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
             <Box sx={{ borderTop: `1px solid ${a.rule}`, pt: '16px' }}>
               <MessageBody html={message.html} text={message.text} height={fit && paneHeight ? Math.max(200, paneHeight - FRAME_GAP) : undefined} />
             </Box>
+            {later.length > 0 && <FoldedLetters letters={later} self={self} busy={letterBusy} onShow={onShowLetter} sx={{ mt: '16px' }} />}
           </Box>
         )}
       </Box>

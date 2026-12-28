@@ -71,3 +71,20 @@ export function readerDate(iso) {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 }
+
+/**
+ * Who a conversation row is about: everyone who wrote in it, in order, with
+ * your own addresses as "me" ("Ann, me, Bob"). `name` is whose initial the
+ * stamp shows: the first who is not you. A conversation only you wrote in
+ * (in Sent) names who it went to, as a single letter there does.
+ * @param {{ people: { name: string, address: string }[], to?: object[] }} row
+ * @param {Set<string>} self  your addresses, lowercased
+ */
+export function threadWho(row, self = new Set()) {
+  const people = row?.people || [];
+  const mine = (p) => self.has(String(p.address || '').toLowerCase());
+  const others = people.filter((p) => !mine(p));
+  if (people.length === 0 || others.length === 0) return rowWho({ from: people, to: row?.to }, people.length > 0);
+  const label = (p) => (mine(p) ? 'me' : (p.name || p.address));
+  return { text: people.map(label).join(', '), name: others[0].name || others[0].address };
+}

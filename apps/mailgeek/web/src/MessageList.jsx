@@ -18,7 +18,7 @@ import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import ChecklistIcon from '@mui/icons-material/Checklist';
 import { GeekErrorState, useBackToClose } from '@geeksuite/ui';
-import { rowWho, shortDate } from './format.js';
+import { rowWho, shortDate, threadWho } from './format.js';
 import { whenOverlayEntryGone } from './overlayEntry.js';
 import { BulkDock, SelectMark, SelectionBar } from './Selection.jsx';
 import { EmptyState, Stamp } from './Postmark.jsx';
@@ -117,7 +117,7 @@ function ListSkeleton() {
  * onStart, onToggle(uid), onAll, onNone, onDone, onAction(kind), dockRef, dockAtTop }. A row's
  * stamp picks it; while `active`, so does the row itself, and nothing opens.
  */
-export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection, scrollMemory, showRecipients = false, focusUid, snippets = false, stale = false }) {
+export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection, scrollMemory, showRecipients = false, focusUid, snippets = false, stale = false, self }) {
   const a = useAirmail();
   // The folder menu is a layer over the list, so the phone's Back closes it
   // and does not leave the app (F1). While it is open it holds one history
@@ -258,7 +258,8 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
           const selected = m.uid === selectedUid;
           const picked = Boolean(selection?.selected.has(m.uid));
           const lit = selected || picked;
-          const { text: who, name: whoName } = rowWho(m, showRecipients);
+          // A conversation row (it has `people`) names everyone in it; a letter row names its sender.
+          const { text: who, name: whoName } = m.people && !showRecipients ? threadWho(m, self) : rowWho(m, showRecipients);
           return (
             // The row is the stamp (which picks the message) and the rest (which opens it).
             // The grounds and the hairline belong to the row, so the two read as one.
@@ -297,7 +298,11 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
                 {!selection && <Stamp name={whoName} unread={unread} />}
                 <Box sx={{ minWidth: 0, flex: 1 }}>
                   <Stack direction="row" alignItems="baseline" sx={{ gap: '8px' }}>
-                    <Typography noWrap sx={{ flex: 1, fontSize: '0.9375rem', lineHeight: 1.4, color: a.ink, fontWeight: unread ? 700 : 400 }}>{who}</Typography>
+                    <Typography noWrap sx={{ flex: 1, fontSize: '0.9375rem', lineHeight: 1.4, color: a.ink, fontWeight: unread ? 700 : 400 }}>
+                      {who}
+                      {/* How many letters the conversation holds, when more than one. */}
+                      {m.count > 1 && <Box component="span" data-count aria-label={`${m.count} letters`} sx={{ ml: '6px', fontSize: '0.75rem', fontWeight: 400, color: a.ink2, fontVariantNumeric: 'tabular-nums' }}>{m.count}</Box>}
+                    </Typography>
                     {m.flagged && <FlagIcon titleAccess="Flagged" sx={{ flexShrink: 0, alignSelf: 'center', fontSize: 16, color: a.red }} />}
                     <Typography sx={{ flexShrink: 0, fontSize: '0.75rem', lineHeight: 1.4, fontVariantNumeric: 'tabular-nums', color: unread ? a.accent : a.ink2, fontWeight: unread ? 700 : 400 }}>{shortDate(m.date)}</Typography>
                   </Stack>

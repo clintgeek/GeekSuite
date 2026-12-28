@@ -25,6 +25,29 @@ export async function listMessages(folder, page = 1, signal, { fresh = false } =
   return data;
 }
 
+// ── conversations (READING_SPEC R2) ──
+/** What this server can do: { threads: boolean }. */
+export async function getFeatures() {
+  const { data } = await api.get('/features');
+  return { threads: data?.threads === true };
+}
+
+/**
+ * One page of a folder as conversations: { total, threads, uidValidity, stale? }.
+ * Rejects 404 threads_off or 503 threads_not_ready when there are none to show;
+ * the caller then lists the folder's letters instead.
+ */
+export async function listThreads(folder, page = 1, signal, { fresh = false } = {}) {
+  const { data } = await api.get(`/folders/${enc(folder)}/threads`, { params: { page, pageSize: 50, ...(fresh ? { fresh: 1 } : null) }, signal });
+  return data;
+}
+
+/** One conversation as seen from `folder`: { id, messages: [{ folder, uid, uidValidity, from, date, seen, flagged, snippet, … }] }, oldest first. */
+export async function getThread(id, folder) {
+  const { data } = await api.get(`/threads/${enc(id)}`, { params: { folder } });
+  return data;
+}
+
 /** What a write adds when the list it works from named its numbering. */
 const stamped = (body, uidValidity) => (uidValidity ? { ...body, uidValidity } : body);
 
