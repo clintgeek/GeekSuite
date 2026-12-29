@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { weekdayIndexOf } from '@geeksuite/utils';
 import { stripMongoMeta } from './common.js';
 
 // Field set mirrors packages/schemas/fitnessgeek/userSettings.js — the
@@ -105,6 +106,7 @@ const nutritionGoalSchema = z.object({
   show_adjustment: bool().optional(),
   daily_calorie_target: boundedNumber(0, 10000).optional(),
   weekly_schedule: z.array(boundedNumber(0, 10000)).length(7).optional(),
+  day_overrides: z.array(z.object({ date: dateOnlyString().refine((d) => weekdayIndexOf(d) !== null, 'Must be a real date'), calories: boundedNumber(1, 10000) }).strict()).optional(),
   min_safe_calories: boundedNumber(0, 10000).optional(),
   bmr: boundedNumber(0, 10000).optional(),
   tdee: boundedNumber(0, 10000).optional(),

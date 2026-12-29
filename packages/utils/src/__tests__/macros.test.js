@@ -8,7 +8,10 @@
  *    say by how much.
  */
 import { describe, it, expect } from 'vitest';
-import { macroRules, macrosForCalories, deriveMacroTargets, isPlanInForce } from '../macros.js';
+import {
+  macroRules, macrosForCalories, deriveMacroTargets, isPlanInForce,
+  normalizeDayOverrides, targetsForDate, weekdayIndexOf,
+} from '../macros.js';
 
 // The formula the three copies shared, written out independently.
 const legacy = (ng, calories) => {
@@ -79,6 +82,69 @@ describe('a removed plan is no plan', () => {
     expect(deriveMacroTargets(unsaid)).toEqual(deriveMacroTargets(chef));
     expect([isPlanInForce(unsaid), isPlanInForce(chef), isPlanInForce({ ...chef, enabled: false }), isPlanInForce(null)])
       .toEqual([true, true, false, false]);
+  });
+});
+
+describe('one day set by hand', () => {
+  // 2026-12-25 is a Friday; chef's Friday slot is 3,424.
+  const plan = { ...chef, min_safe_calories: 1900, day_overrides: [{ date: '2026-12-25', calories: 4000 }, { date: '2026-12-26', calories: 900 }] };
+
+  it('changes that date, and neither the Friday before nor the one after', () => {
+    const out = deriveMacroTargets(plan);
+    expect(targetsForDate(out, '2026-12-25')).toEqual({
+      date: '2026-12-25', dayIndex: 4, base_calories: 4000, activity_add_kcal: 0, target_calories: 4000, ...legacy(chef, 4000),
+    });
+    expect(targetsForDate(out, '2026-12-18')).toEqual(out.weekly[4]);
+    expect(targetsForDate(out, '2027-01-01')).toEqual(out.weekly[4]);
+    expect(out.weekly[4].target_calories).toBe(3424);
+  });
+
+  it('leaves the recurring week exactly as it is without one', () => {
+    const { day_overrides: _a, ...withOne } = deriveMacroTargets(plan);
+    const { day_overrides: none, ...without } = deriveMacroTargets({ ...plan, day_overrides: undefined });
+    expect(withOne).toEqual(without);
+    expect(none).toEqual([]);
+  });
+
+  it('is never under the safe minimum: the plan\'s own, or 1,200', () => {
+    expect(targetsForDate(deriveMacroTargets(plan), '2026-12-26').target_calories).toBe(1900);
+    expect(targetsForDate(deriveMacroTargets({ ...plan, min_safe_calories: undefined }), '2026-12-26').target_calories).toBe(1200);
+  });
+
+  it('follows the plan\'s own macro rules: keto stays keto', () => {
+    const day = targetsForDate(deriveMacroTargets({ ...plan, mode: 'keto' }), '2026-12-25');
+    expect(day.carbs_g).toBe(Math.round((4000 * 0.05) / 4));
+  });
+
+  it('a removed plan has no days either', () => {
+    const out = deriveMacroTargets({ ...plan, enabled: false });
+    expect(out.day_overrides).toEqual([]);
+    expect(targetsForDate(out, '2026-12-25').target_calories).toBe(0);
+  });
+
+  it('weekdayIndexOf reads the calendar day, Monday first, in any zone', () => {
+    expect(['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27'].map(weekdayIndexOf)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect([weekdayIndexOf('2026-02-31'), weekdayIndexOf('12/25/2026'), weekdayIndexOf(null)]).toEqual([null, null, null]);
+  });
+});
+
+describe('normalizeDayOverrides', () => {
+  const today = '2026-12-28';
+
+  it('keeps 60 days, drops older, one per date with the last one winning, oldest first', () => {
+    expect(normalizeDayOverrides([
+      { date: '2026-12-28', calories: 2000 },
+      { date: '2026-10-28', calories: 1 }, // 61 days
+      { date: '2026-10-29', calories: 2100.4 }, // 60 days
+      { date: '2026-12-28', calories: 2500 },
+    ], { today })).toEqual([{ date: '2026-10-29', calories: 2100 }, { date: '2026-12-28', calories: 2500 }]);
+  });
+
+  it('nothing is an empty list; something malformed is refused, not stored', () => {
+    expect(normalizeDayOverrides(null, { today })).toEqual([]);
+    for (const bad of [{}, [{ date: '2026-02-31', calories: 2000 }], [{ date: today }], [{ date: today, calories: '2000' }], [{ date: today, calories: 0 }], [null]]) {
+      expect(() => normalizeDayOverrides(bad, { today })).toThrow(TypeError);
+    }
   });
 });
 

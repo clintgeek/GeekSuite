@@ -145,6 +145,21 @@ describe('GET /api/goals/nutrition/macros', () => {
     expect(body.data.today).toMatchObject({ target_calories: 2500, fat_g: 194, protein_g: 156, carbs_g: 31 });
   });
 
+  test('a day set by hand is that day\'s number, with no activity added', async () => {
+    UserSettings.getOrCreate.mockResolvedValue({ nutrition_goal: { ...PLAN, day_overrides: [{ date: localToday(), calories: 3000 }] } });
+    garmin.getDaily.mockResolvedValue({ activeCalories: 500 });
+    const { body } = await get();
+    expect(body.data.today).toMatchObject({ date: localToday(), target_calories: 3000, activity_add_kcal: 0 });
+    expect(body.data.weekly.every((d) => d.target_calories === 2400)).toBe(true);
+  });
+
+  test('a removed plan is no target, even on an active day', async () => {
+    UserSettings.getOrCreate.mockResolvedValue({ nutrition_goal: { ...PLAN, enabled: false } });
+    garmin.getDaily.mockResolvedValue({ activeCalories: 500 });
+    const { body } = await get();
+    expect(body.data.today).toMatchObject({ target_calories: 0, protein_g: 0 });
+  });
+
   test('still refuses a plan with no goal weight', async () => {
     UserSettings.getOrCreate.mockResolvedValue({ nutrition_goal: { enabled: true, daily_calorie_target: 2000 } });
     const res = await get();

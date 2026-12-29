@@ -43,4 +43,9 @@ export {
   macroRules,
   macrosForCalories,
   deriveMacroTargets,
+  isPlanInForce,
+  DAY_OVERRIDE_KEEP_DAYS,
+  normalizeDayOverrides,
+  targetsForDate,
+  weekdayIndexOf,
 } from './macros.js';

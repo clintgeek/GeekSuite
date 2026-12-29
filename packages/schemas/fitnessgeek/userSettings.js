@@ -259,6 +259,18 @@ function userSettingsDefinition(mongoose) {
       show_adjustment: { type: Boolean, default: true },
       daily_calorie_target: { type: Number },
       weekly_schedule: { type: [Number], default: undefined }, // 7 values Mon..Sun
+      // One date's number, set by hand ("Change today's target"): it beats that
+      // weekday's slot above for that date only. `date` is a calendar day as a
+      // string, never an instant. Both writers pass the list through
+      // `normalizeDayOverrides` (@geeksuite/utils), which drops days older than
+      // 60. Written whole, like any array here.
+      day_overrides: {
+        type: [new mongoose.Schema({
+          date: { type: String, required: true },
+          calories: { type: Number, required: true }
+        }, { _id: false })],
+        default: undefined
+      },
       min_safe_calories: { type: Number },
       bmr: { type: Number },
       tdee: { type: Number },

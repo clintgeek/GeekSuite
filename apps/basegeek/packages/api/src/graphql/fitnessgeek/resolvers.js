@@ -27,6 +27,9 @@ import {
   leanMassForTargets,
   katchMcArdleBMR,
   deriveMacroTargets,
+  isPlanInForce,
+  normalizeDayOverrides,
+  targetsForDate,
 } from '@geeksuite/utils';
 import derivationModule from '@geeksuite/schemas/fitnessgeek/bodyCompositionDerivation';
 import { leanMassFor, loadBodyCompScans, toBodyCompPoint } from './bodyCompPoints.js';
@@ -1000,7 +1003,9 @@ export const resolvers = {
       if (!user) throw new Error('Unauthorized');
       const targetDate = requireCalendarDate(date, 'dailySummary');
       const settings = await UserSettings.findOne({ user_id: user.id });
-      const calorieGoal = settings?.nutrition_goal?.daily_calorie_target || null;
+      // A removed plan keeps its number in the store; it is not a goal.
+      const ng = settings?.nutrition_goal;
+      const calorieGoal = isPlanInForce(ng) ? ng.daily_calorie_target || null : null;
       const summary = await DailySummary.updateFromLogs(user.id, targetDate);
       return {
         date: targetDate,
@@ -1046,7 +1051,8 @@ export const resolvers = {
       // (`enabled: false`) is no plan there: every target comes back 0.
       const calendarDay = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
       const lean = await leanMassOrNull(user.id, calendarDay);
-      const { rules, fixed, calories, weekly } = deriveMacroTargets(ng, { leanMassLb: lean?.lean_mass_lb ?? null });
+      const derived = deriveMacroTargets(ng, { leanMassLb: lean?.lean_mass_lb ?? null });
+      const { rules, fixed, calories, weekly, day_overrides } = derived;
 
       // WHICH DAY IS IT FOR THE USER?
       //
@@ -1067,9 +1073,11 @@ export const resolvers = {
       const usable = parsed && !Number.isNaN(parsed.getTime());
       const dow = usable ? parsed.getUTCDay() : new Date().getDay();
       const todayIndex = (dow + 6) % 7;
-      const today = weekly[todayIndex] || null;
+      // A number set by hand for this very date beats its weekday's slot. With
+      // no date sent there is no knowing the day, so only the slot is used.
+      const today = (calendarDay && targetsForDate(derived, calendarDay)) || weekly[todayIndex] || null;
 
-      return { rules, fixed, calories, weekly, today, todayIndex };
+      return { rules, fixed, calories, weekly, day_overrides, today, todayIndex };
     },
 
     bodyCompositions: async (_, { startDate, endDate } = {}, { user }) => {
@@ -1531,6 +1539,18 @@ export const resolvers = {
       // BEFORE the write, so a bad value is refused rather than stored.
       if (otherSettings.experience != null) {
         otherSettings.experience = validateExperienceInput(otherSettings.experience);
+      }
+
+      // One entry per date, nothing older than 60 days, nothing malformed.
+      if (otherSettings.nutrition_goal?.day_overrides !== undefined) {
+        try {
+          otherSettings.nutrition_goal = {
+            ...otherSettings.nutrition_goal,
+            day_overrides: normalizeDayOverrides(otherSettings.nutrition_goal.day_overrides, { today: utcDateString(new Date()) }),
+          };
+        } catch (err) {
+          throw new GraphQLError(err.message, { extensions: { code: 'BAD_USER_INPUT' } });
+        }
       }
 
       // Dot paths, never whole sub-objects: a partial save must MERGE. See

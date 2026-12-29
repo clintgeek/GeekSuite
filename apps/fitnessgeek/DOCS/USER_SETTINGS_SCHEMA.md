@@ -449,9 +449,28 @@ deliberately: this ticket's mandate was to change the schema's *location*, not
 its behaviour, and index declarations on a production collection are not a
 free-swing. Worth a one-line follow-up.
 
+## `nutrition_goal.day_overrides` (2026-12-28)
+
+"Change today's target" used to write that weekday's slot of `weekly_schedule`,
+so raising one birthday Friday raised every Friday. A one-day change is now an
+entry here: `{ date: 'YYYY-MM-DD', calories }`, the date being a calendar day as
+a string.
+
+- **Reading:** `deriveMacroTargets` / `targetsForDate` (`@geeksuite/utils`). The
+  date's entry beats its weekday's slot, never goes under `min_safe_calories`,
+  and gets its grams by the plan's own rules. A removed plan (`enabled: false`)
+  has no days either.
+- **Over GraphQL:** `derivedMacros.today` is the day asked about with its change
+  applied; `derivedMacros.day_overrides` lists every stored day; `weekly` stays
+  the plan's recurring week. `MacroDay.date` is set only on a day set by hand.
+- **Writing:** the whole list, through `updateFitnessUserSettings` or
+  `PUT /api/settings`. Both run `normalizeDayOverrides`: one entry per date,
+  days older than 60 dropped, a malformed entry refused.
+- Reports still grades against the week's mean and does not see one-day changes.
+
 ## Full field inventory
 
-81 paths, excluding `_id` and `__v`. REST / GraphQL columns are which model
+82 paths, excluding `_id` and `__v`. REST / GraphQL columns are which model
 declares the path — identical on both sides as of 2026-09-05.
 
 | Path | Type | Notes | REST | GraphQL |
@@ -500,6 +519,7 @@ declares the path — identical on both sides as of 2026-09-05.
 | `nutrition_goal.bmr_source` | String | enum: `scan` \| `mifflin`; absent = saved before 2026-09-22 (Mifflin) | ✅ | ✅ |
 | `nutrition_goal.calorie_target_mode` | String | enum: `auto` \| `weekly` \| `fixed` \| `standard`, default `"standard"` | ✅ | ✅ |
 | `nutrition_goal.daily_calorie_target` | Number | — | ✅ | ✅ |
+| `nutrition_goal.day_overrides` | Array of `{ date: 'YYYY-MM-DD', calories }` | — (one date's number, set by hand; beats `weekly_schedule` for that date only. See below) | ✅ | ✅ |
 | `nutrition_goal.enabled` | Boolean | default `false` | ✅ | ✅ |
 | `nutrition_goal.estimated_end_date` | Date | — | ✅ | ✅ |
 | `nutrition_goal.fat_g_per_lb_goal` | Number | default `0.35` | ✅ | ✅ |

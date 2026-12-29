@@ -355,6 +355,62 @@ describe('derivedMacros', () => {
     expect(await Q.activeNutritionGoals(null, {}, ctx(ALICE))).toBeNull();
   });
 
+  test('a day set by hand: written, read back, and true of that date only', async () => {
+    const day = (n) => new Date(Date.now() + n * DAY).toISOString().slice(0, 10);
+    const date = day(-7);
+    await UserSettings.create({ user_id: ALICE, nutrition_goal: { ...PLAN, min_safe_calories: 1900 } });
+    await M.updateFitnessUserSettings(null, { input: { nutrition_goal: {
+      day_overrides: [{ date: day(-61), calories: 2222 }, { date, calories: 4000 }],
+    } } }, ctx(ALICE));
+
+    // Stored, pruned, and nothing else on the plan touched.
+    const stored = (await UserSettings.getOrCreate(ALICE)).nutrition_goal;
+    expect(plain(stored.day_overrides)).toEqual([{ date, calories: 4000 }]);
+    expect([...stored.weekly_schedule]).toEqual(PLAN.weekly_schedule);
+
+    const on = await Q.derivedMacros(null, { date }, ctx(ALICE));
+    expect(on.today).toMatchObject({ date, target_calories: 4000, base_calories: 4000, protein_g: 176, fat_g: 77 });
+    expect(on.today.carbs_g).toBe(Math.round((4000 - 176 * 4 - 77 * 9) / 4));
+    // The same weekday a week either side keeps the plan's number, and the
+    // answer for another date still carries the day set by hand.
+    for (const other of [day(-14), day(0)]) {
+      const out = await Q.derivedMacros(null, { date: other }, ctx(ALICE));
+      expect(out.today.target_calories).toBe(PLAN.weekly_schedule[out.todayIndex]);
+      expect(out.today.date).toBeUndefined();
+      expect(out.day_overrides).toHaveLength(1);
+      expect(out.day_overrides[0]).toMatchObject({ date, target_calories: 4000 });
+    }
+    expect(plain(on.weekly).map((d) => d.target_calories)).toEqual(PLAN.weekly_schedule);
+
+    // Cleared.
+    await M.updateFitnessUserSettings(null, { input: { nutrition_goal: { day_overrides: [] } } }, ctx(ALICE));
+    expect((await Q.derivedMacros(null, { date }, ctx(ALICE))).today.target_calories).toBe(PLAN.weekly_schedule[on.todayIndex]);
+  });
+
+  test('a malformed day is refused and nothing is written', async () => {
+    await UserSettings.create({ user_id: ALICE, nutrition_goal: PLAN });
+    await expect(M.updateFitnessUserSettings(null, { input: { nutrition_goal: {
+      daily_calorie_target: 1, day_overrides: [{ date: '2026-02-31', calories: 2000 }],
+    } } }, ctx(ALICE))).rejects.toMatchObject({ extensions: { code: 'BAD_USER_INPUT' } });
+    expect((await UserSettings.getOrCreate(ALICE)).nutrition_goal.daily_calorie_target).toBe(2798);
+  });
+
+  test('an old tab changing the weekday slot leaves the days set by hand alone', async () => {
+    const date = new Date().toISOString().slice(0, 10);
+    await UserSettings.create({ user_id: ALICE, nutrition_goal: { ...PLAN, day_overrides: [{ date, calories: 4000 }] } });
+    await M.updateFitnessUserSettings(null, { input: { nutrition_goal: { ...PLAN, weekly_schedule: Array(7).fill(2500) } } }, ctx(ALICE));
+    const out = await Q.derivedMacros(null, { date }, ctx(ALICE));
+    expect(out.weekly[0].target_calories).toBe(2500);
+    expect(out.today.target_calories).toBe(4000);
+  });
+
+  test('dailySummary offers a plan\'s number as the goal, and a removed plan\'s never', async () => {
+    await UserSettings.create({ user_id: ALICE, nutrition_goal: PLAN });
+    expect((await Q.dailySummary(null, { date: '2026-09-25' }, ctx(ALICE))).calorieGoal).toBe(2798);
+    await UserSettings.updateSettings(ALICE, { 'nutrition_goal.enabled': false });
+    expect((await Q.dailySummary(null, { date: '2026-09-25' }, ctx(ALICE))).calorieGoal).toBeNull();
+  });
+
   test('each calendar day reads its own weekday\'s slot, whatever the server\'s zone', async () => {
     await UserSettings.create({ user_id: ALICE, nutrition_goal: { ...PLAN, weekly_schedule: [2001, 2002, 2003, 2004, 2005, 2006, 2007] } });
     const seen = [];

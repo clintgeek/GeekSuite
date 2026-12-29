@@ -202,3 +202,24 @@ describe('PUT /api/settings/ai and /dashboard go through the partial writer', ()
     });
   });
 });
+
+describe('PUT /api/settings — nutrition_goal.day_overrides', () => {
+  const put = (day_overrides) => request(buildApp()).put('/api/settings').set('x-test-user', OWNER).send({ nutrition_goal: { day_overrides } });
+  const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+
+  test('one entry per date, days older than 60 dropped, and only that path written', async () => {
+    UserSettings.findOneAndUpdate.mockReset();
+    UserSettings.findOneAndUpdate.mockResolvedValue({ toObject: () => ({}) });
+    const res = await put([{ date: day(-90), calories: 1900 }, { date: day(0), calories: 2000 }, { date: day(0), calories: 2500 }]);
+    expect(res.status).toBe(200);
+    expect(UserSettings.findOneAndUpdate.mock.calls[0][1]).toEqual({
+      $set: { 'nutrition_goal.day_overrides': [{ date: day(0), calories: 2500 }] },
+    });
+  });
+
+  test('a date that does not exist is refused', async () => {
+    UserSettings.findOneAndUpdate.mockReset();
+    expect((await put([{ date: '2026-02-31', calories: 2000 }])).status).toBe(400);
+    expect(UserSettings.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+});

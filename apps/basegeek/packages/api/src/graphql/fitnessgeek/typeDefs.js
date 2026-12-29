@@ -71,6 +71,8 @@ export const typeDefs = gql`
     show_adjustment: Boolean
     daily_calorie_target: Float
     weekly_schedule: [Float]
+    # One date's number, set by hand; beats weekly_schedule for that date only.
+    day_overrides: [NutritionDayOverride]
     min_safe_calories: Float
     bmr: Float
     tdee: Float
@@ -91,6 +93,11 @@ export const typeDefs = gql`
     estimated_end_date: Date
     mode: String
     keto: KetoSettings
+  }
+
+  type NutritionDayOverride {
+    date: String
+    calories: Float
   }
 
   # What the saved plan's BMR was actually computed from. Persisted so a plan
@@ -572,6 +579,9 @@ export const typeDefs = gql`
   }
 
   type MacroDay {
+    # YYYY-MM-DD on a day set by hand (day_overrides, or today when it is one);
+    # null on the plan's own weekdays.
+    date: String
     dayIndex: Int
     base_calories: Float
     activity_add_kcal: Float
@@ -614,7 +624,12 @@ export const typeDefs = gql`
     rules: MacroRules
     fixed: MacroFixed
     calories: MacroCalories
+    # The plan's recurring week, Monday first. Never holds a one-day change.
     weekly: [MacroDay]
+    # Every stored one-day change, whatever \`date\` was asked about. A day's
+    # target is its entry here if it has one, else its weekday in \`weekly\`.
+    day_overrides: [MacroDay]
+    # The day asked about, its one-day change already applied.
     today: MacroDay
     todayIndex: Int
   }

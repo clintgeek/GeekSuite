@@ -216,6 +216,8 @@ router.get('/nutrition/macros', authenticateToken, async (req, res) => {
     } catch (e) {
       // keep preview-based today when Garmin unavailable
     }
+    // A number set by hand for this date is the number: no activity is added.
+    today = derived.day_overrides.find((o) => o.date === localYMD) || today;
 
     res.json({
       success: true,

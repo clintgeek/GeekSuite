@@ -148,6 +148,67 @@ const NO_PLAN = Object.freeze({ activity_eatback_fraction: 0, activity_eatback_c
  */
 export const isPlanInForce = (ng) => !!ng && ng.enabled !== false;
 
+// ── One day's number, set by hand ──────────────────────────────────────────
+//
+// `nutrition_goal.day_overrides` is a list of { date: 'YYYY-MM-DD', calories }.
+// It says "this one date is different"; `weekly_schedule` says "this weekday is
+// different every week". Dates are calendar days as strings, never instants.
+
+/** Overrides older than this many days are dropped when the list is written. */
+export const DAY_OVERRIDE_KEEP_DAYS = 60;
+/** The floor for a plan that stored none (the wizard's own minimum). */
+const DEFAULT_MIN_SAFE_CALORIES = 1200;
+const MAX_DAY_CALORIES = 10000;
+const DAY_MS = 86400000;
+
+/** Whole days since the epoch for a real 'YYYY-MM-DD', else null. */
+const dayOf = (ymd) => {
+  if (typeof ymd !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
+  const ms = Date.parse(`${ymd}T00:00:00.000Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === ymd ? ms / DAY_MS : null;
+};
+
+/** The Monday-first (0..6) weekday of a real 'YYYY-MM-DD', else null. */
+export const weekdayIndexOf = (ymd) => {
+  const day = dayOf(ymd);
+  return day === null ? null : (((day + 3) % 7) + 7) % 7; // 1970-01-01 was a Thursday
+};
+
+/**
+ * The list to store: one entry per date (the last one sent wins), oldest first,
+ * without the days that have aged out. Throws a TypeError on anything that is
+ * not a real date with a real number: a bad entry is refused, not stored.
+ *
+ * @param {Array<{date: string, calories: number}>|null|undefined} list
+ * @param {Object} opts
+ * @param {string} opts.today a calendar day; a server's UTC day is near enough
+ */
+export function normalizeDayOverrides(list, { today }) {
+  if (list == null) return [];
+  if (!Array.isArray(list)) throw new TypeError('day_overrides must be a list');
+  const oldest = dayOf(today) - DAY_OVERRIDE_KEEP_DAYS;
+  const byDate = new Map();
+  for (const entry of list) {
+    const day = dayOf(entry?.date);
+    const calories = entry?.calories;
+    if (day === null) throw new TypeError('day_overrides: `date` must be a YYYY-MM-DD calendar date');
+    if (typeof calories !== 'number' || !(calories > 0 && calories <= MAX_DAY_CALORIES)) {
+      throw new TypeError(`day_overrides: \`calories\` must be a number from 1 to ${MAX_DAY_CALORIES}`);
+    }
+    if (day >= oldest) byDate.set(entry.date, Math.round(calories));
+  }
+  return [...byDate].sort(([a], [b]) => (a < b ? -1 : 1)).map(([date, calories]) => ({ date, calories }));
+}
+
+/**
+ * The targets for one calendar day: its own override if it has one, otherwise
+ * its weekday's slot. `derived` is what `deriveMacroTargets` returned.
+ */
+export function targetsForDate(derived, ymd) {
+  const own = derived?.day_overrides?.find((d) => d.date === ymd);
+  return own ?? derived?.weekly?.[weekdayIndexOf(ymd)] ?? null;
+}
+
 /**
  * The whole `derivedMacros` payload minus "which day is today", which only a
  * caller that knows the user's calendar can answer.
@@ -159,8 +220,11 @@ export const isPlanInForce = (ng) => !!ng && ng.enabled !== false;
  * @param {Object|null|undefined} ng
  * @param {Object} [opts]
  * @param {number|null} [opts.leanMassLb]
- * @returns {{rules: Object, fixed: Object, calories: Object, weekly: Array}}
- *   `weekly` is Monday-first, `activity_add_kcal: 0` (eat-back is live and
+ * @returns {{rules: Object, fixed: Object, calories: Object, weekly: Array, day_overrides: Array}}
+ *   `day_overrides` holds one entry per date set by hand, the same shape as a
+ *   `weekly` day plus `date`, never under the plan's safe minimum. `weekly` is
+ *   the plan's recurring week and knows nothing of them: ask `targetsForDate`
+ *   for a date. `weekly` is Monday-first, `activity_add_kcal: 0` (eat-back is live and
  *   per-day; callers that apply it recompute that day with `macrosForCalories`).
  */
 export function deriveMacroTargets(ng, { leanMassLb = null } = {}) {
@@ -186,6 +250,21 @@ export function deriveMacroTargets(ng, { leanMassLb = null } = {}) {
     ...macrosForCalories(baseCal, rules),
   }));
 
+  const minSafe = positive(goal.min_safe_calories) ?? DEFAULT_MIN_SAFE_CALORIES;
+  const dayOverrides = (Array.isArray(goal.day_overrides) ? goal.day_overrides : [])
+    .filter((o) => dayOf(o?.date) !== null && positive(o.calories))
+    .map((o) => {
+      const cal = Math.max(minSafe, Math.round(Number(o.calories)));
+      return {
+        date: o.date,
+        dayIndex: weekdayIndexOf(o.date),
+        base_calories: cal,
+        activity_add_kcal: 0,
+        target_calories: cal,
+        ...macrosForCalories(cal, rules),
+      };
+    });
+
   // "Fixed" macros are the day-independent part. In standard mode protein and
   // fat never vary with calories; in keto they can (the split is a share of
   // calories), so they are reported at the plan's base daily target.
@@ -197,5 +276,5 @@ export function deriveMacroTargets(ng, { leanMassLb = null } = {}) {
     fat_kcal: atBase.fat_g * 9,
   };
 
-  return { rules, fixed, calories: { daily: dailyCal, weekly_schedule: weeklyBase }, weekly };
+  return { rules, fixed, calories: { daily: dailyCal, weekly_schedule: weeklyBase }, weekly, day_overrides: dayOverrides };
 }

@@ -9,6 +9,7 @@ import { settingsUpdateSchema, aiUpdateSchema, dashboardUpdateSchema, householdU
 // One implementation of the dot-path rule for this backend — see the module
 // header. `UserSettings.updateSettings` consumes the same helper.
 import { flattenForSet } from '../utils/flattenSettingsUpdate.js';
+import { normalizeDayOverrides, utcDateString } from '@geeksuite/utils';
 
 /**
  * Strip the Garmin password out of anything headed for the client.
@@ -115,6 +116,14 @@ router.put('/', validate({ body: settingsUpdateSchema }), async (req, res) => {
       // Do not overwrite tokens when only updating creds/settings
       // Preserve existing token fields by using $set with dot paths below
       validUpdateData.garmin = garminUpdate;
+    }
+
+    // One entry per date, nothing older than 60 days: the gateway's rule.
+    if (validUpdateData.nutrition_goal?.day_overrides !== undefined) {
+      validUpdateData.nutrition_goal = {
+        ...validUpdateData.nutrition_goal,
+        day_overrides: normalizeDayOverrides(validUpdateData.nutrition_goal.day_overrides, { today: utcDateString(new Date()) }),
+      };
     }
 
     // ONE `$set`, dot paths throughout.
