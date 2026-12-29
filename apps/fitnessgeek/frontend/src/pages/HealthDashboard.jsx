@@ -24,18 +24,17 @@ import { DisplayHeading, LabelPanel, SuspenseSurface } from '../components/primi
 import { tonalColors } from '../theme/theme.jsx';
 import { errorMessage } from '../utils/errorMessage.js';
 
-// The four panels are lazy. Two of them (Overview, Meals) pull the chart
+// The panels are lazy. Two of them (Overview, Meals) pull the chart
 // library, which a person who has never connected a watch should not download
 // just to see the "connect a watch" card. InfluxDBSettings stays eager: it is
 // the setup behind that card, and it costs nothing (no chart library).
 const IntradayDashboard = lazy(() => import('../components/IntradayDashboard'));
 const SleepAnalysis = lazy(() => import('../components/SleepAnalysis'));
 const MealImpactVisualization = lazy(() => import('../components/MealImpactVisualization'));
-const RecoveryCoach = lazy(() => import('../components/RecoveryCoach'));
 
-// Short names, so all four fit a phone's width with nothing cut off and
+// Short names, so they all fit a phone's width with nothing cut off and
 // nothing to swipe.
-const SECTIONS = ['Overview', 'Sleep', 'Meals', 'Recovery'];
+const SECTIONS = ['Overview', 'Sleep', 'Meals'];
 
 // Calendar-day arithmetic on YYYY-MM-DD strings, in local time (never UTC).
 const parseDay = (iso) => {
@@ -334,7 +333,6 @@ export default function HealthDashboard({ embedded = false }) {
           {activeTab === 0 && <IntradayDashboard date={selectedDate} />}
           {activeTab === 1 && <SleepAnalysis date={selectedDate} />}
           {activeTab === 2 && <MealImpactVisualization date={selectedDate} />}
-          {activeTab === 3 && <RecoveryCoach date={selectedDate} />}
         </SuspenseSurface>
       </Box>
 

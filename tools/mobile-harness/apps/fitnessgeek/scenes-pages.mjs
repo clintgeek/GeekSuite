@@ -1053,26 +1053,15 @@ const SLEEP_ANALYSIS = {
     { priority: 'LOW', category: 'CONSISTENCY', issue: 'Bedtime moved by 50 minutes', suggestion: 'Aim for the same bedtime within 30 minutes.', impact: 'A steady bedtime improves the score over a few weeks.' },
   ],
 };
-const RECOVERY = {
-  available: true,
-  readinessScore: 72,
-  context: { sleep: { deepSleepPercent: 18 }, current: { stress: 31 } },
-  recommendations: [
-    { priority: 'MEDIUM', category: 'SLEEP', title: 'Protect tonight’s sleep', message: 'Deep sleep was 18% last night, a little under the 20% line.', action: 'Lights down by 10 and nothing heavy after 8.' },
-    { priority: 'LOW', category: 'RECOVERY', title: 'A moderate day suits you', message: 'Your heart-rate variability is near your usual, so a normal workout is fine.', action: 'Zone 2 for 40 minutes, or your usual lift.' },
-  ],
-};
 const INFLUX_ON = { GetFitnessUserSettings: { fitnessUserSettings: { ...SETTINGS, influxEnabled: true } } };
 
 // Page-scoped /api/influx/* answers; dropped in teardown or on a throw.
-async function influxRoutes(page, { sleep = SLEEP_ANALYSIS, recovery = RECOVERY, intraday = INTRADAY } = {}) {
+async function influxRoutes(page, { sleep = SLEEP_ANALYSIS, intraday = INTRADAY } = {}) {
   await page.route('**/api/influx/**', (r) => {
     const url = r.request().url();
     if (/\/influx\/status/.test(url)) return json(r, { userEnabled: true, serverConnected: true, error: null });
     if (/\/influx\/intraday\//.test(url)) return json(r, intraday);
     if (/\/influx\/sleep-analysis\//.test(url)) return json(r, sleep);
-    if (/\/influx\/recovery-recommendations\//.test(url)) return json(r, recovery);
-    if (/\/influx\/recovery-context\//.test(url)) return json(r, recovery.context || {});
     return json(r, { available: false });
   });
 }
@@ -1126,7 +1115,7 @@ async function assertTabsWhole(page, h) {
     return { label, clipped: el.scrollWidth > el.clientWidth + 1, x: r.x, right: r.right, h: r.height, selected: el.getAttribute('aria-selected') === 'true' };
   }));
   h.log(`tabs ${JSON.stringify(tabs.map((t) => [t.label, Math.round(t.x), Math.round(t.right)]))}`);
-  if (tabs.length !== 4) throw new Error(`expected 4 tabs (Overview, Sleep, Meals, Recovery), saw ${tabs.length}`);
+  if (tabs.length !== 3) throw new Error(`expected 3 tabs (Overview, Sleep, Meals), saw ${tabs.length}`);
   const cut = tabs.filter((t) => t.clipped);
   if (cut.length) throw new Error(`tab labels cut: ${cut.map((t) => t.label).join(', ')}`);
   const sel = tabs.find((t) => t.selected);
@@ -1279,11 +1268,6 @@ const garminScenes = [
     if (await page.getByText(/· 0 cal ·/).count()) throw new Error('a card says 0 cal');
     if (await page.getByText('Meal', { exact: true }).count()) throw new Error('a card is called "Meal"');
   }),
-  // Recovery coach: the readiness score and the two notes.
-  healthScene('59d-health-recovery', 'Recovery', async (page) => {
-    await need(page.getByText('Ready-for-today score'), 'the readiness gauge');
-    await need(page.getByText('Protect tonight’s sleep'), 'a recovery note');
-  }),
   // Watch settings: not a tab any more. A button at the foot opens the
   // data-server switch and the baselines.
   healthScene('59e-health-settings', null, async (page, h) => {
@@ -1293,10 +1277,10 @@ const garminScenes = [
     await need(page.locator('[data-testid="watch-settings-panels"]'), 'the watch settings panels');
     await need(page.getByRole('checkbox', { name: 'Use the home data server (InfluxDB)' }), 'the data-server switch');
   }),
-  // The days the server has nothing for: sleep and recovery say so in a sentence.
+  // The days the server has nothing for: sleep says so in a sentence.
   healthScene('59f-health-sleep-none', 'Sleep', async (page) => {
     await need(page.getByText('No sleep recorded for this night'), 'the empty sleep state');
-  }, { answers: { sleep: { available: false }, recovery: { available: false } } }),
+  }, { answers: { sleep: { available: false } } }),
 ];
 
 export const scenes = [

@@ -22,9 +22,6 @@ jest.unstable_mockModule(mod('../../services/sleepAnalysisService.js'), () => ({
 jest.unstable_mockModule(mod('../../services/influxService.js'), () => ({
   __esModule: true, default: { InfluxUnavailableError, getDailyTrends },
 }));
-jest.unstable_mockModule(mod('../../services/aiRecoveryService.js'), () => ({
-  __esModule: true, default: {}, getRecoveryRecommendations: jest.fn(), generateRecoveryContext: jest.fn(),
-}));
 
 const { default: influxRoutes } = await import('../../routes/influxRoutes.js');
 const app = express();
@@ -95,5 +92,11 @@ describe('GET /api/influx/trends', () => {
   test('any other failure → 500', async () => {
     getDailyTrends.mockRejectedValue(new Error('boom'));
     await request(app).get('/api/influx/trends?end=2026-03-10').expect(500);
+  });
+});
+
+describe('the recovery score is gone', () => {
+  test.each(['recovery-context', 'recovery-recommendations'])('GET /%s/:date → 404', async (route) => {
+    await request(app).get(`/api/influx/${route}/2026-03-10`).expect(404);
   });
 });

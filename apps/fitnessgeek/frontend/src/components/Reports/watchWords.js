@@ -11,7 +11,6 @@ export const EXPLAIN = {
   bodyBattery: 'Garmin’s 0–100 energy estimate. Rest charges it; activity and stress drain it.',
   stress: 'Garmin’s 0–100 estimate from your heart rate. Lower is calmer.',
   sleepScore: 'Garmin’s 0–100 rating of the night.',
-  readiness: 'A 0–100 guess at how recovered you are, from last night’s sleep and today’s readings.',
 };
 
 /** Garmin's ALL-CAPS words ("GOOD", "NOT_BALANCED") in sentence case. */

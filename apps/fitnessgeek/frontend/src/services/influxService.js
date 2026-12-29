@@ -62,20 +62,6 @@ export const influxService = {
   async getSleepAnalysis(date) {
     return unwrap(await restApi.get(`/influx/sleep-analysis/${date}`));
   },
-
-  /**
-   * AI-generated recovery recommendations for a single date.
-   */
-  async getRecoveryRecommendations(date) {
-    return unwrap(await restApi.get(`/influx/recovery-recommendations/${date}`));
-  },
-
-  /**
-   * Raw health context snapshot used to feed the AI analyzer.
-   */
-  async getRecoveryContext(date) {
-    return unwrap(await restApi.get(`/influx/recovery-context/${date}`));
-  },
 };
 
 export default influxService;

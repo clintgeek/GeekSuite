@@ -19,7 +19,6 @@ vi.mock('../../services/apiService', () => ({ apiService: { get: (...a) => get(.
 vi.mock('../../components/IntradayDashboard', () => ({ default: ({ date }) => <div data-testid="panel-day">{date}</div> }));
 vi.mock('../../components/SleepAnalysis', () => ({ default: () => <div data-testid="panel-sleep" /> }));
 vi.mock('../../components/MealImpactVisualization', () => ({ default: () => <div /> }));
-vi.mock('../../components/RecoveryCoach', () => ({ default: () => <div /> }));
 vi.mock('../../components/InfluxDBSettings', () => ({
   default: ({ onSettingsChange }) => (
     <button type="button" data-testid="setup-form" onClick={() => onSettingsChange({ influxEnabled: true })}>turn on</button>
@@ -92,10 +91,10 @@ describe('the day control', () => {
 });
 
 describe('the sections', () => {
-  it('four short names that fit a phone; setup is not one of them', async () => {
+  it('short names that fit a phone; setup is not one of them', async () => {
     renderPage();
     const tabs = within(await screen.findByTestId('health-tabs')).getAllByRole('tab').map((t) => t.textContent);
-    expect(tabs).toEqual(['Overview', 'Sleep', 'Meals', 'Recovery']);
+    expect(tabs).toEqual(['Overview', 'Sleep', 'Meals']);
     expect(screen.getByRole('tablist', { name: 'Health sections' })).toBeInTheDocument();
   });
 

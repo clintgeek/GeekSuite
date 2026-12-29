@@ -3,7 +3,6 @@ const router = express.Router();
 import influxService from '../services/influxService.js';
 const { InfluxUnavailableError } = influxService;
 import sleepAnalysisService from '../services/sleepAnalysisService.js';
-import * as aiRecoveryService from '../services/aiRecoveryService.js';
 import UserSettings from '../models/UserSettings.js';
 import { authenticateToken } from '../middleware/auth.js';
 import logger from '../config/logger.js';
@@ -292,62 +291,6 @@ router.get('/body-battery/:date', authenticateToken, checkInfluxEnabled, async (
       error: err.message
     }, 'Error fetching body battery data');
     res.status(500).json({ error: 'Failed to fetch body battery data' });
-  }
-});
-
-/**
- * GET /api/influx/recovery-context/:date
- * Get comprehensive recovery context for AI analysis
- */
-router.get('/recovery-context/:date', authenticateToken, checkInfluxEnabled, async (req, res) => {
-  try {
-    const { date } = req.params;
-
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      return res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
-    }
-
-    const data = await aiRecoveryService.generateRecoveryContext(req.user.id, date);
-    res.json(data);
-  } catch (err) {
-    if (err instanceof InfluxUnavailableError) {
-      logger.warn({ userId: req.user.id, date: req.params.date, message: err.message }, 'Influx unavailable for recovery context');
-      return res.json(influxUnavailableResponse(err, { date }));
-    }
-    logger.error({
-      userId: req.user.id,
-      date: req.params.date,
-      error: err.message
-    }, 'Error generating recovery context');
-    res.status(500).json({ error: 'Failed to generate recovery context' });
-  }
-});
-
-/**
- * GET /api/influx/recovery-recommendations/:date
- * Get actionable recovery recommendations
- */
-router.get('/recovery-recommendations/:date', authenticateToken, checkInfluxEnabled, async (req, res) => {
-  try {
-    const { date } = req.params;
-
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      return res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
-    }
-
-    const data = await aiRecoveryService.getRecoveryRecommendations(req.user.id, date);
-    res.json(data);
-  } catch (err) {
-    if (err instanceof InfluxUnavailableError) {
-      logger.warn({ userId: req.user.id, date: req.params.date, message: err.message }, 'Influx unavailable for recovery recommendations');
-      return res.json(influxUnavailableResponse(err, { date }));
-    }
-    logger.error({
-      userId: req.user.id,
-      date: req.params.date,
-      error: err.message
-    }, 'Error getting recovery recommendations');
-    res.status(500).json({ error: 'Failed to get recovery recommendations' });
   }
 });
 
