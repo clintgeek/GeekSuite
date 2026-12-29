@@ -107,17 +107,20 @@ const BPInsights = ({ bpLogs = [] }) => {
       ? Math.round(last30Days.reduce((sum, log) => sum + log.diastolic, 0) / last30Days.length)
       : null;
 
-    // Calculate trend (comparing first half vs second half of last 30 days)
+    // Trend: the newer half of the last 30 days' readings against the older
+    // half. `last30Days` is NEWEST FIRST, so the first slice is the newer
+    // one. This once read the slices the other way round, and a rising
+    // pressure said "Coming down" (review 2026-12).
     let trend = 'stable';
     if (last30Days.length >= 4) {
       const midpoint = Math.floor(last30Days.length / 2);
-      const firstHalf = last30Days.slice(0, midpoint);
-      const secondHalf = last30Days.slice(midpoint);
+      const newerHalf = last30Days.slice(0, midpoint);
+      const olderHalf = last30Days.slice(midpoint);
 
-      const firstAvgSystolic = firstHalf.reduce((sum, log) => sum + log.systolic, 0) / firstHalf.length;
-      const secondAvgSystolic = secondHalf.reduce((sum, log) => sum + log.systolic, 0) / secondHalf.length;
+      const newerAvgSystolic = newerHalf.reduce((sum, log) => sum + log.systolic, 0) / newerHalf.length;
+      const olderAvgSystolic = olderHalf.reduce((sum, log) => sum + log.systolic, 0) / olderHalf.length;
 
-      const difference = secondAvgSystolic - firstAvgSystolic;
+      const difference = newerAvgSystolic - olderAvgSystolic;
       if (difference < -3) {
         trend = 'improving';
       } else if (difference > 3) {
