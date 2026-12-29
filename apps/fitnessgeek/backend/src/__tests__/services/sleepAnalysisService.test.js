@@ -144,20 +144,15 @@ describe('heart rate during deep sleep', () => {
   });
 });
 
-describe('SpO2 dips are episodes, not samples', () => {
-  test('one five-minute stretch below 90% is one dip', () => {
-    const parsed = parseSleepData(night([[LIGHT, 30]], { spo2: (i) => (i >= 10 && i < 15 ? 86 : 95) }));
-    const r = analyzeRespiration(parsed.respirationValues, parsed.spo2Values);
-    expect(r.spo2Dips).toBe(1);
-    expect(r.spo2SamplesBelow90).toBe(5);
-    expect(r.longestDipMinutes).toBe(5);
-    expect(r.apneaIndicators).toBeUndefined();
-  });
-
-  test('two separate stretches are two dips', () => {
-    const low = (i) => (i >= 5 && i < 8) || (i >= 20 && i < 22);
-    const parsed = parseSleepData(night([[LIGHT, 30]], { spo2: (i) => (low(i) ? 85 : 95) }));
-    expect(analyzeRespiration(parsed.respirationValues, parsed.spo2Values).spo2Dips).toBe(2);
+describe('the watch\'s oxygen readings are left out', () => {
+  test('a night of low readings makes no number, warning or advice', async () => {
+    getSleepIntraday.mockResolvedValue(night(SEPT_22, { spo2: () => 82 }));
+    getHrvBaseline.mockResolvedValue({ weeklyHRV: null, nights: 0 });
+    // More than three awakenings, so the fragmentation advice is in the answer.
+    getSleepSummary.mockResolvedValue([{ sleepScore: 82, averageSpO2Value: 88, lowestSpO2Value: 70, awakeCount: 6 }]);
+    const r = await analyzeSleep('2026-09-22');
+    expect(r.recommendations.length).toBeGreaterThan(0);
+    expect(JSON.stringify(r)).not.toMatch(/spo2|oxygen|apnea|dip\b|RESPIRATORY/i);
   });
 });
 
@@ -184,14 +179,11 @@ describe('analyzeSleep agrees with the watch', () => {
 
   test('Garmin\'s reported values win over recomputed ones', async () => {
     getSleepSummary.mockResolvedValue([{
-      sleepScore: 82, restingHeartRate: 64, avgOvernightHrv: 26,
-      averageSpO2Value: 93.4, lowestSpO2Value: 83, awakeCount: 2,
+      sleepScore: 82, restingHeartRate: 64, avgOvernightHrv: 26, awakeCount: 2,
     }]);
     const { metrics } = await analyzeSleep('2026-09-22');
     expect(metrics.cardiovascular.restingHeartRate).toBe(64);
     expect(metrics.hrvRecovery.avgHRV).toBe(26);   // Garmin's, not the intraday mean
-    expect(metrics.respiration.avgSpO2).toBe(93);
-    expect(metrics.respiration.minSpO2).toBe(83);
     expect(metrics.continuity.awakenings).toBe(2);
   });
 

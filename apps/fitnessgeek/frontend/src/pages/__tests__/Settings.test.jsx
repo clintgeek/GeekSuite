@@ -128,50 +128,24 @@ describe('Settings — what the page holds', () => {
 });
 
 describe('Settings — saves as it changes (IA-3)', () => {
-  it('the sleep apnea switch saves health_alerts alone, at once, and says Saved', async () => {
-    withWatch();
-    mount();
-    const toggle = await screen.findByRole('checkbox', { name: /overnight breathing looks worth mentioning to a doctor/i });
-    expect(toggle).toBeChecked(); // no stored value -> default on
-    fireEvent.click(toggle);
-    await waitFor(() => expect(settingsService.updateSettings).toHaveBeenCalledTimes(1));
-    expect(settingsService.updateSettings.mock.calls[0][0]).toEqual({ health_alerts: { sleep_apnea_screening: false } });
-    // Said under the switch, not in a toast at the foot of the screen.
-    expect(await within(document.getElementById('health-alerts')).findByRole('status')).toHaveTextContent('Saved');
-    expect(notify).not.toHaveBeenCalledWith('Saved', expect.anything());
-  });
-
   it('says once, at the top, that there is no Save button to look for', async () => {
     mount();
     expect(await screen.findByText('Changes save as you make them.')).toBeInTheDocument();
   });
 
-  it('nothing on the page says "apnea" or "plain text"', async () => {
+  it('no overnight-breathing switch with the watch on, and nothing says "apnea" or "plain text"', async () => {
     withWatch();
     mount();
-    await screen.findByRole('checkbox', { name: /overnight breathing looks worth mentioning to a doctor/i });
-    fireEvent.click(screen.getByTestId('garmin-login-toggle'));
+    fireEvent.click(await screen.findByTestId('garmin-login-toggle'));
+    expect(screen.queryByRole('checkbox', { name: /breathing|doctor/i })).toBeNull();
+    expect(document.getElementById('health-alerts')).toBeNull();
     expect(await screen.findByText('Your Garmin password is kept encrypted.')).toBeInTheDocument();
     // Round three: why this app asks for a Garmin password, above the fields.
     expect(screen.getByTestId('garmin-why').textContent).toBe(
       'FitnessGeek signs in to Garmin for you to read your steps, sleep and heart rate. Garmin has no other way to share them with an app like this.',
     );
     expect(screen.getByTestId('garmin-why').compareDocumentPosition(screen.getByLabelText('Garmin email')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/apnea|plain text/i);
-  });
-
-  it('a failed save puts the switch back and says so', async () => {
-    settingsService.updateSettings.mockRejectedValueOnce(new Error('Network Error'));
-    withWatch();
-    mount();
-    const toggle = await screen.findByRole('checkbox', { name: /overnight breathing looks worth mentioning to a doctor/i });
-    fireEvent.click(toggle);
-    await waitFor(() => expect(toggle).toBeChecked());
-    expect(notify).toHaveBeenCalledWith(expect.not.stringMatching(/Network Error/), expect.objectContaining({ tone: 'error' }));
-    // And beside the switch: one that only flicks back reads as a mis-tap.
-    const line = within(document.getElementById('health-alerts')).getByRole('alert');
-    expect(line.textContent).not.toMatch(/Network Error/);
-    expect(line.textContent.length).toBeGreaterThan(10);
+    expect(document.body.textContent).not.toMatch(/apnea|oxygen|spo2|breathing|plain text/i);
   });
 
   it('a failed Garmin switch goes back and says so beside it', async () => {
@@ -250,7 +224,6 @@ describe('Settings — saves as it changes (IA-3)', () => {
     mount();
     expect(await screen.findByText('Couldn’t load settings')).toBeInTheDocument();
     expect(screen.getByText('FitnessGeek is restarting. Try again in a moment.')).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox', { name: /Sleep apnea/i })).toBeNull();
     expect(screen.queryByRole('checkbox', { name: /Garmin/i })).toBeNull();
     expect(document.body.textContent).not.toMatch(/status code/);
     // How it looks and About you have their own reads, and still work.
@@ -417,13 +390,12 @@ describe('Settings — one app (ONE_APP_PLAN.md §2, §3)', () => {
     expect(screen.queryByRole('button', { name: 'More settings' })).toBeNull();
   });
 
-  it('a person without the watch sees one switch: no login fields, no sleep suggestion', async () => {
+  it('a person without the watch sees one switch: no login fields', async () => {
     mount();
     const watch = await screen.findByRole('checkbox', { name: /Use my Garmin watch/i });
     expect(watch).not.toBeChecked();
     expect(screen.queryByLabelText(/Garmin email/i)).toBeNull();
     expect(screen.queryByLabelText(/Garmin password/i)).toBeNull();
-    expect(screen.queryByRole('checkbox', { name: /Sleep apnea/i })).toBeNull();
     // Turning it on asks for the login.
     fireEvent.click(watch);
     expect(await screen.findByLabelText(/Garmin email/i)).toBeInTheDocument();

@@ -273,7 +273,6 @@ const Activity = ({ embedded = false }) => {
     sleep.avgSleepStress != null && ['Stress while asleep', sleep.avgSleepStress, null, EXPLAIN.stress],
     sleep.avgRespiration && ['Breaths a minute', `${Math.round(sleep.avgRespiration * 10) / 10}`,
       sleep.minRespiration && sleep.maxRespiration ? `${sleep.minRespiration}–${sleep.maxRespiration}` : null, null],
-    sleep.avgSpO2 && ['Blood oxygen (SpO₂)', `${sleep.avgSpO2}%`, sleep.minSpO2 ? `lowest ${sleep.minSpO2}%` : null, null],
     sleep.restlessMoments != null && ['Restless moments', sleep.restlessMoments, null, null],
     sleep.awakeCount != null && ['Times awake', sleep.awakeCount, null, null],
   ].filter(Boolean);

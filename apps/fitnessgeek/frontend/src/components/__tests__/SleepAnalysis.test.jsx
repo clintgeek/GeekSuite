@@ -4,9 +4,8 @@
  * The backend decoded Garmin's sleep stages with the wrong mapping until
  * 2026-09-22 and scored nights "POOR" that the watch scored in the 80s. The
  * score is now Garmin's own, and three figures that could not be right are
- * gone or renamed: a fragmentation index that read 92% every night, an HR dip
- * that compared a stage against a time of night, and SpO2 "apnea events" that
- * were really one-a-minute samples.
+ * gone: a fragmentation index that read 92% every night, an HR dip that
+ * compared a stage against a time of night, and everything about SpO2.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within, fireEvent } from '@testing-library/react';
@@ -87,12 +86,12 @@ describe('figures that could not be right are gone', () => {
     expect(screen.queryByText(/limited HR recovery/i)).toBeNull();
   });
 
-  it('calls SpO2 readings dips, not apnea events', async () => {
+  it('shows nothing about blood oxygen, however low the readings were', async () => {
     getSleepAnalysis.mockResolvedValue(analysis());
-    render(<SleepAnalysis date="2026-09-22" />);
+    const { container } = render(<SleepAnalysis date="2026-09-22" />);
     await screen.findByText('82/100');
-    expect(screen.getByText('Blood oxygen dips')).toBeInTheDocument();
-    expect(screen.queryByText(/apnea events/i)).toBeNull();
+    expect(container.textContent).toMatch(/Breaths a minute/);
+    expect(container.textContent).not.toMatch(/spo2|oxygen|apnea/i);
   });
 });
 

@@ -1008,7 +1008,7 @@ const GARMIN_ON = {
       __typename: 'GarminSleep', date: TODAY, totalSleepMinutes: 412, deepSleepMinutes: 74, lightSleepMinutes: 228,
       remSleepMinutes: 84, awakeSleepMinutes: 26, sleepStartTime: iso(22, 41, YEST), sleepEndTime: iso(6, 5), sleepScore: 78,
       sleepQuality: 'GOOD', sleepFeedback: 'POSITIVE_LONG_AND_DEEP', restingHeartRate: 54, avgOvernightHrv: 61,
-      hrvStatus: 'BALANCED', avgSpO2: 95, avgRespiration: 14.2, avgSleepStress: 19, bodyBatteryChange: 54,
+      hrvStatus: 'BALANCED', avgRespiration: 14.2, avgSleepStress: 19, bodyBatteryChange: 54,
     },
   },
   GetGarminActivities: {
@@ -1046,7 +1046,7 @@ const SLEEP_ANALYSIS = {
     cardiovascular: { restingHeartRate: 54, avgHeartRate: 58, avgDeepSleepHR: 52 },
     hrvRecovery: { avgHRV: 61, baselineHRV: 58, baselineNights: 7, hrvDeviation: 5, hrvStatus: 'BALANCED' },
     stress: { avgStress: 19, stressSpikes: 1, bodyBatteryStart: 34, bodyBatteryEnd: 88, bodyBatteryChange: 54 },
-    respiration: { avgRespirationRate: 14.2, avgSpO2: 95, minSpO2: 92, spo2Dips: 0, longestDipMinutes: 0 },
+    respiration: { avgRespirationRate: 14.2 },
   },
   recommendations: [
     { priority: 'MEDIUM', category: 'DEEP_SLEEP', issue: 'Deep sleep a little under 20%', suggestion: 'Keep the room cool and skip alcohol within three hours of bed.', impact: 'More deep sleep helps muscle repair and memory.' },

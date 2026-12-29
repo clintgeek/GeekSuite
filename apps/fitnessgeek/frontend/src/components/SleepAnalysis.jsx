@@ -587,46 +587,7 @@ hint="While in deep sleep."
                 hint="Your average while asleep."
               />
             </Grid>
-            <Grid item xs={12} sm={6} md={3}>
-              <MetricCard
-                label="Blood oxygen, average"
-                value={metrics.respiration.avgSpO2}
-                unit="%"
-                color={metrics.respiration.avgSpO2 >= 95 ? 'success' : 'warning'}
-hint={EXPLAIN.spo2}
-              />
-            </Grid>
-            <Grid item xs={12} sm={6} md={3}>
-              <MetricCard
-                label="Blood oxygen, lowest"
-                value={metrics.respiration.minSpO2}
-                unit="%"
-                color={metrics.respiration.minSpO2 >= 90 ? 'success' : 'error'}
-hint="Marked when under 90%."
-              />
-            </Grid>
-            <Grid item xs={12} sm={6} md={3}>
-              <MetricCard
-                label="Blood oxygen dips"
-                value={metrics.respiration.spo2Dips}
-                color={metrics.respiration.spo2Dips === 0 ? 'success' : 'warning'}
-hint="Stretches under 90%. A wrist sensor reads low when the arm is pressed or cold, so one night proves little."
-              />
-            </Grid>
           </Grid>
-          {metrics.respiration.spo2Dips > 0 && (
-            <Alert severity="warning" sx={{ mt: 2 }}>
-              <AlertTitle>Blood oxygen dipped below 90%</AlertTitle>
-              {metrics.respiration.spo2Dips} time{metrics.respiration.spo2Dips === 1 ? '' : 's'}, longest{' '}
-              {metrics.respiration.longestDipMinutes} min, lowest {metrics.respiration.minSpO2}%. If this
-              shows up night after night, consider:
-              <ul>
-                <li>Sleeping on your side instead of back</li>
-                <li>Sleep apnea screening with a healthcare provider</li>
-                <li>Reducing alcohol consumption before bed</li>
-              </ul>
-            </Alert>
-          )}
         </AccordionDetails>
       </Accordion>
 

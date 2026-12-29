@@ -64,7 +64,6 @@ function parseSleepData(rawData) {
   const stages = [];
   const heartRates = [];
   const hrvValues = [];
-  const spo2Values = [];
   const respirationValues = [];
   const stressValues = [];
   const bodyBatteryValues = [];
@@ -88,10 +87,6 @@ function parseSleepData(rawData) {
 
     if (point.hrvData) {
       hrvValues.push({ time: timestamp, value: point.hrvData });
-    }
-
-    if (point.spo2Reading) {
-      spo2Values.push({ time: timestamp, value: point.spo2Reading });
     }
 
     if (point.respirationValue) {
@@ -123,7 +118,6 @@ function parseSleepData(rawData) {
     stages,
     heartRates,
     hrvValues,
-    spo2Values,
     respirationValues,
     stressValues,
     bodyBatteryValues,
@@ -377,70 +371,18 @@ function analyzeHRVRecovery(hrvValues, weeklyBaseline = null, { lastNight = null
 }
 
 /**
- * Analyze respiratory health
+ * Analyze breathing. (The watch's oxygen readings are left out on purpose:
+ * they are too noisy to build a number, a warning or advice on.)
  */
-function analyzeRespiration(respirationValues, spo2Values) {
-  if (respirationValues.length === 0 && spo2Values.length === 0) {
-    return {
-      avgRespirationRate: 0,
-      respirationVariability: 0,
-      avgSpO2: 0,
-      minSpO2: 0,
-      spo2Dips: 0,
-      spo2SamplesBelow90: 0,
-      longestDipMinutes: 0
-    };
+function analyzeRespiration(respirationValues) {
+  if (respirationValues.length === 0) {
+    return { avgRespirationRate: 0, respirationVariability: 0 };
   }
 
   const respRates = respirationValues.map(r => r.value);
-  const avgRespirationRate = respRates.length > 0
-    ? Math.round(respRates.reduce((sum, r) => sum + r, 0) / respRates.length)
-    : 0;
-  const respirationVariability = Math.round(stdDev(respRates) * 10) / 10;
-
-  const spo2s = spo2Values.map(s => s.value);
-  const avgSpO2 = spo2s.length > 0
-    ? Math.round(spo2s.reduce((sum, s) => sum + s, 0) / spo2s.length)
-    : 0;
-  const minSpO2 = spo2s.length > 0 ? Math.min(...spo2s) : 0;
-
-  /*
-   * Dips below 90%, counted as EPISODES.
-   *
-   * This used to count SAMPLES — one a minute — and label each one a
-   * "potential apnea event", so a single 27-minute stretch counted as 27
-   * events and a typical night read "80 potential apnea events" in red. A dip
-   * is a run of consecutive low readings; a gap of more than 90 seconds
-   * between samples ends one. "Apnea event" is also a clinical term with a
-   * definition (airflow stopping for 10s+) a wrist sensor cannot measure, so
-   * the reading is described as what it is: oxygen saturation below 90%.
-   */
-  let spo2Dips = 0;
-  let longestDipMinutes = 0;
-  let run = 0;
-  let prevTime = null;
-  for (const s of spo2Values) {
-    const t = s.time.getTime();
-    const contiguous = prevTime !== null && t - prevTime <= 90000;
-    if (s.value < 90) {
-      run = contiguous && run > 0 ? run + 1 : 1;
-      if (run === 1) spo2Dips++;
-      longestDipMinutes = Math.max(longestDipMinutes, run);
-    } else {
-      run = 0;
-    }
-    prevTime = t;
-  }
-  const spo2SamplesBelow90 = spo2s.filter(v => v < 90).length;
-
   return {
-    avgRespirationRate,
-    respirationVariability,
-    avgSpO2,
-    minSpO2,
-    spo2Dips,
-    spo2SamplesBelow90,
-    longestDipMinutes
+    avgRespirationRate: Math.round(respRates.reduce((sum, r) => sum + r, 0) / respRates.length),
+    respirationVariability: Math.round(stdDev(respRates) * 10) / 10
   };
 }
 
@@ -487,7 +429,7 @@ function analyzeStressRecovery(stressValues, bodyBatteryValues) {
 /**
  * Generate recommendations based on analysis
  */
-function generateRecommendations(metrics, { sleepApneaAlert = true } = {}) {
+function generateRecommendations(metrics) {
   const recommendations = [];
   const warnings = [];
 
@@ -539,23 +481,8 @@ function generateRecommendations(metrics, { sleepApneaAlert = true } = {}) {
       priority: 'MEDIUM',
       category: 'SLEEP_QUALITY',
       issue: `${metrics.continuity.awakenings} awakenings detected`,
-      suggestion: 'Check for: sleep apnea symptoms, room noise/light, bladder issues (reduce evening fluids)',
+      suggestion: 'Check for: room noise/light, bladder issues (reduce evening fluids)',
       impact: 'Fragmented sleep reduces sleep quality and impairs memory consolidation'
-    });
-  }
-
-  // Respiratory concerns — a per-user opt-out (settings.health_alerts
-  // .sleep_apnea_screening, default on). Wrist SpO2 is noisy with movement
-  // and sleep position, so a user can turn the nightly screening card off.
-  if (sleepApneaAlert && metrics.respiration.spo2Dips > 0) {
-    const r = metrics.respiration;
-    warnings.push(`${r.spo2Dips} SpO2 dip${r.spo2Dips === 1 ? '' : 's'} below 90% (lowest ${r.minSpO2}%)`);
-    recommendations.push({
-      priority: 'HIGH',
-      category: 'RESPIRATORY',
-      issue: `Blood oxygen fell below 90% ${r.spo2Dips} time${r.spo2Dips === 1 ? '' : 's'}, longest ${r.longestDipMinutes} min`,
-      suggestion: 'Consider sleep apnea screening. Try sleeping on side instead of back.',
-      impact: 'Sleep apnea severely impairs sleep quality and increases cardiovascular risk'
     });
   }
 
@@ -577,7 +504,7 @@ function generateRecommendations(metrics, { sleepApneaAlert = true } = {}) {
 /**
  * Main analysis function
  */
-async function analyzeSleep(dateStr, userBaselines = {}, { sleepApneaAlert = true } = {}) {
+async function analyzeSleep(dateStr, userBaselines = {}) {
   try {
     // The intraday rows and Garmin's own summary of the same night. The
     // summary is optional: a night can sync its minute data before its
@@ -614,7 +541,7 @@ async function analyzeSleep(dateStr, userBaselines = {}, { sleepApneaAlert = tru
         baselineNights: userSet ? null : computedBaseline?.nights ?? 0,
       }
     );
-    const respiration = analyzeRespiration(parsed.respirationValues, parsed.spo2Values);
+    const respiration = analyzeRespiration(parsed.respirationValues);
     const stress = analyzeStressRecovery(parsed.stressValues, parsed.bodyBatteryValues);
 
     /*
@@ -631,8 +558,6 @@ async function analyzeSleep(dateStr, userBaselines = {}, { sleepApneaAlert = tru
     if (summary) {
       if (num(summary.restingHeartRate) != null) cardiovascular.restingHeartRate = summary.restingHeartRate;
       if (num(summary.averageRespirationValue) != null) respiration.avgRespirationRate = Math.round(summary.averageRespirationValue);
-      if (num(summary.averageSpO2Value) != null) respiration.avgSpO2 = Math.round(summary.averageSpO2Value);
-      if (num(summary.lowestSpO2Value) != null) respiration.minSpO2 = summary.lowestSpO2Value;
       if (num(summary.awakeCount) != null) continuity.awakenings = summary.awakeCount;
     }
 
@@ -647,7 +572,7 @@ async function analyzeSleep(dateStr, userBaselines = {}, { sleepApneaAlert = tru
 
     const qualityScore = num(summary?.sleepScore);
     const qualityLabel = garminScoreLabel(qualityScore);
-    const { recommendations, warnings } = generateRecommendations(metrics, { sleepApneaAlert });
+    const { recommendations, warnings } = generateRecommendations(metrics);
 
     return {
       date: dateStr,

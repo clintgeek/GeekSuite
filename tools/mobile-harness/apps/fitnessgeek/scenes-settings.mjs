@@ -110,8 +110,8 @@ const settingsScenes = [
       await absent(page.locator('#more-settings'), 'the "More settings" fold');
       for (const gone of ['mode-simple', 'mode-full', 'simple-view-line']) await absent(page.locator(`[data-testid="${gone}"]`), gone);
       // What the fold used to hide is simply on the page.
-      for (const id of ['household', 'garmin', 'health-alerts', 'account']) await must(page.locator(`#${id}`), `#${id}, with nothing to open first`);
-      const order = await page.evaluate(() => ['looks', 'you', 'plans', 'household', 'garmin', 'health-alerts', 'account']
+      for (const id of ['household', 'garmin', 'account']) await must(page.locator(`#${id}`), `#${id}, with nothing to open first`);
+      const order = await page.evaluate(() => ['looks', 'you', 'plans', 'household', 'garmin', 'account']
         .map((id) => [id, document.getElementById(id)?.getBoundingClientRect().top ?? null]));
       const tops = order.map(([, y]) => y);
       if (tops.some((y) => y === null) || tops.some((y, i) => i && y <= tops[i - 1])) throw new Error(`Settings sections are out of order: ${JSON.stringify(order)}`);
@@ -159,14 +159,6 @@ const settingsScenes = [
       if (await page.getByRole('button', { name: /^connect garmin$/i }).count()) throw new Error('"Connect Garmin" showing for a saved login');
       if ((await page.getByLabel('Garmin email').inputValue()) !== 'chef@example.com') throw new Error('Garmin email did not fill');
       await scrollToSection(page, h, '#garmin', 80);
-    },
-  }),
-  // Health alerts: the sleep apnea suggestion switch and its caveat.
-  stubbed('61c-settings-alerts', {
-    ...SETTINGS_PAGE,
-    async fn(page, h) {
-      await must(page.getByLabel('Tell me if my overnight breathing looks worth mentioning to a doctor'), 'the overnight-breathing switch');
-      await scrollToSection(page, h, '#health-alerts', 80);
     },
   }),
   // Account at the bottom: who is signed in, and Sign out.

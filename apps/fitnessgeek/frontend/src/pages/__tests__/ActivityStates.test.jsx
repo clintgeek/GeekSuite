@@ -22,6 +22,8 @@ const DAILY = { steps: 8421, activeCalories: 512, restingHR: 54, sleepMinutes: 4
 const SLEEP = {
   sleepScore: 78, deepSleepMinutes: 74, lightSleepMinutes: 228, remSleepMinutes: 84, awakeSleepMinutes: 26,
   avgOvernightHrv: 61, hrvStatus: 'BALANCED', bodyBatteryChange: 54, avgSleepStress: 19,
+  // The API still sends these; the page must not show them.
+  avgSpO2: 88, minSpO2: 71,
 };
 const RUN = { activityId: 1, activityName: 'Morning Run', activityType: 'running', duration: 1800, distance: 5000, calories: 320, startTimeLocal: new Date().toISOString() };
 
@@ -121,6 +123,12 @@ describe('last night’s sleep', () => {
     // Garmin's ALL-CAPS status reads as a word.
     expect(card).toHaveTextContent('Balanced');
     expect(card).not.toHaveTextContent('BALANCED');
+  });
+
+  it('shows nothing about blood oxygen, though the answer carries it', async () => {
+    renderPage();
+    await screen.findByTestId('activity-sleep');
+    expect(document.body.textContent).not.toMatch(/spo[2₂]|oxygen|apnea|71%|88%/i);
   });
 
   it('a Body Battery that fell overnight is not written "+-5"', async () => {

@@ -51,8 +51,7 @@ import { fmt } from '../utils/plainWords.js';
  *   3. Calorie plan       the way to the plan, with today's target
  *   4. Household
  *   5. Connected devices  the Garmin watch (its login folded away once it
- *                         is connected, its sleep suggestion only while the
- *                         watch is on) and body scans from the scale
+ *                         is connected) and body scans from the scale
  *   6. Account            email, sign out
  *
  * EVERYTHING SAVES AS IT CHANGES (IA-3). The page says so once, at the top
@@ -472,28 +471,6 @@ const Settings = () => {
     }
   };
 
-  /**
-   * One section, saved the moment it changes. Optimistic; on failure the
-   * section goes back to what it was and the person is told.
-   */
-  const saveSection = async (key, value, noteKey = key) => {
-    if (!settings) return;
-    const before = settings[key];
-    note.clear();
-    setSettings((prev) => ({ ...prev, [key]: value }));
-    try {
-      await settingsService.updateSettings({ [key]: value });
-      note.saved(noteKey);
-    } catch (err) {
-      logger.error('Error saving settings:', err);
-      setSettings((prev) => ({ ...prev, [key]: before }));
-      const message = errorMessage(err, COULDNT);
-      // The switch goes back, and the line under it says why.
-      note.failed(noteKey, message);
-      notify(message, { tone: 'error' });
-    }
-  };
-
   const handleThemeChange = (newTheme) => {
     // The theme is the account's, suite-wide (@geeksuite/user saves it);
     // nothing reads a FitnessGeek copy of it.
@@ -612,7 +589,7 @@ const Settings = () => {
   );
 
   // The watch: nothing but the switch until it is on; the login folded away
-  // once it is connected; its sleep suggestion only while the watch is on.
+  // once it is connected.
   const watch = () => {
     if (loading) {
       return (
@@ -655,30 +632,6 @@ const Settings = () => {
           {garminOn && connected && <SaveNote note={note} for="garmin-login" sx={{ mt: 2, mb: 2 }} />}
         </Box>
 
-        {/* Health alerts — per-user opt-outs (settings.health_alerts, default
-            on). It only ever speaks from watch data, so it is not shown to a
-            person without the watch. */}
-        {garminOn && (
-          <Box id="health-alerts" sx={{ borderTop: (t) => `1px solid ${t.palette.divider}`, mt: connected ? 0 : 4, pt: 2 }}>
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={settings.health_alerts?.sleep_apnea_screening !== false}
-                  onChange={(e) => saveSection('health_alerts', { ...(settings.health_alerts || {}), sleep_apnea_screening: e.target.checked }, 'sleep')}
-                />
-              }
-              label={(
-                <RowWords
-                  title="Tell me if my overnight breathing looks worth mentioning to a doctor"
-                  body="From what your watch records while you sleep. Wrist readings are rough, so turn this off if you’ve already talked to your doctor."
-                />
-              )}
-              labelPlacement="start"
-              sx={{ ...SWITCH_ROW, alignItems: 'flex-start', '& .MuiSwitch-root': { mt: 0.5 } }}
-            />
-            <SaveNote note={note} for="sleep" sx={{ mt: 0 }} />
-          </Box>
-        )}
       </>
     );
   };

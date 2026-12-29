@@ -311,7 +311,6 @@ class AIInsightsService {
               restingHeartRate: sleep.restingHeartRate,
               avgOvernightHrv: sleep.avgOvernightHrv,
               hrvStatus: sleep.hrvStatus,
-              avgSpO2: sleep.avgSpO2,
               avgRespiration: sleep.avgRespiration,
               avgSleepStress: sleep.avgSleepStress,
               bodyBatteryChange: sleep.bodyBatteryChange
