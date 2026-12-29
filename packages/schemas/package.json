@@ -13,6 +13,7 @@
     "./fitnessgeek/bodyComposition": "./fitnessgeek/bodyComposition.js",
     "./fitnessgeek/bodyCompositionDerivation": "./fitnessgeek/bodyCompositionDerivation.js",
     "./fitnessgeek/dailySummary": "./fitnessgeek/dailySummary.js",
+    "./fitnessgeek/foodCorrections": "./fitnessgeek/foodCorrections.js",
     "./fitnessgeek/foodItem": "./fitnessgeek/foodItem.js",
     "./fitnessgeek/foodLog": "./fitnessgeek/foodLog.js",
     "./fitnessgeek/loginStreak": "./fitnessgeek/loginStreak.js",

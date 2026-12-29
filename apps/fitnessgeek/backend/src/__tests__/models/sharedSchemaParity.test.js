@@ -328,6 +328,8 @@ const PAIRS = [
       'source',
       'source_id',
       'user_id',
+      'version_of',
+      'corrected_from',
       'is_deleted',
       // A single nested sub-schema (recipes, DOCS/RECIPES_PLAN.md) — one path.
       'recipe',
@@ -873,7 +875,18 @@ describe('the deleted NutritionGoals goal arithmetic (Q39)', () => {
 describe('the Meal sub-schema, enum and updated_at hook', () => {
   test('food_items embeds the shared sub-schema, ref and servings default intact', () => {
     const sub = Meal.schema.paths.food_items.schema;
-    expect(Object.keys(sub.paths).sort()).toEqual(['_id', 'food_item_id', 'servings']);
+    expect(Object.keys(sub.paths).sort()).toEqual([
+      '_id',
+      'food_item_id',
+      'nutrition.calories_per_serving',
+      'nutrition.carbs_grams',
+      'nutrition.fat_grams',
+      'nutrition.fiber_grams',
+      'nutrition.protein_grams',
+      'nutrition.sodium_mg',
+      'nutrition.sugar_grams',
+      'servings',
+    ]);
     expect(sub.paths.food_item_id.options.ref).toBe('FoodItem');
     expect(sub.paths.servings.options.default).toBe(1);
     // Same shape as a stand-alone build of the exported sub-schema factory.
@@ -943,7 +956,7 @@ describe('the FoodItem dedupe ladder and catalog contract', () => {
       },
       {
         by: 'name_brand',
-        filter: { name: 'Probe bar', brand: 'ProbeCo', is_deleted: false },
+        filter: { name: 'Probe bar', brand: 'ProbeCo', version_of: null, is_deleted: false },
       },
     ]);
   });
@@ -987,6 +1000,14 @@ describe('the FoodItem dedupe ladder and catalog contract', () => {
       sugar_grams: 0,
       sodium_mg: 0,
     });
+  });
+
+  test('a nutrient sent as null is not known, and stays that way on the food', () => {
+    const { nutrition } = newFoodItemAttrs({
+      name: 'Nachos',
+      nutrition: { calories_per_serving: 900, fiber_grams: null, sugar_grams: null, sodium_mg: null },
+    });
+    expect(nutrition).toMatchObject({ fiber_grams: null, sugar_grams: null, sodium_mg: null, protein_grams: 0 });
   });
 
   test('the defaults use `||`, so a zero serving size becomes 100 — shipped coercion', () => {

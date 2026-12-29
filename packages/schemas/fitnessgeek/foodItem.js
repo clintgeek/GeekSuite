@@ -286,6 +286,17 @@ function foodItemDefinition(mongoose) {
       type: String,
       index: true
     },
+    // This person's own version of a shared food whose number they corrected:
+    // the original's id. See foodCorrections.js.
+    version_of: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'FoodItem'
+    },
+    // Calories per serving this food used to say, newest last.
+    corrected_from: {
+      type: [Number],
+      default: undefined
+    },
     is_deleted: {
       type: Boolean,
       default: false,
@@ -345,7 +356,9 @@ function foodItemDedupeFilters(foodData = {}) {
   if (foodData.name && foodData.brand) {
     rungs.push({
       by: 'name_brand',
-      filter: { name: foodData.name, brand: foodData.brand, is_deleted: false },
+      // Not somebody's private version of the food (foodCorrections.js), which
+      // carries the original's name and brand.
+      filter: { name: foodData.name, brand: foodData.brand, version_of: null, is_deleted: false },
     });
   }
 
@@ -410,9 +423,11 @@ function newFoodItemAttrs(foodData = {}) {
       protein_grams: foodData.nutrition?.protein_grams || 0,
       carbs_grams: foodData.nutrition?.carbs_grams || 0,
       fat_grams: foodData.nutrition?.fat_grams || 0,
-      fiber_grams: foodData.nutrition?.fiber_grams || 0,
-      sugar_grams: foodData.nutrition?.sugar_grams || 0,
-      sodium_mg: foodData.nutrition?.sodium_mg || 0
+      // An explicit null is "not known" (an estimate that didn't say) and is
+      // kept; anything else missing is 0, as ever.
+      fiber_grams: foodData.nutrition?.fiber_grams === null ? null : foodData.nutrition?.fiber_grams || 0,
+      sugar_grams: foodData.nutrition?.sugar_grams === null ? null : foodData.nutrition?.sugar_grams || 0,
+      sodium_mg: foodData.nutrition?.sodium_mg === null ? null : foodData.nutrition?.sodium_mg || 0
     },
     serving: {
       size: foodData.serving?.size || foodItemDefaults.serving.size,

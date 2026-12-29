@@ -118,6 +118,18 @@ function mealItemDefinition(mongoose) {
       type: Number,
       required: true,
       default: 1
+    },
+    // Set only when the meal was saved from an entry whose numbers were not
+    // its food's (one changed by hand, for that meal only). Absent means "as
+    // the food says", which follows the food. No defaults: a 0 is a claim.
+    nutrition: {
+      calories_per_serving: { type: Number, min: 0 },
+      protein_grams: { type: Number, min: 0 },
+      carbs_grams: { type: Number, min: 0 },
+      fat_grams: { type: Number, min: 0 },
+      fiber_grams: { type: Number, min: 0 },
+      sugar_grams: { type: Number, min: 0 },
+      sodium_mg: { type: Number, min: 0 }
     }
   };
 }

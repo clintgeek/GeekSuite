@@ -459,9 +459,17 @@ export const typeDefs = gql`
     protein_grams: Float
     carbs_grams: Float
     fat_grams: Float
+    """
+    true: use the new calories per serving the next time this food is logged
+    too. The caller's own food is corrected; a shared one is left alone and the
+    caller gets a private version of it. Does nothing unless the calories per
+    serving change.
+    """
+    remember: Boolean
   }
 
   type MealItem {
+    "The food as this meal logs it for the caller: its 'nutrition' is what one serving will be logged at."
     food_item_id: FitnessFood!
     servings: Float!
   }
@@ -469,6 +477,11 @@ export const typeDefs = gql`
   input MealItemInput {
     food_item_id: ID!
     servings: Float!
+    """
+    Per serving, when the entry being saved says something other than its food.
+    Kept only if it differs. Left out on an update, the saved one stays.
+    """
+    nutrition: NutritionDataInput
   }
 
   type FitnessMeal {

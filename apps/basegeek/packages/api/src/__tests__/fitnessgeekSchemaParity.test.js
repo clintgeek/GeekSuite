@@ -423,6 +423,8 @@ const PAIRS = [
       'source',
       'source_id',
       'user_id',
+      'version_of',
+      'corrected_from',
       'is_deleted',
       // A single nested sub-schema (recipes, RECIPES_PLAN.md) — one path.
       'recipe',
@@ -1426,6 +1428,13 @@ describe('Meal sub-schema, hook and deleted getNutrition', () => {
     expect(Object.keys(sub(MealGraphQL).paths).sort()).toEqual([
       '_id',
       'food_item_id',
+      'nutrition.calories_per_serving',
+      'nutrition.carbs_grams',
+      'nutrition.fat_grams',
+      'nutrition.fiber_grams',
+      'nutrition.protein_grams',
+      'nutrition.sodium_mg',
+      'nutrition.sugar_grams',
       'servings',
     ]);
     expect(sub(MealGraphQL).paths.food_item_id.options.ref).toBe('FoodItem');

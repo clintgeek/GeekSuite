@@ -31,6 +31,7 @@ import {
   normalizeDayOverrides,
   targetsForDate,
 } from '@geeksuite/utils';
+import correctionsModule from '@geeksuite/schemas/fitnessgeek/foodCorrections';
 import derivationModule from '@geeksuite/schemas/fitnessgeek/bodyCompositionDerivation';
 import { leanMassFor, loadBodyCompScans, toBodyCompPoint } from './bodyCompPoints.js';
 import { historyQuery, validateExperienceInput, validateFitnessMealsArgs, validateParseFoodEntryArgs } from './validation.js';
@@ -53,6 +54,10 @@ import {
  * budget for a script.
  */
 const QUICK_ADD_MAX_CALLS_PER_DAY = 40;
+
+const {
+  perServing, hasNumbers, plainNutrition, sameNutrition, currentNutrition, correctedFrom, versionsFor, mealItemNutrition,
+} = correctionsModule;
 
 /** Escape every regex metacharacter so user input can only match literally. */
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -312,9 +317,6 @@ const householdName = (raw) => {
   return name || undefined;
 };
 
-/** Calories per serving to a tenth, so a float's tail is not a change. */
-const perServing = (nutrition) => Math.round((Number(nutrition?.calories_per_serving) || 0) * 10) / 10;
-
 /**
  * Is an entry about to be logged a guess? Yes when its food is one we made up
  * (source 'ai') and the entry still says that food's calories. `sent` is the
@@ -327,6 +329,82 @@ const isGuess = (food, sent, inline) =>
     || perServing(sent) === perServing(food.nutrition)
     || (inline?.source === 'ai' && perServing(sent) === perServing(inline.nutrition))
   );
+
+/** The caller's version of `food` if they have corrected it, else `food`. */
+const versionOr = (versions, food) => versions.get(String(food?._id)) || food;
+
+/**
+ * Remember a corrected number for next time (foodCorrections.js): in place on
+ * the caller's own food, on a private version of anybody else's. A recipe's
+ * numbers come from its ingredients, so it gets a version too.
+ */
+const rememberCorrection = async (food, nutrition, replaced, userId) => {
+  const mine = food.user_id === String(userId) && !food.recipe;
+  const target = mine ? food : (await versionsFor(FoodItem, userId, [food._id])).get(String(food._id));
+  const numbers = plainNutrition(nutrition);
+  if (target) {
+    await FoodItem.updateOne({ _id: target._id, user_id: String(userId) }, {
+      nutrition: numbers,
+      source: target.source === 'ai' ? 'custom' : target.source,
+      corrected_from: correctedFrom(target, target.nutrition, replaced),
+    });
+    return;
+  }
+  await new FoodItem({
+    name: food.name,
+    brand: food.brand,
+    serving: { size: food.serving.size, unit: food.serving.unit },
+    nutrition: numbers,
+    source: 'custom',
+    user_id: String(userId),
+    version_of: food._id,
+    corrected_from: correctedFrom(null, food.nutrition, replaced),
+  }).save();
+};
+
+/**
+ * Saved meals (foods populated) with each food carrying the numbers it will
+ * be logged at, so a list, a total and `logMeal` cannot disagree. Plain
+ * objects; nothing here is ever saved back.
+ */
+const withLoggedNumbers = async (meals, userId) => {
+  const plain = meals.map((m) => m.toObject());
+  const ids = plain.flatMap((m) => (m.food_items || []).map((i) => i.food_item_id?._id).filter(Boolean));
+  const versions = await versionsFor(FoodItem, userId, ids);
+  for (const meal of plain) {
+    for (const item of meal.food_items || []) {
+      if (!item.food_item_id) continue;
+      item.food_item_id = {
+        ...item.food_item_id,
+        nutrition: mealItemNutrition(item, versions),
+      };
+    }
+  }
+  return plain;
+};
+
+/**
+ * The items of a meal being saved. A snapshot is kept only where it differs
+ * from what the food says now; `before` is the stored meal on an update, whose
+ * snapshots survive a client that doesn't send any.
+ */
+const mealItems = async (items, userId, before = null) => {
+  if (!items) return items;
+  const foods = new Map((await FoodItem.findAccessibleMany(items.map((i) => i.food_item_id), userId)).map((f) => [String(f._id), f]));
+  const versions = await versionsFor(FoodItem, userId, [...foods.keys()]);
+  const stored = [...(before?.food_items || [])];
+  return items.map(({ nutrition, ...item }) => {
+    const at = stored.findIndex((s) => String(s.food_item_id) === String(item.food_item_id));
+    const [old] = at < 0 ? [] : stored.splice(at, 1);
+    const sent = nutrition ?? old?.nutrition;
+    if (!hasNumbers(sent)) return item;
+    if (LOG_NUTRITION_KEYS.some((k) => Number(sent[k]) < 0) || Number(sent.calories_per_serving) > 10000) {
+      throw userError('Calories must be between 0 and 10,000.');
+    }
+    const food = versionOr(versions, foods.get(String(item.food_item_id)));
+    return sameNutrition(currentNutrition(food, sent), food.nutrition) ? item : { ...item, nutrition: plainNutrition(sent) };
+  });
+};
 
 const resolveLogFoodItem = async (input, userId) => {
   const inline = input?.food_item;
@@ -970,15 +1048,16 @@ export const resolvers = {
           name: new RegExp(escapeRegex(args.search), 'i'),
         };
         if (args.mealType) query.meal_type = args.mealType;
-        return Meal.find(query).populate('food_items.food_item_id').sort({ name: 1 });
+        return withLoggedNumbers(await Meal.find(query).populate('food_items.food_item_id').sort({ name: 1 }), user.id);
       }
-      if (args.mealType) return Meal.getMealsByType(args.mealType, user.id);
-      return Meal.getActiveMeals(user.id);
+      const meals = args.mealType ? await Meal.getMealsByType(args.mealType, user.id) : await Meal.getActiveMeals(user.id);
+      return withLoggedNumbers(meals, user.id);
     },
     fitnessMeal: async (_, { id }, { user }) => {
       if (!user) throw new Error('Unauthorized');
       const meal = await Meal.findOwned(id, user.id);
-      return meal ? meal.populate('food_items.food_item_id') : null;
+      if (!meal) return null;
+      return (await withLoggedNumbers([await meal.populate('food_items.food_item_id')], user.id))[0];
     },
     fitnessMedications: async (_, __, { user }) => {
       if (!user) throw new Error('Unauthorized');
@@ -1521,8 +1600,11 @@ export const resolvers = {
         const readable = await FoodItem.findAccessibleMany(foodIds, user.id, { includeDeleted: true });
         if (readable.length !== foodIds.length) throw new Error('Food item not found');
       }
+      const versions = await versionsFor(FoodItem, user.id, foodIds);
       for (const item of meal.food_items) {
         if (!item.food_item_id) continue; // dangling/deleted catalog reference
+        const food = versionOr(versions, item.food_item_id);
+        const nutrition = mealItemNutrition(item, versions);
         const log = new FoodLog({
           user_id: user.id,
           food_item_id: item.food_item_id._id,
@@ -1532,8 +1614,8 @@ export const resolvers = {
           // Provenance caption, byte-identical to REST's add-to-log —
           // FoodLogItem.jsx renders `notes` under the food name.
           notes: `Added from meal: ${meal.name}`,
-          nutrition: item.food_item_id.nutrition,
-          ...(isGuess(item.food_item_id) ? { estimated: true } : {}),
+          nutrition,
+          ...(isGuess(food, nutrition) ? { estimated: true } : {}),
         });
         await log.save();
         logs.push(log);
@@ -1711,9 +1793,21 @@ export const resolvers = {
       // estimate, so logging it again is not marked as one.
       const typed = Object.keys(update).filter((k) => k.startsWith('nutrition.'));
       if (recipe || typed.length) {
-        const current = await FoodItem.findOne({ _id: id, user_id: user.id, source: 'ai' });
+        const current = await FoodItem.findOne({ _id: id, user_id: user.id });
         const changed = current && (recipe || typed.some((k) => update[k] !== (current.nutrition?.[k.slice('nutrition.'.length)] ?? null)));
-        if (changed) update.source = 'custom';
+        if (changed && current.source === 'ai') update.source = 'custom';
+        if (changed) {
+          // Entries and saved meals that repeat the old number follow the new
+          // one, unless a serving is now a different amount of food: then the
+          // two numbers were never about the same thing.
+          const newServing = recipe
+            || (serving_size != null && serving_size !== current.serving?.size)
+            || (serving_unit != null && serving_unit !== current.serving?.unit);
+          if (newServing) update.$unset = { corrected_from: 1 };
+          else if (update['nutrition.calories_per_serving'] != null) update.corrected_from = correctedFrom(current, current.nutrition);
+          // Editing the food itself outranks an earlier correction of it.
+          await FoodItem.updateMany({ user_id: user.id, version_of: current._id, is_deleted: false }, { is_deleted: true });
+        }
       }
       const food = await FoodItem.findOneAndUpdate(
         { _id: id, user_id: user.id },
@@ -1734,13 +1828,20 @@ export const resolvers = {
       const { food_item, food_item_id, log_date, ...rest } = input;
       const food = await resolveLogFoodItem(input, user.id);
       const logDate = toUtcMidnight(log_date);
+      // A number this person has corrected replaces the one the client had:
+      // the food's old one, or the catalog's when they tapped a search result
+      // (a result, not a saved row, when its id isn't one of ours).
+      const corrected = (await versionsFor(FoodItem, user.id, [food._id])).get(String(food._id));
+      const isResult = food_item && !isValidObjectId(food_item.id);
+      const stale = corrected && isResult && perServing(input.nutrition) === perServing(food_item.nutrition);
+      const nutrition = currentNutrition(corrected || food, stale ? null : input.nutrition);
       const log = new FoodLog({
         ...rest,
         user_id: user.id,
         food_item_id: food._id,
         log_date: logDate,
-        nutrition: input.nutrition || food.nutrition,
-        ...(isGuess(food, input.nutrition, food_item) ? { estimated: true } : {}),
+        nutrition,
+        ...(isGuess(corrected || food, nutrition, food_item) ? { estimated: true } : {}),
       });
       await log.save();
       await DailySummary.updateFromLogs(user.id, logDate);
@@ -1796,9 +1897,11 @@ export const resolvers = {
       // a person's; the background check writes the log directly.)
       const personSetCalories = Boolean(patch.nutrition) && perServing(patch.nutrition) !== perServing(base);
       if (personSetCalories) patch.estimated = false;
+      const remember = personSetCalories && input?.remember === true && before.food_item_id;
 
       const log = await FoodLog.findOneAndUpdate({ _id: id, user_id: user.id }, patch, { new: true }).populate('food_item_id');
       if (!log) throw new Error('Food log not found');
+      if (remember) await rememberCorrection(before.food_item_id, patch.nutrition, base, user.id);
       await DailySummary.updateFromLogs(user.id, log.log_date);
       // Moved to another day: the old day loses the entry.
       if (utcDateString(before.log_date) !== utcDateString(log.log_date)) {
@@ -1822,9 +1925,9 @@ export const resolvers = {
     addFitnessMeal: async (_, { input }, { user }) => {
       if (!user) throw new Error('Unauthorized');
       await assertAccessibleFoodItems(input?.food_items, user.id);
-      const meal = new Meal({ ...input, user_id: user.id });
+      const meal = new Meal({ ...input, food_items: await mealItems(input?.food_items, user.id), user_id: user.id });
       await meal.save();
-      return meal.populate('food_items.food_item_id');
+      return (await withLoggedNumbers([await meal.populate('food_items.food_item_id')], user.id))[0];
     },
     updateFitnessMeal: async (_, { id, input }, { user }) => {
       if (!user) throw new Error('Unauthorized');
@@ -1832,9 +1935,11 @@ export const resolvers = {
       await assertAccessibleFoodItems(input?.food_items, user.id);
       // Owner-scoped only: the previous `$or: [{ user_id: null }]` branch let
       // any authenticated user rewrite ownerless (shared) meal rows.
-      const meal = await Meal.findOneAndUpdate({ _id: id, user_id: user.id }, { ...input, updated_at: new Date() }, { new: true }).populate('food_items.food_item_id');
+      const update = { ...input, updated_at: new Date() };
+      if (input?.food_items) update.food_items = await mealItems(input.food_items, user.id, await Meal.findOne({ _id: id, user_id: user.id }));
+      const meal = await Meal.findOneAndUpdate({ _id: id, user_id: user.id }, update, { new: true }).populate('food_items.food_item_id');
       if (!meal) throw new Error('Meal not found or unauthorized');
-      return meal;
+      return (await withLoggedNumbers([meal], user.id))[0];
     },
     deleteFitnessMeal: async (_, { id }, { user }) => {
       if (!user) throw new Error('Unauthorized');
@@ -2026,11 +2131,18 @@ export const resolvers = {
       const readable = await FoodItem.findAccessibleMany(foodIds, user.id, { includeDeleted: true });
       if (readable.length !== foodIds.length) throw new Error('Food item not found');
 
+      const foods = new Map(readable.map((f) => [String(f._id), f]));
+      const versions = await versionsFor(FoodItem, user.id, foodIds);
       const newLogs = [];
       const targetDate = new Date(to_date);
 
       for (const sourceLog of sourceLogs) {
         const targetMealType = to_meal_type || sourceLog.meal_type;
+        // An entry that repeats a number since corrected copies the corrected one.
+        const food = versionOr(versions, foods.get(String(sourceLog.food_item_id)));
+        const nutrition = currentNutrition(food, sourceLog.nutrition);
+        const corrected = nutrition !== sourceLog.nutrition && perServing(nutrition) !== perServing(sourceLog.nutrition);
+        const estimated = corrected ? isGuess(food) || null : sourceLog.estimated;
         const newLog = new FoodLog({
           user_id: user.id,
           food_item_id: sourceLog.food_item_id,
@@ -2038,8 +2150,8 @@ export const resolvers = {
           meal_type: targetMealType,
           servings: sourceLog.servings,
           notes: sourceLog.notes ? `(Copied) ${ sourceLog.notes }` : '',
-          nutrition: sourceLog.nutrition,
-          ...(sourceLog.estimated != null ? { estimated: sourceLog.estimated } : {}),
+          nutrition: corrected ? nutrition : sourceLog.nutrition,
+          ...(estimated != null ? { estimated } : {}),
         });
         await newLog.save();
         newLogs.push(newLog);

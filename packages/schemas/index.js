@@ -17,6 +17,7 @@ module.exports = {
     bodyComposition: require('./fitnessgeek/bodyComposition.js'),
     bodyCompositionDerivation: require('./fitnessgeek/bodyCompositionDerivation.js'),
     dailySummary: require('./fitnessgeek/dailySummary.js'),
+    foodCorrections: require('./fitnessgeek/foodCorrections.js'),
     foodItem: require('./fitnessgeek/foodItem.js'),
     foodLog: require('./fitnessgeek/foodLog.js'),
     loginStreak: require('./fitnessgeek/loginStreak.js'),

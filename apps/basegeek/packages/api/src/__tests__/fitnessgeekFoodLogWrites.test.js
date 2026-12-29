@@ -140,6 +140,8 @@ describe('schema — the shape a client actually sends', () => {
         'food_item_id', 'log_date', 'meal_type', 'notes', 'nutrition', 'servings',
         // C3 (2026-10-16): per-serving overrides on the log's own snapshot.
         'calories', 'protein_grams', 'carbs_grams', 'fat_grams',
+        // Use the new calories next time too (fitnessgeekCorrections.test.js).
+        'remember',
       ].sort()
     );
   });
