@@ -1042,7 +1042,8 @@ export const resolvers = {
       // `deriveMacroTargets` the goal bridge and REST `/goals/nutrition/macros`
       // use. With a scan ≤ 30 days old, protein is per lb of measured lean
       // mass (D3); keto plans get keto macros (D4). No scan, standard mode:
-      // byte-identical to the inline copy this replaced.
+      // byte-identical to the inline copy this replaced. A removed plan
+      // (`enabled: false`) is no plan there: every target comes back 0.
       const calendarDay = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
       const lean = await leanMassOrNull(user.id, calendarDay);
       const { rules, fixed, calories, weekly } = deriveMacroTargets(ng, { leanMassLb: lean?.lean_mass_lb ?? null });

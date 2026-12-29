@@ -335,6 +335,35 @@ describe('derivedMacros', () => {
     // classic split 70/25/5 of 2000 kcal
     expect(out.today).toMatchObject({ carbs_g: 25, protein_g: 125, fat_g: 156 });
   });
+
+  test('"Remove plan" leaves no target, and Reports\' goal agrees', async () => {
+    await UserSettings.create({ user_id: ALICE, nutrition_goal: PLAN });
+    await scan(utc('2026-09-16')); // a scan must not bring a protein target back
+    expect((await Q.derivedMacros(null, { date: '2026-09-25' }, ctx(ALICE))).today.target_calories).toBe(3424);
+
+    await M.updateFitnessUserSettings(null, { input: { nutrition_goal: { enabled: false } } }, ctx(ALICE));
+    // The numbers are still stored; they are just not a plan any more.
+    expect((await UserSettings.getOrCreate(ALICE)).nutrition_goal.daily_calorie_target).toBe(2798);
+
+    const out = await Q.derivedMacros(null, { date: '2026-09-25' }, ctx(ALICE));
+    expect(plain(out.today)).toEqual({
+      dayIndex: 4, base_calories: 0, activity_add_kcal: 0, target_calories: 0, protein_g: 0, fat_g: 0, carbs_g: 0,
+    });
+    expect(out.weekly.every((d) => d.target_calories === 0 && d.protein_g === 0)).toBe(true);
+    expect(out.calories.daily).toBeNull();
+    expect(out.fixed).toMatchObject({ protein_g: 0, fat_g: 0 });
+    expect(await Q.activeNutritionGoals(null, {}, ctx(ALICE))).toBeNull();
+  });
+
+  test('each calendar day reads its own weekday\'s slot, whatever the server\'s zone', async () => {
+    await UserSettings.create({ user_id: ALICE, nutrition_goal: { ...PLAN, weekly_schedule: [2001, 2002, 2003, 2004, 2005, 2006, 2007] } });
+    const seen = [];
+    // 2026-09-21 is a Monday.
+    for (let d = 21; d <= 27; d += 1) {
+      seen.push((await Q.derivedMacros(null, { date: `2026-09-${d}` }, ctx(ALICE))).today.target_calories);
+    }
+    expect(seen).toEqual([2001, 2002, 2003, 2004, 2005, 2006, 2007]);
+  });
 });
 
 describe('the goal bridge callers pass the scan lean mass', () => {

@@ -43,12 +43,20 @@ export default function DayTargetEditor({ day, goal = 0, onSaved }) {
       if (!data?.nutrition_goal) throw new Error('The calorie plan could not be read');
       const ng = data.nutrition_goal;
       const minSafe = ng?.min_safe_calories || 1200;
-      const schedule = Array.isArray(ng?.weekly_schedule) && ng.weekly_schedule.length === 7
+      // Saving turns the plan on. A removed plan still holds its old numbers,
+      // and they must not come back for the other six days with it.
+      const removed = ng.enabled === false;
+      const schedule = !removed && Array.isArray(ng.weekly_schedule) && ng.weekly_schedule.length === 7
         ? [...ng.weekly_schedule]
-        : new Array(7).fill(ng?.daily_calorie_target || Math.round(goal) || 0);
+        : new Array(7).fill(removed ? 0 : ng.daily_calorie_target || Math.round(goal) || 0);
       schedule[mondayFirstIndex(day)] = Math.max(minSafe, Math.round(parseFloat(input)) || 0);
       await settingsService.updateSettings({
-        nutrition_goal: { ...ng, enabled: true, weekly_schedule: schedule },
+        nutrition_goal: {
+          ...ng,
+          ...(removed && ng.daily_calorie_target ? { daily_calorie_target: null } : {}),
+          enabled: true,
+          weekly_schedule: schedule,
+        },
       });
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);

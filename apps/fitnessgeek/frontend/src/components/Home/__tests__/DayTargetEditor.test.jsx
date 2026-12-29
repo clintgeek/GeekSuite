@@ -61,6 +61,20 @@ describe('DayTargetEditor writes the slot the reader reads (America/Chicago)', (
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
+  it('after "Remove plan", setting one day does not bring the old week back', async () => {
+    getSettings.mockResolvedValue({
+      data: { nutrition_goal: { enabled: false, min_safe_calories: 1200, daily_calorie_target: 2100, weekly_schedule: [2000, 2000, 2000, 2000, 2600, 2600, 2000] } },
+    });
+    updateSettings.mockResolvedValue({ success: true });
+    render(<DayTargetEditor day="2026-11-27" goal={0} />);
+    fireEvent.change(screen.getByLabelText(/change today/i), { target: { value: '1800' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
+    expect(updateSettings.mock.calls[0][0].nutrition_goal).toMatchObject({
+      enabled: true, daily_calorie_target: null, weekly_schedule: [0, 0, 0, 0, 1800, 0, 0],
+    });
+  });
+
   it('writes nothing when the plan could not be read (no seven copies of today)', async () => {
     getSettings.mockResolvedValue({ data: {} });
     updateSettings.mockReset();

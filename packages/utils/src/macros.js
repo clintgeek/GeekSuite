@@ -135,9 +135,26 @@ export function macrosForCalories(calories, rules) {
   return { protein_g: proteinG, fat_g: fatG, carbs_g: carbsG };
 }
 
+// What a person with no plan is measured against: nothing. The eat-back is
+// zeroed too, or a caller that adds live activity (REST) would turn "no
+// target" into a target of a few hundred calories.
+const NO_PLAN = Object.freeze({ activity_eatback_fraction: 0, activity_eatback_cap_kcal: 0 });
+
+/**
+ * Is this stored goal a plan the person is on? "Remove plan" keeps the numbers
+ * and writes `enabled: false`, so a disabled goal is NO plan, whatever it still
+ * holds. A goal that never said (`enabled` absent) counts as one. The same test
+ * as the gateway's goal bridge, which Reports and the AI context read through.
+ */
+export const isPlanInForce = (ng) => !!ng && ng.enabled !== false;
+
 /**
  * The whole `derivedMacros` payload minus "which day is today", which only a
  * caller that knows the user's calendar can answer.
+ *
+ * With no plan in force (`isPlanInForce`) the shape is the same and every
+ * target is 0, `calories.daily` null: no calories, and no grams either, not
+ * even protein from a body scan.
  *
  * @param {Object|null|undefined} ng
  * @param {Object} [opts]
@@ -147,9 +164,10 @@ export function macrosForCalories(calories, rules) {
  *   per-day; callers that apply it recompute that day with `macrosForCalories`).
  */
 export function deriveMacroTargets(ng, { leanMassLb = null } = {}) {
-  const goal = ng || {};
+  const inForce = isPlanInForce(ng);
+  const goal = inForce ? ng : NO_PLAN;
   const rules = {
-    ...macroRules(goal, { leanMassLb }),
+    ...macroRules(goal, { leanMassLb: inForce ? leanMassLb : null }),
     calorie_target_mode: goal.calorie_target_mode || 'fixed',
     activity_eatback_fraction: typeof goal.activity_eatback_fraction === 'number' ? goal.activity_eatback_fraction : 0.6,
     activity_eatback_cap_kcal: typeof goal.activity_eatback_cap_kcal === 'number' ? goal.activity_eatback_cap_kcal : 500,

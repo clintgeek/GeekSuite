@@ -20,7 +20,7 @@ describe('leftSentence', () => {
   });
 
   it('a day gone by is in the past', () => {
-    expect(leftSentence({ eaten: 1680, goal: 2340, day: PAST, today: TODAY })).toEqual({ headline: 'You had 660 calories left', detail: '1,680 eaten of 2,340', state: 'left' });
+    expect(leftSentence({ eaten: 1680, goal: 2340, day: PAST, today: TODAY })).toEqual({ headline: 'You had 660 calories left', detail: '1,680 eaten of 2,340 on your current plan', state: 'left' });
     expect(leftSentence({ eaten: 2500, goal: 2340, day: PAST, today: TODAY }).headline).toBe('You were 160 calories over');
     expect(leftSentence({ eaten: 2340, goal: 2340, day: PAST, today: TODAY }).headline).toBe('You hit your calories');
     expect(leftSentence({ eaten: 900, goal: 0, day: PAST, today: TODAY }).headline).toBe('You had 900 calories');

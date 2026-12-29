@@ -8,7 +8,7 @@
  *    say by how much.
  */
 import { describe, it, expect } from 'vitest';
-import { macroRules, macrosForCalories, deriveMacroTargets } from '../macros.js';
+import { macroRules, macrosForCalories, deriveMacroTargets, isPlanInForce } from '../macros.js';
 
 // The formula the three copies shared, written out independently.
 const legacy = (ng, calories) => {
@@ -49,6 +49,36 @@ describe('no scan, standard mode — identical to the code it replaced', () => {
     expect(out.fixed).toEqual({ protein_g: 176, fat_g: 77, protein_kcal: 704, fat_kcal: 693 });
     expect(out.calories).toEqual({ daily: 2977, weekly_schedule: chef.weekly_schedule });
     expect(out.rules).toMatchObject({ protein_basis: 'goal_weight', lean_mass_lb: null, keto: false, calorie_target_mode: 'fixed' });
+  });
+});
+
+describe('a removed plan is no plan', () => {
+  const NONE = { base_calories: 0, activity_add_kcal: 0, target_calories: 0, protein_g: 0, fat_g: 0, carbs_g: 0 };
+
+  it.each([
+    ['standard', chef],
+    ['keto', { ...chef, mode: 'keto' }],
+    ['lazy keto', { ...chef, mode: 'keto', keto: { net_carb_limit_g: 25, macro_split: { preset: 'lazy' } } }],
+  ])('%s, enabled: false: no calories and no grams on any day, body scan or not', (_label, ng) => {
+    for (const leanMassLb of [null, 177]) {
+      const out = deriveMacroTargets({ ...ng, enabled: false }, { leanMassLb });
+      expect(out.calories).toEqual({ daily: null, weekly_schedule: [0, 0, 0, 0, 0, 0, 0] });
+      out.weekly.forEach((day, i) => expect(day).toEqual({ dayIndex: i, ...NONE }));
+      expect(out.fixed).toEqual({ protein_g: 0, fat_g: 0, protein_kcal: 0, fat_kcal: 0 });
+      // Nothing for a caller's live activity to be added to.
+      expect(out.rules.activity_eatback_cap_kcal).toBe(0);
+    }
+  });
+
+  it('is the same answer as no stored goal at all', () => {
+    expect(deriveMacroTargets({ ...chef, enabled: false })).toEqual(deriveMacroTargets(null));
+  });
+
+  it('a goal saved before `enabled` existed still counts', () => {
+    const { enabled: _enabled, ...unsaid } = chef;
+    expect(deriveMacroTargets(unsaid)).toEqual(deriveMacroTargets(chef));
+    expect([isPlanInForce(unsaid), isPlanInForce(chef), isPlanInForce({ ...chef, enabled: false }), isPlanInForce(null)])
+      .toEqual([true, true, false, false]);
   });
 });
 

@@ -28,12 +28,16 @@ export function usePlan() {
     }).catch(() => {});
   }, [reload]);
 
+  // A removed plan keeps its numbers in the store with `enabled: false`. It is
+  // no plan: its keto rows and net-carb limit go with it.
+  const inForce = nutritionGoal && nutritionGoal.enabled !== false ? nutritionGoal : null;
+
   return {
-    nutritionGoal,
+    nutritionGoal: inForce,
     scanBmr,
-    keto: nutritionGoal?.mode === 'keto',
-    planMode: nutritionGoal?.mode || 'standard',
-    netCarbLimit: nutritionGoal?.keto?.net_carb_limit_g ?? 20,
+    keto: inForce?.mode === 'keto',
+    planMode: inForce?.mode || 'standard',
+    netCarbLimit: inForce?.keto?.net_carb_limit_g ?? 20,
     reload,
   };
 }

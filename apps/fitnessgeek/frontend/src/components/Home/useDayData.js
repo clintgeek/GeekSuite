@@ -6,14 +6,21 @@ import { bpService } from '../../services/bpService.js';
 import { streakService } from '../../services/streakService.js';
 import { weightStatView } from '../Dashboard/weightStatView.js';
 import { newestReading } from '../../utils/checkIns.js';
+import { mondayFirstIndex } from './DayTargetEditor.jsx';
 
 /**
  * Everything Today reads for the day on screen (DOCS/ONE_APP_PLAN.md §1).
  *
  * Two kinds of read. The day's FOOD (its summary and its logs) belongs to
- * `day`, the day on screen. Everything else (the target, the weight and blood
+ * `day`, the day on screen. Everything else (the plan, the weight and blood
  * pressure rows, Garmin's steps, the streak) belongs to `today`, the real
  * one, whichever day is being looked at.
+ *
+ * The TARGET is the day's own. The plan can hold a different number for each
+ * weekday, and its answer carries all seven, so another day takes its own
+ * slot from the plan already read (`targetsFor`); no new request. Only the
+ * current plan is stored: a past day is measured against what today's plan
+ * says for that weekday, not the plan it had then.
  *
  * So a food write, and moving to another day, re-ask only the two food reads
  * and reuse the rest: the refresh used to re-fire all eight, five of them
@@ -59,6 +66,16 @@ const stepsOf = (garmin) => {
   const n = Number(garmin?.steps);
   return Number.isFinite(n) && n > 0 ? n : null;
 };
+// The plan's targets for `day`: its weekday's slot of the Monday-first week.
+// Today itself takes the gateway's `today`, the only one that could carry the
+// day's activity.
+const targetsFor = (payload, day, today) => {
+  if (!payload) return null;
+  const index = mondayFirstIndex(day);
+  const slot = payload.weekly?.[index];
+  if (day === today && (payload.todayIndex == null || payload.todayIndex === index)) return payload.today ?? slot ?? null;
+  return slot ?? payload.today ?? null;
+};
 const num = (v) => (typeof v === 'number' && !Number.isNaN(v) ? Math.round(v) : null);
 
 const EMPTY_DATA = {
@@ -99,6 +116,8 @@ export function useDayData({ day, today, onError }) {
   const shownRef = useRef({ day: null, today: null });
   // The last settled answer of every read, for this `today`.
   const lastReadsRef = useRef(null);
+  // The last plan that was read, and the `today` it was read on: { today, payload }.
+  const lastPlanRef = useRef(null);
   const seqRef = useRef(0);
   // The load must not re-run because a callback changed identity.
   const onErrorRef = useRef(onError);
@@ -161,18 +180,22 @@ export function useDayData({ day, today, onError }) {
       else if (!sameDay) setLogs([]);
 
       const summary = value(summaryResult)?.data || value(summaryResult) || null;
-      const derived = value(goalsResult);
-      const payload = derived?.data || derived || null;
-      const todayTargets = payload?.today;
-      setProteinBasis(payload?.rules?.protein_basis || null);
+      // The plan is the one source of the target. A plan that answered with
+      // no number means no target: the summary's `calorieGoal` is not asked,
+      // it still holds a removed plan's. A failed read keeps today's last plan.
       if (goalsOk) {
-        setAllowance({
-          base: Math.round(todayTargets?.base_calories || 0),
-          add: Math.round(todayTargets?.activity_add_kcal || 0),
-        });
-      } else if (!sameToday) {
-        setAllowance({ base: 0, add: 0 });
+        const derived = value(goalsResult);
+        lastPlanRef.current = { today, payload: derived?.data || derived || null };
+      } else if (lastPlanRef.current?.today !== today) {
+        lastPlanRef.current = null;
       }
+      const payload = lastPlanRef.current?.payload || null;
+      const targets = targetsFor(payload, day, today);
+      setProteinBasis(payload?.rules?.protein_basis || null);
+      setAllowance({
+        base: Math.round(targets?.base_calories || 0),
+        add: Math.round(targets?.activity_add_kcal || 0),
+      });
 
       const weight = value(weightResult)?.data ? weightStatView(value(weightResult).data) : null;
       // The newest reading by when it was taken, not the first row of the day.
@@ -183,25 +206,21 @@ export function useDayData({ day, today, onError }) {
       setData((prev) => {
         // A failed read keeps the last good value, for this day only.
         const keep = (isOk, fresh, old, empty) => (isOk ? fresh : sameDay ? old : empty);
-        const goal = goalsOk
-          ? num(todayTargets?.target_calories ?? todayTargets?.calories ?? payload?.calories?.daily) ?? (summary?.calorieGoal || prev.calories.goal)
-          : (summary?.calorieGoal || (sameToday ? prev.calories.goal : 0));
+        // A target the plan didn't give is no target (0), not a made-up one.
+        const goal = num(targets?.target_calories ?? targets?.calories ?? payload?.calories?.daily) ?? 0;
         let bpTrend = 'normal';
         let bpTrendValue = '';
         if (bp && (bp.systolic >= 140 || bp.diastolic >= 90)) { bpTrend = 'up'; bpTrendValue = 'High'; }
         else if (bp && (bp.systolic < 90 || bp.diastolic < 60)) { bpTrend = 'down'; bpTrendValue = 'Low'; }
-        // A target the plan didn't give is no target (0), not a made-up one.
-        // A failed plan read keeps today's last good targets.
-        const targetOr = (fresh, old) => (goalsOk ? (fresh ?? 0) : (sameToday ? old : 0));
         const freshMacros = {
-          protein: { current: summary?.totals?.protein_grams || 0, goal: targetOr(num(todayTargets?.protein_g ?? payload?.fixed?.protein_g), prev.macros.protein.goal) },
-          carbs: { current: summary?.totals?.carbs_grams || 0, goal: targetOr(num(todayTargets?.carbs_g), prev.macros.carbs.goal) },
-          fat: { current: summary?.totals?.fat_grams || 0, goal: targetOr(num(todayTargets?.fat_g ?? payload?.fixed?.fat_g), prev.macros.fat.goal) },
+          protein: { current: summary?.totals?.protein_grams || 0, goal: num(targets?.protein_g ?? payload?.fixed?.protein_g) ?? 0 },
+          carbs: { current: summary?.totals?.carbs_grams || 0, goal: num(targets?.carbs_g) ?? 0 },
+          fat: { current: summary?.totals?.fat_grams || 0, goal: num(targets?.fat_g ?? payload?.fixed?.fat_g) ?? 0 },
         };
         const garminOk = ok(garminResult);
         const streakOk = ok(streakResult);
         return {
-          calories: { consumed: keep(summaryOk, summary?.totals?.calories || 0, prev.calories.consumed, 0), goal: goal || 0 },
+          calories: { consumed: keep(summaryOk, summary?.totals?.calories || 0, prev.calories.consumed, 0), goal },
           netCarbs: keep(summaryOk, summary?.totals?.net_carbs_grams || 0, prev.netCarbs, 0),
           macros: keep(summaryOk, freshMacros, prev.macros, freshMacros),
           stats: {

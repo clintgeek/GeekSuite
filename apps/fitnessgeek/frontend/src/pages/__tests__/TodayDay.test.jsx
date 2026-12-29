@@ -85,6 +85,8 @@ vi.mock('../../components/FoodSearch', () => ({
 }));
 
 const { fitnessGeekService } = await import('../../services/fitnessGeekService.js');
+const { goalsService } = await import('../../services/goalsService.js');
+const { settingsService } = await import('../../services/settingsService.js');
 const { default: Today } = await import('../Today.jsx');
 const { default: RedirectWithQuery } = await import('../../components/Layout/RedirectWithQuery.jsx');
 
@@ -283,6 +285,86 @@ describe('another day', () => {
     await clickNav('Add to lunch');
     expect(await screen.findByTestId('sheet-date')).toHaveTextContent(YESTERDAY);
     expect(screen.getByTestId('sheet-meal')).toHaveTextContent('lunch');
+  });
+});
+
+describe('the target is the day\'s own', () => {
+  // Monday-first: Thursday 2,000, Friday 2,600, Saturday 2,300.
+  const WEEK = [2000, 2000, 2000, 2000, 2600, 2300, 2000];
+  const slot = (dayIndex) => ({ dayIndex, base_calories: WEEK[dayIndex], activity_add_kcal: 0, target_calories: WEEK[dayIndex], protein_g: 150 + dayIndex, fat_g: 70, carbs_g: 200 });
+  const planRead = (todayIndex) => ({
+    todayIndex, calories: { daily: 2100, weekly_schedule: WEEK }, fixed: { protein_g: 150, fat_g: 70 }, rules: {}, today: slot(todayIndex), weekly: WEEK.map((_, i) => slot(i)),
+  });
+  const realTZ = process.env.TZ;
+  beforeEach(() => { process.env.TZ = 'America/Chicago'; });
+  afterEach(() => {
+    process.env.TZ = realTZ;
+    goalsService.getDerivedMacros.mockImplementation(() => Promise.resolve({ data: { today: { target_calories: 2000 } } }));
+  });
+
+  it('Monday looking back at Friday measures Friday against Friday\'s number', async () => {
+    todayValue = '2026-10-19'; // Monday
+    goalsService.getDerivedMacros.mockImplementation(() => Promise.resolve(planRead(0)));
+    renderPage('/dashboard?date=2026-10-16');
+    await screen.findByText('Greek yogurt'); // 190 eaten
+    expect(screen.getByTestId('calories-sentence')).toHaveTextContent('You had 2,410 calories left');
+    expect(screen.getByTestId('home-hero')).toHaveTextContent('190 eaten of 2,600 on your current plan');
+    expect(screen.getByTestId('target-link')).toHaveTextContent('2,600');
+    fireEvent.click(screen.getByTestId('macros-details-toggle'));
+    expect(await screen.findByTestId('macro-strip')).toHaveTextContent('of 154'); // Friday's protein
+  });
+
+  it('follows the arrows: Friday, Thursday, back to Friday, Saturday', async () => {
+    goalsService.getDerivedMacros.mockImplementation(() => Promise.resolve(planRead(4)));
+    renderPage();
+    await screen.findByText('Greek yogurt');
+    expect(screen.getByTestId('calories-sentence')).toHaveTextContent('You have 2,410 calories left today');
+    await clickNav('Previous day');
+    await screen.findByText('Leftover pizza');
+    expect(screen.getByTestId('calories-sentence')).toHaveTextContent('You had 1,400 calories left');
+    await clickNav('Next day');
+    await screen.findByText('Greek yogurt');
+    expect(screen.getByTestId('calories-sentence')).toHaveTextContent('You have 2,410 calories left today');
+    await clickNav('Next day');
+    await waitFor(() => expect(screen.getByTestId('calories-sentence')).toHaveTextContent('You have 2,300 calories left'));
+  });
+});
+
+describe('a removed plan', () => {
+  it('is no plan: just keeping count, no target, no macro goals, no keto limit left over', async () => {
+    const none = { base_calories: 0, activity_add_kcal: 0, target_calories: 0, protein_g: 0, fat_g: 0, carbs_g: 0 };
+    goalsService.getDerivedMacros.mockImplementation(() => Promise.resolve({
+      todayIndex: 4, calories: { daily: null, weekly_schedule: [0, 0, 0, 0, 0, 0, 0] }, fixed: { protein_g: 0, fat_g: 0 }, rules: { protein_basis: 'goal_weight' },
+      today: { dayIndex: 4, ...none }, weekly: Array.from({ length: 7 }, (_, dayIndex) => ({ dayIndex, ...none })),
+    }));
+    settingsService.getSettings.mockImplementation(() => Promise.resolve({ data: { nutrition_goal: { enabled: false, mode: 'keto', keto: { net_carb_limit_g: 25 }, daily_calorie_target: 2340 } } }));
+    try {
+      renderPage();
+      await screen.findByText('Greek yogurt');
+      const card = screen.getByTestId('home-hero');
+      expect(screen.getByTestId('calories-sentence')).toHaveTextContent('You’ve had 190 calories today');
+      expect(card).toHaveTextContent('Just keeping count. There is no daily target.');
+      expect(screen.getByRole('heading', { name: 'Eaten today' })).toBeInTheDocument();
+      expect(screen.getByTestId('plate-number')).toHaveTextContent(/^190$/);
+      expect(screen.queryByTestId('target-link')).toBeNull();
+      fireEvent.click(screen.getByTestId('macros-details-toggle'));
+      const strip = await screen.findByTestId('macro-strip');
+      expect(strip).toHaveTextContent('Carbs');
+      expect(strip.textContent).not.toMatch(/net carbs| of \d/i);
+      expect(card.textContent).not.toMatch(/NaN|calories left|2,340/);
+    } finally {
+      goalsService.getDerivedMacros.mockImplementation(() => Promise.resolve({ data: { today: { target_calories: 2000 } } }));
+      settingsService.getSettings.mockImplementation(() => Promise.resolve({ data: {} }));
+    }
+  });
+
+  it('a plan with no number is not filled in from the summary\'s old target', async () => {
+    goalsService.getDerivedMacros.mockImplementationOnce(() => Promise.resolve({ data: null }));
+    fitnessGeekService.getDailySummary.mockImplementation(() => Promise.resolve({ data: { totals: { calories: 190 }, calorieGoal: 2340, meals: {} } }));
+    renderPage();
+    await screen.findByText('Greek yogurt');
+    expect(screen.getByTestId('calories-sentence')).toHaveTextContent('You’ve had 190 calories today');
+    expect(screen.queryByTestId('target-link')).toBeNull();
   });
 });
 
