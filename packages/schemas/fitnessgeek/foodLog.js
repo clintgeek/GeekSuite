@@ -317,8 +317,30 @@ function createFoodLogSchema(mongoose) {
   return schema;
 }
 
+/**
+ * A part (or a multiple) of a food that was `servings` servings, as an entry
+ * this schema will take. A quarter of a splash of milk is under the smallest
+ * entry there is, so the servings stop at the bound and the numbers carry the
+ * rest: what it comes to is right either way.
+ *
+ * @returns {{servings: number, nutrition: Object}}
+ */
+function portionOf(servings, nutrition, portion = 1) {
+  const { min, max } = foodLogBounds.servings;
+  const wanted = Math.round((Number(servings) > 0 ? Number(servings) : 1) * portion * 1000) / 1000;
+  const count = Math.min(max, Math.max(min, wanted));
+  if (count === wanted) return { servings: count, nutrition };
+  const plain = typeof nutrition?.toObject === 'function' ? nutrition.toObject() : nutrition || {};
+  const exact = (Number(servings) > 0 ? Number(servings) : 1) * portion / count;
+  return {
+    servings: count,
+    nutrition: Object.fromEntries(Object.entries(plain).map(([key, value]) => [key, typeof value === 'number' ? value * exact : value])),
+  };
+}
+
 module.exports = {
   MEAL_TYPES,
+  portionOf,
   foodLogBounds,
   scaleLogNutrition,
   attachFoodLogVirtuals,

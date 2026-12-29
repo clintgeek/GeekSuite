@@ -230,7 +230,7 @@ the typeDefs. Only the module notes under the block are hand-maintained — put 
 | `fitnessInsightsChat(message: String!, history: [ChatMessageInput])` | `FitnessInsight` |
 | `updateGarminWeight(date: String, weightLbs: Float!, timezone: String)` | `FitnessJSON` |
 | `refreshDailySummary(date: String)` | `FitnessDailySummary` |
-| `logMeal(mealId: ID!, date: String!, mealType: String)` | `[FoodLog]` |
+| `logMeal(mealId: ID!, date: String!, mealType: String, portion: Float)` | `[FoodLog]` |
 
 ### flockgeek
 

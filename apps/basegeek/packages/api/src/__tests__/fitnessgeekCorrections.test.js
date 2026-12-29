@@ -183,6 +183,35 @@ describe('saved meals', () => {
   });
 });
 
+describe('part of a saved meal', () => {
+  const part = (id, portion) => ok(
+    `mutation ($id: ID!, $portion: Float) { logMeal(mealId: $id, date: "2026-10-16", portion: $portion) { ${LOG} } }`, { id, portion }
+  ).then((d) => d.logMeal);
+  const total = (logs) => logs.reduce((sum, l) => sum + l.servings * kcal(l), 0);
+
+  test('scales every food in it; left out, it is all of it', async () => {
+    const saved = await saveMeal([{ food_item_id: idOf(await food()), servings: 2 }, { food_item_id: idOf(await food({ name: 'Rice' })), servings: 0.5 }]);
+    expect((await part(saved.id, 0.5)).map((l) => l.servings)).toEqual([1, 0.25]);
+    expect((await part(saved.id, 2)).map((l) => l.servings)).toEqual([4, 1]);
+    expect((await part(saved.id)).map((l) => l.servings)).toEqual([2, 0.5]);
+  });
+
+  test('a part too small or too big for one entry still comes to the right number', async () => {
+    const saved = await saveMeal([{ food_item_id: idOf(await food()), servings: 0.2 }, { food_item_id: idOf(await food({ name: 'Rice' })), servings: 60 }]);
+    const small = await part(saved.id, 0.25);
+    expect(small.map((l) => l.servings)).toEqual([0.1, 15]);
+    expect(kcal(small[0])).toBeCloseTo(250);
+    expect(small[0].nutrition.sodium_mg).toBeNull();
+    expect(total(await part(saved.id, 2))).toBeCloseTo(total(await part(saved.id)) * 2);
+  });
+
+  test('none of it, or a number that is not one, writes nothing', async () => {
+    const saved = await saveMeal([{ food_item_id: idOf(await food()), servings: 1 }]);
+    for (const portion of [0, -1, 21]) await expect(part(saved.id, portion)).rejects.toThrow('How much of the meal');
+    expect(await FoodLog.countDocuments()).toBe(0);
+  });
+});
+
 describe('editing the food itself', () => {
   const save = (f, input) => ok('mutation ($id: ID!, $input: FitnessFoodInput!) { updateFitnessFood(id: $id, input: $input) { id } }',
     { id: idOf(f), input: { name: f.name, serving_size: 1, serving_unit: 'bowl', nutrition: {}, ...input } });

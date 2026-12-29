@@ -32,6 +32,7 @@ import {
   targetsForDate,
 } from '@geeksuite/utils';
 import correctionsModule from '@geeksuite/schemas/fitnessgeek/foodCorrections';
+import foodLogModule from '@geeksuite/schemas/fitnessgeek/foodLog';
 import derivationModule from '@geeksuite/schemas/fitnessgeek/bodyCompositionDerivation';
 import { leanMassFor, loadBodyCompScans, toBodyCompPoint } from './bodyCompPoints.js';
 import medicationSchemaModule from '@geeksuite/schemas/fitnessgeek/medication';
@@ -1613,8 +1614,9 @@ export const resolvers = {
       return DailySummary.updateFromLogs(user.id, requireCalendarDate(date, 'refreshDailySummary'));
     },
 
-    logMeal: async (_, { mealId, date, mealType }, { user }) => {
+    logMeal: async (_, { mealId, date, mealType, portion }, { user }) => {
       if (!user) throw new Error('Unauthorized');
+      if (portion != null && !(portion > 0 && portion <= 20)) throw userError('How much of the meal must be more than 0 and at most 20.');
       const owned = await Meal.findOwned(mealId, user.id);
       if (!owned) throw new Error('Meal not found');
       const meal = await owned.populate('food_items.food_item_id');
@@ -1646,11 +1648,10 @@ export const resolvers = {
           food_item_id: item.food_item_id._id,
           log_date: logDate,
           meal_type: mealType || meal.meal_type || 'snack',
-          servings: item.servings,
+          ...foodLogModule.portionOf(item.servings, nutrition, portion ?? 1),
           // Provenance caption, byte-identical to REST's add-to-log —
           // FoodLogItem.jsx renders `notes` under the food name.
           notes: `Added from meal: ${meal.name}`,
-          nutrition,
           ...(isGuess(food, nutrition) ? { estimated: true } : {}),
         });
         await log.save();

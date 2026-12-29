@@ -1035,6 +1035,10 @@ export const typeDefs = gql`
     fitnessInsightsChat(message: String!, history: [ChatMessageInput]): FitnessInsight
     updateGarminWeight(date: String, weightLbs: Float!, timezone: String): FitnessJSON
     refreshDailySummary(date: String): FitnessDailySummary
-    logMeal(mealId: ID!, date: String!, mealType: String): [FoodLog]
+    """
+    'portion' scales every food in the meal: 0.5 is half of it. All of it when
+    left out. Above 0, at most 20.
+    """
+    logMeal(mealId: ID!, date: String!, mealType: String, portion: Float): [FoodLog]
   }
 `;
