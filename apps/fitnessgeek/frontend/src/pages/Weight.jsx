@@ -5,6 +5,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useToast } from '@geeksuite/ui';
 import { utcDateString } from '@geeksuite/utils';
 import { shortDay } from '../utils/dates.js';
+import { useGarminWeightPush } from '../components/Weight/useGarminWeightPush.js';
 import { useWeight } from '../hooks/useWeight.js';
 import { useBodyComp } from '../hooks/useBodyComp.js';
 // Imported by file, not through `../components/Weight`. The barrel used to
@@ -63,6 +64,25 @@ const Weight = () => {
   // body-comp query ends in an error card in that section, never here.
   const bodyComp = useBodyComp();
   const { notify } = useToast();
+
+  // A typed weigh-in also goes to Garmin for someone who has it connected.
+  // After the save and not awaited: the weight is already recorded here.
+  const pushToGarmin = useGarminWeightPush(notify);
+  const addAndPush = async (data) => {
+    const saved = await addWeightLog(data);
+    if (saved) pushToGarmin(data.date, data.value);
+    return saved;
+  };
+  const updateAndPush = async (logId, data) => {
+    const before = weightLogs.find((l) => l.id === logId);
+    const saved = await updateWeightLog(logId, data);
+    // Not for scale imports, and not for a note-only edit (nothing to send).
+    const typed = !before?.source || before.source === 'manual';
+    if (saved && before && typed && Number(data.weight_value) !== Number(before.weight_value)) {
+      pushToGarmin(utcDateString(before.log_date), data.weight_value);
+    }
+    return saved;
+  };
 
   // "See it on your Weight page" (Import a scan) lands on
   // `/weight#body-composition`: once both halves have drawn, bring the
@@ -194,7 +214,7 @@ const Weight = () => {
         <Box sx={column}>
           <Box sx={{ order: 1 }}>
             <QuickAddWeight
-              onAdd={addWeightLog}
+              onAdd={addAndPush}
               existingLogs={weightLogs}
               unit="lbs"
               autoOpen={autoOpenAdd}
@@ -217,7 +237,7 @@ const Weight = () => {
             <WeightLogList
               logs={weightLogs}
               onDelete={handleDelete}
-              onUpdate={updateWeightLog}
+              onUpdate={updateAndPush}
               unit="lbs"
             />
           </Box>
