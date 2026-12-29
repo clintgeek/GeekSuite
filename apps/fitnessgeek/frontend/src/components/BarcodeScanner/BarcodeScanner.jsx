@@ -49,6 +49,12 @@ const SCAN_INTERVAL_MS = 100;
 // Every control is at least a thumb wide.
 const TAP = 44;
 
+/** The product was found but nobody has entered its energy value. Unknown, not 0. */
+const lacksCalories = (food) =>
+  food?.nutrition?.nutritionMissing === true || food?.nutrition?.calories_per_serving === null;
+
+const MAX_CALORIES = 10000;
+
 const hasCameraApi = () => Boolean(navigator.mediaDevices?.getUserMedia);
 
 /** The first read that is a real product number, as the number to look up. */
@@ -81,6 +87,9 @@ const BarcodeScanner = ({ open, onClose, onBarcodeScanned }) => {
   const [zoom, setZoom] = useState(null); // null, or { base, close }
   const [zoomedIn, setZoomedIn] = useState(false);
   const [readingPhoto, setReadingPhoto] = useState(false);
+  // A found product with no calories, waiting for the person to type them.
+  const [needsCalories, setNeedsCalories] = useState(null);
+  const [calories, setCalories] = useState('');
 
   const videoRef = useRef(null);
   const boxRef = useRef(null);
@@ -146,6 +155,41 @@ const BarcodeScanner = ({ open, onClose, onBarcodeScanned }) => {
     setScanHistory(newHistory.slice(0, 5));
   };
 
+  const logFood = async (food) => {
+    let logged = false;
+    try {
+      logged = await onBarcodeScanned(food);
+    } catch {
+      logged = false;
+    }
+
+    if (logged) {
+      setNeedsCalories(null);
+      onClose();
+    } else {
+      setError('Couldn’t add that. Try again.');
+    }
+  };
+
+  const typedCalories = /^\d+$/.test(calories.trim()) ? Number(calories.trim()) : null;
+  const caloriesValid = typedCalories !== null && typedCalories <= MAX_CALORIES;
+
+  const submitCalories = async () => {
+    if (!needsCalories || !caloriesValid || isLoading) return;
+    setIsLoading(true);
+    setError(null);
+    const nutrition = { ...needsCalories.nutrition };
+    delete nutrition.nutritionMissing;
+    try {
+      await logFood({
+        ...needsCalories,
+        nutrition: { ...nutrition, calories_per_serving: typedCalories },
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleBarcodeDetected = async (barcode) => {
     if (!barcode) return;
 
@@ -168,24 +212,20 @@ const BarcodeScanner = ({ open, onClose, onBarcodeScanned }) => {
         return;
       }
 
+      // No calories on file: logging it now would record 0. Ask first.
+      if (lacksCalories(food)) {
+        setCalories('');
+        setNeedsCalories(food);
+        return;
+      }
+
       // Finding the product is not the same as logging it. `onBarcodeScanned`
       // does the actual write and reports back whether it landed — this used
       // to close on the lookup alone, so a failed log still closed the
       // scanner and showed nothing wrong. Close only on a real success; a
       // failure keeps the scanner open with the error right here, the same
       // place the "no product found" message already lives.
-      let logged = false;
-      try {
-        logged = await onBarcodeScanned(food);
-      } catch {
-        logged = false;
-      }
-
-      if (logged) {
-        onClose();
-      } else {
-        setError('Couldn’t add that. Try again.');
-      }
+      await logFood(food);
     } catch (err) {
       setError(errorMessage(err, 'Couldn’t look up that barcode. Try again, or type the food.'));
     } finally {
@@ -335,6 +375,7 @@ const BarcodeScanner = ({ open, onClose, onBarcodeScanned }) => {
     setError(null);
     setCameraError(null);
     setManualBarcode('');
+    setNeedsCalories(null);
     showPhase('off');
     if (hasCameraApi()) setMode('camera');
   }, [open]);
@@ -435,6 +476,7 @@ const BarcodeScanner = ({ open, onClose, onBarcodeScanned }) => {
     setError(null);
     setCameraError(null);
     setManualBarcode('');
+    setNeedsCalories(null);
     onClose();
   };
 
@@ -680,6 +722,48 @@ const BarcodeScanner = ({ open, onClose, onBarcodeScanned }) => {
     </Box>
   );
 
+  const renderCaloriesPrompt = () => {
+    const { name, brand, serving } = needsCalories;
+    const servingWords = serving?.size ? ` (${serving.size} ${serving.unit || 'g'})` : '';
+    return (
+      <Box
+        component="form"
+        data-testid="scanner-needs-calories"
+        noValidate
+        onSubmit={(e) => { e.preventDefault(); submitCalories(); }}
+        sx={{ p: 4, display: 'flex', flexDirection: 'column', gap: 4 }}
+      >
+        <Box role="status">
+          <Typography sx={{ fontWeight: 700, fontSize: '1.125rem' }}>
+            We found this product, but not its calories
+          </Typography>
+          <Typography sx={{ mt: 2, overflowWrap: 'anywhere' }}>
+            {name}{brand ? ` · ${brand}` : ''}
+          </Typography>
+        </Box>
+        <TextField
+          label="Calories per serving"
+          value={calories}
+          onChange={(e) => setCalories(e.target.value)}
+          fullWidth
+          autoFocus
+          disabled={isLoading}
+          inputProps={{ inputMode: 'numeric', enterKeyHint: 'done' }}
+          error={calories !== '' && !caloriesValid}
+          helperText={calories !== '' && !caloriesValid
+            ? 'Enter a whole number from 0 to 10,000.'
+            : `Look on the label for one serving${servingWords}.`}
+        />
+        <Button type="submit" variant="contained" fullWidth disabled={!caloriesValid || isLoading} sx={{ minHeight: 48 }}>
+          {isLoading ? 'Adding…' : 'Add it'}
+        </Button>
+        <Button onClick={handleClose} disabled={isLoading} fullWidth sx={{ minHeight: TAP }}>
+          Don’t add it
+        </Button>
+      </Box>
+    );
+  };
+
   return (
     <PremiumDialog
       open={open}
@@ -697,7 +781,9 @@ const BarcodeScanner = ({ open, onClose, onBarcodeScanned }) => {
           <Alert severity="error" sx={{ m: 4, mb: 0 }}>{error}</Alert>
         )}
 
-        {mode === 'camera' ? renderCameraScanner() : renderManualEntry()}
+        {needsCalories
+          ? renderCaloriesPrompt()
+          : mode === 'camera' ? renderCameraScanner() : renderManualEntry()}
 
         {/* The phone's own camera app. It focuses properly where the live
             view cannot, and it needs no camera permission from the browser. */}

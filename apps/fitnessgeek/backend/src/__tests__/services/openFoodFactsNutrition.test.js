@@ -114,6 +114,26 @@ describe('energy fallbacks', () => {
   });
 });
 
+describe('unknown calories are not zero calories', () => {
+  test('no energy value at all is null and flagged', () => {
+    const n = normalizeOpenFoodFactsNutrition({ proteins_100g: 10 }, 50);
+    expect(n.calories_per_serving).toBeNull();
+    expect(n.nutritionMissing).toBe(true);
+    expect(n.protein_grams).toBe(5);
+  });
+
+  test('empty-string energy is unknown, not 0', () => {
+    const n = normalizeOpenFoodFactsNutrition({ 'energy-kcal_100g': '' }, 100);
+    expect(n.calories_per_serving).toBeNull();
+  });
+
+  test('a stated 0 kcal is a real 0, unflagged', () => {
+    const n = normalizeOpenFoodFactsNutrition({ 'energy-kcal_100g': 0 }, 330);
+    expect(n.calories_per_serving).toBe(0);
+    expect(n.nutritionMissing).toBeUndefined();
+  });
+});
+
 describe('perServing', () => {
   test('a genuine 0 in the serving field is honoured, not skipped', () => {
     expect(perServing(0, 57.5, 0.15)).toBe(0);

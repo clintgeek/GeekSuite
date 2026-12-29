@@ -37,6 +37,8 @@
  */
 
 const num = (v) => {
+  // `Number(null)` and `Number('')` are 0, and a missing value is not a zero.
+  if (v === null || v === undefined || String(v).trim() === '') return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 };
@@ -49,9 +51,8 @@ const round1 = (n) => Math.round(n * 10) / 10;
  * @param {*} servingValue the `X_serving` field (already per serving)
  * @param {*} per100gValue the `X_100g` field (per 100 g, needs scaling)
  * @param {number} ratio `servingSize / 100`
- * @returns {number} 0 when neither field is usable — the same "no data reads
- *   as zero" the callers already had, kept deliberately so this change is
- *   about the SCALING and not about introducing nulls into a dozen call sites.
+ * @returns {number} 0 when neither field is usable. Macros read "no data" as
+ *   zero; calories do not (see `normalizeOpenFoodFactsNutrition`).
  */
 export function perServing(servingValue, per100gValue, ratio) {
   const direct = num(servingValue);
@@ -68,7 +69,9 @@ export function perServing(servingValue, per100gValue, ratio) {
  * @param {number} servingSize grams in one serving (100 when unknown, which
  *   makes the scaling a no-op and matches the callers' existing default)
  * @returns {Object} `{calories_per_serving, protein_grams, carbs_grams,
- *   fat_grams, fiber_grams, sugar_grams, sodium_mg}`
+ *   fat_grams, fiber_grams, sugar_grams, sodium_mg}`. When OFF has no energy
+ *   value at all, `calories_per_serving` is null and `nutritionMissing` is
+ *   true: unknown, which is not the same as a stated 0 (water, diet soda).
  */
 export function normalizeOpenFoodFactsNutrition(nutriments = {}, servingSize = 100) {
   const size = num(servingSize);
@@ -84,12 +87,13 @@ export function normalizeOpenFoodFactsNutrition(nutriments = {}, servingSize = 1
       calories = kcal100 * ratio;
     } else {
       const kj100 = num(nutriments.energy_100g);
-      calories = kj100 !== null ? (kj100 / 4.184) * ratio : 0;
+      calories = kj100 !== null ? (kj100 / 4.184) * ratio : null;
     }
   }
 
   return {
-    calories_per_serving: Math.round(calories),
+    calories_per_serving: calories === null ? null : Math.round(calories),
+    ...(calories === null ? { nutritionMissing: true } : {}),
     protein_grams: round1(perServing(nutriments.proteins_serving, nutriments.proteins_100g, ratio)),
     carbs_grams: round1(perServing(nutriments.carbohydrates_serving, nutriments.carbohydrates_100g, ratio)),
     fat_grams: round1(perServing(nutriments.fat_serving, nutriments.fat_100g, ratio)),
