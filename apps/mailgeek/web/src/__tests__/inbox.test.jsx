@@ -1,6 +1,6 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
-import MessageBody, { IFRAME_SANDBOX, letterHeight } from '../MessageBody.jsx';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import MessageBody, { IFRAME_SANDBOX, MIN_SCALE, fitScale, letterHeight } from '../MessageBody.jsx';
 import { MessageListView, MessageReader, SearchBox } from '../App.jsx';
 import { NotificationsView } from '../Notifications.jsx';
 import { pushSupport, deviceLabel, urlBase64ToUint8Array } from '../pushHelpers.js';
@@ -47,6 +47,71 @@ describe('MessageBody', () => {
     loaded(container.querySelector('iframe'), letterDoc(900));
     rerender(<MessageBody html="<!doctype html><p>two</p>" height={500} />);
     expect(getComputedStyle(container.querySelector('iframe')).height).toBe('500px');
+  });
+
+  // READING_SPEC R6: a letter wider than its room is drawn smaller, whole.
+  const roomOf = (container, px) => {
+    const box = container.querySelector('[data-letter-box]');
+    Object.defineProperty(box, 'clientWidth', { configurable: true, get: () => px });
+    return box;
+  };
+  const wideDoc = (tall, wide, room) => ({
+    documentElement: { getBoundingClientRect: () => ({ height: tall }), scrollWidth: wide, clientWidth: room },
+  });
+  it('draws a letter wider than its room smaller, at the width it asked for', () => {
+    const { container } = render(<MessageBody html="<!doctype html><p>wide</p>" height={500} />);
+    const box = roomOf(container, 300);
+    const frame = container.querySelector('iframe');
+    // 588 across and its own 12px edge again on the right: 600.
+    loaded(frame, wideDoc(1000, 588, 300));
+    expect(getComputedStyle(frame).width).toBe('600px');
+    expect(getComputedStyle(frame).transform).toBe('scale(0.5)');
+    expect(box.getAttribute('data-scale')).toBe('0.500');
+    // The box is as tall as what is drawn (plus its two hairlines), and does not scroll.
+    expect(getComputedStyle(box).height).toBe('511px');
+    expect(getComputedStyle(box).overflowX).toBe('hidden');
+  });
+  it('leaves a letter that fits exactly as it was', () => {
+    const { container } = render(<MessageBody html="<!doctype html><p>fits</p>" height={500} />);
+    const box = roomOf(container, 300);
+    const frame = container.querySelector('iframe');
+    loaded(frame, wideDoc(800, 300, 300));
+    expect(getComputedStyle(frame).width).toBe('100%');
+    expect(getComputedStyle(frame).transform).toBe('');
+    expect(box.hasAttribute('data-scale')).toBe(false);
+  });
+  it('stops shrinking at the floor and scrolls sideways for the rest', () => {
+    expect(fitScale(600, 300)).toBe(0.5);
+    expect(fitScale(300, 300)).toBe(1);
+    expect(fitScale(200, 300)).toBe(1); // never drawn larger
+    expect(fitScale(0, 300)).toBe(1);
+    expect(fitScale(600, 0)).toBe(1);
+    expect(fitScale(3000, 300)).toBe(MIN_SCALE);
+    const { container } = render(<MessageBody html="<!doctype html><p>huge</p>" height={500} />);
+    const box = roomOf(container, 300);
+    loaded(container.querySelector('iframe'), wideDoc(1000, 3000, 300));
+    expect(getComputedStyle(box).overflowX).toBe('auto');
+  });
+  it('does not keep one letter\'s width for the next', () => {
+    const { container, rerender } = render(<MessageBody html="<!doctype html><p>one</p>" height={500} />);
+    roomOf(container, 300);
+    loaded(container.querySelector('iframe'), wideDoc(1000, 600, 300));
+    rerender(<MessageBody html="<!doctype html><p>two</p>" height={500} />);
+    expect(getComputedStyle(container.querySelector('iframe')).transform).toBe('');
+  });
+  it('opens an HTML letter over the whole screen and closes it again', async () => {
+    const msg = { uid: 7, folder: 'INBOX', subject: 'Wide one', from: [{ name: 'A', address: 'a@x' }], to: [], cc: [], date: null, html: '<!doctype html><p>hi</p>', text: '', attachments: [] };
+    const { rerender } = render(<MessageReader message={msg} />);
+    expect(screen.getAllByTitle('Message')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Full screen' }));
+    const dialog = screen.getByRole('dialog', { name: 'Wide one' });
+    expect(dialog.querySelector('iframe').getAttribute('sandbox')).toBe(IFRAME_SANDBOX);
+    // Another letter is not the one that was opened full screen.
+    rerender(<MessageReader message={{ ...msg, uid: 8, subject: 'Next' }} />);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // A plain-text letter has nothing to fit: no button.
+    rerender(<MessageReader message={{ ...msg, uid: 9, html: null, text: 'plain' }} />);
+    expect(screen.queryByRole('button', { name: 'Full screen' })).toBeNull();
   });
 
   it('shows HTML only in a sandboxed srcdoc iframe that never allows scripts', () => {

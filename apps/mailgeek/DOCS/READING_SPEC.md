@@ -410,6 +410,50 @@ changed:
 
 ---
 
+## R6 — A letter fits the width it is given (asked by Chef 2026-12-28)
+
+### As it is
+The sanitizer's fit rules (INBOX_SPEC §4.2) narrow pictures and tables, and most letters then
+fit. A letter with a fixed width of its own (a 640px block, cells with set widths) does not:
+on a phone it scrolls sideways inside its frame.
+
+### Rules
+1. **Fit to width.** A letter wider than its frame is drawn smaller, whole, so its full width
+   shows and nothing scrolls sideways. The letter is laid out at the width it asked for and
+   scaled from outside the frame; the letter's document is not written to. A letter that
+   already fits is untouched, and none is ever drawn larger.
+2. **A floor.** Below 40% the text is past reading, so the scale stops there and the frame
+   scrolls sideways for the rest.
+3. **Full screen.** An HTML letter has a "Full screen" button beside its sender. It opens
+   the letter alone over the whole screen, edge to edge, with the subject and a button to
+   leave. Fit to width applies there too. On a phone its use is the extra width, and the
+   whole width of the phone on its side. Back closes it.
+4. Nothing about the frame's sandbox changes. No script, as ever.
+
+### Done when
+- A 640px-wide letter on a phone shows whole with no sideways scroll (harness scene).
+- A letter that fits is the same pixels as before.
+- Full screen opens, closes by its button and by Back, and the letter under it is as it was.
+
+### As built (2026-12-28)
+- `web/src/MessageBody.jsx`: `letterWidth(doc)` reads the width a letter asks for (its
+  `scrollWidth` when that is past the frame, plus the letter's own 12px edge, which a
+  sideways spill swallows on the right); `fitScale(wide, room)` is the scale, floor
+  `MIN_SCALE` 0.4. The frame is set to the asked width and scaled with a CSS transform from
+  its top-left corner; a box round it carries the hairline and the drawn height, and scrolls
+  sideways only at the floor. The room is watched, so turning the phone re-fits. The asked
+  width stands until the next letter: once the frame is that wide the letter reports nothing.
+- `web/src/LetterFullScreen.jsx`: a full-screen dialog holding the same frame with no
+  hairline, the subject and "Leave full screen". Back closes it (`useBackToClose`). The
+  button sits at the end of the sender row in `Reader.jsx`, HTML letters only.
+- A fixed-width letter is not drawn larger, so on a wide desktop full screen it sits at its
+  own width on the left. A letter with no width of its own fills the screen.
+- Demo: the rail tickets letter is 640px wide. Harness scenes `21-wide-letter-fits` and
+  `22-letter-full-screen`.
+- Checked in Chromium through the harness only. Not seen on a real phone.
+
+---
+
 ## Order and who
 
 1. R1 (server, small web change).

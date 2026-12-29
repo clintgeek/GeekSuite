@@ -3,6 +3,14 @@
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
 
+## 2026-12-28 — MailGeek: a wide letter fits its frame; full screen (READING_SPEC R6)
+
+- A letter wider than its frame (a fixed 640px block on a phone) is laid out at its own width
+  and drawn smaller, whole: no sideways scroll. Floor 40%, then it scrolls. Never drawn larger.
+- "Full screen" beside the sender opens an HTML letter alone, edge to edge. Back closes it.
+- The sandbox is unchanged. Harness scenes 21 and 22; the demo's rail letter is 640px wide.
+- Seen in Chromium through the harness only, not on a real phone.
+
 ## 2026-12-28 — MailGeek: the letter's frame fits the letter; BookGeek on the relay
 
 - **Letter frame.** An HTML letter no longer sits in a fixed box with its own scrollbar:

@@ -218,6 +218,28 @@ export const scenes = [
       await h.settle(900);
     },
   },
+  {
+    // A letter 640px wide of its own: drawn smaller, whole, not scrolled sideways (R6).
+    name: '21-wide-letter-fits',
+    goto: '/',
+    setup: (page, h) => open(page, h, 'Your tickets'),
+  },
+  {
+    // The same letter alone over the whole screen.
+    name: '22-letter-full-screen',
+    goto: '/',
+    setup: async (page, h) => {
+      await open(page, h, 'Your tickets');
+      await page.getByRole('button', { name: 'Full screen' }).click();
+      await page.getByRole('button', { name: 'Leave full screen' }).waitFor({ timeout: 8000 });
+      await h.settle(900);
+    },
+    teardown: async (page) => {
+      const leave = page.getByRole('button', { name: 'Leave full screen' });
+      if (await leave.count()) await leave.click();
+    },
+  },
 ];
 
-export const waivers = [];
+export const waivers = [
+];

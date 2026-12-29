@@ -20,10 +20,12 @@ import ReplyIcon from '@mui/icons-material/Reply';
 import ReplyAllIcon from '@mui/icons-material/ReplyAll';
 import ForwardIcon from '@mui/icons-material/Forward';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import OpenInFullIcon from '@mui/icons-material/OpenInFull';
 import { GeekErrorState, useGeekToastClearance } from '@geeksuite/ui';
 import { addressLine, readerDate, senderName, shortDate } from './format.js';
 import DockButton from './DockButton.jsx';
 import MessageBody from './MessageBody.jsx';
+import LetterFullScreen from './LetterFullScreen.jsx';
 import Attachments from './Attachments.jsx';
 import { SHORTCUT_KEYS } from './shortcuts.js';
 import ImagesBar from './ImagesBar.jsx';
@@ -214,6 +216,10 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
   }, [focusTitle, shownUid]);
   // A long To and Cc list is held to two lines until asked for (F18).
   const [allTo, setAllTo] = React.useState(false);
+  // One HTML letter over the whole screen (R6). Another letter is not it.
+  const [full, setFull] = React.useState(false);
+  const fullOf = message && !loading ? `${message.folder}/${message.uid}` : null;
+  React.useEffect(() => { setFull(false); }, [fullOf]);
   React.useEffect(() => { setAllTo(false); }, [shownUid]);
   const manyTo = message ? (message.to?.length || 0) + (message.cc?.length || 0) > RECIPIENTS_SHOWN : false;
   // A conversation (READING_SPEC R2): one letter is open, the rest are folded
@@ -277,6 +283,11 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
                   {readerDate(message.date)}
                 </Typography>
               </Box>
+              {message.html && (
+                <Tooltip title="Full screen" describeChild>
+                  <IconButton onClick={() => setFull(true)} aria-label="Full screen" sx={{ ...TAP, color: a.ink2, mt: '-8px', mr: '-8px', flexShrink: 0 }}><OpenInFullIcon fontSize="small" /></IconButton>
+                </Tooltip>
+              )}
             </Stack>
             {/* Once the letter's own pictures show, the bar is noise (Chef #4800). */}
             {message.remoteImages > 0 && !message.remoteImagesLoaded && !(message.inlineImages > 0) && (
@@ -297,6 +308,7 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
           </Box>
         )}
       </Box>
+      {message?.html && !loading && <LetterFullScreen open={full} onClose={() => setFull(false)} subject={message.subject} html={message.html} />}
       {dock && message && <ReaderDock actions={actions} />}
     </Box>
   );
