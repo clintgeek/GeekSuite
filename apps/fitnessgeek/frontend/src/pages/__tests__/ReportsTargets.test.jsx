@@ -1,6 +1,6 @@
 /**
  * Reports — the day ribbon colours against the plan's targets, and the
- * averages say how many days they cover (2026-09-23). The ribbon read
+ * averages say how many days they are from (2026-09-23). The ribbon read
  * `overview.targets`, which nothing returned, so its compliance legend and
  * macro fills never once rendered.
  */
@@ -16,6 +16,7 @@ vi.mock('../../services/reportsService.js', () => ({
     export: vi.fn(),
   },
 }));
+vi.mock('../../services/goalsService.js', () => ({ goalsService: { getDerivedMacros: vi.fn(async () => ({ data: null })) } }));
 vi.mock('../../services/insightsService.js', () => ({
   insightsService: {
     getWeeklyReport: vi.fn(async () => null),
@@ -28,7 +29,7 @@ vi.mock('@geeksuite/ui', async (importOriginal) => ({
 }));
 const { default: Reports } = await import('../Reports.jsx');
 
-const day = (date, calories) => ({ date, calories, protein: 150, carbs: 150, fat: 70, fiber: 20, sugar: 30 });
+const day = (date, calories) => ({ date, calories, protein: 150, carbs: 150, fat: 70, fiber: 20, sugar: 30, sodium: 2100, net_carbs: 130 });
 const base = {
   range: { start: '2026-09-17', end: '2026-09-23', days: 7 },
   totals: {}, averages: { calories: 1800, protein: 150, carbs: 150, fat: 70, fiber: 20, sugar: 30, net_carbs: 130, sodium: 2100 },
@@ -47,25 +48,17 @@ describe('Reports targets and coverage', () => {
       .toEqual(['159 over', 'On target', '209 over', 'On target']);
   });
 
-  it('says the averages cover only the logged days', async () => {
+  it('says how many logged days the averages are from', async () => {
     overview = { ...base, days_logged: 4, targets: null };
     renderReports();
-    expect(await screen.findByTestId('report-days-logged')).toHaveTextContent('Averages cover the 4 of 7 days you logged.');
+    expect(await screen.findByTestId('report-days-logged')).toHaveTextContent(/^Average of 4 logged days\./);
     expect(screen.queryByTestId('day-status')).toBeNull();
-  });
-
-  it('no coverage line when every day was logged', async () => {
-    overview = { ...base, days_logged: 7, targets: null };
-    renderReports();
-    // Guard against a vacuous pass: the averages must have rendered first.
-    expect((await screen.findAllByText('a day')).length).toBeGreaterThan(0);
-    expect(screen.queryByTestId('report-days-logged')).toBeNull();
   });
 });
 
 describe('Reports averages include sodium and net carbs (TRENDS_PLAN D6)', () => {
   it('labels both, with the unit on the number', async () => {
-    overview = { ...base, days_logged: 7, targets: null };
+    overview = { ...base, days_logged: 4, targets: null };
     renderReports();
     expect(await screen.findByTestId('average-sodium')).toHaveTextContent('Sodium2,100mga day');
     expect(screen.getByTestId('average-net_carbs')).toHaveTextContent('Net carbs130ga day');

@@ -19,6 +19,7 @@ const { reportsService, insightsService } = vi.hoisted(() => ({
   insightsService: { getWeeklyReport: vi.fn(), getTrendWatch: vi.fn() },
 }));
 vi.mock('../../services/reportsService.js', () => ({ reportsService }));
+vi.mock('../../services/goalsService.js', () => ({ goalsService: { getDerivedMacros: vi.fn(async () => ({ data: null })) } }));
 vi.mock('../../services/insightsService.js', () => ({ insightsService }));
 vi.mock('@geeksuite/ui', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -150,12 +151,12 @@ describe('D-9 — meals and top foods', () => {
 });
 
 describe('D-10 — tiles', () => {
-  it('"Calories 1,760 a day", "Protein 162g a day"', async () => {
+  it('"Calories 1,715 a day", "Protein 165g a day"', async () => {
     renderReports();
-    expect(await screen.findByTestId('average-calories')).toHaveTextContent('Calories1,760a day');
-    expect(screen.getByTestId('average-protein')).toHaveTextContent('Protein162ga day');
+    expect(await screen.findByTestId('average-calories')).toHaveTextContent('Calories1,715a day');
+    expect(screen.getByTestId('average-protein')).toHaveTextContent('Protein165ga day');
     expect(screen.queryByText(/avg \/ day/i)).toBeNull();
-    expect(screen.getByTestId('report-days-logged')).toHaveTextContent('Averages cover the 5 of 7 days you logged.');
+    expect(screen.getByTestId('report-days-logged')).toHaveTextContent(/^Average of 5 logged days\./);
   });
 });
 

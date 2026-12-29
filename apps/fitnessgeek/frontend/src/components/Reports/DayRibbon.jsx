@@ -2,6 +2,7 @@ import React from 'react';
 import { Box, Typography } from '@mui/material';
 import { useTheme, alpha } from '@mui/material/styles';
 import { LabelPanel } from '../primitives';
+import { dayKind, dayStatus } from './foodDays.js';
 
 /**
  * DayRibbon — horizontal-scroll ribbon of day cards for Reports.
@@ -32,22 +33,6 @@ const formatDate = (dateStr) => {
 
 const commas = (n) => Math.round(Number(n) || 0).toLocaleString('en-US');
 
-/**
- * How a day's calories sit against the target. Null without a target.
- * `label` is the band in a word; `text` is what the card says: the fact, as
- * a number ("105 over", "300 under"), or "On target". `over` marks the two
- * over bands, the only ones that get a coloured dot.
- */
-export function dayStatus(calories, target) {
-  if (!target) return null;
-  const pct = calories / target;
-  const diff = commas(Math.abs(calories - target));
-  if (pct < 0.85) return { label: 'Under', text: `${diff} under`, over: false };
-  if (pct <= 1.05) return { label: 'On target', text: 'On target', over: false };
-  if (pct <= 1.15) return { label: 'A bit over', text: `${diff} over`, over: true };
-  return { label: 'Over', text: `${diff} over`, over: true };
-}
-
 const grams = (day, k) => Math.round(Number(day?.[k]) || 0);
 const MACROS = [['protein', 'Protein'], ['carbs', 'Carbs'], ['fat', 'Fat']];
 
@@ -57,14 +42,18 @@ export function macroLine(day) {
   return MACROS.map(([k, name]) => `${grams(day, k)} g ${name.toLowerCase()}`).join(' · ');
 }
 
-const DayCard = ({ day, calorieTarget }) => {
+// A day the averages leave out is not graded either: at 9am today is not
+// "1,500 under", it is not over.
+const NOT_GRADED = { today: { text: 'So far today', over: false }, short: { text: 'Not a full day', over: false } };
+
+const DayCard = ({ day, target, today }) => {
   const theme = useTheme();
   const ink = theme.palette.text.primary;
   const muted = theme.palette.text.secondary;
 
   const { dayOfWeek, date } = formatDate(day.date);
   const calories = Math.round(day.calories || 0);
-  const status = dayStatus(calories, calorieTarget);
+  const status = target ? NOT_GRADED[dayKind(day, today)] || dayStatus(calories, target) : null;
 
   return (
     <Box
@@ -157,7 +146,8 @@ const DayCard = ({ day, calorieTarget }) => {
   );
 };
 
-const DayRibbon = ({ daily = [], calorieTarget, rangeLabel }) => {
+/** `targetFor(ymd)`: that day's own calorie target, or null. */
+const DayRibbon = ({ daily = [], targetFor, today, rangeLabel }) => {
   const theme = useTheme();
 
   if (!daily || daily.length === 0) {
@@ -214,7 +204,7 @@ const DayRibbon = ({ daily = [], calorieTarget, rangeLabel }) => {
         }}
       >
         {newestFirst.map((day) => (
-          <DayCard key={day.date} day={day} calorieTarget={calorieTarget} />
+          <DayCard key={day.date} day={day} target={targetFor?.(day.date)} today={today} />
         ))}
       </Box>
     </LabelPanel>

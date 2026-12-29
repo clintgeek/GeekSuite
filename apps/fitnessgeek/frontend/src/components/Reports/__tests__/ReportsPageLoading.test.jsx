@@ -17,6 +17,7 @@ const { reportsService, insightsService, notify } = vi.hoisted(() => ({
 }));
 
 vi.mock('../../../services/reportsService.js', () => ({ reportsService }));
+vi.mock('../../../services/goalsService.js', () => ({ goalsService: { getDerivedMacros: vi.fn(async () => ({ data: null })) } }));
 vi.mock('../../../services/insightsService.js', () => ({ insightsService }));
 vi.mock('@geeksuite/ui', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -28,11 +29,11 @@ const overview = {
   range: { start: '2026-10-10', end: '2026-10-16', days: 7 },
   totals: {},
   averages: { calories: 1800, protein: 120 },
-  daily: [],
+  daily: [{ date: '2026-10-15', calories: 1800, protein: 120 }],
   meals: {},
   topFoods: [],
   goalCompliance: null,
-  days_logged: 7,
+  days_logged: 1,
 };
 /** What an ApolloError looks like when the server text is internal. */
 const rawGraphQLError = (text) => Object.assign(new Error(text), { graphQLErrors: [{ message: text }] });

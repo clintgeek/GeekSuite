@@ -18,13 +18,20 @@ import {
   Download as DownloadIcon,
   TrendingUp as TrendingUpIcon,
 } from '@mui/icons-material';
+import {
+  averagesOf, daysOnTarget, fullDays, FULL_DAY_CALORIES, ON_TARGET_WORDS, targetLookup,
+} from '../components/Reports/foodDays.js';
+import { useToday } from '../hooks/useToday.js';
+import { goalsService } from '../services/goalsService.js';
 import { reportsService } from '../services/reportsService.js';
 import { localDateString, localDateStringDaysAgo } from '@geeksuite/utils';
 import { errorMessage } from '../utils/errorMessage.js';
 import { MEAL_ORDER } from '../theme/theme.jsx';
 import { mealLabel } from '../utils/plainWords.js';
+import { saveBlob } from '../utils/exportCsv.js';
 
 const RANGE_OPTIONS = ['7', '14', '30'];
+const YEAR_DAYS = 365;
 
 // The tile labels carry no unit: the unit rides on the number ("162g"),
 // and the caption says it's per day (D-10).
@@ -39,6 +46,7 @@ const metricLabels = {
   net_carbs: 'Net carbs',
   sodium: 'Sodium'
 };
+const METRICS = Object.keys(metricLabels);
 const metricUnits = { protein: 'g', carbs: 'g', fat: 'g', fiber: 'g', sugar: 'g', net_carbs: 'g', sodium: 'mg' };
 
 const commas = (n) => Math.round(Number(n) || 0).toLocaleString('en-US');
@@ -54,6 +62,11 @@ const Reports = ({ embedded = false }) => {
   const [trendsFailed, setTrendsFailed] = useState(false);
   const [overview, setOverview] = useState(null);
   const [trends, setTrends] = useState(null);
+  // The plan's target for each date; and the same report without today, for
+  // the by-meal averages (the report sums meals over its whole window).
+  const [plan, setPlan] = useState(null);
+  const [finished, setFinished] = useState(null);
+  const today = useToday();
   const [exporting, setExporting] = useState(false);
   // A range tap mid-load: only the newest request may write to the page.
   const requestRef = useRef(0);
@@ -81,12 +94,16 @@ const Reports = ({ embedded = false }) => {
     setError(null);
     setTrendsFailed(false);
 
-    // The food report: shown the moment both halves answer.
+    // The food report: shown the moment its parts answer.
     Promise.allSettled([
       reportsService.getOverview({ days, start }),
       reportsService.getTrends({ days, start }),
-    ]).then(([overviewData, trendsData]) => {
+      reportsService.getOverview({ days: days - 1, start }),
+      goalsService.getDerivedMacros(),
+    ]).then(([overviewData, trendsData, finishedData, planData]) => {
       if (!current()) return;
+      setFinished(value(finishedData));
+      setPlan(value(planData));
       setOverview(value(overviewData));
       setTrends(value(trendsData));
       // The overview IS the food report: averages, days, meals, targets and
@@ -106,19 +123,13 @@ const Reports = ({ embedded = false }) => {
     if (value) setRange(value);
   };
 
-  const handleExport = async () => {
+  // One request however long the range: a row per logged day.
+  const handleExport = async (exportDays) => {
     if (exporting) return;
     try {
       setExporting(true);
-      const blob = await reportsService.export({ days, start: localDateStringDaysAgo(days - 1) });
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `fitnessgeek-food-report-${localDateString()}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.URL.revokeObjectURL(url);
+      const blob = await reportsService.export({ days: exportDays, start: localDateStringDaysAgo(exportDays - 1) });
+      saveBlob(blob, `fitnessgeek-food-last-${exportDays}-days-${localDateString()}.csv`);
     } catch (err) {
       console.error(err);
       notify(errorMessage(err, 'Couldn’t download the report. Try again.'), { tone: 'error' });
@@ -127,35 +138,38 @@ const Reports = ({ embedded = false }) => {
     }
   };
 
-  const goalComplianceEntries = useMemo(() => {
-    if (!overview?.goalCompliance) return [];
-    return Object.entries(overview.goalCompliance);
-  }, [overview]);
+  // Averages and "Days on target" count the same days (foodDays.js).
+  const counted = useMemo(() => fullDays(overview?.daily, today), [overview, today]);
+  const averageEntries = useMemo(() => averagesOf(counted, METRICS), [counted]);
+  const targetFor = useMemo(() => targetLookup(plan, overview?.targets), [plan, overview]);
+  const onTarget = useMemo(() => daysOnTarget(counted, targetFor), [counted, targetFor]);
 
-  // Meal totals arrive summed over the range; a row says the average per
-  // logged day, the same divisor the tiles use.
-  const loggedDays = Number.isFinite(overview?.days_logged) && overview.days_logged > 0
-    ? overview.days_logged
-    : (overview?.daily?.length || 0);
+  const loggedIn = (report) => report?.days_logged || report?.daily?.length || 0;
+  const loggedDays = loggedIn(overview);
+  // Meal totals arrive summed over the window, not day by day, so a short day
+  // cannot be taken out of them. Today can: its window ends yesterday.
+  const mealDays = loggedIn(finished);
   const rangeDays = overview?.range?.days ?? days;
 
+  const hasTarget = Boolean(targetFor(today, 'calories'));
+
   const mealRows = useMemo(() => {
-    if (!overview?.meals || !loggedDays) return [];
-    const known = MEAL_ORDER.filter((m) => overview.meals[m]);
-    const others = Object.keys(overview.meals).filter((m) => !MEAL_ORDER.includes(m));
+    if (!finished?.meals || !mealDays) return [];
+    const known = MEAL_ORDER.filter((m) => finished.meals[m]);
+    const others = Object.keys(finished.meals).filter((m) => !MEAL_ORDER.includes(m));
     return [...known, ...others].map((meal) => {
-      const stats = overview.meals[meal] || {};
+      const stats = finished.meals[meal] || {};
       const protein = Number(stats.protein);
       return {
         meal,
         label: mealLabel(meal),
-        calories: commas((stats.calories || 0) / loggedDays),
+        calories: commas((stats.calories || 0) / mealDays),
         // Only said when the report carries it — "protein 0g" for a missing
         // field would be a made-up number.
-        protein: Number.isFinite(protein) ? Math.round(protein / loggedDays) : null,
+        protein: Number.isFinite(protein) ? Math.round(protein / mealDays) : null,
       };
     });
-  }, [overview, loggedDays]);
+  }, [finished, mealDays]);
 
   // Nothing logged in the range: the summary panel says so in its own words
   // rather than showing what the server wrote about an empty week.
@@ -168,7 +182,6 @@ const Reports = ({ embedded = false }) => {
   const grid2 = { display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }, gap, alignItems: 'start' };
   const rowSx = (i) => ({ py: 2.5, borderTop: i === 0 ? 0 : (t) => `1px solid ${t.palette.divider}` });
   const rule = (t) => `1px solid ${t.palette.divider}`;
-  const averageEntries = Object.entries(overview?.averages || {});
   const highlights = Array.isArray(trends?.highlights) ? trends.highlights.filter(Boolean) : [];
 
   return (
@@ -238,18 +251,18 @@ const Reports = ({ embedded = false }) => {
             </Box>
           ) : (
             <>
-              {/* Averages divide by the days that have logs (an unlogged day is
-                  unknown, not zero) — so when that isn't every day, say so. */}
-              {overview && Number.isFinite(overview.days_logged) && overview.days_logged < rangeDays && (
-                <Typography data-testid="report-days-logged" variant="body2" sx={{ color: 'text.secondary', mb: 3 }}>
-                  {`Averages cover the ${overview.days_logged} of ${rangeDays} days you logged.`}
-                </Typography>
-              )}
+              {/* How many days the averages are from, and which are left out. */}
+              <Typography data-testid="report-days-logged" variant="body2" sx={{ color: 'text.secondary', lineHeight: 1.5, mb: 3 }}>
+                {counted.length
+                  ? `Average of ${counted.length} logged ${counted.length === 1 ? 'day' : 'days'}. `
+                  : 'No full days to average yet. '}
+                {`Today, and days with under ${FULL_DAY_CALORIES} calories logged, don’t count.`}
+              </Typography>
               {/* Daily averages — "Calories 1,760 a day", "Protein 162g a day":
                   headline numbers in a 2 / 3 / 6 column grid, parted by rules
                   (the left rule of each first column and the top rule of the
                   first row are clipped by the wrapper). */}
-              <Box sx={{ overflow: 'hidden', borderTop: (t) => `1px solid ${t.palette.divider}`, mt: 0 }}>
+              <Box sx={{ display: counted.length ? 'block' : 'none', overflow: 'hidden', borderTop: (t) => `1px solid ${t.palette.divider}`, mt: 0 }}>
                 <Box
                   sx={{
                     display: 'grid',
@@ -286,6 +299,11 @@ const Reports = ({ embedded = false }) => {
                   ))}
                 </Box>
               </Box>
+              {counted.length > 0 && (
+                <Typography data-testid="report-estimates-note" variant="body2" sx={{ color: 'text.secondary', lineHeight: 1.5, mt: 3 }}>
+                  Some of these numbers are our estimates. Older entries may be missing sodium, sugar or fiber.
+                </Typography>
+              )}
             </>
           )}
         </LabelPanel>
@@ -294,7 +312,8 @@ const Reports = ({ embedded = false }) => {
           <>
             <DayRibbon
               daily={overview?.daily || []}
-              calorieTarget={overview?.targets?.calories || overview?.calorieGoal}
+              targetFor={(ymd) => targetFor(ymd, 'calories')}
+              today={today}
               rangeLabel={overview?.range ? formatSpan(overview.range.start, overview.range.end) : null}
             />
 
@@ -319,33 +338,43 @@ const Reports = ({ embedded = false }) => {
                   </Typography>
                 )) : (
                   <Typography variant="body2" color="text.secondary">
-                    No meals logged in this range.
+                    {finished ? 'No meals logged before today in this range.' : 'Couldn’t load this part. The rest of the report is up to date.'}
+                  </Typography>
+                )}
+                {mealRows.length > 0 && (
+                  <Typography data-testid="meal-days" variant="body2" sx={{ color: 'text.secondary', lineHeight: 1.5, mt: 1 }}>
+                    {`Average of ${mealDays} logged ${mealDays === 1 ? 'day' : 'days'} before today, short ones included.`}
                   </Typography>
                 )}
               </LabelPanel>
 
               {/* Days on target */}
               <LabelPanel title="Days on target" data-testid="days-on-target">
-                {goalComplianceEntries.length ? goalComplianceEntries.map(([metric, detail], i) => (
-                  <Box key={metric} sx={rowSx(i)}>
+                {onTarget.length ? onTarget.map(({ metric, hit, of }, i) => (
+                  <Box key={metric} data-testid={`on-target-${metric}`} sx={rowSx(i)}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 3 }}>
-                      <Typography sx={{ fontWeight: 700, fontSize: '1rem', textTransform: 'capitalize' }}>
-                        {metricLabels[metric] || metric}
+                      <Typography sx={{ fontWeight: 700, fontSize: '1rem' }}>
+                        {metricLabels[metric]}
                       </Typography>
                       <Typography sx={{ fontVariantNumeric: 'tabular-nums', fontSize: '0.875rem', color: 'text.secondary', whiteSpace: 'nowrap' }}>
-                        {detail.daysWithin} days on target
+                        {`${hit} of ${of} days`}
                       </Typography>
                     </Box>
                     <LabelBar
-                      value={detail.percentage}
-                      label={`${metricLabels[metric] || metric}: ${detail.daysWithin} days on target`}
+                      value={(hit / of) * 100}
+                      label={`${metricLabels[metric]}: ${hit} of ${of} days on target`}
                       height={8}
                       sx={{ mt: 2, mb: 0 }}
                     />
                   </Box>
                 )) : (
                   <Typography variant="body2" color="text.secondary">
-                    Set a daily target and I’ll count the days you hit it.
+                    {hasTarget ? 'No full days to count yet.' : 'Set a daily target and I’ll count the days you hit it.'}
+                  </Typography>
+                )}
+                {onTarget.length > 0 && (
+                  <Typography data-testid="on-target-band" variant="body2" sx={{ color: 'text.secondary', lineHeight: 1.5, mt: 2 }}>
+                    {plan ? ON_TARGET_WORDS : 'Couldn’t load each day’s own target, so these use your plan’s average day, from 15% under to 5% over.'}
                   </Typography>
                 )}
               </LabelPanel>
@@ -396,18 +425,27 @@ const Reports = ({ embedded = false }) => {
         )}
       </Box>
 
-      {/* The download, last and quiet: the same days as the range above. */}
+      {/* The downloads, last and quiet: the days above, or a year of them. */}
       {!nothingLogged && !error && (
-        <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', columnGap: 4 }}>
           <Button
             variant="text"
             startIcon={<DownloadIcon />}
-            onClick={handleExport}
+            onClick={() => handleExport(days)}
             disabled={exporting || loading}
             data-testid="reports-download"
             sx={{ minHeight: 44, fontWeight: 600, color: 'text.secondary' }}
           >
             {exporting ? 'Preparing your spreadsheet…' : 'Download as a spreadsheet'}
+          </Button>
+          <Button
+            variant="text"
+            onClick={() => handleExport(YEAR_DAYS)}
+            disabled={exporting || loading}
+            data-testid="reports-download-year"
+            sx={{ minHeight: 44, fontWeight: 600, color: 'text.secondary' }}
+          >
+            Download the last year
           </Button>
         </Box>
       )}
