@@ -35,7 +35,7 @@ const answer = (doc, envelope) => {
   return { data: { [root.name.value]: picked } };
 };
 
-const query = vi.fn(async ({ query: doc }) => answer(doc, softEnvelope('coaching')));
+const query = vi.fn(async ({ query: doc }) => answer(doc, softEnvelope('weekly_report')));
 const mutate = vi.fn(async ({ mutation: doc }) => answer(doc, softEnvelope('chat')));
 vi.mock('@geeksuite/api-client', () => ({
   createApolloClient: () => ({ query, mutate }),
@@ -49,9 +49,9 @@ const renderCard = () => render(<ThemeProvider theme={createFitnessTheme('light'
 describe('a governed soft failure reaches the UI as a sentence, not a blank', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('the Advice tab shows the gateway\'s message', async () => {
+  it('the weekly note shows the gateway\'s message', async () => {
     renderCard();
-    fireEvent.click(screen.getByText('Advice'));
+    fireEvent.click(screen.getByText('This week'));
     expect(await screen.findByText(GATEWAY_MESSAGE)).toBeInTheDocument();
     expect(screen.queryByTestId('ai-notes-error')).toBeNull();
   });
@@ -65,12 +65,7 @@ describe('a governed soft failure reaches the UI as a sentence, not a blank', ()
   });
 
   it.each([
-    ['/insights/morning-brief'],
-    ['/insights/daily-summary'],
-    ['/insights/correlations'],
-    ['/insights/coaching'],
     ['/insights/weekly-report?days=7'],
-    ['/insights/trend-watch?days=30'],
   ])('%s carries ok and message through', async (path) => {
     const res = await apiService.get(path);
     expect(res.data).toMatchObject({ ok: false, message: GATEWAY_MESSAGE });

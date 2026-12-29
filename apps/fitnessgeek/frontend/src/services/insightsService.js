@@ -16,52 +16,10 @@ const buildQuery = (params = {}) => {
 
 export const insightsService = {
   /**
-   * Get morning briefing
-   */
-  async getMorningBrief() {
-    const response = await fitnessGeekService.get('/insights/morning-brief');
-    return response.data;
-  },
-
-  /**
-   * Get daily summary
-   * @param {string} date - Optional date in YYYY-MM-DD format
-   */
-  async getDailySummary(date = null) {
-    const params = date ? `?date=${date}` : '';
-    const response = await fitnessGeekService.get(`/insights/daily-summary${params}`);
-    return response.data;
-  },
-
-  /**
-   * Get health correlations analysis
-   */
-  async getCorrelations() {
-    const response = await fitnessGeekService.get('/insights/correlations');
-    return response.data;
-  },
-
-  /**
-   * Get coaching advice
-   */
-  async getCoaching() {
-    const response = await fitnessGeekService.get('/insights/coaching');
-    return response.data;
-  },
-
-  /**
    * Get AI-generated weekly nutrition report
    */
   async getWeeklyReport(options = {}) {
     const response = await fitnessGeekService.get(`/insights/weekly-report${buildQuery(options)}`);
-    return response.data;
-  },
-
-  /**
-   * Get AI-generated trend watch summary
-   */
-  async getTrendWatch(options = {}) {
-    const response = await fitnessGeekService.get(`/insights/trend-watch${buildQuery(options)}`);
     return response.data;
   },
 
@@ -75,15 +33,6 @@ export const insightsService = {
       message,
       history
     });
-    return response.data;
-  },
-
-  /**
-   * Get raw context data (for debugging)
-   * @param {number} days - Number of days to include
-   */
-  async getContext(days = 7) {
-    const response = await fitnessGeekService.get(`/insights/context?days=${days}`);
     return response.data;
   }
 };

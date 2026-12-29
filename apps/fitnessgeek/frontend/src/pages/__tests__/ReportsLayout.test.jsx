@@ -1,13 +1,12 @@
 /**
  * Reports, UX review 2026-10-17 (ia-copy-data.md §3, D-5 to D-11; visual.md C10).
  *
- *   D-5  Food (with its own range toggle) → Notes from the AI, and nothing about the body.
+ *   D-5  Food (with its own range toggle), and nothing about the body.
  *   D-8  The day ribbon: "Each day (5 logged)", "Oct 10–16", macros in words,
  *        a status word, colour only on over days.
  *   D-9  Calories by meal per day, with protein; top foods say "over 7 days".
  *   D-10 Tiles: "1,760" / "a day", no tracked caps.
- *   D-11 One name for the AI panels, a title by range, and a footer that
- *        says what it was written from, when, and that it can be wrong.
+ *   D-11 A title by range. (The AI panels went in 2026-12.)
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within, fireEvent } from '@testing-library/react';
@@ -65,13 +64,11 @@ beforeEach(() => {
 });
 
 describe('D-5 — order and intro', () => {
-  it('Food, then Notes from the AI, and no weight, blood pressure or watch cards after them', async () => {
+  it('Food, and nothing else: no AI notes, weight, blood pressure or watch cards', async () => {
     renderReports();
-    await screen.findByText('A steady week.');
-    const food = screen.getByTestId('reports-food');
-    const notes = screen.getByTestId('reports-ai-notes');
-    const follows = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(follows(food, notes)).toBe(true);
+    expect(await screen.findByTestId('average-calories')).toBeInTheDocument();
+    expect(screen.queryByTestId('reports-ai-notes')).toBeNull();
+    expect(insightsService.getWeeklyReport).not.toHaveBeenCalled();
     expect(document.getElementById('body-recovery')).toBeNull();
     expect(document.body.textContent).not.toMatch(/last 90 days|blood pressure|resting heart rate|sleep|Weight/i);
   });
@@ -82,14 +79,13 @@ describe('D-5 — order and intro', () => {
     expect(within(food).getByRole('button', { name: '7 days' })).toBeInTheDocument();
     // The words are what shows, not "7d" behind an aria-label (review §2 toggle).
     expect(within(food).getByRole('button', { name: '30 days' })).toHaveTextContent(/^30 days$/);
-    expect(within(screen.getByTestId('reports-ai-notes')).queryByRole('button', { name: '7 days' })).toBeNull();
   });
 
   it('the intro says what the page is, with no range sentence', async () => {
     renderReports();
     expect(screen.getByText('How your eating went.')).toBeInTheDocument();
     expect(screen.queryByText(/Deep dive/)).toBeNull();
-    await screen.findByText('A steady week.');
+    await screen.findByTestId('average-calories');
   });
 });
 
@@ -163,46 +159,16 @@ describe('D-10 — tiles', () => {
   });
 });
 
-describe('D-11 — Notes from the AI', () => {
-  it('one name, a title by range, and plain panel names', async () => {
-    renderReports();
-    const notes = screen.getByTestId('reports-ai-notes');
-    expect(within(notes).getByText('Notes from the AI')).toBeInTheDocument();
-    expect(within(notes).getByText('This week')).toBeInTheDocument();
-    await screen.findByText('A steady week.');
-    expect(screen.queryByText(/AI Coach|Weekly Summary|Trend Watch|AI Insight/)).toBeNull();
-  });
-
-  it('each panel ends with what it was written from, when, and that it can be wrong', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(2026, 9, 17, 12, 0));
-    try {
-      renderReports();
-      await screen.findByText('A steady week.');
-      await screen.findByText('Protein is up.');
-      const footers = screen.getAllByTestId('ai-note-footer').map((f) => f.textContent);
-      expect(footers).toEqual([
-        'Written by AI from your last 7 days of logs · 9:40 AM · It can be wrong — check the numbers above.',
-        // trend watch always reads at least three weeks, and says so
-        'Written by AI from your last 21 days of logs · 9:41 AM · It can be wrong — check the numbers above.',
-      ]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
+describe('D-11 — title and empty state', () => {
   it('the title follows the range', async () => {
     renderReports();
-    await screen.findByText('A steady week.');
+    expect(await screen.findByRole('heading', { name: 'This week' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '30 days' }));
-    const notes = screen.getByTestId('reports-ai-notes');
-    expect(within(notes).getByText('Last 30 days')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Last 30 days' })).toBeInTheDocument();
   });
 
   it('nothing logged: ONE friendly empty state, not five empty cards and two "nothing stands out"', async () => {
     reportsService.getOverview.mockResolvedValue({ success: true, data: { ...overview, averages: { calories: 0, protein: 0 }, daily: [], meals: {}, topFoods: [], days_logged: 0 } });
-    insightsService.getWeeklyReport.mockResolvedValue({ type: 'weekly_report', content: 'No data found.', generatedAt: new Date().toISOString() });
-    insightsService.getTrendWatch.mockResolvedValue({ type: 'trend_watch', content: 'No data found.', generatedAt: new Date().toISOString() });
     renderReports();
     const empty = await screen.findByTestId('reports-empty');
     expect(empty).toHaveTextContent('Nothing logged in the last 7 days');
@@ -223,12 +189,9 @@ describe('D-11 — Notes from the AI', () => {
   });
 
   it('no card is called "Trends" inside Trends, and "nothing stands out" is never said twice', async () => {
-    insightsService.getTrendWatch.mockResolvedValue({ type: 'trend_watch', content: 'No data found.', generatedAt: new Date().toISOString() });
     renderReports();
-    await screen.findByText('A steady week.');
+    await screen.findByTestId('average-calories');
     expect(screen.queryByRole('heading', { name: 'Trends' })).toBeNull();
-    expect(within(screen.getByTestId('trend-ai')).getByRole('heading', { name: 'Patterns' })).toBeInTheDocument();
-    expect(await screen.findByTestId('trend-ai-empty')).toHaveTextContent('No patterns to point out yet. They take a few weeks of logging.');
     // No highlights: the "What stands out" card is left out, not shown empty.
     expect(screen.queryByTestId('highlights')).toBeNull();
     expect(screen.queryByText(/Nothing stands out/)).toBeNull();

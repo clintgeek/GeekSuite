@@ -476,17 +476,10 @@ const medications = [
 const WHEN = at(0, 9, 40);
 const WEEKLY = {
   fitnessInsightsWeeklyReport: {
-    type: 'weekly_report', generatedAt: WHEN, context: { daysAnalyzed: 7 },
+    type: 'weekly_report', generatedAt: WHEN, context: { days: 7 },
     content: 'You stayed close to your target on most days this week.\n\n- Protein averaged 162 g, a little under the 178 g goal.\n- Thursday ran over, at about 1,980 cal.\n- Breakfast was the steadiest meal.\n\nA second serving of vegetables at dinner would help with fiber.',
   },
 };
-const TREND = {
-  fitnessInsightsTrendWatch: {
-    type: 'trend_watch', generatedAt: WHEN, context: { daysAnalyzed: 30 },
-    content: 'Your 7-day weight average is down about 1.1 lb over the month.\n\n- Calories are creeping up on weekends.\n- Fiber has held near 22 g.\n\nNothing here needs action.',
-  },
-};
-const REPORT_OPS = { ...OPS, GetWeeklyInsightReport: WEEKLY, GetTrendWatch: TREND };
 const BASE_OVERVIEW = OPS.GetFoodReportOverview.fitnessFoodReportOverview;
 const EMPTY_OPS = {
   ...OPS,
@@ -508,7 +501,7 @@ const assertDownloadAtFoot = async (page) => {
 const reports = [
   // Trends › Food from the top: Food is the first section, and the range toggle lives in its header.
   stubbed('66-reports-food', {
-    ops: REPORT_OPS, path: '/trends?tab=food',
+    ops: OPS, path: '/trends?tab=food',
     async fn(page) {
       const food = await must(page.locator('[data-testid="reports-food"]'), 'Food section');
       const first = await food.boundingBox();
@@ -516,12 +509,13 @@ const reports = [
       await absent(page.locator('#body-recovery'), 'the 90-day watch section on Food');
       await must(page.locator('[data-testid="report-days-logged"]'), 'days logged line');
       await must(page.locator('[data-testid="meal-row"]').first(), 'meal rows');
+      await absent(page.locator('[data-testid="ai-note-footer"]'), 'an AI note on Food');
       await assertDownloadAtFoot(page);
     },
   }),
   // The day ribbon: first card whole, status words, and the plum edge on the two over days.
   stubbed('66a-reports-ribbon', {
-    ops: REPORT_OPS, path: '/trends?tab=food',
+    ops: OPS, path: '/trends?tab=food',
     async fn(page, h) {
       const cards = page.locator('[data-testid="day-card"]');
       if ((await cards.count()) < 5) throw new Error(`expected 5 day cards, got ${await cards.count()}`);
@@ -547,27 +541,12 @@ const reports = [
       if (!box || box.x < 0 || box.x + box.width > vw + 0.5) throw new Error(`first day card is cut off (x ${box && Math.round(box.x)}, w ${box && Math.round(box.width)}, view ${vw})`);
     },
   }),
-  // Notes from the AI: Summary and Trends with content, each ending in its "Written by AI ... can be wrong" footer.
-  stubbed('66b-reports-ai-notes', {
-    ops: REPORT_OPS, path: '/trends?tab=food',
-    async fn(page, h) {
-      await must(page.locator('[data-testid="weekly-ai"]'), 'Summary panel');
-      const second = await must(page.locator('[data-testid="trend-ai"]'), 'the second notes card');
-      const secondTitle = (await second.first().getByRole('heading').first().innerText()).trim();
-      if (secondTitle !== 'Patterns') throw new Error(`the second card is titled "${secondTitle}", wanted "Patterns"`);
-      const feet = await page.locator('[data-testid="ai-note-footer"]').allInnerTexts();
-      if (feet.length !== 2 || !feet.every((t) => /^Written by AI from your last \d+ days of logs · .*It can be wrong/.test(t))) {
-        throw new Error(`footers: ${JSON.stringify(feet)}`);
-      }
-      await scrollToSection(page, h, '[data-testid="reports-ai-notes"]', 88);
-    },
-  }),
   // Nothing logged: ONE empty state, in the app's own words, instead of a card each saying so.
   stubbed('66c-reports-empty', {
     ops: EMPTY_OPS, path: '/trends?tab=food',
     async fn(page, h) {
       // Said ONCE, in one place: no AI notes, no per-card empties, no averages.
-      for (const gone of ['weekly-ai-empty', 'trend-ai-empty', 'reports-ai-notes']) await absent(page.locator(`[data-testid="${gone}"]`), gone);
+      await absent(page.locator('[data-testid="reports-ai-notes"]'), 'AI notes on Food');
       await absent(page.locator('[data-testid^="average-"]'), 'the average tiles');
       await absent(page.getByText(/Nothing stands out/), '"Nothing stands out"');
       const empty = await must(page.locator('[data-testid="reports-empty"]'), 'the one empty state');
@@ -602,25 +581,17 @@ const reports = [
       await scrollToSection(page, h, '#body-recovery', 88);
     },
   }),
-  // Today's AI card opened on Advice: the content and its footer line.
-  stubbed('69-home-ai-advice', {
-    ops: {
-      ...OPS,
-      GetCoaching: {
-        fitnessInsightsCoaching: {
-          type: 'coaching', generatedAt: WHEN, context: { daysAnalyzed: 14 },
-          content: 'Your protein is steady, which is the hard part.\n\n- Add a snack with 15 g of protein in the afternoon.\n- Keep weighing in; the average is moving the right way.',
-        },
-      },
-    },
+  // Today's AI card opened on the weekly note: the content and its footer line.
+  stubbed('69-home-ai-week', {
+    ops: { ...OPS, GetWeeklyInsightReport: WEEKLY },
     path: '/dashboard',
     async fn(page, h) {
-      await (await must(page.getByRole('button', { name: 'Advice', exact: true }), 'Advice chip')).click();
+      await (await must(page.getByRole('button', { name: 'This week', exact: true }), 'the This week chip')).click();
       await h.settle(1200);
       const foot = await must(page.locator('[data-testid="ai-note-footer"]'), 'footer line');
-      if (!/Written by AI from your last 14 days of logs/.test(await foot.first().innerText())) throw new Error('footer does not say what it was written from');
+      if (!/Written by AI from your last 7 days of food logs/.test(await foot.first().innerText())) throw new Error('footer does not say what it was written from');
       await foot.first().scrollIntoViewIfNeeded();
-      await scrollToSection(page, h, '[data-testid="ai-note-footer"]', 460);
+      await scrollToSection(page, h, '[data-testid="ai-note-footer"]', 0);
     },
   }),
 ];

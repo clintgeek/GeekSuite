@@ -440,9 +440,6 @@ export const OPS = {
   },
   GetGarminSleep: { garminSleep: null },
   GetGarminActivities: { garminActivities: [] },
-  GetMorningBrief: { fitnessInsightsMorningBrief: null },
-  GetDailyInsightSummary: { fitnessInsightsDailySummary: null },
-  GetCorrelations: { fitnessInsightsCorrelations: null },
   // Reports (/reports). Five of seven days logged so the "averages cover N
   // of 7 days" line shows; targets present so the day ribbon's compliance
   // edges, macro fills and legend render (they never did before 2026-09-23).
@@ -480,9 +477,6 @@ export const OPS = {
     },
   },
   GetWeeklyInsightReport: { fitnessInsightsWeeklyReport: null },
-  GetTrendWatch: { fitnessInsightsTrendWatch: null },
-  GetCoaching: { fitnessInsightsCoaching: null },
-  GetAiContext: { fitnessInsightsContext: null },
 };
 
 // The calorie wizard reads age, height and sex from the baseGeek profile

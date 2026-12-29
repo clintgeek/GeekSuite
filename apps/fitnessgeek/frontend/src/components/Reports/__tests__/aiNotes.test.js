@@ -1,15 +1,11 @@
 /**
- * "Notes from the AI" footer and title (UX review 2026-10-17, D-11).
+ * "Notes from the AI" footer (UX review 2026-10-17, D-11).
  */
 import { describe, it, expect } from 'vitest';
-import { aiFooterText, aiNotesTitle, lastDaysSource, writtenAt } from '../aiNotes.jsx';
+import { aiFooterText, lastDaysSource, writtenAt } from '../aiNotes.jsx';
 
-describe('aiNotesTitle', () => {
-  it('names the range plainly', () => {
-    expect(aiNotesTitle(7)).toBe('This week');
-    expect(aiNotesTitle('14')).toBe('Last 14 days');
-    expect(aiNotesTitle(30)).toBe('Last 30 days');
-  });
+it('a food note says food logs', () => {
+  expect(lastDaysSource(7, 'food logs')).toBe('from your last 7 days of food logs');
 });
 
 describe('writtenAt', () => {

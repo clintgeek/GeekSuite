@@ -15,13 +15,11 @@ import {
   ExpandMore as ExpandIcon,
   ExpandLess as CollapseIcon,
   Send as SendIcon,
-  WbSunny as MorningIcon,
-  Nightlight as EveningIcon,
-  Psychology as CoachIcon,
-  TrendingUp as TrendsIcon,
+  CalendarToday as WeekIcon,
   Chat as ChatIcon,
   AutoAwesome as NotesIcon
 } from '@mui/icons-material';
+import { localDateStringDaysAgo } from '@geeksuite/utils';
 import { insightsService } from '../../services/insightsService.js';
 import { errorMessage } from '../../utils/errorMessage.js';
 import { AINoteFooter, AI_NOTES_NAME, lastDaysSource } from '../Reports/aiNotes.jsx';
@@ -36,23 +34,14 @@ import { tonalColors } from '../../theme/theme.jsx';
  */
 const UNAVAILABLE_TEXT = 'The assistant isn’t available right now.';
 
-/**
- * What each kind of note was written from, for its footer (D-11). The
- * server's own `context.daysAnalyzed` wins when it sends one; otherwise the
- * window each generator reads (aiInsightsService: the brief and summary read
- * since yesterday, coaching 14 days, patterns 30).
- */
-export function noteSource(insight) {
-  const n = Number(insight?.context?.daysAnalyzed);
-  switch (insight?.type) {
-    case 'morning_brief': return 'from yesterday’s logs';
-    case 'daily_summary': return 'from today’s logs';
-    case 'coaching': return lastDaysSource(Number.isFinite(n) && n > 0 ? n : 14);
-    case 'correlations': return lastDaysSource(Number.isFinite(n) && n > 0 ? n : 30);
-    default: return Number.isFinite(n) && n > 0 ? lastDaysSource(n) : 'from your logs';
-  }
-}
+// What the server writes in place of a note when there was nothing to
+// summarise (backend and gateway each have their own wording).
+const EMPTY_NOTE = /^(No data found\.|No nutrition logs were found)/;
 
+// The weekly note reads the food report for these days and nothing else.
+const WEEK_DAYS = 7;
+
+/** The one AI surface in the app: a note on the week's food, and Ask. */
 const AIInsightsCard = () => {
   const theme = useTheme();
   const tonal = tonalColors(theme);
@@ -60,7 +49,7 @@ const AIInsightsCard = () => {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [activeTab, setActiveTab] = useState('daily'); // 'daily', 'coaching', 'correlations', 'chat'
+  const [activeTab, setActiveTab] = useState('week'); // 'week' or 'chat'
   const [insight, setInsight] = useState(null);
   // Collapsed by default, and NOTHING is fetched until it's opened (Chef,
   // 2026-09-27: "hide the AI INSIGHTS and don't pull them unless you expand
@@ -72,13 +61,9 @@ const AIInsightsCard = () => {
   const [chatHistory, setChatHistory] = useState([]);
   const [chatLoading, setChatLoading] = useState(false);
 
-  // Determine if it's morning or evening
-  const hour = new Date().getHours();
-  const isMorning = hour >= 5 && hour < 12;
-
   useEffect(() => {
     if (expanded) loadInsight(activeTab);
-  }, [activeTab, expanded]); // eslint-disable-line react-hooks/exhaustive-deps -- loadInsight is recreated each render
+  }, [activeTab, expanded]);
 
   const loadInsight = async (type) => {
     if (type === 'chat') return; // Chat doesn't auto-load
@@ -87,22 +72,9 @@ const AIInsightsCard = () => {
     setError(null);
 
     try {
-      let data;
-      switch (type) {
-        case 'daily':
-          data = isMorning
-            ? await insightsService.getMorningBrief()
-            : await insightsService.getDailySummary();
-          break;
-        case 'coaching':
-          data = await insightsService.getCoaching();
-          break;
-        case 'correlations':
-          data = await insightsService.getCorrelations();
-          break;
-        default:
-          data = await insightsService.getDailySummary();
-      }
+      // `start` is the local calendar day: without it the server counts
+      // back from its own today, which is UTC.
+      const data = await insightsService.getWeeklyReport({ days: WEEK_DAYS, start: localDateStringDaysAgo(WEEK_DAYS - 1) });
       // `ok: false` is the assistant saying "not right now" — a 200 with a
       // sentence to show, not an error. Rendering it through `error` would
       // put a red line and a Try Again button in front of a normal, expected
@@ -146,9 +118,7 @@ const AIInsightsCard = () => {
   };
 
   const tabs = [
-    { id: 'daily', label: isMorning ? 'This morning' : 'Today', icon: isMorning ? MorningIcon : EveningIcon },
-    { id: 'coaching', label: 'Advice', icon: CoachIcon },
-    { id: 'correlations', label: 'Patterns', icon: TrendsIcon },
+    { id: 'week', label: 'This week', icon: WeekIcon },
     { id: 'chat', label: 'Ask', icon: ChatIcon }
   ];
 
@@ -231,8 +201,8 @@ const AIInsightsCard = () => {
   const accentColor = theme.palette.primary.main;
 
   // A card that belongs to the dashboard, not a chat widget: a small tinted
-  // mark beside the title, refresh and show/hide on the right, the four
-  // chips, then the notes under a hairline when opened.
+  // mark beside the title, refresh and show/hide on the right, the two
+  // chips, then the note under a hairline when opened.
   const iconButtonSx = { width: 44, height: 44 };
   const actions = (
     <Box sx={{ display: 'flex', gap: 0.25, mr: -1, my: -1 }}>
@@ -337,7 +307,7 @@ const AIInsightsCard = () => {
                 }}>
                   {chatHistory.length === 0 ? (
                     <Typography sx={{ color: theme.palette.text.secondary, fontStyle: 'italic', fontSize: '0.8125rem' }}>
-                      Ask about your food, weight or sleep…
+                      I can see your last 30 days of food, weight and blood pressure.
                     </Typography>
                   ) : (
                     chatHistory.map((msg, idx) => (
@@ -380,7 +350,7 @@ const AIInsightsCard = () => {
                   <TextField
                     fullWidth
                     size="small"
-                    placeholder="Ask about your food, weight or sleep…"
+                    placeholder="Ask about your food or weight…"
                     value={chatMessage}
                     onChange={(e) => setChatMessage(e.target.value)}
                     onKeyPress={(e) => e.key === 'Enter' && handleSendChat()}
@@ -437,10 +407,14 @@ const AIInsightsCard = () => {
                   Try again
                 </Button>
               </Box>
+            ) : EMPTY_NOTE.test((insight?.content || '').trim()) ? (
+              <Typography data-testid="ai-notes-empty" sx={{ textAlign: 'center', py: 2, color: theme.palette.text.secondary, fontSize: '0.8125rem' }}>
+                Log a few days and I’ll write a note on your week here.
+              </Typography>
             ) : insight?.content ? (
               <Box>
                 {renderInsightContent(insight.content)}
-                <AINoteFooter source={noteSource(insight)} generatedAt={insight.generatedAt} sx={{ mt: 1 }} />
+                <AINoteFooter source={lastDaysSource(WEEK_DAYS, 'food logs')} generatedAt={insight.generatedAt} sx={{ mt: 1 }} />
               </Box>
             ) : (
               <Box sx={{ textAlign: 'center', py: 2 }}>

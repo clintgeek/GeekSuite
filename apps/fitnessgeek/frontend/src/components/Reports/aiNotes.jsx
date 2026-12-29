@@ -2,7 +2,8 @@ import React from 'react';
 import { Typography } from '@mui/material';
 
 /**
- * "Notes from the AI" — the one name for every AI-written panel (UX review
+ * "Notes from the AI" — the one name for what the AI writes, which is one
+ * card on Today since 2026-12 (UX review
  * 2026-10-17, D-11). Reports and the Home card used four "coach" names
  * between them, and no panel said what it was written from, when, or that
  * it can be wrong. These helpers say all three, the same way everywhere.
@@ -12,18 +13,14 @@ export const AI_NOTES_NAME = 'Notes from the AI';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** The title a range of days gets: "This week" / "Last 14 days" / "Last 30 days". */
-export function aiNotesTitle(days) {
+/**
+ * "from your last 7 days of food logs": what the note was really written
+ * from. `what` names the logs, so a food note never claims the rest.
+ */
+export function lastDaysSource(days, what = 'logs') {
   const n = Number(days);
-  if (n === 7) return 'This week';
-  return `Last ${n} days`;
-}
-
-/** "from your last 7 days of logs" — the default source for an N-day panel. */
-export function lastDaysSource(days) {
-  const n = Number(days);
-  if (n === 1) return 'from your last day of logs';
-  return `from your last ${n} days of logs`;
+  if (n === 1) return `from your last day of ${what}`;
+  return `from your last ${n} days of ${what}`;
 }
 
 /**
@@ -45,7 +42,7 @@ export function writtenAt(generatedAt, now = new Date()) {
 }
 
 /**
- * "Written by AI from your last 7 days of logs · 9:40 AM · It can be wrong —
+ * "Written by AI from your last 7 days of food logs · 9:40 AM · It can be wrong —
  * check the numbers above."
  */
 export function aiFooterText({ source, generatedAt, now } = {}) {
@@ -57,7 +54,7 @@ export function aiFooterText({ source, generatedAt, now } = {}) {
   ].filter(Boolean).join(' · ');
 }
 
-/** The footer line every AI panel ends with. */
+/** The footer line an AI note ends with. */
 export function AINoteFooter({ source, generatedAt, sx }) {
   return (
     <Typography

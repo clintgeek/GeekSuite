@@ -36,8 +36,8 @@ describe('apiService deadlines', () => {
   });
 
   it('gives the AI reads longer', async () => {
-    query.mockResolvedValue({ data: { coaching: null } });
-    await apiService.get('/insights/coaching');
+    query.mockResolvedValue({ data: { fitnessInsightsWeeklyReport: null } });
+    await apiService.get('/insights/weekly-report?days=7');
     expect(query.mock.calls[0][0].context).toEqual({ timeoutMs: SLOW_REQUEST_TIMEOUT_MS });
   });
 

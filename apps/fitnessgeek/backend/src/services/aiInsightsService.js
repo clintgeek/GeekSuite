@@ -23,6 +23,9 @@ import garminConnectService from './garminConnectService.js';
 import foodReportService from './foodReportService.js';
 import { subDays, format } from 'date-fns';
 
+// How many nights of watch data any prompt gets, whatever its own window.
+const WATCH_DAYS = 7;
+
 /** Prose is slow and worth waiting for; still under the door's 60s ceiling. */
 const PROSE_TIMEOUT_MS = 45000;
 
@@ -289,8 +292,7 @@ class AIInsightsService {
       // Get sleep data for the period (includes health metrics)
       const sleepData = [];
 
-      // Fetch last 7 days of data
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0; i < WATCH_DAYS; i++) {
         const date = format(subDays(new Date(), i), 'yyyy-MM-dd');
 
         try {
@@ -510,17 +512,24 @@ Format with a brief intro, then 2-3 key insights.`;
       includeGarmin: true
     });
 
+    // Sleep, stress and body battery come from a watch. With none there is
+    // nothing to link, and asking anyway invites the model to make one up.
+    const watchLinks = context.garmin
+      ? `- Alcohol consumption and sleep quality
+- Protein intake and energy levels (body battery)
+- Late eating and sleep scores
+- Stress levels and eating patterns
+(The watch data covers only the last ${WATCH_DAYS} nights, not 30 days. Say so if you use it.)
+`
+      : '';
+
     const prompt = `Analyze this 30-day health data for meaningful correlations and patterns.
 
 USER DATA (30 DAYS):
 ${JSON.stringify(context, null, 2)}
 
 Look for correlations between:
-- Alcohol consumption and sleep quality
-- Protein intake and energy levels (body battery)
-- Late eating and sleep scores
-- Macro adherence and weight trends
-- Stress levels and eating patterns
+${watchLinks}- Macro adherence and weight trends
 
 Guidelines:
 - Only report correlations you can actually see in the data
@@ -744,7 +753,7 @@ Format as coaching advice with specific action items.`;
 
 USER HEALTH DATA (LAST 30 DAYS):
 ${JSON.stringify(context, null, 2)}
-
+${context.garmin ? `\nThe watch data covers only the last ${WATCH_DAYS} nights.\n` : ''}
 Guidelines:
 - Answer based on the actual data provided
 - Be specific with numbers when relevant

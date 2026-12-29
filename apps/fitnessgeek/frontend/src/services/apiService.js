@@ -363,15 +363,9 @@ const GET_FOOD_REPORT_TRENDS = gql`
 
 // `ok reason message`: the gateway's governed insights (2026-11-06) answer a
 // model outage or a spent daily cap with `{ ok: false, message }` instead of
-// a GraphQL error; the card, Reports panels and chat render that in place.
+// a GraphQL error; the Today card and its chat render that in place.
 // DEPLOY ORDER: basegeek must serve these fields before this bundle ships.
-const GET_MORNING_BRIEF = gql` query GetMorningBrief($date: String) { fitnessInsightsMorningBrief(date: $date) { type content generatedAt context ok reason message } } `;
-const GET_DAILY_INSIGHT_SUMMARY = gql` query GetDailyInsightSummary($date: String) { fitnessInsightsDailySummary(date: $date) { type content generatedAt context ok reason message } } `;
-const GET_CORRELATIONS = gql` query GetCorrelations($date: String) { fitnessInsightsCorrelations(date: $date) { type content generatedAt context ok reason message } } `;
 const GET_WEEKLY_INSIGHT_REPORT = gql` query GetWeeklyInsightReport($start: String, $days: Int) { fitnessInsightsWeeklyReport(start: $start, days: $days) { type content generatedAt context ok reason message } } `;
-const GET_TREND_WATCH = gql` query GetTrendWatch($start: String, $days: Int) { fitnessInsightsTrendWatch(start: $start, days: $days) { type content generatedAt context ok reason message } } `;
-const GET_COACHING = gql` query GetCoaching($date: String) { fitnessInsightsCoaching(date: $date) { type content generatedAt context ok reason message } } `;
-const GET_AI_CONTEXT = gql` query GetAiContext($days: Int) { fitnessInsightsContext(days: $days) } `;
 const AI_CHAT = gql` mutation AiChat($message: String!, $history: [ChatMessageInput]) { fitnessInsightsChat(message: $message, history: $history) { type content generatedAt ok reason message } } `;
 
 const GET_GARMIN_STATUS = gql`
@@ -640,7 +634,7 @@ function routeRequest(method, url, data) {
       return { query: GET_BODY_COMPOSITIONS, variables: { startDate: qp.get('startDate') || null, endDate: qp.get('endDate') || null } };
     }
     // The browser owns the calendar day — same rule as /summary and
-    // /insights/daily-summary above. Without it the weekly schedule picks the
+    // /summary above. Without it the weekly schedule picks the
     // server's UTC weekday and rolls over at 19:00 Central.
     if (base === '/goals/nutrition/macros' || base === '/goals/nutrition') {
       return { query: GET_DERIVED_MACROS, variables: { date: localDateString() } };
@@ -703,25 +697,9 @@ function routeRequest(method, url, data) {
       const sp = new URLSearchParams(url.split('?')[1]);
       return { query: GET_FOOD_REPORT_TRENDS, variables: { start: sp.get('start'), days: parseInt(sp.get('days')) || 30 } };
     }
-    if (base === '/insights/morning-brief') return { query: GET_MORNING_BRIEF, variables: { date: localDateString() } };
-    if (base === '/insights/daily-summary') {
-      const sp = new URLSearchParams(url.split('?')[1]);
-      // Same rule as /summary above: the browser owns the calendar day.
-      return { query: GET_DAILY_INSIGHT_SUMMARY, variables: { date: sp.get('date') || localDateString() } };
-    }
-    if (base === '/insights/correlations') return { query: GET_CORRELATIONS, variables: { date: localDateString() } };
     if (base === '/insights/weekly-report') {
       const sp = new URLSearchParams(url.split('?')[1]);
       return { query: GET_WEEKLY_INSIGHT_REPORT, variables: { start: sp.get('start'), days: parseInt(sp.get('days')) || 7 } };
-    }
-    if (base === '/insights/trend-watch') {
-      const sp = new URLSearchParams(url.split('?')[1]);
-      return { query: GET_TREND_WATCH, variables: { start: sp.get('start'), days: parseInt(sp.get('days')) || 30 } };
-    }
-    if (base === '/insights/coaching') return { query: GET_COACHING, variables: { date: localDateString() } };
-    if (base === '/insights/context') {
-      const sp = new URLSearchParams(url.split('?')[1]);
-      return { query: GET_AI_CONTEXT, variables: { days: parseInt(sp.get('days')) || 7 } };
     }
 
     if (base === '/fitness/garmin/status') return { query: GET_GARMIN_STATUS };
