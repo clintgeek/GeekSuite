@@ -59,7 +59,6 @@ const AddFoodDialog = ({
   onAdjustCalories,
   onUndo,
   onUpdateLog,
-  onSetCalories,
   onJustAdded,
   onCreateFood,
   showBarcodeScanner,
@@ -99,14 +98,8 @@ const AddFoodDialog = ({
         }}
       >
         <Box sx={{ minHeight: 360 }}>
-          {/* Folded here too, not just on the page. On a phone this dialog IS
-              the Food Log's add flow — the thumb-zone "Log food" button and each
-              meal's "+" both open it — so leaving the fold off here meant the
-              fix never reached the place the complaint came from. Typing still
-              shows results immediately; only the idle list folds. */}
           <FoodComposer
             mode="dialog"
-            collapseIdleList
             mealType={mealType}
             onMealTypeChange={onMealTypeChange}
             onLogItems={onLogItems}
@@ -114,7 +107,6 @@ const AddFoodDialog = ({
             onAdjustCalories={onAdjustCalories}
             onUndo={onUndo}
             onUpdateLog={onUpdateLog}
-            onSetCalories={onSetCalories}
             onJustAdded={onJustAdded}
             onCreateFood={onCreateFood}
             onClose={onClose}

@@ -315,9 +315,12 @@ class UnifiedFoodService {
     try {
       const [personal, meals] = await Promise.all([
         this.getPersonalIndex(userId),
-        options.includeMeals ? this.suggestMeals(query, userId) : []
+        options.includeMeals ? this.suggestMealsFor(query, parsed, userId) : []
       ]);
       const asFood = (rows) => rows.map((row) => ({ ...row, kind: 'food' }));
+
+      // "300 calories" names no food, so there is nothing to offer for it.
+      if (parsed.fragments.length === 0 && parsed.normalized) return meals;
 
       if (parsed.fragments.length === 0) {
         return [...meals, ...asFood(await this.startingShelf(userId, personal, limit))];
@@ -336,6 +339,20 @@ class UnifiedFoodService {
       logger.warn({ err: error, query }, 'Suggest failed');
       return [];
     }
+  }
+
+  /**
+   * As typed first, so "3 bean chili" is a name; then "half my usual
+   * breakfast" is the meal with `requestedQuantity` 0.5, which a pick logs.
+   */
+  async suggestMealsFor(query, parsed, userId) {
+    const meals = await this.suggestMeals(query, userId);
+    const [part] = parsed.fragments;
+    if (meals.length || parsed.fragments.length !== 1 || part.unit) return meals;
+    const named = part.searchText.replace(/^(?:of |my |our |the |a |an )+/, '');
+    if (!named || named === parsed.normalized) return meals;
+    const found = await this.suggestMeals(named, userId);
+    return part.servings === 1 ? found : found.map((meal) => ({ ...meal, requestedQuantity: part.servings }));
   }
 
   /**
@@ -960,13 +977,14 @@ class UnifiedFoodService {
       name: food.name || 'Unknown',
       brand: food.brand || '',
       barcode: food.barcode || '',
+      // null is stored for "not known" (an estimate that didn't say, or a
+      // food logged by its calories alone). Turning it into 0 here would log
+      // a confident zero on the next pick.
       nutrition: {
         calories_per_serving: food.nutrition?.calories_per_serving || 0,
-        protein_grams: food.nutrition?.protein_grams || 0,
-        carbs_grams: food.nutrition?.carbs_grams || 0,
-        fat_grams: food.nutrition?.fat_grams || 0,
-        // null is stored for "not known" (an estimate that didn't say).
-        // Turning it into 0 here would log a confident zero on the next pick.
+        protein_grams: food.nutrition?.protein_grams === null ? null : food.nutrition?.protein_grams || 0,
+        carbs_grams: food.nutrition?.carbs_grams === null ? null : food.nutrition?.carbs_grams || 0,
+        fat_grams: food.nutrition?.fat_grams === null ? null : food.nutrition?.fat_grams || 0,
         fiber_grams: food.nutrition?.fiber_grams === null ? null : food.nutrition?.fiber_grams || 0,
         sugar_grams: food.nutrition?.sugar_grams === null ? null : food.nutrition?.sugar_grams || 0,
         sodium_mg: food.nutrition?.sodium_mg === null ? null : food.nutrition?.sodium_mg || 0

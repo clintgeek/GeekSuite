@@ -19,7 +19,7 @@ vi.mock('../../../services/fitnessGeekService.js', () => ({
     deleteFoodLog: vi.fn(),
   },
 }));
-vi.mock('../../../services/foodService.js', () => ({ foodService: { describe: (...a) => describeApi(...a) } }));
+vi.mock('../../../services/foodService.js', () => ({ foodService: { describe: (...a) => describeApi(...a), getFavorites: async () => [] } }));
 
 const { default: MealCards } = await import('../../Home/MealCards.jsx');
 const { useJustAdded } = await import('../useJustAdded.jsx');
@@ -87,7 +87,7 @@ describe('a guess on the strip', () => {
     expect(entry()).toHaveTextContent('That is a lot for one entry. Is it right?');
     fireEvent.click(screen.getByRole('button', { name: 'Change Ramen' }));
     fireEvent.change(await screen.findByLabelText('Calories'), { target: { value: '900' } });
-    fireEvent.click(screen.getByTestId('fix-save'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(entry()).toHaveTextContent('900 cal'));
     expect(entry()).not.toHaveTextContent('about');
     expect(entry()).not.toHaveTextContent('That is a lot');

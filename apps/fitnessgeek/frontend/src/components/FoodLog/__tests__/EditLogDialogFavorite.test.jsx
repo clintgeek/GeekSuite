@@ -26,11 +26,14 @@ const LOG = {
   food_item_id: { id: 'f1', name: 'Chicken soup' },
 };
 
-const open = (log = LOG) => render(
-  <ThemeProvider theme={createTheme()}>
-    <EditLogDialog open onClose={vi.fn()} onSave={vi.fn()} onRemove={vi.fn()} log={log} />
-  </ThemeProvider>
-);
+const open = (log = LOG) => {
+  render(
+    <ThemeProvider theme={createTheme()}>
+      <EditLogDialog open onClose={vi.fn()} onSave={vi.fn()} onRemove={vi.fn()} log={log} />
+    </ThemeProvider>
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'More options' }));
+};
 const star = () => screen.getByTestId('edit-log-favorite');
 
 beforeEach(() => {

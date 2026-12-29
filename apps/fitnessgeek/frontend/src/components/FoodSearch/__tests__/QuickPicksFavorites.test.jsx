@@ -1,10 +1,13 @@
 /**
  * Favorites on the add sheet. The star is set in Edit entry; until now a
  * starred food that hadn't been eaten twice in four weeks was nowhere on the
- * sheet (only a small star on a row inside the folded "Your foods" list).
+ * sheet.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render as rtlRender, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+
+const render = (ui) => rtlRender(ui, { wrapper: MemoryRouter });
 
 const logs = [];
 const add = (id, name, meal, day) => logs.push({
@@ -42,7 +45,7 @@ describe('QuickPicks: favorites', () => {
     render(<QuickPicks date="2026-09-27" mealType="lunch" onPick={onPick} />);
     const chip = await screen.findByRole('button', { name: 'Add Salmon fillet to lunch' });
     // Only the favorite that isn't already an Again chip; bad rows are skipped.
-    expect(screen.getByTestId('favorite-chips').querySelectorAll('[role="button"]')).toHaveLength(1);
+    expect(screen.getByTestId('again-chips').querySelectorAll('[role="button"]')).toHaveLength(2);
     fireEvent.click(chip);
     expect(onPick).toHaveBeenCalledWith(
       [expect.objectContaining({ id: 'salmon', name: 'Salmon fillet', servings: 1, nutrition: { calories_per_serving: 280 } })],
@@ -57,7 +60,6 @@ describe('QuickPicks: favorites', () => {
     getFavorites.mockResolvedValue([{ id: 'salmon', name: 'Salmon fillet' }]);
     render(<QuickPicks date="2026-09-27" mealType="lunch" onPick={vi.fn()} heading="Or tap one you’ve had" />);
     expect(await screen.findByRole('button', { name: 'Add Salmon fillet to lunch' })).toBeInTheDocument();
-    expect(screen.getByText('Favorites')).toBeInTheDocument();
   });
 
   it('a failed read shows no favorites and breaks nothing', async () => {
@@ -65,21 +67,21 @@ describe('QuickPicks: favorites', () => {
     render(<QuickPicks date="2026-09-27" mealType="lunch" onPick={vi.fn()} />);
     await waitFor(() => expect(getFavorites).toHaveBeenCalled());
     expect(screen.getByTestId('again-chips')).toBeInTheDocument();
-    expect(screen.queryByTestId('favorite-chips')).toBeNull();
+    expect(screen.getAllByRole('button')).toHaveLength(1);
   });
 
   it('reads once per sitting, and again after a star changes', async () => {
     getFavorites.mockResolvedValue([{ id: 'salmon', name: 'Salmon fillet' }]);
     const first = render(<QuickPicks date="2026-09-27" mealType="lunch" onPick={vi.fn()} />);
-    await screen.findByTestId('favorite-chips');
+    await screen.findByRole('button', { name: /Salmon/ });
     first.unmount();
     const second = render(<QuickPicks date="2026-09-27" mealType="lunch" onPick={vi.fn()} />);
-    await screen.findByTestId('favorite-chips');
+    await screen.findByRole('button', { name: /Salmon/ });
     expect(getFavorites).toHaveBeenCalledTimes(1);
     second.unmount();
     forgetFavorites();
     render(<QuickPicks date="2026-09-27" mealType="lunch" onPick={vi.fn()} />);
-    await screen.findByTestId('favorite-chips');
+    await screen.findByRole('button', { name: /Salmon/ });
     expect(getFavorites).toHaveBeenCalledTimes(2);
   });
 });

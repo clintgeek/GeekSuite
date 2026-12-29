@@ -10,9 +10,9 @@ import SessionRibbon from './SessionRibbon';
 import PortionQuestion from './PortionQuestion';
 import QuickPicks from './QuickPicks';
 import EntryList from './EntryList.jsx';
-import FixSheet from './FixSheet.jsx';
-import { useEntryFixes } from './useEntryFixes.js';
-import { identityOf, applyItemChange, displayName, entryAfterReview, entryFromLogged, withAmount, sittingWhat } from './entries.js';
+import EntryEditor from './EntryEditor.jsx';
+import MealPortionSheet from '../Meals/MealPortion.jsx';
+import { identityOf, displayName, entryAfterReview, entryFromLogged, swapEntries, withAmount, sittingWhat } from './entries.js';
 import { onEstimateReviewed } from './estimateReview.js';
 import { changedWords } from '../FoodLog/estimateWords.js';
 import SignInButton, { isSignedOutMessage } from './SignInButton.jsx';
@@ -53,8 +53,8 @@ import {
  * THE STATES, in order:
  *
  *   empty     the box, Log it (dim) and the mic; "Or tap one you've had"
- *             (Same as yesterday's lunch, the Again chips); your own foods,
- *             folded. The barcode button sits beside the mic, always.
+ *             (Same as yesterday's lunch, the Again and favorite chips, "See
+ *             all"). The barcode button sits beside the mic, always.
  *   typing    a sentence (composerText.isSentence) folds the list into
  *             "Or pick an exact food (n)" and runs no deep search; a name
  *             ("fage") shows the list open, each row one tap to add.
@@ -66,12 +66,11 @@ import {
  *             "Still working — this one's taking a moment."
  *   result    A clean describe closes (Chef: "the one-tap … should close to
  *             show it completed") and hands the entries to `onJustAdded`,
- *             which puts a "Just added" strip on that meal's card. A caller
- *             can pass resultStyle="card" to stay open on what landed:
- *             "✓ Added to lunch", each entry with its calories and Fix, Undo
- *             all and Done. Anything left to look at — a skip, a portion
- *             question, a day the server heard that we didn't ask about —
- *             keeps the result open either way.
+ *             which puts a "Just added" strip on that meal's card.
+ *             Anything left to look at (a skip, a portion question, a day
+ *             the server heard that we didn't ask about) stays open on what
+ *             landed: "Added to lunch", each entry with its calories and
+ *             Change, Undo all and Done.
  *   error     plain words, with her text still in the box: no signal (Log it
  *             is off until it's back), "That didn't go through. Tap Log it to
  *             try again." (the same Idempotency-Key on that retry, C2), "I
@@ -148,6 +147,8 @@ function copiedEntry(parts, mealType, date) {
   };
 }
 
+const isSavedMeal = (item) => item?.type === 'meal' || item?.kind === 'meal';
+
 const caloriesOf = (item) => (Number(item?.nutrition?.calories_per_serving) || 0) * (Number(item?.servings) || 1);
 
 const FoodComposer = ({
@@ -157,7 +158,6 @@ const FoodComposer = ({
   onLogItems,          // (items, mealType) => Promise<{ok, fail, logIds, perItem}>
   onDescribe,          // (text, {mealType, idempotencyKey, date}) => Promise<{logged, skipped, logIds, questions, dayHint}>
   onAdjustCalories,    // (logId, nutrition, servings, targetCalories) => Promise<boolean>
-  onSetCalories,       // (logId, nutrition, servings, targetCalories) => Promise<nutrition|false> (C3)
   onUpdateLog,         // (logId, patch) => Promise<boolean>
   onUndo,              // (logIds) => Promise<{deleted, failed}>
   onCreateFood,        // (query) => void
@@ -167,14 +167,10 @@ const FoodComposer = ({
   initialQuery = '',
   ketoMode = false,
   autoFocus = false,
-  // Fold the idle list ("Your foods") behind its heading until asked for.
-  collapseIdleList = false,
   // "Again" chips and "Same as yesterday's …" in the empty state.
   showQuickPicks = false,
   // The day being logged to (YYYY-MM-DD); today when not given.
   date = null,
-  // 'card' (stay open on the result) or 'close'. Default: close.
-  resultStyle,
   voice = true,
   className
 }) => {
@@ -206,7 +202,6 @@ const FoodComposer = ({
   const { isOnline } = useOnlineStatus();
   const today = useToday();
   const day = date || today;
-  const afterDescribe = resultStyle || 'close';
 
   // The sheet's draft: what she typed last time for this day and meal (L18).
   const keepDraft = mode === 'dialog';
@@ -224,6 +219,8 @@ const FoodComposer = ({
   const [question, setQuestion] = useState(null);
   const [adjusting, setAdjusting] = useState(null);
   const [fixing, setFixing] = useState(null);
+  // `{ key, item }`: "How much of it?" for a saved meal added this sitting.
+  const [portioning, setPortioning] = useState(null);
   // What each row or chip has written this sitting, by its key:
   // `{ logIds, servings, name, mealType, date }`. A second tap on the same
   // key adds a serving to that entry (L2); the row and the chip count it.
@@ -486,7 +483,14 @@ const FoodComposer = ({
    * one, in this sitting, makes it one more serving (L2).
    */
   const pickOne = useCallback(async (item, key, { quiet = true } = {}) => {
-    const single = item && item.type !== 'meal' && item.kind !== 'meal' && item.type !== 'household-meal';
+    const meal = isSavedMeal(item);
+    // A saved meal already added asks how much, rather than going in twice.
+    const had = meal && key ? addedRef.current[key] : null;
+    if (had && had.mealType === mealType && had.date === day) {
+      setPortioning({ key, item });
+      return;
+    }
+    const single = item && !meal && item.type !== 'household-meal';
     const prior = single && onUpdateLog ? priorFor(key) : null;
     if (prior) {
       await setServings(key, Math.round((Number(prior.servings) || 1) + 1), { asTap: true, quiet });
@@ -494,13 +498,39 @@ const FoodComposer = ({
     }
     const written = await logFoods([item], mealType, key, { quiet });
     const ids = written?.perItem?.[0] || written?.logIds || [];
-    if (single && key && (written?.ok ?? 0) > 0 && ids.length === 1) {
+    if (key && (written?.ok ?? 0) > 0 && (single ? ids.length === 1 : meal && ids.length > 0)) {
       setAddedByKey((prev) => ({
         ...prev,
-        [key]: { logIds: ids, servings: Number(item.servings) || 1, name: item.name, mealType, date: day },
+        [key]: { logIds: ids, servings: Number(item.portion ?? (meal ? 1 : item.servings)) || 1, name: item.name, mealType, date: day, whole: meal },
       }));
     }
   }, [onUpdateLog, priorFor, setServings, logFoods, mealType, day]);
+
+  /**
+   * A saved meal's other amount. It is several entries at their own servings,
+   * so it is logged again at the new amount FIRST and the earlier ones are
+   * taken out after: a failure never loses the food.
+   */
+  const changePortion = useCallback(async ({ key, item }, portion) => {
+    setPortioning(null);
+    const prior = addedRef.current[key];
+    if (!prior || prior.servings === portion || !onUndo) return;
+    const written = await logFoods([{ ...item, type: 'meal', portion, servings: portion }], prior.mealType, key);
+    const ids = written?.perItem?.[0] || written?.logIds || [];
+    if (!((written?.ok ?? 0) > 0 && ids.length)) return;
+    let left = prior.logIds;
+    if (beginWrite(key)) {
+      try {
+        const { deleted } = await runUndo(onUndo, prior.logIds);
+        forgetDeleted(deleted);
+        left = prior.logIds.filter((id) => !deleted.includes(id));
+      } finally {
+        endWrite();
+      }
+    }
+    setAddedByKey((prev) => ({ ...prev, [key]: { ...prior, logIds: ids, servings: portion } }));
+    if (left.length) sayError(null, `Couldn’t remove all of the earlier ${prior.name}. Delete what’s left from the log.`);
+  }, [onUndo, logFoods, beginWrite, endWrite, forgetDeleted, sayError]);
 
   const handlePick = useCallback((food, key) => {
     // She typed a weight this food can't be measured in ("150 g" of something
@@ -511,7 +541,7 @@ const FoodComposer = ({
       return undefined;
     }
     const servings = Number(food.requestedQuantity) > 0 ? Number(food.requestedQuantity) : 1;
-    return pickOne({ ...food, servings }, key);
+    return pickOne({ ...food, servings, ...(isSavedMeal(food) && servings !== 1 ? { portion: servings } : {}) }, key);
   }, [pickOne, priorFor]);
 
   /**
@@ -635,7 +665,7 @@ const FoodComposer = ({
         : null;
 
       const clean = skipped.length === 0 && !asked && !dayMove;
-      if (afterDescribe === 'close' && clean) {
+      if (clean) {
         // With a "Just added" strip there is no toast (L12): the strip says
         // what landed and has the Undo, and the snackbar sat on top of it,
         // covering its Undo and Done for ten seconds. Without one, the toast
@@ -675,7 +705,7 @@ const FoodComposer = ({
       setThinking(false);
       endWrite();
     }
-  }, [onDescribe, onJustAdded, onClose, mealType, today, afterDescribe, offerUndo, forgetDeleted, forgetDraft, beginWrite, endWrite]);
+  }, [onDescribe, onJustAdded, onClose, mealType, today, offerUndo, forgetDeleted, forgetDraft, beginWrite, endWrite]);
 
   /** Log it: ask about the day first when the words name another one. */
   const pressLogIt = useCallback((spoken) => {
@@ -773,10 +803,10 @@ const FoodComposer = ({
     [session, undoIds]
   );
 
-  /** The result card's Undo all: the entries go, and her words come back. */
-  const undoResult = useCallback(async () => {
+  /** The result card's Undo all (or one entry's Remove): when the last entry goes, her words come back. */
+  const undoResult = useCallback(async (items) => {
     if (!result) return;
-    const ids = result.items.map((i) => i.logId).filter(Boolean);
+    const ids = (Array.isArray(items) ? items : result.items).map((i) => i.logId).filter(Boolean);
     const { deleted } = await undoIds(ids);
     const left = result.items.filter((i) => !deleted.includes(i.logId));
     if (left.length === 0) {
@@ -868,16 +898,18 @@ const FoodComposer = ({
     }
   }, [result, onUpdateLog, today, day, notify, sayError, beginWrite, endWrite]);
 
-  const fixes = useEntryFixes({
-    setLogCalories: onSetCalories,
-    describeMeal: onDescribe,
-    undoLogs: onUndo,
-    onChanged: (item, change) => setResult((prev) => {
-      if (!prev) return prev;
-      const items = applyItemChange(prev.items, item, change);
-      return items.length ? { ...prev, items } : null;
-    }),
-  });
+  /** An entry was edited, or gave its place to another (or took it back). */
+  const swapResult = useCallback((outIds, entries) => {
+    setResult((prev) => (prev ? { ...prev, items: swapEntries(prev.items, outIds, entries) } : prev));
+    setQuestion((prev) => (outIds.includes(prev?.logId) ? null : prev));
+    // The sitting's list adds up calories and holds the Undo.
+    setSession((prev) => {
+      const at = prev.findIndex((item) => item.logIds?.length === 1 && outIds.includes(item.logIds[0]));
+      if (at < 0) return prev;
+      const left = prev.filter((item) => !(item.logIds?.length === 1 && outIds.includes(item.logIds[0])));
+      return [...left.slice(0, at), ...entries.map((e) => ({ ...e, logIds: [e.logId] })), ...left.slice(at)];
+    });
+  }, []);
 
   // The server checks a guess after it has answered, and may change it. The
   // card's row takes the new number and says so, as the strip does.
@@ -983,7 +1015,7 @@ const FoodComposer = ({
               I heard: &ldquo;{result.heard}&rdquo;
             </Typography>
           )}
-          <EntryList items={result.items} onFix={onSetCalories || onDescribe ? setFixing : undefined} busy={busy} showMeal={mixed} />
+          <EntryList items={result.items} onFix={setFixing} busy={busy} showMeal={mixed} />
 
           <PortionQuestion question={question} busy={busy} onAnswer={answerQuestion} onDismiss={() => setQuestion(null)} />
 
@@ -1025,7 +1057,14 @@ const FoodComposer = ({
           </Box>
         </Box>
 
-        <FixSheet item={fixing} onClose={() => setFixing(null)} fixes={fixes} />
+        {fixing && (
+          <EntryEditor
+            entry={fixing}
+            onClose={() => setFixing(null)}
+            onSwap={swapResult}
+            onRemove={onUndo ? (item) => undoResult([item]) : undefined}
+          />
+        )}
       </Box>
     );
   }
@@ -1158,10 +1197,10 @@ const FoodComposer = ({
           mealType={mealType}
           busy={busy}
           pendingKey={pendingKey}
-          heading="Or tap one you’ve had"
           added={addedByKey}
           onPick={handleQuick}
           onMore={onUpdateLog ? handleMore : undefined}
+          onPortion={onUndo ? (key, item) => setPortioning({ key, item }) : undefined}
         />
       )}
 
@@ -1169,14 +1208,13 @@ const FoodComposer = ({
         query={query}
         sentence={sentence}
         describeAvailable={Boolean(onDescribe)}
-        collapseIdleList={collapseIdleList}
         ketoMode={ketoMode}
         dense={mode === 'dialog'}
         busy={busy}
         pendingKey={pendingKey}
         added={addedByKey}
         onPick={handlePick}
-        onAdjust={setAdjusting}
+        onAdjust={(food) => (isSavedMeal(food) ? setPortioning({ key: identityOf(food), item: food }) : setAdjusting(food))}
         onCreateFood={onCreateFood}
       />
 
@@ -1187,6 +1225,16 @@ const FoodComposer = ({
         onDone={finishSession}
         busy={busy}
       />
+
+      {portioning && (
+        <MealPortionSheet
+          name={portioning.item.name}
+          calories={(portioning.item.nutrition || portioning.item.totalNutrition)?.calories_per_serving}
+          portion={addedByKey[portioning.key]?.servings || 1}
+          onClose={() => setPortioning(null)}
+          onConfirm={(portion) => changePortion(portioning, portion)}
+        />
+      )}
 
       <ServingSheet
         open={Boolean(adjusting)}

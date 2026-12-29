@@ -23,6 +23,7 @@ import { thumbSaveProps } from '../components/BloodPressure/thumbSave.jsx';
 import { fitnessGeekService } from '../services/fitnessGeekService.js';
 import Shell from './embeddedShell.jsx';
 import EditMealDialog from '../components/Meals/EditMealDialog.jsx';
+import { PortionPicker, portionOf, portionWords } from '../components/Meals/MealPortion.jsx';
 import { useUndoToast } from '../components/FoodSearch/undoToast.jsx';
 import { useFoodLogging } from '../hooks/useFoodLogging.js';
 import { useToday } from '../hooks/useToday.js';
@@ -94,6 +95,8 @@ const MyMeals = ({ embedded = false }) => {
   const [mealToLog, setMealToLog] = useState(null);
   const [logMealType, setLogMealType] = useState('dinner');
   const [logDay, setLogDay] = useState(today);
+  // "1" is all of it.
+  const [portion, setPortion] = useState('1');
   const [logging, setLogging] = useState(false);
   const { logItems, undoLogs } = useFoodLogging({ date: logDay });
   const { offerUndo } = useUndoToast(undoLogs);
@@ -172,16 +175,18 @@ const MyMeals = ({ embedded = false }) => {
     setMealToLog(meal);
     setLogMealType(MEALS.includes(meal.meal_type) ? meal.meal_type : mealTypeForNow());
     setLogDay(today);
+    setPortion('1');
   };
 
   const confirmLog = async () => {
-    if (!mealToLog || logging) return;
+    const part = portionOf(portion);
+    if (!mealToLog || logging || !part) return;
     setLogging(true);
     try {
-      const result = await logItems([{ ...mealToLog, type: 'meal' }], logMealType);
+      const result = await logItems([{ ...mealToLog, type: 'meal', portion: part }], logMealType);
       if ((result?.ok ?? 0) > 0) {
         const day = logDay === today ? '' : ` · ${friendlyDay(logDay, today)}`;
-        offerUndo(addedMessage(logMealType, `${nameOf(mealToLog)}${day}`), result.logIds);
+        offerUndo(addedMessage(logMealType, `${[nameOf(mealToLog), portionWords(part)].filter(Boolean).join(', ')}${day}`), result.logIds);
         setMealToLog(null);
       } else {
         notify(errorMessage(result?.errors?.[0], 'Couldn’t log that meal. Try again.'), { tone: 'error' });
@@ -324,7 +329,7 @@ const MyMeals = ({ embedded = false }) => {
         loading={saving}
       />
 
-      {/* Log a saved meal: which meal, which day (backfilling is real). */}
+      {/* Log a saved meal: how much, which meal, which day (backfilling is real). */}
       <PremiumDialog
         open={!!mealToLog}
         onClose={() => !logging && setMealToLog(null)}
@@ -336,7 +341,7 @@ const MyMeals = ({ embedded = false }) => {
             <Button
               onClick={confirmLog}
               variant="contained"
-              disabled={logging || !logDay}
+              disabled={logging || !logDay || !portionOf(portion)}
               startIcon={logging ? <CircularProgress size={16} color="inherit" /> : <LogIcon />}
             >
               {logging ? 'Adding…' : 'Log it'}
@@ -349,6 +354,9 @@ const MyMeals = ({ embedded = false }) => {
           ),
         })}
       >
+        <Box sx={{ mb: 5 }}>
+          <PortionPicker value={portion} onChange={setPortion} calories={mealToLog ? mealSummary(mealToLog).totalCals : 0} disabled={logging} />
+        </Box>
         {/* 4px theme unit: 8px between the chips, 20px above the day. */}
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 5 }} role="group" aria-label="Meal">
           {MEALS.map((meal) => (

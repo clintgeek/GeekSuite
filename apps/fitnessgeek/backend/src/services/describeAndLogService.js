@@ -12,6 +12,8 @@
  *                  at something else." A saved meal logs as its component
  *                  foods, exactly as logging it from the meals screen does.
  *                  Matching is deliberately strict — see savedItemMatcher.
+ *      STATED    — he said the number ("quesadilla, 450 cal"). Before all of
+ *                  these: it is used as said, and nothing is estimated.
  *   1. HISTORY   — he has logged this before. Reuse his own numbers exactly.
  *                  No model call, no latency, no cost, and his log stays
  *                  internally consistent instead of drifting every time a
@@ -38,7 +40,7 @@ import aiFoodService from './aiFoodService.js';
 import unifiedFoodService from './unifiedFoodService.js';
 import { checkEntry } from './foodSanityRails.js';
 import { rankFoodResults, isConfidentMatch } from './foodRanker.js';
-import { parseMealDescription } from './mealDescriptionParser.js';
+import { parseMealDescription, QUICK_ADD_NAME } from './mealDescriptionParser.js';
 import {
   parseFoodQuery,
   normalizeQuery,
@@ -50,6 +52,7 @@ import {
 } from './foodQueryParser.js';
 import { matchSavedItem, matchSavedMealSpans } from './savedItemMatcher.js';
 import foodCorrections from '@geeksuite/schemas/fitnessgeek/foodCorrections';
+import foodLogShared from '@geeksuite/schemas/fitnessgeek/foodLog';
 import { householdMemberIds, foodReadableFilter } from './householdAccess.js';
 
 /**
@@ -80,6 +83,13 @@ const HISTORY_CANDIDATES = 200;
  * reads exactly like one logged from the meals screen.
  */
 export const savedMealNote = (mealName) => `Added from meal: ${mealName}`;
+
+const scaled = (nutrition, factor) => Object.fromEntries(foodCorrections.NUTRITION_KEYS.map((key) => {
+  const value = nutrition?.[key];
+  return [key, typeof value === 'number' ? Math.round(value * factor * 10) / 10 : null];
+}));
+
+const UNKNOWN_NUTRITION = Object.freeze(Object.fromEntries(foodCorrections.NUTRITION_KEYS.map((key) => [key, null])));
 
 const tokenKey = (text) => tokenize(text).slice().sort().join(' ');
 
@@ -249,15 +259,16 @@ export async function loadSavedItems(userId) {
 /**
  * A saved meal, resolved into what will be written: one row per component
  * food, each at the meal's servings times the quantity he said. "2 homemade
- * quesadillas" is two of the meal, so every component doubles.
+ * quesadillas" is two of the meal, so every component doubles, and "half my
+ * usual breakfast" is half of each.
  *
  * A component whose food no longer exists (deleted, or a dangling reference)
  * is carried as `missing` rather than dropped. The gateway's `logMeal` skips
  * those with a bare `continue`; here that would be a silent partial log,
  * which this path promises never to do.
  */
-function resolveSavedMeal(entry, meal) {
-  const quantity = Number(entry.servings) > 0 ? Number(entry.servings) : 1;
+function resolveSavedMeal(entry, meal, portion = 1) {
+  const quantity = (Number(entry.servings) > 0 ? Number(entry.servings) : 1) * portion;
   const components = [];
   const missing = [];
 
@@ -268,14 +279,12 @@ function resolveSavedMeal(entry, meal) {
       missing.push(item);
       continue;
     }
-    const perMeal = Number(item.servings) > 0 ? Number(item.servings) : 1;
     components.push({
       foodId: String(food._id),
       name: food.name,
       foodSource: food.source,
-      nutrition: food.nutrition || {},
       serving: food.serving,
-      servings: Math.round(perMeal * quantity * 1000) / 1000
+      ...foodLogShared.portionOf(item.servings, food.nutrition || {}, quantity)
     });
   }
 
@@ -287,6 +296,41 @@ function resolveSavedMeal(entry, meal) {
     components,
     missing,
     foodId: null,
+    spread: null
+  };
+}
+
+/**
+ * An entry whose calories he gave. The total is his; what it was made of he
+ * didn't say, so protein, carbs and the rest are "not known" (null), never a
+ * guess dressed up as part of his number — unless his own food has them.
+ *
+ * It is filed under the food he already has by that name, so it doesn't mint
+ * a second one, and that food keeps its own number: this is what one plate
+ * came to. `ensureFoodItem` corrects it only when it was an estimate.
+ */
+async function resolveStated(entry, userId) {
+  let own = (await findInHistory(userId, entryKey(entry), { amountStated: true }))?.food;
+  const ownCalories = Number(own?.nutrition?.calories_per_serving) || 0;
+  // Zero of a food that has calories is a different food ("diet coke 0 cal").
+  if (ownCalories > 0 && entry.statedCalories === 0) own = null;
+  const same = own && foodCorrections.perServing(own.nutrition) === entry.statedCalories;
+  // More or less of a food he has numbers for has more or less of everything
+  // in it, as when he changes an entry's calories. "Quick add" is not a food.
+  const known = own && own.source !== 'ai' && !entry.quickAdd && ownCalories > 0;
+  const name = own?.name || (entry.quickAdd ? QUICK_ADD_NAME : estimateName(entry));
+  return {
+    entry,
+    source: 'stated',
+    servingsOverride: 1,
+    name,
+    nutrition: same
+      ? own.nutrition
+      : { ...(known ? scaled(own.nutrition, entry.statedCalories / ownCalories) : UNKNOWN_NUTRITION), calories_per_serving: entry.statedCalories },
+    serving: own?.serving || { size: 1, unit: 'serving' },
+    // An estimate he has now put a number on is corrected; see above.
+    corrects: own?.source === 'ai' && !same ? own : null,
+    foodId: own ? String(own._id) : null,
     spread: null
   };
 }
@@ -340,7 +384,11 @@ export async function resolveEntries(entries, { userId, saved } = {}) {
   // still holds — and names the rest in `consumes`, which must be treated as
   // resolved too or they would be reported as dropped (or estimated twice).
   const consumed = new Set();
+  for (let i = 0; i < entries.length; i += 1) {
+    if (entries[i].statedCalories != null) resolved[i] = await resolveStated(entries[i], userId);
+  }
   for (const span of matchSavedMealSpans(entries, savedItems)) {
+    if (entries.slice(span.start, span.end + 1).some((e) => e.statedCalories != null)) continue;
     const first = entries[span.start];
     if (isMeasuredUnit(first.unit) && first.servings !== 1) continue;
     const run = entries.slice(span.start, span.end + 1);
@@ -361,7 +409,7 @@ export async function resolveEntries(entries, { userId, saved } = {}) {
     const weighed = isMeasuredUnit(entry.unit) && entry.servings !== 1;
     const savedMatch = matchSavedItem(entry, savedItems);
     if (savedMatch?.kind === 'meal' && !weighed) {
-      resolved[i] = resolveSavedMeal(entry, savedMatch.meal);
+      resolved[i] = resolveSavedMeal(entry, savedMatch.meal, savedMatch.portion);
       continue;
     }
     const savedServings = savedMatch?.kind === 'food'
@@ -423,6 +471,9 @@ export async function resolveEntries(entries, { userId, saved } = {}) {
           serving: branded.serving,
           foodSource: branded.source,
           foodId: branded.id || branded._id || null,
+          brand: branded.brand,
+          barcode: branded.barcode,
+          sourceId: branded.source_id,
           spread: null
         };
         continue;
@@ -606,9 +657,42 @@ export async function reviewLoggedEntries(logged, { userId, date } = {}) {
 const isEstimated = (resolution) =>
   resolution.source === 'estimate' || resolution.foodSource === 'ai';
 
+/**
+ * A row id of ours. Not `isValidObjectId`: any twelve characters pass that,
+ * and "usda_1234567" is twelve, so it cast to the id of a food nobody has.
+ */
+const ROW_ID = /^[0-9a-f]{24}$/i;
+
 /** Mint (or reuse) the catalog row this log points at. */
 async function ensureFoodItem(resolution, userId) {
-  if (resolution.foodId) return resolution.foodId;
+  const { corrects } = resolution;
+  if (corrects) {
+    await FoodItem.updateOne(
+      { _id: corrects._id, user_id: userId, source: 'ai' },
+      {
+        $set: { nutrition: resolution.nutrition, source: 'custom' },
+        $push: { corrected_from: foodCorrections.perServing(corrects.nutrition) }
+      }
+    );
+  }
+  if (resolution.foodId && (resolution.source !== 'catalog' || ROW_ID.test(resolution.foodId))) return resolution.foodId;
+
+  // Found only in an outside catalog, so its id ("usda_123") is that catalog's
+  // and an entry can't point at it. Its row here is the shared one.
+  if (resolution.source === 'catalog') {
+    const row = await FoodItem.findOrCreate({
+      name: resolution.name,
+      brand: resolution.brand,
+      barcode: resolution.barcode || undefined,
+      source: resolution.foodSource,
+      source_id: resolution.sourceId,
+      nutrition: resolution.nutrition,
+      serving: resolution.serving
+    });
+    // The lookup doesn't know who is asking; someone's private food by that
+    // name isn't his to log, so he gets his own.
+    if (!row.user_id || row.user_id === userId) return String(row._id);
+  }
 
   const created = await FoodItem.create({
     name: resolution.name,
@@ -694,6 +778,7 @@ async function writeSavedMeal(resolution, { userId, date, entryIndex, entryIndex
 
       logged.push({
         logId: String(log._id),
+        foodId: String(component.foodId),
         name: component.name,
         servings: component.servings,
         loggedServings: component.servings,
@@ -839,14 +924,17 @@ export async function logDescription(text, { userId, date, hour, mealType, ...op
         log_date: date,
         meal_type: resolution.entry.mealType,
         servings,
-        // Only ever `true`. Left off, the entry makes no claim either way.
+        // Left off, the entry makes no claim either way; `false` is a number
+        // a person gave.
         ...(isEstimated(resolution) ? { estimated: true } : {}),
+        ...(resolution.source === 'stated' ? { estimated: false } : {}),
         nutrition
       }).save();
 
       logIds.push(String(log._id));
       logged.push({
         logId: String(log._id),
+        foodId: String(foodItemId),
         name: resolution.name,
         servings: resolution.entry.servings,
         loggedServings: servings,

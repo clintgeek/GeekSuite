@@ -252,6 +252,24 @@ describe('suggest', () => {
     expect(filter.$and[0].name.test('Nachos')).toBe(false);
   });
 
+  test.each([
+    ['half my homemade quesadilla', 0.5],
+    ['2 homemade quesadilla', 2],
+    ['my homemade quesadilla', undefined]
+  ])('"%s" is that much of the saved meal', async (typed, amount) => {
+    mealFind.mockImplementation((filter) => chain([meal].filter((m) => filter.$and.every((w) => w.name.test(m.name)))));
+    const [row] = await service.suggest(typed, { userId: 'u1', includeMeals: true });
+    expect(row).toMatchObject({ kind: 'meal', id: 'meal-1' });
+    expect(row.requestedQuantity).toBe(amount);
+  });
+
+  test('a number that is in the saved name is part of the name', async () => {
+    mealFind.mockImplementation((filter) => chain([{ ...meal, name: '3 bean chili' }].filter((m) => filter.$and.every((w) => w.name.test(m.name)))));
+    const [row] = await service.suggest('3 bean chili', { userId: 'u1', includeMeals: true });
+    expect(row).toMatchObject({ name: '3 bean chili' });
+    expect(row.requestedQuantity).toBeUndefined();
+  });
+
   test('the empty box offers the meals she logged most recently', async () => {
     const tacos = { ...meal, _id: 'meal-2', name: 'Taco Tuesday' };
     mealFind.mockImplementation(() => chain([meal, tacos, { ...meal, _id: 'meal-3', name: 'Never Logged' }]));

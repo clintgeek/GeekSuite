@@ -4,10 +4,13 @@ import { fitnessGeekService } from '../../services/fitnessGeekService.js';
 import { UndoAction, UNDO_TOAST_MS, UNDONE_MESSAGE, UNDO_FAILED_MESSAGE } from '../FoodSearch/undoToast.jsx';
 import { errorMessage } from '../../utils/errorMessage.js';
 import { friendlyDay } from '../../utils/plainWords.js';
+import { caloriesOf, nutritionOf, servingsOf } from '../FoodLog/amount.js';
+import { useEntryEditor } from '../FoodSearch/useEntryEditor.js';
 
 /**
- * Changing what is already logged on Today: edit an entry, remove it (with
- * Undo), and save a meal's entries as a meal.
+ * Changing what is already logged on Today: edit an entry, put something
+ * else in its place, remove it (with Undo), and save a meal's entries as a
+ * meal.
  *
  * REMOVE snapshots the row before it goes. Undo re-logs it through the same
  * `logItems` the add box uses, so it lands as a new entry (a delete can't
@@ -36,7 +39,28 @@ export function useLogEditing({ logs, day, today, reloadFood, logItems, onRemove
 
   const closeEdit = useCallback(() => setEditingLog(null), []);
 
+  // What came in sits in the day's list; the strip only forgets what left.
+  const { replace } = useEntryEditor({ onSwap: ([out]) => onRemoved?.(out) });
+
   const saveEdit = async (logId, updateData) => {
+    if (updateData?.instead) {
+      const log = editingLog;
+      const food = log?.food_item || log?.food_item_id;
+      // Throws when it couldn't; the editor says so, with her words still there.
+      await replace({
+        logId,
+        foodId: food?.id || food?._id || null,
+        name: food?.name,
+        nutrition: nutritionOf(log),
+        servings: servingsOf(log),
+        calories: caloriesOf(log),
+        mealType: log?.meal_type,
+        date: day,
+        estimated: Boolean(log?.estimated),
+      }, updateData.instead);
+      setEditingLog(null);
+      return;
+    }
     setUpdating(true);
     let ok = false;
     let failure = null;

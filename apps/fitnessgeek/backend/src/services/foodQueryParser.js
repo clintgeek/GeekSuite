@@ -111,14 +111,54 @@ const CONJUNCTION_SPLIT = /\s+(?:and|with|plus|w\/|&|\+)\s+/;
 /** Lowercase, collapse whitespace, normalise the punctuation people type. */
 export function normalizeQuery(raw) {
   return String(raw || '')
+    // Before NFKC, which turns "1½" into "11⁄2": eleven halves.
+    .replace(/(\d*)\s*([¼½¾⅐-⅞])\s*/g, (_, whole, part) =>
+      `${whole ? `${whole} ` : ''}${part.normalize('NFKC').replace('\u2044', '/')} `)
     .normalize('NFKC')
     .toLowerCase()
     .replace(/[“”"'`]/g, '')
+    // "1,200 cal" is one number, not two foods.
+    .replace(/(\d),(\d{3})(?=\s*(?:k?cals?|(?:kilo)?calories?)\b)/g, '$1$2')
     // "w/" is a conjunction people type; make it one before anything splits.
     .replace(/(^|\s)w\/(\s|$)/g, '$1with$2')
     .replace(/\s+/g, ' ')
     .replace(/\s*\.\s*$/, '')
     .trim();
+}
+
+const CALORIE_WORD = '(?:k?cals?|(?:kilo)?calories?)';
+const IS_CALORIE_WORD = new RegExp(`^${CALORIE_WORD}$`);
+const NUMBER = '(\\d+(?:\\.\\d+)?)';
+/** "… 450 cal", "… (450 kcal)", "… about 450 calories total", "… 70 cal each". */
+const CALORIES_AFTER = new RegExp(
+  `(?:^|[\\s(:=~-]+)(?:(?:about|around|roughly|approx(?:imately)?|for|at|is|was)\\s+|~\\s*)?${NUMBER}\\s*${CALORIE_WORD}`
+  + '(?:\\s+(total|altogether|in total|each|apiece|per \\w+))?\\s*\\)?$'
+);
+/** "300 calories of chips", "300 cal worth of chips". */
+const CALORIES_BEFORE = new RegExp(`^(?:about\\s+|around\\s+|~\\s*)?${NUMBER}\\s*${CALORIE_WORD}\\s+(?:worth\\s+)?of\\s+(.+)$`);
+
+/**
+ * The calories a person stated for one fragment, and the food without them.
+ *
+ * Only a number that stands for the whole fragment counts: at its end, or
+ * "300 calories of …" at its start. "100 calorie pack of almonds" and "zero
+ * calorie soda" use the word to name the food, so they state nothing.
+ *
+ * @param {string} text one fragment, normalised
+ * @returns {{text: string, calories: number|null, each: boolean}} `text` is
+ *   empty when the fragment was only a number of calories
+ */
+export function takeCalories(text) {
+  const whole = String(text || '').trim();
+  const before = whole.match(CALORIES_BEFORE);
+  if (before) return { text: before[2], calories: Number(before[1]), each: false };
+  const after = whole.match(CALORIES_AFTER);
+  if (!after) return { text: whole, calories: null, each: false };
+  return {
+    text: whole.slice(0, after.index).trim(),
+    calories: Number(after[1]),
+    each: /^(?:each|apiece|per)/.test(after[2] || '')
+  };
 }
 
 /** Crude singular: enough to match a head noun, not a linguistics project. */
@@ -285,7 +325,9 @@ export function parseFragment(fragment) {
   const joined = words.length > 1 && words[0].match(/^(\d+(?:\.\d+)?)(g|kg|oz|ml|l|lbs?)$/);
   if (joined) words = [joined[1], joined[2], ...words.slice(1)];
 
-  const [quantity, afterQuantity] = takeQuantity(words);
+  // "100 calorie pack of almonds" is not a hundred of anything.
+  const namesCalories = /^\d/.test(words[0]) && IS_CALORIE_WORD.test(words[1] || '');
+  const [quantity, afterQuantity] = namesCalories ? [null, words] : takeQuantity(words);
   words = afterQuantity;
   const [unit, afterUnit] = takeUnit(words);
   words = afterUnit;
@@ -442,7 +484,7 @@ export function parseFoodQuery(raw) {
   }
 
   const pieces = splitFragments(normalized);
-  const fragments = pieces.map((piece) => parseFragment(piece)).filter(Boolean);
+  const fragments = pieces.map((piece) => parseFragment(takeCalories(piece).text)).filter(Boolean);
 
   // De-duplicate: the classifier used to return "granola" twice for one query.
   const seen = new Set();
@@ -483,6 +525,7 @@ export function itemIsGroundedInQuery(itemName, query) {
 
 export default {
   parseFoodQuery,
+  takeCalories,
   parseFragment,
   itemIsGroundedInQuery,
   isMeasuredUnit,

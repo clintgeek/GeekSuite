@@ -12,8 +12,13 @@
  * one ever does (stale data, a soft-deleted catalog row), the dialog now
  * skips it and says so, rather than sending the undeclared field.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+
+const getNumbersNow = vi.fn();
+vi.mock('../../services/fitnessGeekService.js', () => ({ fitnessGeekService: { getNumbersNow: (...a) => getNumbersNow(...a) } }));
+beforeEach(() => { getNumbersNow.mockReset().mockResolvedValue({}); });
+
 import SaveMealDialog from '../FoodLog/SaveMealDialog.jsx';
 
 const resolvableLog = {
@@ -123,5 +128,30 @@ describe('SaveMealDialog preview totals', () => {
     fireEvent.change(screen.getByLabelText(/Meal Name/i), { target: { value: 'Soup night' } });
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
     expect(onSave.mock.calls[0][0].food_items).toEqual([{ food_item_id: 'soup', servings: 2, nutrition: soup }]);
+  });
+});
+
+describe('an entry whose number was corrected since', () => {
+  const log = { id: 'l1', servings: 2, nutrition: { calories_per_serving: 500 }, food_item_id: { id: 'f', name: 'Ramen' } };
+  const open = () => {
+    const onSave = vi.fn();
+    render(<SaveMealDialog open onClose={vi.fn()} onSave={onSave} mealType="lunch" logs={[log]} />);
+    return onSave;
+  };
+
+  it('adds up, and saves, the number the meal will log', async () => {
+    getNumbersNow.mockResolvedValue({ l1: { calories_per_serving: 400 } });
+    const onSave = open();
+    expect(await screen.findByText(/\b800\b/)).toBeInTheDocument();
+    expect(getNumbersNow).toHaveBeenCalledWith(['l1']);
+    fireEvent.change(screen.getByLabelText(/Meal Name/i), { target: { value: 'Ramen night' } });
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    expect(onSave.mock.calls[0][0].food_items[0].nutrition).toEqual({ calories_per_serving: 400 });
+  });
+
+  it('stands on the entry\'s own number when that can\'t be read', async () => {
+    getNumbersNow.mockRejectedValue(new Error('offline'));
+    open();
+    expect(await screen.findByText(/1,000/)).toBeInTheDocument();
   });
 });

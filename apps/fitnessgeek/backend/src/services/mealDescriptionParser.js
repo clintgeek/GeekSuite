@@ -24,8 +24,12 @@ import {
   normalizeQuery,
   parseFragment,
   headNounOf,
-  endsWithDishNoun
+  endsWithDishNoun,
+  takeCalories
 } from './foodQueryParser.js';
+
+/** What a number of calories with no food is filed as. */
+export const QUICK_ADD_NAME = 'Quick add';
 
 const MEAL_TYPES = new Set(['breakfast', 'lunch', 'dinner', 'snack']);
 
@@ -144,6 +148,68 @@ function splitComponents(text) {
     .filter(Boolean);
 }
 
+/** The food words of a segment, without when it was or which meal. */
+const foodWordsOf = (segment) => extractMeal(extractDayWords(segment).text).text;
+
+/**
+ * "quesadilla, 450 cal" is one food and its number, not two foods: a comma
+ * segment holding nothing but calories goes back to the segment before it,
+ * unless that one already has a number, or each names its own meal.
+ */
+function joinCalories(segments) {
+  const out = [];
+  for (const segment of segments) {
+    const own = takeCalories(foodWordsOf(segment));
+    const previous = out[out.length - 1];
+    const before = previous && takeCalories(foodWordsOf(previous));
+    const twoMeals = previous && extractMeal(previous).meal && extractMeal(segment).meal;
+    if (own.calories != null && !own.text && before?.text && before.calories == null && !twoMeals) {
+      out[out.length - 1] = `${previous} ${segment}`;
+    } else {
+      out.push(segment);
+    }
+  }
+  return out;
+}
+
+/**
+ * A segment's foods, cut after each stated number. A number covers what was
+ * said in the same breath: "burger and fries 900 cal" is one entry at 900,
+ * and "eggs 140 cal and toast" is eggs at 140 and a toast to work out.
+ *
+ * @returns {{text: string, stated: {calories: number, each: boolean}|null}[]}
+ */
+function cutAtCalories(text) {
+  // "soup 200 cal with crackers": the number is still the dish's.
+  const [, dish, clause, rest] = text.match(new RegExp(`^(.*?)(${WITH_SPLIT.source})(.*)$`)) || [];
+  const said = dish ? takeCalories(dish) : null;
+  if (said?.text && said.calories != null && takeCalories(rest).calories == null) {
+    return [{ text: `${said.text}${clause}${rest}`, stated: said }];
+  }
+
+  const out = [];
+  let open = [];
+  const close = (stated) => {
+    if (open.length) out.push({ text: open.join(' and '), stated });
+    open = [];
+  };
+  for (const piece of text.split(AND_SPLIT)) {
+    const { text: food, calories, each } = takeCalories(piece);
+    const stated = calories == null ? null : { calories, each };
+    if (stated && (!food || !piece.startsWith(food))) {
+      // Only a number, or "300 calories of chips": it says nothing about
+      // the food before it.
+      close(null);
+      out.push({ text: food, stated });
+      continue;
+    }
+    open.push(food);
+    if (stated) close(stated);
+  }
+  close(null);
+  return out;
+}
+
 /** A readable label for the log row. */
 function describeEntry(dishText, components) {
   if (components.length === 0) return dishText;
@@ -172,7 +238,7 @@ export function parseMealDescription(text, options = {}) {
 
   const chosenMeal = MEAL_TYPES.has(options.mealType) ? options.mealType : null;
   const fallbackMeal = chosenMeal || mealFromHour(options.hour);
-  const segments = normalized.split(SEGMENT_SPLIT).map((s) => s.trim()).filter(Boolean);
+  const segments = joinCalories(normalized.split(SEGMENT_SPLIT).map((s) => s.trim()).filter(Boolean));
 
   const entries = [];
   // A meal stated once carries forward: "breakfast: eggs, toast, coffee".
@@ -207,6 +273,32 @@ export function parseMealDescription(text, options = {}) {
 
     const mealType = currentMeal || fallbackMeal;
 
+    for (const { text: cutText, stated } of cutAtCalories(foodText)) {
+      addEntries(cutText, stated, { mealType, segmentIndex });
+    }
+  }
+
+  function addEntries(foodText, stated, { mealType, segmentIndex }) {
+    if (!foodText) {
+      entries.push({
+        description: QUICK_ADD_NAME,
+        dish: QUICK_ADD_NAME,
+        components: [],
+        servings: 1,
+        unit: null,
+        preparation: [],
+        qualifiers: [],
+        segmentIndex,
+        mealType,
+        isDish: false,
+        headNoun: null,
+        tokens: [],
+        statedCalories: stated.calories,
+        quickAdd: true
+      });
+      return;
+    }
+
     // ── The rule: `with` outranks `and` ──────────────────────────────
     const withIndex = foodText.search(WITH_SPLIT);
     let dishText = foodText;
@@ -220,7 +312,8 @@ export function parseMealDescription(text, options = {}) {
 
     // Anything before `with` may still be two standalone foods
     // ("eggs and toast with butter" — the butter is on the toast).
-    const dishes = dishText.split(AND_SPLIT).map((d) => d.trim()).filter(Boolean);
+    // With a number for all of it, it stays one entry.
+    const dishes = stated ? [dishText] : dishText.split(AND_SPLIT).map((d) => d.trim()).filter(Boolean);
 
     dishes.forEach((dish, index) => {
       const fragment = parseFragment(dish);
@@ -249,7 +342,9 @@ export function parseMealDescription(text, options = {}) {
         mealType,
         isDish: fragment.isDish || endsWithDishNoun(fragment.searchText),
         headNoun: headNounOf(fragment.searchText),
-        tokens: fragment.tokens
+        tokens: fragment.tokens,
+        // The total for this entry, when the person gave it.
+        ...(stated ? { statedCalories: Math.round(stated.calories * (stated.each ? fragment.servings : 1)) } : {})
       });
     });
   }

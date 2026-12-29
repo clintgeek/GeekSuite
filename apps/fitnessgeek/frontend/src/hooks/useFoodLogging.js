@@ -80,7 +80,7 @@ export const useFoodLogging = ({ date, onChanged }) => {
             .map(String);
         }
         if (item?.type === 'meal' && (item._id || item.id)) {
-          const response = await fitnessGeekService.addMealToLog(item._id || item.id, date, mealType);
+          const response = await fitnessGeekService.addMealToLog(item._id || item.id, date, mealType, item.portion);
           return (response?.data?.logs || [])
             .map((log) => log?.id || log?._id)
             .filter(Boolean)
@@ -243,61 +243,13 @@ export const useFoodLogging = ({ date, onChanged }) => {
     return true;
   }, [refreshLater]);
 
-  /**
-   * Set one log to a calorie total, through the gateway's per-serving
-   * overrides (CONTRACTS C3: `calories`, `protein_grams`, `carbs_grams`,
-   * `fat_grams`). This is the Fix sheet's number and its Smaller / Bigger.
-   *
-   * Overrides are per serving, so the total is divided by the servings the
-   * row was logged at. The macros move with the calories, for the same reason
-   * `adjustLogCalories` scales them: a bigger plate has more of everything.
-   *
-   * `remember` also makes it the number this food logs at next time; without
-   * it only this entry changes.
-   *
-   * @returns {Promise<object|false>} the new per-serving nutrition, or false
-   */
-  const setLogCalories = useCallback(async (logId, nutrition, servings, targetCalories, { remember = false } = {}) => {
-    const count = Number(servings) > 0 ? Number(servings) : 1;
-    const target = Number(targetCalories);
-    if (!logId || !Number.isFinite(target) || target < 0) return false;
-    const per = Number(nutrition?.calories_per_serving) || 0;
-    const factor = per > 0 ? target / (per * count) : null;
-    const round1 = (v) => Math.round(v * 10) / 10;
-    const patch = { calories: Math.round((target / count) * 10) / 10 };
-    for (const key of ['protein_grams', 'carbs_grams', 'fat_grams']) {
-      const value = Number(nutrition?.[key]);
-      if (factor != null && Number.isFinite(value)) patch[key] = round1(value * factor);
-    }
-    // Fiber, sugar and sodium move too. They have no override of their own, so
-    // they go as `nutrition`, which the gateway takes under the overrides;
-    // half the ramen with all of its sodium would be a food nobody ate.
-    const rest = {};
-    for (const key of ['fiber_grams', 'sugar_grams', 'sodium_mg']) {
-      const value = nutrition?.[key];
-      if (factor != null && typeof value === 'number' && value > 0) rest[key] = round1(value * factor);
-    }
-    if (Object.keys(rest).length > 0) patch.nutrition = { ...nutrition, ...rest };
-    if (remember) patch.remember = true;
-    await fitnessGeekService.updateFoodLog(logId, patch);
-    refreshLater();
-    return {
-      ...(nutrition || {}),
-      ...rest,
-      calories_per_serving: patch.calories,
-      ...(patch.protein_grams != null ? { protein_grams: patch.protein_grams } : {}),
-      ...(patch.carbs_grams != null ? { carbs_grams: patch.carbs_grams } : {}),
-      ...(patch.fat_grams != null ? { fat_grams: patch.fat_grams } : {})
-    };
-  }, [refreshLater]);
-
   /** The "Can't find it? Create …" escape hatch. */
   const createFood = useCallback(async (payload) => {
     const created = await foodService.create(payload);
     return created?.data || created;
   }, []);
 
-  return { logItems, undoLogs, describeMeal, adjustLogCalories, updateLog, setLogCalories, createFood };
+  return { logItems, undoLogs, describeMeal, adjustLogCalories, updateLog, createFood };
 };
 
 export default useFoodLogging;

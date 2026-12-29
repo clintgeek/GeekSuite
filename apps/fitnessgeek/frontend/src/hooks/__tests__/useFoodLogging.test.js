@@ -251,43 +251,9 @@ describe('describe idempotency', () => {
   });
 });
 
-/** The composer's Fix sheet and "Make it 2" (REVIEW_2026-10 §4, CONTRACTS C3). */
+/** "Make it 2" (REVIEW_2026-10 §4). */
 describe('fixing what was just logged', () => {
   beforeEach(() => { updateFoodLog.mockResolvedValue({ success: true }); });
-
-  it('a calorie number goes out as the C3 per-serving override, macros moving with it', async () => {
-    const { result } = mount();
-    let nutrition;
-    await act(async () => {
-      nutrition = await result.current.setLogCalories('log-1', { calories_per_serving: 200, protein_grams: 10, carbs_grams: 20, fat_grams: 8 }, 2, 600);
-    });
-    // 600 total over 2 servings is 300 per serving; everything x1.5.
-    expect(updateFoodLog).toHaveBeenCalledWith('log-1', { calories: 300, protein_grams: 15, carbs_grams: 30, fat_grams: 12 });
-    expect(nutrition).toMatchObject({ calories_per_serving: 300, protein_grams: 15 });
-    expect(forgetRecentLogs).toHaveBeenCalled();
-  });
-
-  it('asks for the number to be kept only when told to', async () => {
-    const { result } = mount();
-    await act(async () => { await result.current.setLogCalories('log-1', { calories_per_serving: 200 }, 1, 300, { remember: true }); });
-    expect(updateFoodLog).toHaveBeenCalledWith('log-1', { calories: 300, remember: true });
-  });
-
-  it('fiber, sugar and sodium move with it, and unknown is sent as unknown', async () => {
-    const { result } = mount();
-    await act(async () => {
-      await result.current.setLogCalories('log-1', { calories_per_serving: 600, protein_grams: 20, fiber_grams: 4, sugar_grams: null, sodium_mg: 1800 }, 1, 300);
-    });
-    expect(updateFoodLog.mock.calls[0][1]).toMatchObject({
-      calories: 300, nutrition: { fiber_grams: 2, sugar_grams: null, sodium_mg: 900 },
-    });
-  });
-
-  it('an entry with no calories yet still takes a number, without inventing macros', async () => {
-    const { result } = mount();
-    await act(async () => { await result.current.setLogCalories('log-2', { calories_per_serving: 0 }, 1, 150); });
-    expect(updateFoodLog).toHaveBeenCalledWith('log-2', { calories: 150 });
-  });
 
   it('updateLog sends exactly the patch ("Make it 2")', async () => {
     const { result } = mount();

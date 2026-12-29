@@ -263,6 +263,35 @@ describe('a saved meal in the text', () => {
   });
 });
 
+describe('part of a saved meal', () => {
+  const said = async (text) => { await run(text); return savedLogs.map((l) => l.servings); };
+
+  test.each([
+    ['half my homemade quesadilla', [0.5, 0.5, 0.25]],
+    ['a quarter of my homemade quesadilla', [0.25, 0.25, 0.125]],
+    ['I had half of my homemade quesadilla', [0.5, 0.5, 0.25]],
+    ['double my homemade quesadilla', [2, 2, 1]],
+    ['1½ homemade quesadillas', [1.5, 1.5, 0.75]]
+  ])('%s', async (text, servings) => {
+    expect(await said(text)).toEqual(servings);
+    expect(estimateDishes).not.toHaveBeenCalled();
+  });
+
+  test('a part under the smallest entry keeps what it comes to', async () => {
+    const { logged } = await run('0.1 homemade quesadilla');
+    expect(savedLogs.map((l) => l.servings)).toEqual([0.1, 0.1, 0.1]);
+    expect(logged.map((r) => r.calories)).toEqual([21, 22, 6]);
+    expect(savedLogs[2].nutrition.calories_per_serving).toBeCloseTo(55);
+  });
+
+  test('"double" in a name of its own, or on something not saved, is a name', async () => {
+    mealFind.mockImplementation(() => chain([{ ...quesadillaMeal(), name: 'Double Quesadilla' }]));
+    expect(await said('double quesadilla')).toEqual([1, 1, 0.5]);
+    await run('double cheeseburger');
+    expect(estimateDishes.mock.calls[0][0][0]).toMatchObject({ dish: 'double cheeseburger', servings: 1 });
+  });
+});
+
 describe('a saved food in the text', () => {
   test('"2 homemade tamales" is two servings of his food, not a new estimate', async () => {
     mealFind.mockImplementation(() => chain([]));

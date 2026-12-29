@@ -409,6 +409,12 @@ const LOG_MEAL = gql`
   mutation LogMeal($mealId: ID!, $date: String!, $mealType: String) { logMeal(mealId: $mealId, date: $date, mealType: $mealType) { id log_date meal_type servings nutrition { calories_per_serving } food_item_id { id name } } }
 `;
 
+// Its own document, so logging a whole meal never names an argument an older
+// gateway would refuse.
+const LOG_MEAL_PART = gql`
+  mutation LogMealPart($mealId: ID!, $date: String!, $mealType: String, $portion: Float) { logMeal(mealId: $mealId, date: $date, mealType: $mealType, portion: $portion) { id log_date meal_type servings nutrition { calories_per_serving } food_item_id { id name } } }
+`;
+
 // A Mongo ObjectId, i.e. a row that already exists in the food catalog.
 // Food *search* results carry synthetic ids (`usda_<fdcId>`,
 // `openfoodfacts_<code>`, `ai_...`) which do not match, and that is the signal
@@ -430,7 +436,8 @@ const NUTRITION_FIELDS = [
   'sodium_mg',
 ];
 
-const UNKNOWABLE_FIELDS = new Set(['fiber_grams', 'sugar_grams', 'sodium_mg']);
+// Everything but the calories: "quesadilla, 450 cal" says nothing of protein.
+const UNKNOWABLE_FIELDS = new Set(NUTRITION_FIELDS.slice(1));
 
 // Returns undefined rather than an empty object when there is nothing to send:
 // omitting `nutrition` is what makes the gateway snapshot the food's own
@@ -439,7 +446,7 @@ const normalizeLogNutrition = (raw) => {
   if (!raw || typeof raw !== 'object') return undefined;
   const out = {};
   for (const key of NUTRITION_FIELDS) {
-    // null means "not known" for these three, and must arrive as null:
+    // null means "not known" for these, and must arrive as null:
     // Number(null) is 0, and left out it would be stored as the default 0.
     if (raw[key] === null && UNKNOWABLE_FIELDS.has(key)) {
       out[key] = null;
@@ -775,11 +782,12 @@ function routeRequest(method, url, data) {
     // accepted too so an older caller does not silently send undefined.
     if (base.match(/^\/meals\/.+\/add-to-log/)) {
       return {
-        mutation: LOG_MEAL,
+        mutation: data?.portion != null ? LOG_MEAL_PART : LOG_MEAL,
         variables: {
           mealId: parts[1],
           date: data?.log_date ?? data?.date,
           mealType: data?.meal_type ?? data?.mealType ?? null,
+          ...(data?.portion != null ? { portion: data.portion } : {}),
         },
       };
     }

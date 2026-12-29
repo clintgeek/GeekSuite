@@ -17,6 +17,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { GeekToastProvider } from '@geeksuite/ui';
 
 const suggest = vi.fn();
@@ -54,7 +55,8 @@ const food = (name, overrides = {}) => ({
 const renderBox = (props = {}) => render(
   <GeekToastProvider>
     <FoodComposer onLogItems={vi.fn()} {...props} />
-  </GeekToastProvider>
+  </GeekToastProvider>,
+  { wrapper: MemoryRouter }
 );
 
 // A logged food's name is also the ribbon's first line; the result row comes
@@ -338,6 +340,60 @@ describe('one tap logs it', () => {
     await waitFor(() => expect(onLogItems).toHaveBeenCalledWith([expect.objectContaining({ id: 'meal-9', type: 'meal' })], 'dinner'));
     // A meal is several entries: no "Make it 2".
     expect(screen.queryByRole('button', { name: /make it 2/i })).toBeNull();
+  });
+
+  describe('how much of a saved meal', () => {
+    const breakfast = (over = {}) => ({ kind: 'meal', id: 'm', name: 'Usual breakfast', food_count: 2, nutrition: { calories_per_serving: 600 }, source: 'meal', ...over });
+    const open = async (over, props = {}) => {
+      let n = 0;
+      const onLogItems = vi.fn(async () => { n += 1; return { ok: 1, fail: 0, logIds: [`a${n}`, `b${n}`], perItem: [[`a${n}`, `b${n}`]] }; });
+      const onUndo = vi.fn(async (ids) => ({ deleted: ids, failed: [] }));
+      suggest.mockResolvedValue([breakfast(over)]);
+      renderBox({ onLogItems, onUndo, mealType: 'breakfast', ...props });
+      type('usual breakfast');
+      await vi.advanceTimersByTimeAsync(200);
+      fireEvent.click(await screen.findByRole('button', { name: /^Add Usual breakfast/ }));
+      return { onLogItems, onUndo };
+    };
+
+    it('once added, Amount → Half logs half, then takes the whole one out', async () => {
+      const { onLogItems, onUndo } = await open();
+      fireEvent.click(await screen.findByTestId('amount-button'));
+      const sheet = within(await screen.findByTestId('meal-portion-sheet'));
+      expect(sheet.getByRole('button', { name: 'All of it', pressed: true })).toBeInTheDocument();
+      fireEvent.click(sheet.getByRole('button', { name: 'Half' }));
+      expect(sheet.getByTestId('portion-total')).toHaveTextContent('300 cal');
+      fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(onUndo).toHaveBeenCalledWith(['a1', 'b1']));
+      expect(onLogItems).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'm', type: 'meal', portion: 0.5 })], 'breakfast');
+      expect(onLogItems.mock.invocationCallOrder[1]).toBeLessThan(onUndo.mock.invocationCallOrder[0]);
+      expect(await screen.findByText(/Added, half/)).toBeInTheDocument();
+    });
+
+    it('a second tap on the row asks how much; it does not add it again', async () => {
+      const { onLogItems } = await open();
+      fireEvent.click(await screen.findByRole('button', { name: 'Choose how much Usual breakfast' }));
+      expect(await screen.findByTestId('meal-portion-sheet')).toBeInTheDocument();
+      expect(onLogItems).toHaveBeenCalledTimes(1);
+    });
+
+    it('when the new amount can\'t be added, the first one stays', async () => {
+      const { onLogItems, onUndo } = await open();
+      const amount = await screen.findByTestId('amount-button');
+      onLogItems.mockResolvedValueOnce({ ok: 0, fail: 1, logIds: [], perItem: [[]], errors: [new Error('nope')] });
+      fireEvent.click(amount);
+      const sheet = within(await screen.findByTestId('meal-portion-sheet'));
+      fireEvent.click(sheet.getByRole('button', { name: 'Double' }));
+      fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(onLogItems).toHaveBeenCalledTimes(2));
+      expect(onUndo).not.toHaveBeenCalled();
+    });
+
+    it('"half my usual breakfast" offers the half, and a tap adds it', async () => {
+      const { onLogItems } = await open({ requestedQuantity: 0.5 });
+      await waitFor(() => expect(onLogItems).toHaveBeenCalledWith([expect.objectContaining({ id: 'm', portion: 0.5 })], 'breakfast'));
+      expect(screen.getAllByTestId('food-row-calories')[0]).toHaveTextContent('300 cal');
+    });
   });
 });
 
@@ -646,19 +702,19 @@ describe('offline: honest (Chef, 2026-10-16)', () => {
   });
 });
 
-describe('resultStyle="card" stays open on what landed (Chef, 2026-10-16)', () => {
+describe('it stays open on what landed when there is something left to look at', () => {
   const twoThings = {
     ok: 2, fail: 0, logIds: ['soup', 'crk'],
     logged: [
       { logId: 'soup', name: 'Chicken soup, 1 bowl', calories: 220, loggedServings: 1, mealType: 'lunch', nutrition: { calories_per_serving: 220, protein_grams: 12, carbs_grams: 20, fat_grams: 8 } },
       { logId: 'crk', name: 'Crackers, ~6', calories: 130, loggedServings: 1, mealType: 'lunch', nutrition: { calories_per_serving: 130 } },
     ],
-    skipped: [], questions: [], totalCalories: 350,
+    skipped: [{ name: 'Pickle' }], questions: [], totalCalories: 350,
   };
 
   it('a guess the server changed afterwards: the card takes the new number and says so', async () => {
     const guess = { ...twoThings, logged: [{ ...twoThings.logged[0], source: 'estimate' }, twoThings.logged[1]] };
-    renderBox({ onDescribe: vi.fn().mockResolvedValue(guess), onSetCalories: vi.fn(), mealType: 'lunch', resultStyle: 'card' });
+    renderBox({ onDescribe: vi.fn().mockResolvedValue(guess), mealType: 'lunch' });
     type('a bowl of chicken soup and some crackers');
     logIt();
     const rows = within(await screen.findByTestId('result-card')).getAllByTestId('entry-row');
@@ -672,7 +728,7 @@ describe('resultStyle="card" stays open on what landed (Chef, 2026-10-16)', () =
   it('a result card: "Added to lunch", each item with its calories and Fix, Undo all and Done', async () => {
     const onClose = vi.fn();
     const onDescribe = vi.fn().mockResolvedValue(twoThings);
-    renderBox({ onDescribe, onClose, mealType: 'lunch', onUndo: vi.fn(), resultStyle: 'card' });
+    renderBox({ onDescribe, onClose, mealType: 'lunch', onUndo: vi.fn() });
     type('a bowl of chicken soup and some crackers');
     logIt();
 
@@ -691,7 +747,7 @@ describe('resultStyle="card" stays open on what landed (Chef, 2026-10-16)', () =
 
   it('Undo all takes both back and puts her words back in the box', async () => {
     const onUndo = vi.fn().mockResolvedValue({ deleted: ['soup', 'crk'], failed: [] });
-    renderBox({ onDescribe: vi.fn().mockResolvedValue(twoThings), onUndo, mealType: 'lunch', resultStyle: 'card' });
+    renderBox({ onDescribe: vi.fn().mockResolvedValue(twoThings), onUndo, mealType: 'lunch' });
     type('a bowl of chicken soup and some crackers');
     logIt();
 
@@ -701,51 +757,8 @@ describe('resultStyle="card" stays open on what landed (Chef, 2026-10-16)', () =
     expect(theBox()).toHaveValue('a bowl of chicken soup and some crackers');
   });
 
-  it('Fix → a calorie number goes out through the C3 override', async () => {
-    const onSetCalories = vi.fn().mockResolvedValue({ calories_per_serving: 300 });
-    renderBox({ onDescribe: vi.fn().mockResolvedValue(twoThings), onSetCalories, mealType: 'lunch', date: TODAY, resultStyle: 'card' });
-    type('a bowl of chicken soup and some crackers');
-    logIt();
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Change Chicken soup, 1 bowl' }));
-    const sheet = await screen.findByTestId('fix-sheet');
-    expect(within(sheet).getByRole('button', { name: 'About right' })).toBeInTheDocument();
-    expect(within(sheet).getByRole('button', { name: /^Smaller · ~/ })).toBeInTheDocument();
-    expect(within(sheet).getByRole('button', { name: /^Bigger · ~/ })).toBeInTheDocument();
-    fireEvent.change(within(sheet).getByLabelText('Calories'), { target: { value: '300' } });
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Save 300 cal' }));
-
-    await waitFor(() => expect(onSetCalories).toHaveBeenCalledWith('soup', twoThings.logged[0].nutrition, 1, 300, { remember: false }));
-    await waitFor(() => expect(screen.queryByTestId('fix-sheet')).toBeNull());
-    expect(within(screen.getByTestId('result-card')).getAllByTestId('entry-row')[0]).toHaveTextContent('300 cal');
-  });
-
-  it('Fix → "It was actually…" describes the new words into the same meal and day, then removes the old one', async () => {
-    const onDescribe = vi.fn()
-      .mockResolvedValueOnce(twoThings)
-      .mockResolvedValueOnce({ logged: [{ logId: 'tom', name: 'Tomato soup', calories: 180, loggedServings: 1, mealType: 'lunch', nutrition: { calories_per_serving: 180 } }], skipped: [], logIds: ['tom'] });
-    const onUndo = vi.fn().mockResolvedValue({ deleted: ['soup'], failed: [] });
-    renderBox({ onDescribe, onUndo, onSetCalories: vi.fn(), mealType: 'lunch', date: '2026-10-13', resultStyle: 'card' });
-    type('a bowl of chicken soup and some crackers');
-    logIt();
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Change Chicken soup, 1 bowl' }));
-    const sheet = await screen.findByTestId('fix-sheet');
-    // The describe box is behind a text link: one filled button per view.
-    fireEvent.click(within(sheet).getByRole('button', { name: 'It was something else' }));
-    fireEvent.change(within(sheet).getByLabelText('It was actually…'), { target: { value: 'tomato soup' } });
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Log this instead' }));
-
-    await waitFor(() => expect(onDescribe).toHaveBeenLastCalledWith('tomato soup', expect.objectContaining({ mealType: 'lunch', date: '2026-10-13' })));
-    await waitFor(() => expect(onUndo).toHaveBeenCalledWith(['soup']));
-    // New first, then the old one goes.
-    expect(onDescribe.mock.invocationCallOrder[1]).toBeLessThan(onUndo.mock.invocationCallOrder[0]);
-    const rows = within(screen.getByTestId('result-card')).getAllByTestId('entry-row').map((r) => r.textContent);
-    expect(rows).toEqual(['Tomato soup180 calChange', 'Crackers, ~6130 calChange']);
-  });
-
   it('the result names the day when it isn\'t today', async () => {
-    renderBox({ onDescribe: vi.fn().mockResolvedValue(twoThings), mealType: 'lunch', date: '2026-10-13', resultStyle: 'card' });
+    renderBox({ onDescribe: vi.fn().mockResolvedValue(twoThings), mealType: 'lunch', date: '2026-10-13' });
     type('soup');
     logIt();
     // L22: on a backfilled sheet, days are weekdays — the title says
@@ -934,61 +947,23 @@ describe('the portion question', () => {
   });
 });
 
-/**
- * The idle list, folded where it would bury the page. Folding applies to the
- * IDLE list only; the moment there is a query, results are what was asked for.
- */
-describe('the idle list is folded where it would bury the page', () => {
-  const mine = [food('Greek yogurt'), food('Rye toast'), food('Cold brew')];
-
-  it('hides your own foods behind the heading, with a count', async () => {
-    suggest.mockResolvedValue(mine);
-    renderBox({ collapseIdleList: true });
-    await vi.advanceTimersByTimeAsync(200);
-
-    expect(await screen.findByText('Your foods')).toBeInTheDocument();
-    expect(screen.getByText('(3)')).toBeInTheDocument();
-    expect(screen.queryByText('Greek yogurt')).not.toBeInTheDocument();
+describe('with nothing typed', () => {
+  it('the quick picks are the only list: the catalog is not asked for one', async () => {
+    renderBox({ mode: 'dialog', showQuickPicks: true });
+    await vi.advanceTimersByTimeAsync(600);
+    expect(suggest).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('exact-food-list')).toBeNull();
   });
 
-  it('opens on a tap and closes again', async () => {
-    suggest.mockResolvedValue(mine);
-    renderBox({ collapseIdleList: true });
-    await vi.advanceTimersByTimeAsync(200);
-
-    const toggle = await screen.findByRole('button', { expanded: false });
-    fireEvent.click(toggle);
-    expect(await screen.findByText('Greek yogurt')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { expanded: true }));
-    await waitFor(() => expect(screen.queryByText('Greek yogurt')).not.toBeInTheDocument());
-  });
-
-  it('NEVER folds a name you searched for', async () => {
+  it('clearing the box takes the last results down', async () => {
     suggest.mockResolvedValue([food('Pancakes')]);
-    renderBox({ collapseIdleList: true });
+    renderBox();
     type('pancakes');
     await vi.advanceTimersByTimeAsync(600);
-
     expect(await screen.findByText('Pancakes')).toBeInTheDocument();
     expect(screen.queryByRole('button', { expanded: false })).not.toBeInTheDocument();
-  });
-
-  it('leaves the list open where nothing is underneath it', async () => {
-    suggest.mockResolvedValue(mine);
-    renderBox();
-    await vi.advanceTimersByTimeAsync(200);
-
-    expect(await screen.findByText('Greek yogurt')).toBeInTheDocument();
-  });
-
-  it('shows no heading with nothing behind it — just the box', async () => {
-    suggest.mockResolvedValue([]);
-    renderBox({ collapseIdleList: true });
-    await vi.advanceTimersByTimeAsync(200);
-
-    expect(screen.getByText(/tell a friend/)).toBeInTheDocument();
-    expect(screen.queryByText('Your foods')).not.toBeInTheDocument();
+    type('');
+    expect(screen.queryByText('Pancakes')).toBeNull();
   });
 });
 
@@ -1589,10 +1564,10 @@ describe('L12: with a "Just added" strip, no toast sits on top of it', () => {
 describe('L4 + L6: the result card says amounts, and the meal per row when they differ', () => {
   it('"Pancakes ×2" when two servings were written', async () => {
     const onDescribe = vi.fn().mockResolvedValue({
-      ok: 1, fail: 0, logIds: ['p'], skipped: [], questions: [], totalCalories: 400,
+      ok: 1, fail: 0, logIds: ['p'], skipped: [{ name: 'Pickle' }], questions: [], totalCalories: 400,
       logged: [{ logId: 'p', name: 'Pancakes', loggedServings: 2, mealType: 'breakfast', calories: 400, nutrition: { calories_per_serving: 200 } }],
     });
-    renderBox({ onDescribe, mealType: 'breakfast', resultStyle: 'card' });
+    renderBox({ onDescribe, mealType: 'breakfast' });
     type('two pancakes');
     logIt();
     const card = await screen.findByTestId('result-card');
@@ -1601,13 +1576,13 @@ describe('L4 + L6: the result card says amounts, and the meal per row when they 
 
   it('entries in two meals: each row names its meal, and the header names only the day', async () => {
     const onDescribe = vi.fn().mockResolvedValue({
-      ok: 2, fail: 0, logIds: ['c', 'f'], skipped: [], questions: [], totalCalories: 700,
+      ok: 2, fail: 0, logIds: ['c', 'f'], skipped: [{ name: 'Pickle' }], questions: [], totalCalories: 700,
       logged: [
         { logId: 'c', name: 'Fried chicken', loggedServings: 1, mealType: 'lunch', calories: 400, nutrition: { calories_per_serving: 400 } },
         { logId: 'f', name: 'Fries', loggedServings: 1, mealType: 'dinner', calories: 300, nutrition: { calories_per_serving: 300 } },
       ],
     });
-    renderBox({ onDescribe, mealType: 'lunch', date: TODAY, resultStyle: 'card' });
+    renderBox({ onDescribe, mealType: 'lunch', date: TODAY });
     type('fried chicken, fries tonight');
     logIt();
     const card = await screen.findByTestId('result-card');
@@ -1617,10 +1592,10 @@ describe('L4 + L6: the result card says amounts, and the meal per row when they 
 
   it('one meal: no per-row meal, the header names it', async () => {
     const onDescribe = vi.fn().mockResolvedValue({
-      ok: 1, fail: 0, logIds: ['s'], skipped: [], questions: [], totalCalories: 220,
+      ok: 1, fail: 0, logIds: ['s'], skipped: [{ name: 'Pickle' }], questions: [], totalCalories: 220,
       logged: [{ logId: 's', name: 'Soup', loggedServings: 1, mealType: 'lunch', calories: 220, nutrition: { calories_per_serving: 220 } }],
     });
-    renderBox({ onDescribe, mealType: 'lunch', resultStyle: 'card' });
+    renderBox({ onDescribe, mealType: 'lunch' });
     type('a bowl of soup');
     logIt();
     const card = await screen.findByTestId('result-card');

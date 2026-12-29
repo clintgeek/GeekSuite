@@ -104,19 +104,20 @@ describe('Edit a saved meal', () => {
 describe('Edit entry', () => {
   const LOG = { id: 'log-1', servings: 1, meal_type: 'lunch', log_date: '2026-10-15T00:00:00.000Z', nutrition: { calories_per_serving: 220 }, food_item_id: { id: 'f1', name: 'Chicken soup', brand: 'Home' } };
 
-  it('the favorite sits under the name; Remove is the last thing, after More options', async () => {
+  it('amount, then "something else", then the rest behind More options, Remove last', async () => {
     wrap(<EditLogDialog open onClose={vi.fn()} onSave={vi.fn()} onRemove={vi.fn()} log={LOG} />);
-    const star = await screen.findByTestId('edit-log-favorite');
-    const remove = screen.getByRole('button', { name: 'Remove Chicken soup' });
-    const calories = screen.getByLabelText('Calories');
-    const before = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(before(screen.getByText('Chicken soup'), star)).toBe(true);
-    expect(before(star, calories)).toBe(true);
     const more = screen.getByRole('button', { name: 'More options' });
-    expect(before(calories, more)).toBe(true);
-    expect(before(more, remove)).toBe(true);
     expect(more).toHaveAttribute('aria-expanded', 'false');
     expect(more).toHaveAttribute('aria-controls', 'edit-log-detail');
+    expect(screen.queryByLabelText('Day')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+    fireEvent.click(more);
+    const order = [
+      screen.getByText('Chicken soup'), screen.getByTestId('edit-log-total'), screen.getByTestId('edit-size-smaller'),
+      screen.getByLabelText('Servings'), screen.getByLabelText('Calories'), screen.getByRole('button', { name: 'It was something else' }),
+      more, screen.getByLabelText('Day'), await screen.findByTestId('edit-log-favorite'), screen.getByRole('button', { name: 'Remove Chicken soup' }),
+    ];
+    order.slice(1).forEach((el, i) => expect(Boolean(order[i].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true));
     expect(screen.getByText('Home')).toBeInTheDocument();
   });
 
@@ -132,8 +133,7 @@ describe('Edit entry', () => {
     // No day on the entry, and Save waits for one: the Day field is in view.
     expect(screen.getByRole('button', { name: 'More options' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByLabelText('Day')).toBeInTheDocument();
-    expect(screen.getByText('Protein 0g')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove this entry' })).toBeInTheDocument();
   });
 });
 

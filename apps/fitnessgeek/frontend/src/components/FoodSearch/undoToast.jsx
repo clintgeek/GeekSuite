@@ -41,6 +41,32 @@ export function UndoAction({ label = 'Undo', onUndo }) {
 }
 
 /**
+ * The same toast for an undo that isn't a delete: `putBack()` does it, and
+ * throws when it couldn't.
+ */
+export function offerPutBack({ notify, dismiss }, message, putBack) {
+  const show = (text, tone, label) => {
+    let id = null;
+    id = notify(text, {
+      tone,
+      duration: UNDO_TOAST_MS,
+      action: (
+        <UndoAction
+          label={label}
+          onUndo={async () => {
+            const ok = await Promise.resolve().then(putBack).then(() => true, () => false);
+            dismiss?.(id);
+            if (ok) notify(UNDONE_MESSAGE, { tone: 'info' });
+            else show(UNDO_FAILED_MESSAGE, 'error', 'Try again');
+          }}
+        />
+      ),
+    });
+  };
+  show(message, 'success');
+}
+
+/**
  * `undo(logIds)` resolves `{deleted, failed}` (useFoodLogging's `undoLogs`).
  * A caller that resolves nothing is taken at its word; one that throws failed
  * all of them.

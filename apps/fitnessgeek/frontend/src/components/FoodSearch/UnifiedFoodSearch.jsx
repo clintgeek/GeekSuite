@@ -56,7 +56,6 @@ const UnifiedFoodSearch = ({
   query = '',
   sentence = false,
   describeAvailable = false,
-  collapseIdleList = false,
   ketoMode = false,
   dense = false,
   busy = false,
@@ -78,9 +77,8 @@ const UnifiedFoodSearch = ({
   const [error, setError] = useState(null);
   // The read of your own foods failed: that is not "no match".
   const [localFailed, setLocalFailed] = useState(false);
-  // Folded lists, closed on arrival every time and deliberately not
-  // remembered: the fold is about what the screen is for, not a preference.
-  const [idleListOpen, setIdleListOpen] = useState(false);
+  // Closed on arrival every time and deliberately not remembered: the fold is
+  // about what the screen is for, not a preference.
   const [sentenceListOpen, setSentenceListOpen] = useState(false);
 
   const localAbort = useRef(null);
@@ -98,6 +96,12 @@ const UnifiedFoodSearch = ({
 
   // ── Wave one: the local catalog, on every pause ──────────────────────
   useEffect(() => {
+    if (!text) {
+      localAbort.current?.abort();
+      setSuggestions([]);
+      setLocalFailed(false);
+      return undefined;
+    }
     const handle = setTimeout(async () => {
       localAbort.current?.abort();
       const controller = new AbortController();
@@ -347,24 +351,8 @@ const UnifiedFoodSearch = ({
     );
   }
 
-  // ── Nothing typed: your own foods, folded where they'd bury the page ──
-  if (!searching) {
-    if (plain.length === 0) return null;
-    if (!collapseIdleList) {
-      return (
-        <Box data-testid="exact-food-list">
-          {sectionHeading('Your foods')}
-          {rows}
-        </Box>
-      );
-    }
-    return (
-      <Box data-testid="exact-food-list" data-folded={!idleListOpen}>
-        {collapsibleHeading('Your foods', plain.length, idleListOpen, () => setIdleListOpen((v) => !v), 'your-foods-toggle')}
-        <Collapse in={idleListOpen} unmountOnExit>{rows}</Collapse>
-      </Box>
-    );
-  }
+  // Nothing typed: the composer's quick picks are the list (QuickPicks).
+  if (!searching) return null;
 
   // ── A name ("fage"): the list, open ──────────────────────────────────
   const empty = results.length === 0;

@@ -4,7 +4,10 @@
  * (DOCS/SIMPLE_AND_FULL_PLAN.md item 2).
  */
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render as rtlRender, screen, fireEvent } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+
+const render = (ui) => rtlRender(ui, { wrapper: MemoryRouter });
 
 const logs = [];
 const add = (id, name, meal, day, servings = 1) => logs.push({
@@ -123,10 +126,10 @@ describe('QuickPicks: chips in plain words', () => {
     try { fn(); } finally { logs.length = before; }
   };
 
-  it('the heading says "Had recently", not "Again"', () => {
+  it('one heading over one list, and "See all" goes to Saved foods', () => {
     render(<QuickPicks date="2026-09-27" mealType="lunch" onPick={vi.fn()} />);
-    expect(screen.getByRole('heading', { name: 'Had recently' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Again' })).toBeNull();
+    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Or tap one you’ve had']);
+    expect(screen.getByRole('link', { name: /^See all/ })).toHaveAttribute('href', '/saved-foods?tab=foods');
   });
 
   it('half a serving reads "½ serving", never "×0.5" — and logs the half', () => withExtra(() => {

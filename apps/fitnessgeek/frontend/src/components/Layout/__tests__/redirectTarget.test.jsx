@@ -39,12 +39,13 @@ const landFrom = (url) => {
     <MemoryRouter initialEntries={[url]}>
       <Routes>
         <Route path="/food-log" element={<RedirectWithQuery to="/dashboard" />} />
-        <Route path="/health" element={<RedirectWithQuery to="/trends" params={{ tab: 'health' }} />} />
+        <Route path="/food-search" element={<RedirectWithQuery to="/dashboard" params={{ add: '1' }} />} />
+        <Route path="/health" element={<RedirectWithQuery to="/trends" params={{ tab: 'activity' }} />} />
         <Route path="*" element={<Where />} />
       </Routes>
     </MemoryRouter>
   );
-  return screen.getByTestId('where').textContent;
+  return screen.getAllByTestId('where').at(-1).textContent;
 };
 
 describe('RedirectWithQuery', () => {
@@ -52,7 +53,12 @@ describe('RedirectWithQuery', () => {
     expect(landFrom('/food-log?date=2026-11-20&meal=dinner')).toBe('/dashboard?date=2026-11-20&meal=dinner');
   });
 
-  it('/health lands on the Health tab of Trends', () => {
-    expect(landFrom('/health')).toBe('/trends?tab=health');
+  it('/food-search, a page that is gone, opens the add sheet on Today', () => {
+    expect(landFrom('/food-search')).toBe('/dashboard?add=1');
+    expect(landFrom('/food-search?date=2026-11-20')).toBe('/dashboard?date=2026-11-20&add=1');
+  });
+
+  it('/health, a tab that is gone, lands on Activity', () => {
+    expect(landFrom('/health')).toBe('/trends?tab=activity');
   });
 });

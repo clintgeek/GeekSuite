@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '@geeksuite/ui';
 import JustAddedStrip from './JustAdded.jsx';
-import FixSheet from './FixSheet.jsx';
-import { useEntryFixes } from './useEntryFixes.js';
-import { applyItemChange, displayName, entryAfterReview } from './entries.js';
+import EntryEditor from './EntryEditor.jsx';
+import { displayName, entryAfterReview, swapEntries } from './entries.js';
 import { onEstimateReviewed } from './estimateReview.js';
 import { changedWords } from '../FoodLog/estimateWords.js';
 import { runUndo, useUndoToast } from './undoToast.jsx';
@@ -15,7 +14,7 @@ import { runUndo, useUndoToast } from './undoToast.jsx';
  * one-tap … should close to show it completed successfully"). The toast says
  * what landed, but a toast is gone in ten seconds and was the only place to
  * see what was guessed or to undo it. So the meal card it landed on carries a
- * strip — each entry with its calories and Fix, plus Undo and Done — that
+ * strip — each entry with its calories and Change, plus Undo and Done — that
  * stays until the next thing she does: another add, leaving the page, or Done.
  * Never on a timer.
  *
@@ -25,22 +24,21 @@ import { runUndo, useUndoToast } from './undoToast.jsx';
  */
 
 /**
- * @param {{setLogCalories, describeMeal, undoLogs}} logging useFoodLogging's functions
+ * @param {{undoLogs}} logging useFoodLogging's
  */
-export function useJustAdded({ setLogCalories, describeMeal, undoLogs } = {}) {
+export function useJustAdded({ undoLogs } = {}) {
   const [entry, setEntry] = useState(null);
   const [fixing, setFixing] = useState(null);
   const [busy, setBusy] = useState(false);
   const { sayUndoOutcome } = useUndoToast(undoLogs);
 
-  const onChanged = useCallback((item, change) => {
+  const onSwap = useCallback((outIds, entries) => {
     setEntry((prev) => {
       if (!prev) return prev;
-      const items = applyItemChange(prev.items, item, change);
+      const items = swapEntries(prev.items, outIds, entries);
       return items.length ? { ...prev, items } : null;
     });
   }, []);
-  const fixes = useEntryFixes({ setLogCalories, describeMeal, undoLogs, onChanged });
 
   // A guess the server checked and changed after the strip went up: the row
   // takes the new number and says so. With the strip put away, a toast does.
@@ -102,10 +100,12 @@ export function useJustAdded({ setLogCalories, describeMeal, undoLogs } = {}) {
           onDone={clear}
           onFix={setFixing}
         />
-        <FixSheet item={fixing && items.some((i) => i.logId === fixing.logId) ? fixing : null} onClose={() => setFixing(null)} fixes={fixes} />
+        {fixing && items.some((i) => i.logId === fixing.logId) && (
+          <EntryEditor entry={fixing} onClose={() => setFixing(null)} onSwap={onSwap} onRemove={(item) => undoItems([item])} />
+        )}
       </>
     );
-  }, [entry, busy, fixing, fixes, undoItems, clear]);
+  }, [entry, busy, fixing, onSwap, undoItems, clear]);
 
   return useMemo(() => ({ entry, show, clear, forget, renderFor }), [entry, show, clear, forget, renderFor]);
 }

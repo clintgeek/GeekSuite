@@ -164,6 +164,24 @@ export const fitnessGeekService = {
     }
   },
 
+  // "It was something else": the entries just logged take this one's day, meal
+  // and place in the list, and it goes. Resolves to the row taken out, whole,
+  // which is what `restoreLog` (its Undo) puts back.
+  replaceLog: async (logId, withIds) => {
+    const response = await restApi.post(`/logs/${logId}/replace`, { with: withIds });
+    return response.data?.data?.replaced || null;
+  },
+  restoreLog: async (log, removeIds) => {
+    await restApi.post('/logs/restore', { log, remove: removeIds });
+  },
+
+  // What these entries' foods log at now: log id -> per-serving nutrition.
+  // Differs from the entry only where its number was corrected since.
+  getNumbersNow: async (logIds) => {
+    const response = await restApi.post('/logs/numbers-now', { ids: logIds });
+    return response.data?.data || {};
+  },
+
   // Delete food log — GraphQL `deleteFoodLog`, which returns a Boolean rather
   // than a body. `false` means "no such log for this user", which REST answered
   // with a 404 and therefore a thrown axios error; throwing keeps both callers
@@ -412,11 +430,13 @@ export const fitnessGeekService = {
   // and stamps each with `notes: "Added from meal: <name>"`, the caption
   // FoodLogItem renders. Unlike the old REST route it lands on the correct UTC
   // day west of UTC. The `meal` object REST echoed back is gone; no caller read it.
-  addMealToLog: async (mealId, logDate, mealType) => {
+  // `portion` is how much of it: 0.5 is half. Only sent when it isn't all.
+  addMealToLog: async (mealId, logDate, mealType, portion = 1) => {
     try {
       const response = await apiService.post(`/meals/${mealId}/add-to-log`, {
         log_date: toApiDate(logDate),
-        meal_type: mealType
+        meal_type: mealType,
+        ...(portion !== 1 ? { portion } : {})
       });
       const logs = Array.isArray(response?.data) ? response.data : [];
       return {

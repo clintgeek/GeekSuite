@@ -7,6 +7,7 @@ import DailySummary from '../models/DailySummary.js';
 import UserSettings from '../models/UserSettings.js';
 import logger from '../config/logger.js';
 import describeAndLogService from '../services/describeAndLogService.js';
+import { areRowIds, isRowId, numbersNow, replaceLog, restoreLog } from '../services/foodLogSwap.js';
 import { createIdempotencyStore, usableKey } from '../utils/idempotency.js';
 
 // One per process: `POST /describe` retries share it (contract C2).
@@ -387,6 +388,52 @@ async function describeOnce(req) {
     }
   };
 }
+
+const swapFailed = (res, status, code, message) => res.status(status).json({ success: false, error: { message, code } });
+
+// POST /api/logs/:id/replace { with: [ids] } - the entries just logged take
+// this one's day, meal and place in the list, and it goes. Answers with the
+// row it took out, which is what /restore takes back.
+router.post('/:id/replace', async (req, res) => {
+  const { id } = req.params;
+  const withIds = req.body?.with;
+  if (!isRowId(id) || !areRowIds(withIds)) return swapFailed(res, 400, 'VALIDATION_ERROR', 'Nothing to put in its place');
+  try {
+    const replaced = await replaceLog(req.user.id, id, withIds);
+    if (!replaced) return swapFailed(res, 404, 'LOG_NOT_FOUND', 'Food log not found');
+    return res.json({ success: true, data: { replaced } });
+  } catch (error) {
+    logger.error({ err: error }, 'Replacing a food log failed');
+    return swapFailed(res, 500, 'LOG_REPLACE_ERROR', 'Couldn’t change that. Try again.');
+  }
+});
+
+// POST /api/logs/numbers-now { ids } - see numbersNow.
+router.post('/numbers-now', async (req, res) => {
+  if (!areRowIds(req.body?.ids)) return swapFailed(res, 400, 'VALIDATION_ERROR', 'Which entries?');
+  try {
+    return res.json({ success: true, data: await numbersNow(req.user.id, req.body.ids) });
+  } catch (error) {
+    logger.error({ err: error }, 'Reading current numbers failed');
+    return swapFailed(res, 500, 'LOG_RETRIEVAL_ERROR', 'Failed to retrieve food logs');
+  }
+});
+
+// POST /api/logs/restore { log, remove: [ids] } - the Undo of the above.
+router.post('/restore', async (req, res) => {
+  const { log, remove } = req.body || {};
+  if (!isRowId(log?._id) || !isRowId(log?.food_item_id) || !log.log_date || !areRowIds(remove)) {
+    return swapFailed(res, 400, 'VALIDATION_ERROR', 'Nothing to put back');
+  }
+  try {
+    if (!await restoreLog(req.user.id, log, remove)) return swapFailed(res, 404, 'FOOD_NOT_FOUND', 'Food item not found');
+    return res.json({ success: true });
+  } catch (error) {
+    if (error?.name === 'ValidationError') return swapFailed(res, 400, 'VALIDATION_ERROR', 'That entry can’t be put back');
+    logger.error({ err: error }, 'Restoring a food log failed');
+    return swapFailed(res, 500, 'LOG_RESTORE_ERROR', 'Couldn’t undo that. Try again.');
+  }
+});
 
 router.post('/copy', async (req, res) => {
   try {

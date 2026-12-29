@@ -343,6 +343,18 @@ describe('addMealToLog', () => {
     });
   });
 
+  it('names `portion` only when it is not all of it, so an older gateway still takes a whole meal', async () => {
+    mutate.mockResolvedValue({ data: { logMeal: [] } });
+    const sent = async (...args) => {
+      await fitnessGeekService.addMealToLog('meal1', '2026-09-05', 'lunch', ...args);
+      const { mutation, variables } = lastCall();
+      return [JSON.stringify(mutation.definitions).includes('portion'), variables.portion];
+    };
+    expect(await sent()).toEqual([false, undefined]);
+    expect(await sent(1)).toEqual([false, undefined]);
+    expect(await sent(0.5)).toEqual([true, 0.5]);
+  });
+
   it('sends a null mealType when the caller omits it', async () => {
     mutate.mockResolvedValue({ data: { logMeal: [] } });
 

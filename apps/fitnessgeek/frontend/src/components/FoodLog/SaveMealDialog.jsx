@@ -13,9 +13,7 @@ import { useGeekDialogFullScreen } from '@geeksuite/ui';
 import PremiumDialog from '../primitives/PremiumDialog.jsx';
 import { thumbSaveProps } from '../BloodPressure/thumbSave.jsx';
 import { fmt, mealWord } from '../../utils/plainWords.js';
-
-/** The entry's own numbers, or null when it only has its food's. */
-const snapshotOf = (log) => (log.nutrition && Object.keys(log.nutrition).length > 0 ? log.nutrition : null);
+import { fitnessGeekService } from '../../services/fitnessGeekService.js';
 
 /** What the gateway takes: numbers and "not known", no Apollo `__typename`. */
 const asInput = (nutrition) => Object.fromEntries(
@@ -38,6 +36,23 @@ const SaveMealDialog = ({
   // closes this without going through handleClose, and the last meal's name
   // was still in the box the next time.
   useEffect(() => { if (open) setMealName(''); }, [open]);
+  // An entry logged before its food's number was corrected still shows the old
+  // one on that day, but the meal will log the corrected one, so that is what
+  // this adds up. Until it is known (or if it can't be), the entry's own.
+  const [now, setNow] = useState({});
+  const ids = logs.map((log) => log.id || log._id).filter(Boolean).join(',');
+  useEffect(() => {
+    setNow({});
+    if (!open || !ids) return undefined;
+    let cancelled = false;
+    Promise.resolve()
+      .then(() => fitnessGeekService.getNumbersNow(ids.split(',')))
+      .then((numbers) => { if (!cancelled) setNow(numbers || {}); })
+      .catch(() => { /* the entries' own numbers stand */ });
+    return () => { cancelled = true; };
+  }, [open, ids]);
+  /** The entry's numbers, or null when it only has its food's. */
+  const snapshotOf = (log) => now[log.id || log._id] || (log.nutrition && Object.keys(log.nutrition).length > 0 ? log.nutrition : null);
   // Save at the bottom on a phone, like Edit entry (UX review L9).
   const fullScreen = useGeekDialogFullScreen();
 

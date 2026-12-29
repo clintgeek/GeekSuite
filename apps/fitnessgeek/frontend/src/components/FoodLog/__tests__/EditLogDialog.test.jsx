@@ -53,12 +53,9 @@ describe('EditLogDialog disambiguates the per-serving fields', () => {
     expect(screen.queryByLabelText('Calories (per serving)')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'More options' }));
 
-    // The per-serving input, explicitly qualified...
-    expect(screen.getByLabelText('Calories (per serving)')).toBeInTheDocument();
-    // ...distinct from the servings-aware total preview elsewhere in the
-    // dialog, which is what someone remembering "that was 440 total" needs
-    // to notice disagrees with a bare "Calories" field.
-    expect(screen.getByText(/Nutrition for 2 servings/i)).toBeInTheDocument();
+    // The per-serving input, explicitly qualified, and the total under the name.
+    expect(screen.getByLabelText('Calories (per serving)')).toHaveValue(440);
+    expect(screen.getByTestId('edit-log-total')).toHaveTextContent('880 cal');
   });
 });
 
@@ -101,23 +98,39 @@ describe('EditLogDialog: calories, macros and the day', () => {
     save();
     const [id, patch] = onSave.mock.calls[0];
     expect(id).toBe('log-soup');
-    expect(patch.calories).toBe(150);
-    expect(patch).not.toHaveProperty('nutrition');
-    expect(patch).not.toHaveProperty('log_date');
+    // Less of the soup is less of everything in it; nothing else goes out.
+    expect(patch).toEqual({
+      calories: 150, protein_grams: 6.8, carbs_grams: 13.6, fat_grams: 5.5,
+      nutrition: { ...SOUP.nutrition, fiber_grams: 1.4 },
+    });
   });
 
-  it('nothing changed sends no override', () => {
-    const onSave = open(SOUP);
-    save();
-    expect(onSave.mock.calls[0][1]).not.toHaveProperty('calories');
-  });
-
-  it('opening the disclosure and saving untouched sends no override either', () => {
-    const onSave = open(SOUP);
+  it('nothing changed writes nothing and just closes', () => {
+    const onSave = vi.fn();
+    const onClose = vi.fn();
+    render(withTheme(<EditLogDialog open onClose={onClose} onSave={onSave} log={{ ...SOUP, notes: 'Added from meal: Soup night' }} />));
     openDetail();
     save();
-    const patch = onSave.mock.calls[0][1];
-    for (const key of ['calories', 'protein_grams', 'carbs_grams', 'fat_grams']) expect(patch).not.toHaveProperty(key);
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('a macro she typed stays as she typed it when the calories change', () => {
+    const onSave = open(SOUP);
+    openDetail();
+    fireEvent.change(screen.getByLabelText('Protein (per serving)'), { target: { value: '25' } });
+    fireEvent.change(screen.getByLabelText('Calories'), { target: { value: '440' } });
+    save();
+    expect(onSave.mock.calls[0][1]).toMatchObject({ calories: 440, protein_grams: 25, carbs_grams: 40 });
+  });
+
+  it('what is not known stays not known', () => {
+    const onSave = open({ ...SOUP, nutrition: { calories_per_serving: 450, protein_grams: null, carbs_grams: null, fat_grams: null, sodium_mg: null } });
+    openDetail();
+    fireEvent.change(screen.getByLabelText('Calories'), { target: { value: '300' } });
+    expect(screen.getByLabelText('Protein (per serving)')).toHaveValue(null);
+    save();
+    expect(onSave.mock.calls[0][1]).toEqual({ calories: 300 });
   });
 
   it('a macro edit in the disclosure sends only that macro', () => {
@@ -136,7 +149,7 @@ describe('EditLogDialog: calories, macros and the day', () => {
     openDetail();
     fireEvent.change(screen.getByLabelText('Calories (per serving)'), { target: { value: '250' } });
     expect(screen.getByLabelText('Calories')).toHaveValue('500');
-    expect(screen.getByText('500 cal')).toBeInTheDocument();
+    expect(screen.getByTestId('edit-log-total')).toHaveTextContent('500 cal');
     save();
     const patch = onSave.mock.calls[0][1];
     expect(patch.calories).toBe(250);
@@ -222,6 +235,7 @@ describe('EditLogDialog: Save under the thumb, Remove inside', () => {
     render(withTheme(
       <EditLogDialog open onClose={vi.fn()} onSave={vi.fn()} onRemove={onRemove} log={EGG} />
     ));
+    fireEvent.click(screen.getByRole('button', { name: 'More options' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove Egg' }));
     expect(onRemove).toHaveBeenCalledWith('log-egg');
   });
@@ -282,13 +296,14 @@ describe('EditLogDialog: servings is a stepper, and says how it relates to calor
     fireEvent.change(screen.getByLabelText('Calories'), { target: { value: '200' } });
     expect(screen.getByLabelText('Servings')).toHaveValue('2');
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
-    expect(onSave.mock.calls[0][1]).toMatchObject({ servings: 2, calories: 100 });
+    expect(onSave.mock.calls[0][1]).toMatchObject({ calories: 100 });
   });
 
-  it('says the relationship in one line each', () => {
+  it('the number under the name is what the entry comes to now', () => {
     open();
-    expect(screen.getByText('The total for this entry. Type it here if you know it.')).toBeInTheDocument();
-    expect(screen.getByTestId('edit-log-servings-help')).toHaveTextContent('More or fewer servings changes the calories above.');
+    expect(screen.getByTestId('edit-log-total')).toHaveTextContent('156 cal');
+    fireEvent.change(screen.getByLabelText('Servings'), { target: { value: '3' } });
+    expect(screen.getByTestId('edit-log-total')).toHaveTextContent('234 cal');
   });
 
   it('draws a shouted name in title case', () => {
@@ -301,13 +316,63 @@ describe('EditLogDialog says when the number is a guess', () => {
   const LOG = { id: 'l', servings: 1, meal_type: 'lunch', log_date: '2026-10-15T00:00:00.000Z', nutrition: { calories_per_serving: 700 }, food_item: { name: 'Ramen' } };
   const open = (log) => render(withTheme(<EditLogDialog open onClose={vi.fn()} onSave={vi.fn()} log={log} />));
 
-  it('in one plain line, with what the check changed', () => {
+  it('"about", with what the check changed, until she gives a number; more of it is still about', () => {
     open({ ...LOG, estimated: true, notes: 'Adjusted 1400 \u2192 700 cal on review: a normal bowl' });
-    expect(screen.getByTestId('edit-log-estimated')).toHaveTextContent('We estimated this from your description. We checked this and changed it from 1,400 to 700.');
+    expect(screen.getByTestId('edit-log-total')).toHaveTextContent('about 700 cal');
+    expect(screen.getByTestId('edit-log-reviewed')).toHaveTextContent('We checked this and changed it from 1,400 to 700.');
+    fireEvent.change(screen.getByLabelText('Servings'), { target: { value: '2' } });
+    expect(screen.getByTestId('edit-log-total')).toHaveTextContent('about 1,400 cal');
+    fireEvent.change(screen.getByLabelText('Calories'), { target: { value: '900' } });
+    expect(screen.getByTestId('edit-log-total')).toHaveTextContent(/^900 cal$/);
   });
 
   it('and says nothing for any other entry', () => {
     open(LOG);
-    expect(screen.queryByTestId('edit-log-estimated')).toBeNull();
+    expect(screen.getByTestId('edit-log-total')).toHaveTextContent(/^700 cal$/);
+    expect(screen.queryByTestId('edit-log-reviewed')).toBeNull();
+  });
+});
+
+describe('EditLogDialog: how big was it?', () => {
+  const LOG = { id: 'l', servings: 1, meal_type: 'lunch', log_date: '2026-10-15T00:00:00.000Z', estimated: true, range: { low: 150, high: 300 }, nutrition: { calories_per_serving: 220, protein_grams: 11 }, food_item: { name: 'Soup' } };
+  const size = (key) => screen.getByTestId(`edit-size-${key}`);
+  const open = (log = LOG) => {
+    const onSave = vi.fn();
+    render(withTheme(<EditLogDialog open onClose={vi.fn()} onSave={onSave} log={log} />));
+    return onSave;
+  };
+
+  it('a size is the number in the box, changes only this plate, and a second tap takes it back', () => {
+    const onSave = open();
+    fireEvent.click(size('bigger'));
+    expect(screen.getByLabelText('Calories')).toHaveValue('300');
+    expect(size('bigger')).toHaveAttribute('aria-pressed', 'true');
+    expect(size('smaller')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('checkbox', { name: 'Use this number next time too' })).not.toBeChecked();
+    fireEvent.click(size('bigger'));
+    expect(screen.getByLabelText('Calories')).toHaveValue('220');
+    fireEvent.click(size('smaller'));
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    expect(onSave.mock.calls[0][1]).toEqual({ calories: 150, protein_grams: 7.5 });
+  });
+
+  it('typing a number un-chooses the size', () => {
+    open();
+    fireEvent.click(size('bigger'));
+    fireEvent.change(screen.getByLabelText('Calories'), { target: { value: '275' } });
+    expect(size('bigger')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('checkbox', { name: 'Use this number next time too' })).toBeChecked();
+  });
+});
+
+describe('EditLogDialog: the note', () => {
+  const LOG = { id: 'l', servings: 1, meal_type: 'lunch', log_date: '2026-10-15T00:00:00.000Z', nutrition: { calories_per_serving: 220 }, food_item: { name: 'Soup' } };
+  const more = () => screen.getByRole('button', { name: 'More options' });
+
+  it.each(['Added from meal: Soup night', '(Copied) Added from meal: Soup night', 'Adjusted 1400 \u2192 700 cal on review', ''])('%j is not hers: closed, and the box is empty', (notes) => {
+    render(withTheme(<EditLogDialog open onClose={vi.fn()} onSave={vi.fn()} log={{ ...LOG, notes }} />));
+    expect(more()).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(more());
+    expect(screen.getByLabelText('Notes (optional)')).toHaveValue('');
   });
 });

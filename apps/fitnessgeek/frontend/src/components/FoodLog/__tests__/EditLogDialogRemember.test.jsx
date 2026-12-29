@@ -43,7 +43,8 @@ describe('EditLogDialog: for next time too?', () => {
     set('Calories', '200');
     set('Calories', '167');
     expect(box()).toBeNull();
-    expect(save()).not.toHaveProperty('calories');
+    fireEvent.click(screen.getByRole('button', { name: 'More servings' }));
+    expect(save()).toEqual({ servings: 0.75 });
   });
 
   it('a new total on an estimate is kept, unless she unticks it', () => {

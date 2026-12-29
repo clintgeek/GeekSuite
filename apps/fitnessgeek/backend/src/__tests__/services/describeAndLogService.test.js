@@ -51,7 +51,7 @@ jest.unstable_mockModule(mod('../../services/householdAccess.js'), () => ({
 }));
 jest.unstable_mockModule(mod('../../models/FoodItem.js'), () => ({
   __esModule: true,
-  default: { findOne, find, create }
+  default: { findOne, find, create, findOrCreate: async (doc) => ({ ...doc, _id: 'food-catalog' }) }
 }));
 jest.unstable_mockModule(mod('../../models/FoodLog.js'), () => ({
   __esModule: true,

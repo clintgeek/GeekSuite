@@ -85,7 +85,7 @@
  * reason.
  */
 
-import foodQueryParser, { normalizeQuery, singularize } from './foodQueryParser.js';
+import foodQueryParser, { normalizeQuery, parseFragment, singularize } from './foodQueryParser.js';
 
 const { NOISE_WORDS, STOP_TOKENS } = foodQueryParser;
 
@@ -104,6 +104,24 @@ const POSSESSIVE_WORDS = new Set(['my']);
 const FILLER_WORDS = new Set([
   'i', 'had', 'have', 'having', 'ate', 'eat', 'eating', 'got', 'grabbed'
 ]);
+
+/** Amounts that only mean "how much" in front of a meal he saved: "double
+ * cheeseburger" is a burger, "double my usual breakfast" is two breakfasts. */
+const PORTION_WORDS = { double: 2, twice: 2, triple: 3, third: 1 / 3 };
+
+/**
+ * "double usual breakfast", "i had half usual breakfast": the entry without
+ * the amount the parser left in the name, and that amount. Null when there is
+ * none, so a meal NAMED "Double cheeseburger night" is matched as it stands.
+ */
+function withoutPortion(entry) {
+  let words = normalizeQuery(entry?.dish || '').split(' ');
+  while (words.length > 1 && FILLER_WORDS.has(words[0])) words = words.slice(1);
+  const factor = words.length > 1 ? PORTION_WORDS[words[0]] : undefined;
+  if (factor) return { entry: { ...entry, dish: words.slice(1).join(' ') }, portion: factor };
+  const said = parseFragment(words.join(' '));
+  return said && !said.unit && said.servings !== 1 ? { entry: { ...entry, dish: said.searchText }, portion: said.servings } : null;
+}
 
 /** Longest run of `and`-joined entries tried as one meal name. */
 const MAX_SPAN = 4;
@@ -180,7 +198,7 @@ export function isEligibleSavedFood(food) {
  *
  * @param {object} entry  a `parseMealDescription` entry
  * @param {{meals?: object[], foods?: object[]}} saved
- * @returns {{kind: 'meal', meal: object} | {kind: 'food', food: object} | null}
+ * @returns {{kind: 'meal', meal: object, portion?: number} | {kind: 'food', food: object} | null}
  */
 export function matchSavedItem(entry, { meals = [], foods = [] } = {}) {
   const described = entryWords(entry);
@@ -188,6 +206,13 @@ export function matchSavedItem(entry, { meals = [], foods = [] } = {}) {
 
   const meal = meals.find((m) => m?.name && namesMatch(m.name, described));
   if (meal) return { kind: 'meal', meal };
+
+  const part = withoutPortion(entry);
+  if (part) {
+    const words = entryWords(part.entry);
+    const partOf = words.words.size > 0 && meals.find((m) => m?.name && namesMatch(m.name, words));
+    if (partOf) return { kind: 'meal', meal: partOf, portion: part.portion };
+  }
 
   const food = foods.find((f) => f?.name && isEligibleSavedFood(f) && namesMatch(f.name, described));
   if (food) return { kind: 'food', food };

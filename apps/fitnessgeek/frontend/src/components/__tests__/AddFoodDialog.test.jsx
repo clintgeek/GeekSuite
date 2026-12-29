@@ -1,11 +1,4 @@
-/**
- * The Add Food dialog folds "Your foods" too.
- *
- * The fold shipped on 2026-09-22 reached the inline search on the Food Log
- * page only. On a phone the add flow is this dialog — the thumb-zone "Log
- * food" button and every meal's "+" open it — so the list was still unfolded
- * exactly where it was reported.
- */
+/** The add sheet: its title, its box, and the words it keeps. */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { GeekToastProvider } from '@geeksuite/ui';
@@ -36,15 +29,14 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('AddFoodDialog', () => {
-  it('opens with "Your foods" folded behind its heading', async () => {
+  it('opens on the box, not on a list of everything saved', async () => {
     render(
       <GeekToastProvider>
         <AddFoodDialog open onClose={vi.fn()} mealType="lunch" onLogItems={vi.fn()} />
       </GeekToastProvider>
     );
     await vi.advanceTimersByTimeAsync(200);
-    expect(await screen.findByText('Your foods')).toBeInTheDocument();
-    expect(screen.getByRole('button', { expanded: false })).toBeInTheDocument();
+    expect(screen.queryByTestId('exact-food-list')).toBeNull();
     expect(screen.queryByText('Homemade quesadilla')).not.toBeInTheDocument();
   });
 

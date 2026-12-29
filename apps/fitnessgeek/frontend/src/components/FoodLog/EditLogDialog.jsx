@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
+  Alert,
   Button,
   TextField,
   Box,
@@ -8,10 +9,11 @@ import {
   InputLabel,
   Select,
   MenuItem,
-  Chip,
   IconButton,
-  Collapse
+  Collapse,
+  Link
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import NutritionInputs from './NutritionInputs.jsx';
 import { useGeekDialogFullScreen } from '@geeksuite/ui';
 import PremiumDialog from '../primitives/PremiumDialog.jsx';
@@ -19,8 +21,13 @@ import DateField from '../primitives/DateField.jsx';
 import { thumbSaveProps } from '../BloodPressure/thumbSave.jsx';
 import { rowDay } from '../../utils/experience.js';
 import { fmt, mealLabel } from '../../utils/plainWords.js';
+import { errorMessage } from '../../utils/errorMessage.js';
 import { foodService } from '../../services/foodService.js';
 import { forgetFavorites } from '../FoodSearch/useFavoriteFoods.js';
+import UnifiedFoodSearch from '../FoodSearch/UnifiedFoodSearch.jsx';
+import SignInButton, { isSignedOutMessage } from '../FoodSearch/SignInButton.jsx';
+import { describeFailure, isSentence } from '../FoodSearch/composerText.js';
+import { newIdempotencyKey } from '../FoodSearch/idempotency.js';
 import {
   DeleteOutline as RemoveIcon,
   Star as StarIcon,
@@ -29,8 +36,9 @@ import {
   Remove as MinusIcon,
   Add as PlusIcon
 } from '@mui/icons-material';
-import { displayName } from '../FoodSearch/entries.js';
-import { changedWords, reviewOf } from './estimateWords.js';
+import { displayName, portionChoices } from '../FoodSearch/entries.js';
+import { changedWords, entryCal, reviewOf } from './estimateWords.js';
+import { personalNote } from './entryNote.js';
 import RememberNumber from './RememberNumber.jsx';
 
 const PARTIAL_NUMBER = /^\d*[.,]?\d*$/;
@@ -38,45 +46,50 @@ const toNumber = (raw) => Number.parseFloat(String(raw ?? '').replace(',', '.'))
 const round = (v, p = 1) => Math.round((Number(v) || 0) * 10 ** p) / 10 ** p;
 const MAX_CALORIES = 10000;
 const MACROS = ['protein_grams', 'carbs_grams', 'fat_grams'];
+// These have no override of their own; they go out as `nutrition`.
+const TRACE = ['fiber_grams', 'sugar_grams', 'sodium_mg'];
+const NO_NUTRITION = { calories_per_serving: 0, protein_grams: 0, carbs_grams: 0, fat_grams: 0 };
 const SERVING_STEP = 0.25;
+const MEAL_TYPES = ['breakfast', 'lunch', 'dinner', 'snack'];
+const REAL_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Per serving at `per` calories: a bigger plate has more of everything in it. */
+function nutritionAt(base, per) {
+  const was = Number(base.calories_per_serving) || 0;
+  const factor = was > 0 ? per / was : 1;
+  return Object.fromEntries(Object.entries(base).map(([key, value]) => {
+    if (key === 'calories_per_serving') return [key, round(per, 2)];
+    // null is "not known", and more of it is still not known.
+    return [key, typeof value === 'number' && factor !== 1 ? round(value * factor) : value];
+  }));
+}
 
 /**
- * Edit one logged entry: how much, which meal, which day, and — the one that
- * was missing (REVIEW_2026-10 Phase 2.12) — what it came to.
+ * The one editor for a logged entry, whether it was opened from its row on
+ * Today or from "Change" on what was just added. There were two (this and a
+ * "Fix" sheet), each with half of it: the row's could not say "it was
+ * something else", the sheet's could not say "two servings" or "yesterday".
  *
- * A described meal is an estimate. "1.5 servings of a bowl of chicken soup"
- * is not a question anyone can answer, so the calorie number itself is
- * editable. The dialog asks for the entry's calories as a whole first ("this
- * was about 300"); the day, a note, the per-serving numbers and the macros
- * sit behind "More options", closed. Either way they go out as the gateway's
- * per-serving overrides (CONTRACTS C3: `calories`, `protein_grams`,
- * `carbs_grams`, `fat_grams`), and only the ones that changed.
+ * Top to bottom, most likely first: what it is and what it comes to (kept
+ * live, so nothing has to explain that servings change calories); Smaller /
+ * Bigger, servings, calories, which are three ways to the same number; "It
+ * was something else"; and "More options", closed, for everything done once
+ * in a while.
  *
- * Changing the calories asks one thing: "Use this number next time too". Ticked
- * to begin with for an estimate, or a change to the per-serving number (those
- * mean the number was wrong); not for a new total on any other food, which may
- * just be a bigger plate. Changing servings never asks: that is how much.
+ * WHAT GOES OUT is only what changed. Calories are the gateway's per-serving
+ * overrides (CONTRACTS C3), and everything else in the food moves with them,
+ * unless a number was typed for it. Changing the calories asks "Use this
+ * number next time too": ticked for a number typed over an estimate or over
+ * the per-serving number, since those mean the number was wrong; not for a
+ * size, or a total on any other food, which may just be a bigger plate.
  *
- * "Day" moves the entry (`log_date`), which is how last night's dinner logged
- * this morning gets back to last night.
+ * SOMETHING ELSE: say it again, or tap a food in the list that appears as you
+ * type. It goes out as `onSave(id, { instead: { text, key } | { food } })`,
+ * and a rejection is said here with the words still in the box.
  *
- * Save sits at the bottom on a phone (thumbSaveProps, UX review L9): with the
- * keyboard up, the only button she could see was ✕, which reads as cancel.
- * "Remove" lives here too (`onRemove`), because the rows have no trash icon
- * any more (L15); the page shows the usual "Removed X" toast with Undo.
- *
- * CALORIES AND SERVINGS, AND HOW THEY RELATE (review 2026-11-27). There was a
- * slider for servings beside a Servings box, under a Calories box, and nothing
- * said which drove which. The slider is gone: servings is the same − / + and
- * number the serving sheet uses. Each field says its part in one line —
- * Calories is the total and can be typed if she knows it; more or fewer
- * servings changes that total.
- *
- * So does the favorite star, for the same reason (ONE_APP_PLAN.md): the
- * dialog reads whether this food is a favorite when it opens and toggles it
- * itself. The button stays off until that read answers, so it never offers
- * "Add to favorites" for a food that already is one; a failed toggle puts
- * the star back and says so.
+ * @param {object} props.log a row of the day's log. `range` (a described
+ *   food's low and high) sets the two sizes when it is there. Without a
+ *   `notes` key the note isn't known here, and isn't offered.
  */
 const EditLogDialog = ({
   open,
@@ -93,46 +106,57 @@ const EditLogDialog = ({
   const [day, setDay] = useState('');
   // The whole entry's calories, as typed.
   const [totalCalories, setTotalCalories] = useState('');
-  // Which number the person last set, so only that one goes out: the entry's
-  // total ('total'), the per-serving calories in the disclosure ('serving'),
-  // or neither yet (null), when no calories go out at all.
+  // Which number the person last set: the entry's total ('total', or 'size'
+  // when Smaller / Bigger set it), the per-serving calories in the disclosure
+  // ('serving'), or neither yet (null), when no calories go out at all.
   const [calorieSource, setCalorieSource] = useState(null);
   // null until she says; see `keep` below.
   const [remember, setRemember] = useState(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [nutrition, setNutrition] = useState(NO_NUTRITION);
+  // The macros she typed; the rest follow the calories.
+  const [typed, setTyped] = useState({});
+  // "It was something else".
+  const [instead, setInstead] = useState(false);
+  const [actually, setActually] = useState('');
+  const [attempt, setAttempt] = useState(null);
+  const [replacing, setReplacing] = useState(false);
+  const [error, setError] = useState(null);
   // null = not known yet (or couldn't be read): the button waits.
   const [favorite, setFavorite] = useState(null);
   const [favoriteBusy, setFavoriteBusy] = useState(false);
   const [favoriteError, setFavoriteError] = useState(false);
-  const review = log?.estimated ? reviewOf(log) : null;
-  const favoriteFood = log?.food_item || log?.food_item_id;
-  const favoriteFoodId = favoriteFood && typeof favoriteFood === 'object' ? (favoriteFood._id || favoriteFood.id) : null;
+
+  const food = log?.food_item || log?.food_item_id;
+  const name = displayName(food?.name || 'this entry');
+  const foodId = food && typeof food === 'object' ? (food._id || food.id) : null;
+  const busy = loading || replacing;
 
   useEffect(() => {
     setFavorite(null);
     setFavoriteError(false);
-    if (!open || !favoriteFoodId) return undefined;
+    if (!open || !foodId) return undefined;
     let cancelled = false;
     Promise.resolve()
       .then(() => foodService.getFavorites())
       .then((favorites) => {
         if (cancelled) return;
         const list = Array.isArray(favorites) ? favorites : (favorites?.data || []);
-        setFavorite(list.some((f) => String(f?._id || f?.id) === String(favoriteFoodId)));
+        setFavorite(list.some((f) => String(f?._id || f?.id) === String(foodId)));
       })
       .catch(() => { /* unknown: the button stays off */ });
     return () => { cancelled = true; };
-  }, [open, favoriteFoodId]);
+  }, [open, foodId]);
 
   const toggleFavorite = async () => {
-    if (favorite === null || favoriteBusy || !favoriteFoodId) return;
+    if (favorite === null || favoriteBusy || !foodId) return;
     const next = !favorite;
     setFavorite(next);
     setFavoriteBusy(true);
     setFavoriteError(false);
     try {
-      if (next) await foodService.addFavorite(favoriteFoodId);
-      else await foodService.removeFavorite(favoriteFoodId);
+      if (next) await foodService.addFavorite(foodId);
+      else await foodService.removeFavorite(foodId);
       // The add sheet's Favorites chips are cached; they are wrong now.
       forgetFavorites();
     } catch {
@@ -142,39 +166,36 @@ const EditLogDialog = ({
       setFavoriteBusy(false);
     }
   };
-  const [nutrition, setNutrition] = useState({
-    calories_per_serving: 0,
-    protein_grams: 0,
-    carbs_grams: 0,
-    fat_grams: 0
-  });
 
-  const food_item_ref = log?.food_item || log?.food_item_id;
   const initialNutrition = useMemo(() => (
-    (log?.nutrition && Object.keys(log.nutrition).length > 0 ? log.nutrition : null)
-    || food_item_ref?.nutrition
-    || { calories_per_serving: 0, protein_grams: 0, carbs_grams: 0, fat_grams: 0 }
-  ), [log, food_item_ref]);
+    (log?.nutrition && Object.keys(log.nutrition).length > 0 ? log.nutrition : null) || food?.nutrition || NO_NUTRITION
+  ), [log, food]);
   const initialServings = Number(log?.servings) > 0 ? Number(log.servings) : 1;
+  const initialPer = Number(initialNutrition.calories_per_serving) || 0;
   const initialDay = rowDay(log) || '';
+  const initialMeal = log?.meal_type || 'dinner';
+  const initialNotes = personalNote(log?.notes);
   // The entry's total at its own number, for this many servings.
-  const totalFor = (n) => Math.round((Number(initialNutrition.calories_per_serving) || 0) * n);
-  const initialTotal = totalFor(initialServings);
+  const totalFor = (n) => Math.round(initialPer * n);
 
   useEffect(() => {
-    if (log) {
-      setServings(log.servings?.toString() || '1');
-      setMealType(log.meal_type || 'dinner');
-      setNotes(log.notes || '');
-      setNutrition(initialNutrition);
-      setDay(initialDay);
-      setTotalCalories(String(initialTotal));
-      setCalorieSource(null);
-      setRemember(null);
-      // Closed, unless what it hides is something she must see: a note she
-      // wrote, or a day that is missing (Save waits for one).
-      setDetailOpen(Boolean(String(log.notes || '').trim()) || !/^\d{4}-\d{2}-\d{2}$/.test(initialDay));
-    }
+    if (!log) return;
+    setServings(String(initialServings));
+    setMealType(initialMeal);
+    setNotes(initialNotes);
+    setNutrition(initialNutrition);
+    setTyped({});
+    setDay(initialDay);
+    setTotalCalories(String(totalFor(initialServings)));
+    setCalorieSource(null);
+    setRemember(null);
+    setInstead(false);
+    setActually('');
+    setAttempt(null);
+    setError(null);
+    // Closed, unless what it hides is something she must see: a note she
+    // wrote, or a day that is missing (Save waits for one).
+    setDetailOpen(Boolean(initialNotes) || !REAL_DAY.test(initialDay));
   }, [log]); // eslint-disable-line react-hooks/exhaustive-deps -- reset only when a different entry opens
 
   const servingsCount = toNumber(servings);
@@ -183,344 +204,377 @@ const EditLogDialog = ({
   const totalOk = Number.isFinite(typedTotal) && typedTotal >= 0 && typedTotal <= MAX_CALORIES * (servingsOk ? servingsCount : 1);
   const perServingOk = Number(nutrition.calories_per_serving) >= 0 && Number(nutrition.calories_per_serving) <= MAX_CALORIES;
   const caloriesOk = calorieSource === 'serving' ? perServingOk : totalOk;
-  const dayOk = /^\d{4}-\d{2}-\d{2}$/.test(day);
-  const canSave = Boolean(log) && !loading && servingsOk && caloriesOk && dayOk;
+  const canSave = Boolean(log) && !busy && servingsOk && caloriesOk && REAL_DAY.test(day);
 
-  // What the entry comes to with the numbers on screen.
-  const perServingCalories = calorieSource === 'total'
-    ? (totalOk && servingsOk ? typedTotal / servingsCount : Number(initialNutrition.calories_per_serving) || 0)
-    : Number(nutrition.calories_per_serving) || 0;
-
-  // Only what changed goes out — an override that repeats the old number
-  // is still an override, and it would pin a value the person never set.
-  const changed = (key) => round(nutrition[key], 2) !== round(initialNutrition[key], 2);
-  // Per serving, or null when she hasn't changed it. A typed total is held
-  // against the total that was on screen: 167 for half of 333 is no change.
+  const changed = (key) => (nutrition[key] ?? null) !== (initialNutrition[key] ?? null)
+    && round(nutrition[key], 2) !== round(initialNutrition[key], 2);
+  // Per serving, or null when she hasn't changed it (`changeTotal` holds a
+  // typed total against the one on screen: 167 for half of 333 is no change).
   const newCalories = (() => {
-    if (!servingsOk || !caloriesOk) return null;
+    if (!servingsOk || !caloriesOk || calorieSource === null) return null;
     if (calorieSource === 'serving') return changed('calories_per_serving') ? Math.max(0, round(nutrition.calories_per_serving, 2)) : null;
-    if (calorieSource !== 'total' || typedTotal === totalFor(servingsCount)) return null;
     return round(typedTotal / servingsCount, 2);
   })();
-  const keep = remember ?? (Boolean(log?.estimated) || calorieSource === 'serving');
+  const keep = remember ?? (calorieSource === 'serving' || (calorieSource === 'total' && Boolean(log?.estimated)));
+
+  const patch = {};
+  if (servingsOk && servingsCount !== initialServings) patch.servings = servingsCount;
+  if (mealType !== initialMeal) patch.meal_type = mealType;
+  if (notes.trim() !== initialNotes) patch.notes = notes.trim();
+  if (day !== initialDay) patch.log_date = day;
+  if (newCalories != null) {
+    patch.calories = newCalories;
+    if (keep) patch.remember = true;
+    const trace = TRACE.filter((key) => typeof nutrition[key] === 'number' && changed(key));
+    if (trace.length) patch.nutrition = { ...initialNutrition, ...Object.fromEntries(trace.map((key) => [key, nutrition[key]])) };
+  }
+  for (const key of MACROS) {
+    if (changed(key)) patch[key] = Math.max(0, round(nutrition[key], 2));
+  }
 
   const handleSave = () => {
     if (!canSave) return;
-    const updateData = {
-      servings: servingsCount,
-      meal_type: mealType,
-      notes: notes.trim()
-    };
-    if (day !== initialDay) updateData.log_date = day;
-
-    if (newCalories != null) {
-      updateData.calories = newCalories;
-      if (keep) updateData.remember = true;
-    }
-    for (const key of MACROS) {
-      if (changed(key)) updateData[key] = Math.max(0, round(nutrition[key], 2));
-    }
-    onSave(log._id || log.id, updateData);
+    if (Object.keys(patch).length === 0) onClose();
+    else onSave(log._id || log.id, patch);
   };
+
+  const setPerServing = (per) => setNutrition({ ...nutritionAt(initialNutrition, per), ...typed });
 
   // The total is the entry's, so more servings means a bigger total — the
   // same food, more of it — unless she then types her own number.
   const changeServings = (next) => {
     const prev = toNumber(servings);
     const n = toNumber(next);
-    if (calorieSource === 'total') {
-      if (totalOk && prev > 0 && n > 0) setTotalCalories(String(Math.round((typedTotal / prev) * n)));
-    } else if (calorieSource === null) {
-      if (n > 0) setTotalCalories(String(totalFor(n)));
-    } else if (n > 0) {
-      setTotalCalories(String(Math.round((Number(nutrition.calories_per_serving) || 0) * n)));
+    if (n > 0) {
+      if (calorieSource === null) setTotalCalories(String(totalFor(n)));
+      else if (calorieSource === 'serving') setTotalCalories(String(Math.round((Number(nutrition.calories_per_serving) || 0) * n)));
+      else if (totalOk && prev > 0) setTotalCalories(String(Math.round((typedTotal / prev) * n)));
     }
     setServings(next);
   };
 
   /** − / +: a quarter serving at a time, never below a quarter. */
   const stepServings = (delta) => {
-    const current = toNumber(servings);
-    const next = Math.max(SERVING_STEP, round((Number.isFinite(current) ? current : 0) + delta, 2));
-    changeServings(String(next));
+    changeServings(String(Math.max(SERVING_STEP, round((Number.isFinite(servingsCount) ? servingsCount : 0) + delta, 2))));
   };
 
-  // Typing the total keeps the per-serving box in step, for show; what goes
-  // out is decided by `calorieSource`.
-  const changeTotal = (next) => {
+  const changeTotal = (next, source = 'total') => {
     setTotalCalories(next);
-    setCalorieSource('total');
     const t = toNumber(next);
-    if (Number.isFinite(t) && servingsOk) {
-      setNutrition((prev) => ({ ...prev, calories_per_serving: round(t / servingsCount, 2) }));
-    }
+    // Back at the number it had: nothing was changed.
+    const same = servingsOk && t === totalFor(servingsCount);
+    setCalorieSource(same ? null : source);
+    if (Number.isFinite(t) && servingsOk) setPerServing(same ? initialPer : t / servingsCount);
   };
 
-  const handleClose = () => {
-    onClose();
-  };
-
-  const food_item = log?.food_item || log?.food_item_id;
+  // The sizes are of what was logged, whatever is in the boxes now.
+  const logged = totalFor(servingsOk ? servingsCount : initialServings);
+  const choices = portionChoices({ calories: logged, range: servingsCount === initialServings ? log?.range : null });
+  const sizes = logged > 0 ? [
+    { key: 'smaller', word: 'Smaller', value: choices.smaller },
+    { key: 'bigger', word: 'Bigger', value: choices.bigger }
+  ] : [];
 
   const setNutritionField = (field, value) => {
     const v = parseFloat(value);
+    const next = Number.isFinite(v) ? v : 0;
     if (field === 'calories_per_serving') {
       setCalorieSource('serving');
-      if (servingsOk) setTotalCalories(String(Math.round((Number.isFinite(v) ? v : 0) * servingsCount)));
+      if (servingsOk) setTotalCalories(String(Math.round(next * servingsCount)));
+    } else {
+      setTyped((prev) => ({ ...prev, [field]: next }));
     }
-    setNutrition((prev) => ({
-      ...prev,
-      [field]: Number.isFinite(v) ? v : 0
-    }));
+    setNutrition((prev) => ({ ...prev, [field]: next }));
   };
 
-  const mealTypeOptions = [
-    { value: 'breakfast', label: mealLabel('breakfast') },
-    { value: 'lunch', label: mealLabel('lunch') },
-    { value: 'dinner', label: mealLabel('dinner') },
-    { value: 'snack', label: mealLabel('snack') }
-  ];
+  const replaceWith = async (what) => {
+    if (busy) return;
+    setReplacing(true);
+    setError(null);
+    try {
+      await onSave(log._id || log.id, { instead: what });
+    } catch (err) {
+      if (err?.spent) setAttempt(null);
+      setError(err?.plain || (what.text ? describeFailure(err).message : errorMessage(err, 'Couldn’t change that. Try again.')));
+    } finally {
+      setReplacing(false);
+    }
+  };
+  const sayInstead = () => {
+    const text = actually.trim();
+    if (!text) return;
+    // A retry of the same words keeps its key (C2); new words, a new key.
+    const key = attempt?.text === text ? attempt.key : newIdempotencyKey();
+    setAttempt({ text, key });
+    replaceWith({ text, key });
+  };
+
+  const review = log?.estimated ? (log.reviewed || reviewOf(log)) : null;
+  const total = totalOk ? Math.round(typedTotal) : totalFor(initialServings);
+  const outline = (t) => t.palette.outline || t.palette.divider;
+  const stepButton = { width: 48, height: 48, flexShrink: 0, border: (t) => `1px solid ${outline(t)}` };
+  const link = { minHeight: 44, display: 'inline-flex', alignItems: 'center', fontSize: '1rem', fontWeight: 700 };
+
+  const sizeButton = (chosen) => ({
+    flex: '1 1 0',
+    minHeight: 56,
+    flexDirection: 'column',
+    lineHeight: 1.25,
+    fontSize: '1rem',
+    fontWeight: 700,
+    color: 'text.primary',
+    borderWidth: 1.5,
+    borderColor: chosen ? 'primary.main' : outline,
+    // Hover and focus must not look like "chosen": only `chosen` paints it.
+    '&, &:hover, &:focus': {
+      borderWidth: 1.5,
+      bgcolor: (t) => (chosen ? alpha(t.palette.primary.main, t.palette.mode === 'dark' ? 0.2 : 0.1) : 'transparent')
+    }
+  });
+
+  const amounts = (
+    <>
+      {sizes.length > 0 && (
+        <Box role="group" aria-label="How big was it?" sx={{ display: 'flex', gap: 2, mb: 4 }}>
+          {sizes.map((size) => {
+            const chosen = calorieSource === 'size' && typedTotal === size.value;
+            return (
+              <Button
+                key={size.key}
+                variant="outlined"
+                aria-pressed={chosen}
+                aria-label={`${size.word}, about ${fmt(size.value)} calories`}
+                data-testid={`edit-size-${size.key}`}
+                disabled={busy}
+                // Tapped again, it goes back to what was logged.
+                onClick={() => (chosen ? changeTotal(String(logged)) : changeTotal(String(size.value), 'size'))}
+                sx={sizeButton(chosen)}
+              >
+                {size.word}
+                <Box component="span" sx={{ fontSize: '0.9375rem', fontWeight: 600, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
+                  ~{fmt(size.value)}
+                </Box>
+              </Button>
+            );
+          })}
+        </Box>
+      )}
+
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 4 }}>
+        <IconButton
+          onClick={() => stepServings(-SERVING_STEP)}
+          disabled={busy || !servingsOk || servingsCount <= SERVING_STEP}
+          aria-label="Fewer servings"
+          sx={stepButton}
+        >
+          <MinusIcon />
+        </IconButton>
+        <TextField
+          label="Servings"
+          value={servings}
+          onChange={(e) => {
+            const next = e.target.value.trim();
+            if (PARTIAL_NUMBER.test(next)) changeServings(next);
+          }}
+          error={servings !== '' && !servingsOk}
+          disabled={busy}
+          inputProps={{ inputMode: 'decimal', autoComplete: 'off', style: { textAlign: 'center', fontWeight: 700 } }}
+          sx={{ flex: 1, minWidth: 0 }}
+        />
+        <IconButton onClick={() => stepServings(SERVING_STEP)} disabled={busy} aria-label="More servings" sx={stepButton}>
+          <PlusIcon />
+        </IconButton>
+      </Box>
+
+      <TextField
+        fullWidth
+        label="Calories"
+        value={totalCalories}
+        onChange={(e) => {
+          const next = e.target.value.trim();
+          if (PARTIAL_NUMBER.test(next)) changeTotal(next);
+        }}
+        disabled={busy}
+        error={totalCalories !== '' && !caloriesOk}
+        helperText={totalCalories !== '' && !caloriesOk ? 'That looks too high. Check the number.' : 'Or type the total, if you know it.'}
+        inputProps={{ inputMode: 'decimal', autoComplete: 'off' }}
+      />
+      {newCalories != null && <RememberNumber checked={keep} onChange={setRemember} disabled={busy} sx={{ mt: 1 }} />}
+    </>
+  );
+
+  const more = (
+    <Box id="edit-log-detail" sx={{ mt: 3 }}>
+      <FormControl fullWidth sx={{ mb: 4 }}>
+        <InputLabel id="edit-log-meal-label">Meal</InputLabel>
+        <Select labelId="edit-log-meal-label" value={mealType} label="Meal" onChange={(e) => setMealType(e.target.value)}>
+          {MEAL_TYPES.map((meal) => <MenuItem key={meal} value={meal}>{mealLabel(meal)}</MenuItem>)}
+        </Select>
+      </FormControl>
+
+      <DateField label="Day" value={day} onChange={setDay} fullWidth size="medium" sx={{ mb: foodId ? 2 : 4 }} />
+
+      {foodId && (
+        <Box sx={{ mx: -2, mb: 3 }}>
+          <Button
+            color="inherit"
+            data-testid="edit-log-favorite"
+            startIcon={favorite ? <StarIcon sx={{ color: 'warning.main' }} /> : <StarBorderIcon />}
+            onClick={toggleFavorite}
+            disabled={busy || favoriteBusy || favorite === null}
+            aria-pressed={Boolean(favorite)}
+            sx={{ minHeight: 44, px: 2, fontWeight: 600 }}
+          >
+            {favorite ? 'In your favorites' : 'Add to favorites'}
+          </Button>
+          {favoriteError && (
+            <Typography role="alert" sx={{ mx: 2, fontSize: '0.9375rem', color: 'error.main' }}>
+              Couldn’t change that just now. Try again.
+            </Typography>
+          )}
+        </Box>
+      )}
+
+      {'notes' in (log || {}) && (
+        <TextField
+          fullWidth
+          label="Notes (optional)"
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          multiline
+          minRows={1}
+          maxRows={4}
+          placeholder="Anything to remember about this food…"
+          sx={{ mb: 4 }}
+        />
+      )}
+
+      {/* PER-SERVING numbers, and each label says so: plain "Calories" here
+          would read as the total, which is the box above. */}
+      <NutritionInputs values={nutrition} onChange={setNutritionField} qualifier=" (per serving)" />
+
+      {onRemove && (
+        <Box sx={{ mt: 4, mx: -2 }}>
+          <Button
+            color="error"
+            startIcon={<RemoveIcon />}
+            onClick={() => onRemove(log._id || log.id)}
+            disabled={busy}
+            aria-label={`Remove ${name}`}
+            sx={{ minHeight: 44, px: 2, fontWeight: 600 }}
+          >
+            Remove
+          </Button>
+        </Box>
+      )}
+    </Box>
+  );
 
   return (
     <PremiumDialog
       open={open}
-      onClose={handleClose}
+      onClose={() => { if (!replacing) onClose(); }}
       title="Edit entry"
       maxWidth="sm"
       {...thumbSaveProps({
         fullScreen,
-        save: (
-          <Button
-            onClick={handleSave}
-            variant="contained"
-            disabled={!canSave}
-          >
+        save: instead ? (
+          <Button onClick={sayInstead} variant="contained" disabled={!actually.trim() || busy}>
+            {replacing ? 'Working it out…' : 'Log this instead'}
+          </Button>
+        ) : (
+          <Button onClick={handleSave} variant="contained" disabled={!canSave}>
             {loading ? 'Saving…' : 'Save'}
           </Button>
         ),
         cancel: (
-          <Button onClick={handleClose} disabled={loading}>
+          <Button onClick={onClose} disabled={busy}>
             Cancel
           </Button>
         ),
       })}
     >
-        <Box>
-          {/* What this is, and the star: keep it as a favorite. It sits up
-              here, under the name, because at the bottom of the form it was
-              below the fold on a phone and nobody found it. Remove is the
-              last thing in the dialog (below). */}
-          {log && (food_item?.name || favoriteFoodId) && (
-            <Box sx={{ mb: 5, pb: 2, borderBottom: (t) => `1px solid ${t.palette.divider}` }}>
-              {food_item?.name && (
-                <Typography component="h3" sx={{ m: 0, fontSize: '1.125rem', fontWeight: 700, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
-                  {displayName(food_item.name)}
-                </Typography>
-              )}
-              {food_item?.brand && (
-                <Typography sx={{ fontSize: '0.9375rem', color: 'text.secondary', overflowWrap: 'anywhere' }}>
-                  {displayName(food_item.brand)}
-                </Typography>
-              )}
-              {favoriteFoodId && (
-                <Box sx={{ mt: 1, mx: -2 }}>
-                    <Button
-                      color="inherit"
-                      data-testid="edit-log-favorite"
-                      startIcon={favorite ? <StarIcon sx={{ color: 'warning.main' }} /> : <StarBorderIcon />}
-                      onClick={toggleFavorite}
-                      disabled={loading || favoriteBusy || favorite === null}
-                      aria-pressed={Boolean(favorite)}
-                      sx={{ minHeight: 44, px: 2, fontWeight: 600 }}
-                    >
-                      {favorite ? 'In your favorites' : 'Add to favorites'}
-                    </Button>
-                </Box>
-              )}
-              {favorite && !favoriteError && (
-                <Typography sx={{ fontSize: '0.875rem', color: 'text.secondary' }}>
-                  Favorites are one tap away when you add food.
-                </Typography>
-              )}
-              {favoriteError && (
-                <Typography role="alert" sx={{ mt: 1, fontSize: '0.9375rem', color: 'error.main' }}>
-                  Couldn’t change that just now. Try again.
-                </Typography>
-              )}
-            </Box>
-          )}
-
-          {/* Why the number may be off, before the box that fixes it. */}
-          {log?.estimated && (
-            <Typography data-testid="edit-log-estimated" sx={{ mb: 4, fontSize: '0.9375rem', color: 'text.secondary' }}>
-              We estimated this from your description.{review ? ` ${changedWords(review)}` : ''}
-            </Typography>
-          )}
-
-          {/* One number, the whole entry — what she remembers. */}
-          <TextField
-              fullWidth
-              label="Calories"
-              value={totalCalories}
-              onChange={(e) => {
-                const next = e.target.value.trim();
-                if (PARTIAL_NUMBER.test(next)) changeTotal(next);
-              }}
-              error={calorieSource !== 'serving' ? totalCalories !== '' && !totalOk : !perServingOk}
-              helperText={calorieSource !== 'serving' && totalCalories !== '' && !totalOk ? 'That looks too high. Check the number.' : 'The total for this entry. Type it here if you know it.'}
-              inputProps={{ inputMode: 'decimal', autoComplete: 'off' }}
-              sx={{ mb: newCalories != null ? 1 : 4 }}
-            />
-          {newCalories != null && <RememberNumber checked={keep} onChange={setRemember} disabled={loading} sx={{ mb: 3 }} />}
-
-          {/* Servings: the serving sheet's − / + and number. */}
+      {log && (
+        <Box data-testid="entry-editor">
           <Box sx={{ mb: 4 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-              <IconButton
-                onClick={() => stepServings(-SERVING_STEP)}
-                disabled={loading || !servingsOk || servingsCount <= SERVING_STEP}
-                aria-label="Fewer servings"
-                sx={{ width: 48, height: 48, flexShrink: 0, border: (t) => `1px solid ${t.palette.outline || t.palette.divider}` }}
-              >
-                <MinusIcon />
-              </IconButton>
-              <TextField
-                label="Servings"
-                value={servings}
-                onChange={(e) => {
-                  const next = e.target.value.trim();
-                  if (PARTIAL_NUMBER.test(next)) changeServings(next);
-                }}
-                error={servings !== '' && !servingsOk}
-                inputProps={{ inputMode: 'decimal', autoComplete: 'off', style: { textAlign: 'center', fontWeight: 700 } }}
-                sx={{ flex: 1, minWidth: 0 }}
-              />
-              <IconButton
-                onClick={() => stepServings(SERVING_STEP)}
-                disabled={loading}
-                aria-label="More servings"
-                sx={{ width: 48, height: 48, flexShrink: 0, border: (t) => `1px solid ${t.palette.outline || t.palette.divider}` }}
-              >
-                <PlusIcon />
-              </IconButton>
-            </Box>
-            <Typography data-testid="edit-log-servings-help" sx={{ mt: 1, mx: 3.5, fontSize: '0.75rem', lineHeight: 1.66, color: 'text.secondary' }}>
-              More or fewer servings changes the calories above.
+            <Typography component="h3" sx={{ m: 0, fontSize: '1.25rem', fontWeight: 700, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
+              {name}
             </Typography>
+            {food?.brand && (
+              <Typography sx={{ fontSize: '0.9375rem', color: 'text.secondary', overflowWrap: 'anywhere' }}>
+                {displayName(food.brand)}
+              </Typography>
+            )}
+            <Typography data-testid="edit-log-total" sx={{ fontSize: '1.0625rem', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+              {entryCal(total, Boolean(log.estimated) && newCalories == null)}
+            </Typography>
+            {review && (
+              <Typography data-testid="edit-log-reviewed" sx={{ fontSize: '0.9375rem', color: 'text.secondary' }}>
+                {changedWords(review)}
+              </Typography>
+            )}
           </Box>
 
-          {/* Meal Type */}
-          <FormControl fullWidth>
-            <InputLabel id="edit-log-meal-label">Meal</InputLabel>
-            <Select
-              labelId="edit-log-meal-label"
-              value={mealType}
-              label="Meal"
-              onChange={(e) => setMealType(e.target.value)}
-            >
-              {mealTypeOptions.map((option) => (
-                <MenuItem key={option.value} value={option.value}>
-                  {option.label}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-
-          {/* More options — the day, a note, and the per-serving numbers the
-              total hides. One disclosure, closed, so the dialog opens on what
-              she came for: how many calories, how much, which meal. */}
-          <Button
-            onClick={() => setDetailOpen((o) => !o)}
-            aria-expanded={detailOpen}
-            aria-controls="edit-log-detail"
-            endIcon={<ExpandIcon sx={{ transform: detailOpen ? 'rotate(180deg)' : 'none', transition: 'transform 150ms' }} />}
-            sx={{ mt: 2, minHeight: 44, px: 0, fontWeight: 700, justifyContent: 'flex-start' }}
-          >
-            More options
-          </Button>
-          <Collapse in={detailOpen} unmountOnExit>
-            <Box id="edit-log-detail" sx={{ mt: 3 }}>
-              {/* Day — moves the entry. */}
-              <DateField
-                label="Day"
-                value={day}
-                onChange={setDay}
-                fullWidth
-                size="medium"
-                sx={{ mb: 4 }}
-              />
-
-              {/* Notes */}
+          {instead ? (
+            <>
               <TextField
                 fullWidth
-                label="Notes (optional)"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                multiline
-                minRows={1}
-                maxRows={4}
-                placeholder="Anything to remember about this food…"
-                sx={{ mb: 4 }}
+                autoFocus
+                label="It was actually…"
+                placeholder="e.g. a small bowl of tomato soup"
+                helperText="It takes this one’s place."
+                value={actually}
+                onChange={(e) => { setActually(e.target.value); setError(null); }}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); sayInstead(); } }}
+                disabled={busy}
+                inputProps={{ enterKeyHint: 'send', autoComplete: 'off' }}
               />
-
-              {/* These fields hold PER-SERVING numbers — the same object the
-                  "Nutrition for N servings" preview below multiplies by
-                  `servings`. Plain "Calories" here would read as the total
-                  someone remembers eating (that is the field above), so the
-                  qualifier makes the units explicit at the point of entry. */}
-              <NutritionInputs
-                values={nutrition}
-                onChange={(field, val) => setNutritionField(field, val)}
-                qualifier=" (per serving)"
-              />
-              <Box sx={{ mt: 4 }}>
-                <Typography variant="body2" fontWeight={600} sx={{ mb: 2 }}>
-                  Nutrition for {servings} serving{parseFloat(servings) !== 1 ? 's' : ''}:
-                </Typography>
-                <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
-                  <Chip
-                    label={`${fmt(perServingCalories * (servingsOk ? servingsCount : 0))} cal`}
-                    size="small"
-                    variant="tag"
-                  />
-                  <Chip
-                    label={`Protein ${fmt((Number(nutrition.protein_grams) || 0) * (servingsOk ? servingsCount : 0))}g`}
-                    size="small"
-                    variant="tag"
-                  />
-                  <Chip
-                    label={`Carbs ${fmt((Number(nutrition.carbs_grams) || 0) * (servingsOk ? servingsCount : 0))}g`}
-                    size="small"
-                    variant="tag"
-                  />
-                  <Chip
-                    label={`Fat ${fmt((Number(nutrition.fat_grams) || 0) * (servingsOk ? servingsCount : 0))}g`}
-                    size="small"
-                    variant="tag"
-                  />
-                </Box>
+              {actually.trim() && (
+                <UnifiedFoodSearch
+                  query={actually}
+                  sentence={isSentence(actually)}
+                  describeAvailable
+                  busy={busy}
+                  dense
+                  onPick={(picked) => replaceWith({ food: picked })}
+                />
+              )}
+              <Link component="button" type="button" underline="hover" disabled={busy} onClick={() => { setInstead(false); setError(null); }} sx={{ ...link, mt: 2 }}>
+                Back to the amount
+              </Link>
+            </>
+          ) : (
+            <>
+              {amounts}
+              <Box sx={{ mt: 2 }}>
+                <Link component="button" type="button" underline="hover" disabled={busy} onClick={() => { setInstead(true); setError(null); }} sx={link}>
+                  It was something else
+                </Link>
               </Box>
-            </Box>
-          </Collapse>
-
-          {/* Remove: the last thing in the dialog, quiet and to the left,
-              where a thumb heading for Save does not pass over it. Undo for
-              a removal is in the page's toast. */}
-          {log && onRemove && (
-            <Box sx={{ mt: 2, mx: -2 }}>
               <Button
-                color="error"
-                startIcon={<RemoveIcon />}
-                onClick={() => onRemove(log._id || log.id)}
-                disabled={loading}
-                aria-label={food_item?.name ? `Remove ${food_item.name}` : 'Remove'}
-                sx={{ minHeight: 44, px: 2, fontWeight: 600 }}
+                onClick={() => setDetailOpen((o) => !o)}
+                aria-expanded={detailOpen}
+                aria-controls="edit-log-detail"
+                endIcon={<ExpandIcon sx={{ transform: detailOpen ? 'rotate(180deg)' : 'none', transition: 'transform 150ms' }} />}
+                sx={{ mt: 1, minHeight: 44, px: 0, fontWeight: 700, justifyContent: 'flex-start' }}
               >
-                Remove
+                More options
               </Button>
-            </Box>
+              <Collapse in={detailOpen} unmountOnExit>{more}</Collapse>
+            </>
+          )}
+
+          {error && (
+            <Alert
+              severity="warning"
+              action={isSignedOutMessage(error) ? <SignInButton /> : undefined}
+              sx={{ mt: 3, borderRadius: '12px', fontSize: '1rem', color: 'text.primary', alignItems: 'center' }}
+            >
+              {error}
+            </Alert>
           )}
         </Box>
+      )}
     </PremiumDialog>
   );
 };

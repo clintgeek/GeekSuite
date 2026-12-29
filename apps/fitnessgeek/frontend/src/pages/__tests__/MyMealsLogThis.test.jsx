@@ -45,7 +45,7 @@ describe('My Meals: Log this', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lunch' }));
     fireEvent.click(screen.getByRole('button', { name: 'Log it' }));
 
-    await waitFor(() => expect(addMealToLog).toHaveBeenCalledWith('meal-1', localDateString(), 'lunch'));
+    await waitFor(() => expect(addMealToLog).toHaveBeenCalledWith('meal-1', localDateString(), 'lunch', 1));
     expect(await screen.findByText('Added to lunch ✓ · Taco night')).toBeInTheDocument();
 
     // The sheet is still closing, so the page under it is aria-hidden a moment.
@@ -59,7 +59,32 @@ describe('My Meals: Log this', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Log Taco night' }));
     fireEvent.change(screen.getByLabelText('Day'), { target: { value: '2026-10-14' } });
     fireEvent.click(screen.getByRole('button', { name: 'Log it' }));
-    await waitFor(() => expect(addMealToLog).toHaveBeenCalledWith('meal-1', '2026-10-14', 'dinner'));
+    await waitFor(() => expect(addMealToLog).toHaveBeenCalledWith('meal-1', '2026-10-14', 'dinner', 1));
+  });
+
+  it.each([['Half', 0.5, 'half'], ['A quarter', 0.25, 'a quarter'], ['Double', 2, 'double']])('how much of it: %s', async (chip, portion, words) => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Log Taco night' }));
+    expect(screen.getByRole('button', { name: 'All of it', pressed: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: chip }));
+    fireEvent.click(screen.getByRole('button', { name: 'Log it' }));
+    await waitFor(() => expect(addMealToLog).toHaveBeenCalledWith('meal-1', localDateString(), 'dinner', portion));
+    expect(await screen.findByText(`Added to dinner ✓ · Taco night, ${words}`)).toBeInTheDocument();
+  });
+
+  it('a typed amount: its calories show, a comma is a point, and none of it can\'t be logged', async () => {
+    getMeals.mockResolvedValue([{ ...TACO, food_items: [{ servings: 2, food_item_id: { id: 'f', name: 'Taco', nutrition: { calories_per_serving: 200 } } }] }]);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Log Taco night' }));
+    const box = screen.getByLabelText('Or a number');
+    for (const nothing of ['', '0', '25']) {
+      fireEvent.change(box, { target: { value: nothing } });
+      expect(screen.getByRole('button', { name: 'Log it' })).toBeDisabled();
+    }
+    fireEvent.change(box, { target: { value: '0,75' } });
+    expect(screen.getByTestId('portion-total')).toHaveTextContent('300 cal');
+    fireEvent.click(screen.getByRole('button', { name: 'Log it' }));
+    await waitFor(() => expect(addMealToLog).toHaveBeenCalledWith('meal-1', localDateString(), 'dinner', 0.75));
   });
 
   it('says so in plain words when it fails', async () => {

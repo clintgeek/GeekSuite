@@ -1,5 +1,5 @@
 /**
- * The shapes the composer, the "Just added" strip and the Fix sheet share.
+ * The shapes the composer, the "Just added" strip and the entry editor share.
  */
 
 /** Stable identity for a list row, de-duplicating the two search waves. */
@@ -90,25 +90,53 @@ export function portionChoices(item) {
   };
 }
 
-/**
- * A list of entries after one of them was fixed: replaced in place, or (after
- * "It was actually…") swapped for whatever the new words logged.
- */
-export function applyItemChange(items, item, change) {
+/** A list of entries with some of them giving their place to others. */
+export function swapEntries(items, outIds, entries) {
   const list = items || [];
-  if (!change) return list;
-  if (change.added || change.removed) {
-    const at = list.findIndex((i) => i.logId === item.logId);
-    const kept = change.removed ? list.filter((i) => i.logId !== item.logId) : list;
-    const insert = (change.added || []).map(entryFromLogged);
-    const index = at < 0 ? kept.length : Math.min(at, kept.length);
-    return [...kept.slice(0, index), ...insert, ...kept.slice(index)];
-  }
-  return list.map((i) => (i.logId === item.logId ? change : i));
+  const at = list.findIndex((i) => outIds.includes(i.logId));
+  if (at < 0) return list;
+  const kept = list.filter((i) => !outIds.includes(i.logId));
+  return [...kept.slice(0, at), ...entries, ...kept.slice(at)];
 }
 
 /**
- * One entry, the way the result card, the strip and the Fix sheet hold it,
+ * An entry as a row of the day's log, which is what the editor opens on, and
+ * the entry again after the editor's patch to it was saved.
+ */
+export function logFromEntry(entry) {
+  if (!entry) return null;
+  return {
+    id: entry.logId,
+    servings: entry.servings,
+    meal_type: entry.mealType,
+    log_date: entry.date,
+    nutrition: entry.nutrition,
+    estimated: entry.estimated,
+    range: entry.range,
+    reviewed: entry.reviewed,
+    // No `notes`: this end never read them, so the editor doesn't offer them.
+    food_item: { ...(entry.foodId ? { id: entry.foodId } : {}), name: entry.name },
+  };
+}
+export function patchEntry(entry, patch) {
+  const nutrition = { ...entry.nutrition, ...(patch.nutrition || {}) };
+  for (const key of ['protein_grams', 'carbs_grams', 'fat_grams']) if (patch[key] != null) nutrition[key] = patch[key];
+  if (patch.calories != null) nutrition.calories_per_serving = patch.calories;
+  const servings = patch.servings ?? entry.servings;
+  return {
+    ...entry,
+    nutrition,
+    servings,
+    calories: Math.round((Number(nutrition.calories_per_serving) || 0) * (Number(servings) || 1)),
+    mealType: patch.meal_type || entry.mealType,
+    date: patch.log_date || entry.date,
+    // Her number now: not a guess, not one we changed, not one to query.
+    ...(patch.calories != null ? { estimated: false, reviewed: null, veryLarge: false, range: null } : {}),
+  };
+}
+
+/**
+ * One entry, the way the result card, the strip and the editor hold it,
  * from a describe response's `logged` row. `calories` is the row's total;
  * `nutrition` is per serving, at `servings` (the multiplier written).
  */
@@ -118,6 +146,7 @@ export function entryFromLogged(row, { mealType, date, questions = [] } = {}) {
   const asked = questions.find((q) => q.logId === row.logId);
   return {
     logId: row.logId,
+    foodId: row.foodId || null,
     name: row.name,
     calories: Math.round(Number(row.calories) || 0),
     nutrition: row.nutrition || {},

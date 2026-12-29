@@ -17,7 +17,6 @@ import ErrorBoundary from './components/ErrorBoundary.jsx';
 const Today = lazy(() => import('./pages/Today.jsx'));
 const Login = lazy(() => import('./pages/Login.jsx'));
 const Register = lazy(() => import('./pages/Register.jsx'));
-const FoodSearch = lazy(() => import('./pages/FoodSearch.jsx'));
 const Weight = lazy(() => import('./pages/Weight.jsx'));
 const BloodPressure = lazy(() => import('./pages/BloodPressure.jsx'));
 const DoctorSummary = lazy(() => import('./components/DoctorSummary/DoctorSummary.jsx'));
@@ -92,16 +91,17 @@ function AppRoutes() {
             (?date=, ?meal=, ?add=), so old links and shortcuts still work. */}
         <Route path="dashboard" element={<Today />} />
         <Route path="food-log" element={<RedirectWithQuery to="/dashboard" />} />
-        <Route path="food-search" element={<FoodSearch />} />
+        <Route path="food-search" element={<RedirectWithQuery to="/dashboard" params={{ add: '1' }} />} />
         <Route path="weight" element={<Weight />} />
         <Route path="blood-pressure" element={<BloodPressure />} />
         <Route path="medications" element={<Medications />} />
-        {/* Trends: Food (was Reports), Activity, Health (was the Health
-            dashboard), as tabs. The old addresses open the matching tab. */}
+        {/* Trends: Food (was Reports) and Activity, as tabs. The old addresses
+            open the matching tab; Health is gone and what the watch recorded
+            is under Activity. */}
         <Route path="trends" element={<Trends />} />
         <Route path="reports" element={<RedirectWithQuery to="/trends" params={{ tab: 'food' }} />} />
         <Route path="activity" element={<RedirectWithQuery to="/trends" params={{ tab: 'activity' }} />} />
-        <Route path="health" element={<RedirectWithQuery to="/trends" params={{ tab: 'health' }} />} />
+        <Route path="health" element={<RedirectWithQuery to="/trends" params={{ tab: 'activity' }} />} />
         {/* Saved foods: Meals (was My meals) and Foods (was My foods). */}
         <Route path="saved-foods" element={<SavedFoods />} />
         <Route path="my-meals" element={<RedirectWithQuery to="/saved-foods" params={{ tab: 'meals' }} />} />

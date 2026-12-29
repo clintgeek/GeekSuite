@@ -125,9 +125,10 @@ describe('the microphone', () => {
 
   it('the result says what it heard (review §4, "Voice")', async () => {
     window.webkitSpeechRecognition = FakeRecognition;
+    onDescribe.mockResolvedValueOnce({ ok: 1, logIds: ['e'], logged: [{ logId: 'e', name: 'Eggs', calories: 140, mealType: 'lunch' }], skipped: [{ name: 'Toast' }] });
     render(
       <GeekToastProvider>
-        <FoodComposer mode="dialog" mealType="lunch" resultStyle="card" onLogItems={vi.fn()} onDescribe={onDescribe} />
+        <FoodComposer mode="dialog" mealType="lunch" onLogItems={vi.fn()} onDescribe={onDescribe} />
       </GeekToastProvider>
     );
     await act(async () => { fireEvent.click(screen.getByTestId('speak-button')); });

@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 import { Box, Button, Chip, CircularProgress, Typography } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { RestaurantMenu as MealIcon, Check as CheckIcon, Star as StarIcon } from '@mui/icons-material';
@@ -9,6 +10,7 @@ import { mealWord } from '../../utils/plainWords.js';
 import { useToday } from '../../hooks/useToday.js';
 import { sheetMealOnDay } from './composerText.js';
 import { withAmount, displayName } from './entries.js';
+import { portionWords } from '../Meals/MealPortion.jsx';
 import { useHouseholdMeals } from './useHouseholdMeals.js';
 import { useFavoriteFoods } from './useFavoriteFoods.js';
 
@@ -19,7 +21,7 @@ import { useFavoriteFoods } from './useFavoriteFoods.js';
  *   - "Same as yesterday's lunch" — every food from yesterday's lunch, at the
  *     servings it was logged with, in one tap. This is what Copy Meal was for
  *     nine times out of ten; Copy Meal itself stays, for any other day.
- *   - "Had recently" chips (the "Again" chips in the code and the notes) — the foods and saved meals this person logs most in this
+ *   - the "Again" chips — the foods and saved meals this person logs most in this
  *     meal (utils/againChips.js), each re-logged at its last servings.
  *
  *   - "Same as Chef's dinner" (L7) — for each household member who shares
@@ -39,9 +41,14 @@ import { useFavoriteFoods } from './useFavoriteFoods.js';
  * FAVORITES ARE HERE TOO. The star is set in Edit entry, and a starred food
  * that hadn't been eaten twice in four weeks was nowhere on this sheet. An
  * Again chip that is a favorite carries a small star; the favorites that are
- * not already Again chips get their own row under it, one serving a tap.
+ * not already Again chips follow them in the same row, one serving a tap.
+ *
+ * ONE LIST. There were three: "Had recently", "Favorites", and a folded "Your
+ * foods" that was favorites, recents and custom foods over again. This is the
+ * short one; "See all" is Saved foods, which is the long one.
  */
-const FAVORITES_LIMIT = 8;
+// Again chips and favorites together.
+const CHIPS_LIMIT = 10;
 const YESTERDAY_KEY = 'quick:yesterday';
 const householdKey = (userId) => `quick:household:${userId}`;
 
@@ -57,10 +64,12 @@ export default function QuickPicks({
   mealType,
   onPick,
   onMore,
+  // (key, item): how much of a saved meal that was just added
+  onPortion,
   added = {},
   busy = false,
   pendingKey = null,
-  heading = null,
+  heading = 'Or tap one you’ve had',
 }) {
   const theme = useTheme();
   const today = useToday();
@@ -81,7 +90,7 @@ export default function QuickPicks({
     return favorites
       .map((food) => ({ kind: 'food', key: `id:${food.id || food._id}`, label: food.name, item: { ...food, servings: 1 } }))
       .filter((chip) => !shown.has(chip.key))
-      .slice(0, FAVORITES_LIMIT);
+      .slice(0, Math.max(0, CHIPS_LIMIT - chips.length));
   }, [favorites, chips]);
 
   if (loading || (chips.length === 0 && yesterday.length === 0 && household.length === 0 && favoriteChips.length === 0)) return null;
@@ -114,7 +123,6 @@ export default function QuickPicks({
   };
   const listOf = (names) => `${names.slice(0, 3).map(displayName).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
 
-  const rowHeading = { fontSize: '0.8125rem', fontWeight: 600, color: 'text.secondary', mb: 1.5 };
   const renderChip = (chip, row) => {
     const key = `quick:${chip.key}`;
     const isMeal = chip.kind === 'meal';
@@ -123,9 +131,9 @@ export default function QuickPicks({
     // rather than "×0.5" (review 2026-11-27). The stored food is untouched.
     const label = displayName(chip.label);
     const name = isMeal ? label : withAmount(label, chip.item?.servings);
-    const done = !isMeal ? added?.[key] : null;
+    const done = added?.[key];
     const count = Math.round((Number(done?.servings) || 1) * 100) / 100;
-    const doneWords = count > 1 ? `${count} added` : 'Added';
+    const doneWords = isMeal ? ['Added', portionWords(count)].filter(Boolean).join(', ') : count > 1 ? `${count} added` : 'Added';
     const next = Math.round(count + 1);
     return (
       <Box key={chip.key} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, maxWidth: '100%' }}>
@@ -141,7 +149,7 @@ export default function QuickPicks({
           ) : name}
           disabled={busy}
           onClick={() => onPick?.([chip.item], key)}
-          aria-label={done ? `Add another ${label} to ${meal}` : row === 'favorite' ? `Add ${name} to ${meal}` : `Add ${name} to ${meal} again`}
+          aria-label={done && isMeal ? `Choose how much ${label}` : done ? `Add another ${label} to ${meal}` : row === 'favorite' ? `Add ${name} to ${meal}` : `Add ${name} to ${meal} again`}
           // An action pill: the theme's warm outline, not the
           // 1.26:1 divider (visual review B5).
           variant="outlined"
@@ -160,7 +168,18 @@ export default function QuickPicks({
             '@media (hover: hover)': { '&:hover': { bgcolor: theme.palette.action.hover } },
           }}
         />
-        {done && onMore && (
+        {done && isMeal && onPortion && (
+          <Button
+            variant="outlined"
+            disabled={busy}
+            onClick={() => onPortion(key, chip.item)}
+            aria-label={`Change the amount of ${label}`}
+            sx={{ minHeight: 44, borderWidth: 2, fontWeight: 700, fontSize: '0.875rem', px: 1.5, flexShrink: 0, '@media (hover: hover)': { '&:hover': { borderWidth: 2 } } }}
+          >
+            Amount
+          </Button>
+        )}
+        {done && !isMeal && onMore && (
           <Button
             variant="outlined"
             disabled={busy}
@@ -177,11 +196,14 @@ export default function QuickPicks({
 
   return (
     <Box data-testid="quick-picks" sx={{ mb: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
-      {heading && (
-        <Typography component="h3" sx={{ fontSize: '0.9375rem', fontWeight: 700, color: 'text.secondary', mt: 1 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
+        <Typography component="h3" sx={{ fontSize: '0.9375rem', fontWeight: 700, color: 'text.secondary' }}>
           {heading}
         </Typography>
-      )}
+        <Button component={RouterLink} to="/saved-foods?tab=foods" aria-label="See all your saved foods" sx={{ minHeight: 44, flexShrink: 0, fontWeight: 700 }}>
+          See all
+        </Button>
+      </Box>
       {yesterday.length > 0 && (
         <Button
           variant="outlined"
@@ -242,25 +264,10 @@ export default function QuickPicks({
         );
       })}
 
-      {chips.length > 0 && (
-        <Box>
-          <Typography component="h3" sx={rowHeading}>
-            Had recently
-          </Typography>
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }} data-testid="again-chips">
-            {chips.map((chip) => renderChip(chip, 'again'))}
-          </Box>
-        </Box>
-      )}
-
-      {favoriteChips.length > 0 && (
-        <Box>
-          <Typography component="h3" sx={rowHeading}>
-            Favorites
-          </Typography>
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }} data-testid="favorite-chips">
-            {favoriteChips.map((chip) => renderChip(chip, 'favorite'))}
-          </Box>
+      {(chips.length > 0 || favoriteChips.length > 0) && (
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }} data-testid="again-chips">
+          {chips.map((chip) => renderChip(chip, 'again'))}
+          {favoriteChips.map((chip) => renderChip(chip, 'favorite'))}
         </Box>
       )}
     </Box>

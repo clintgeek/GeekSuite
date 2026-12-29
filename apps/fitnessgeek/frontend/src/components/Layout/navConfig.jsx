@@ -8,12 +8,11 @@
  *   - Sidebar (desktop, and the phone's drawer): Today · Weight · Blood
  *     pressure · Medications · Trends · Saved foods. Settings is in the
  *     account menu.
- *   - Phone tabs: Today · Weight · Trends · More.
- *   - More: Blood pressure, Medications, Saved foods, Calorie plan, Import a
- *     scan, Settings.
+ *   - Phone tabs: Today · Weight · Pressure · Meds · More.
+ *   - More: Trends, Saved foods, Calorie plan, Settings.
  *
- * Home and Food log are one page, Today. Reports, Activity and the Health
- * dashboard are the tabs of Trends; My meals and My foods are the tabs of
+ * Home and Food log are one page, Today. Food (was Reports) and Activity are
+ * the tabs of Trends; My meals and My foods are the tabs of
  * Saved foods. Their old addresses redirect (App.jsx), so nothing a link or
  * an installed shortcut points at is gone. "Look up a specific food" lives in
  * the add sheet; /food-search keeps its route and its title, with no row.

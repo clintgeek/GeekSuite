@@ -1,13 +1,12 @@
 /**
- * Review 2026-11-27: the serving sheet and the Fix sheet were small centred
- * windows on a phone. Both are bottom sheets there now (bottomSheet.js):
+ * Review 2026-11-27: the serving sheet was a small centred
+ * window on a phone. It is a bottom sheet there now (bottomSheet.js):
  * anchored to the bottom edge, full width, square at the bottom.
  */
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import ServingSheet from '../ServingSheet.jsx';
-import FixSheet from '../FixSheet.jsx';
 import { bottomSheetProps } from '../bottomSheet.js';
 
 const EGG = { id: 'egg', name: 'EGG, LARGE', brand: 'HAPPY HENS', nutrition: { calories_per_serving: 72 }, serving: { size: 50, unit: 'g' } };
@@ -52,12 +51,5 @@ describe('bottom sheets on a phone', () => {
     // And it draws a shouted name in title case.
     expect(screen.getByText('How much Egg, Large?')).toBeInTheDocument();
     expect(screen.getByText('Happy Hens')).toBeInTheDocument();
-  });
-
-  it('the Fix sheet uses it', () => {
-    render(<FixSheet item={{ logId: 'a', name: 'Soup', calories: 220 }} onClose={vi.fn()} fixes={{ setCalories: vi.fn(), redescribe: vi.fn() }} />);
-    const rules = phoneRules(screen.getByRole('dialog'));
-    expect(has(rules, 'width', '100%')).toBe(true);
-    expect(has(rules, 'margin', '0px')).toBe(true);
   });
 });

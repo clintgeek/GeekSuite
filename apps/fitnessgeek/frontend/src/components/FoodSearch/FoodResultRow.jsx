@@ -11,6 +11,7 @@ import { netCarbs as calcNetCarbs } from '../../utils/ketoMath';
 import { formatServing } from '../../utils/units.js';
 import { fmt, grams } from '../../utils/plainWords.js';
 import { displayName } from './entries.js';
+import { portionWords } from '../Meals/MealPortion.jsx';
 
 
 /** A row wide enough for a one-line name and a macro column (B4). */
@@ -81,8 +82,8 @@ const WIDE_ROW = '@container (min-width: 800px)';
  * "+ Add", because a tap opens the serving sheet rather than logging a guess.
  *
  * A saved meal (`kind: 'meal'` from suggest, CONTRACTS-DONE C6) is a row too,
- * with its whole-meal calories; it has no "Make it 2", because it is several
- * entries, not one.
+ * with its whole-meal calories. A tap adds all of it; once added, its "Amount"
+ * (or another tap) asks how much of it instead of adding it all again.
  */
 
 const SOURCE_LABEL = {
@@ -123,7 +124,7 @@ const FoodResultRow = ({
   const name = displayName(food?.name);
 
   const nutrition = (isMeal ? (food?.nutrition || food?.totalNutrition) : food?.nutrition) || {};
-  const servings = !isMeal && Number(food?.requestedQuantity) > 0 ? Number(food.requestedQuantity) : 1;
+  const servings = Number(food?.requestedQuantity) > 0 ? Number(food.requestedQuantity) : 1;
   const calories = round((nutrition.calories_per_serving || 0) * servings);
   const protein = round((nutrition.protein_grams || 0) * servings, 1);
   const fat = round((nutrition.fat_grams || 0) * servings, 1);
@@ -142,14 +143,14 @@ const FoodResultRow = ({
 
   const count = Number(food?.food_count) || (Array.isArray(food?.food_items) ? food.food_items.length : 0);
   const detail = isMeal
-    ? ['Saved meal', count ? `${count} food${count === 1 ? '' : 's'}` : null]
+    ? ['Saved meal', portionWords(servings) || null, count ? `${count} food${count === 1 ? '' : 's'}` : null]
     : [displayName(food?.brand), servingText, servings !== 1 ? `×${servings}` : null];
-  const isAdded = Boolean(added && !isMeal);
+  const isAdded = Boolean(added);
   const asks = Boolean(food?.amountToConfirm && !isMeal && !isAdded);
   const canAdjust = Boolean(isAdded && onAdjust);
   const addedCount = Math.round((Number(added?.servings) || 1) * 100) / 100;
   // "Added" / "2 added", with a drawn check rather than a ✓ glyph (C11).
-  const addedWords = addedCount !== 1 ? `${addedCount} added` : 'Added';
+  const addedWords = isMeal ? ['Added', portionWords(addedCount)].filter(Boolean).join(', ') : addedCount !== 1 ? `${addedCount} added` : 'Added';
   const detailText = detail.filter(Boolean).join(' · ');
   const subtitle = pending
     ? 'Adding…'
@@ -217,7 +218,7 @@ const FoodResultRow = ({
         onClick={tap}
         aria-disabled={inert || undefined}
         aria-busy={pending || undefined}
-        aria-label={asks ? `Choose how much ${name}` : `${isAdded ? 'Add another' : 'Add'} ${name}, ${fmt(calories)} cal`}
+        aria-label={asks || (isMeal && isAdded) ? `Choose how much ${name}` : `${isAdded ? 'Add another' : 'Add'} ${name}, ${fmt(calories)} cal`}
         sx={{
           flex: 1,
           minWidth: 0,

@@ -36,6 +36,9 @@ export function publishReview(review) {
   if (!shown) all.find((l) => l.announce)?.announce(review);
 }
 
+/** An entry changed from somewhere that doesn't hold the page's reload. */
+export const refreshDay = () => [...listeners].forEach((l) => l.refresh?.());
+
 async function checkOnce(row) {
   const log = await fitnessGeekService.getFoodLogEntry(row.logId);
   const review = reviewOf(log);
