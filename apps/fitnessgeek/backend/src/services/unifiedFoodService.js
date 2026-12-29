@@ -31,7 +31,17 @@ import unitConversion from './unitConversion.js';
 import cacheService from './cacheService.js';
 import { createBreaker } from '../lib/breakers.js';
 import { foodCatalogVisibilityFilter } from '@geeksuite/schemas/fitnessgeek/foodItem';
-import { parseFoodQuery, parseFragment, itemIsGroundedInQuery, normalizeQuery } from './foodQueryParser.js';
+import {
+  parseFoodQuery,
+  parseFragment,
+  itemIsGroundedInQuery,
+  normalizeQuery,
+  tokenize,
+  isMeasuredUnit,
+  hasStatedAmount,
+  amountWords,
+  servingsForAmount
+} from './foodQueryParser.js';
 import { rankFoodResults, isConfidentMatch } from './foodRanker.js';
 import { normalizeOpenFoodFactsNutrition } from './openFoodFactsNutrition.js';
 
@@ -470,8 +480,7 @@ class UnifiedFoodService {
           ...item,
           compositeItem: fragment.searchText,
           compositeIndex: index,
-          requestedQuantity: fragment.servings,
-          requestedUnit: fragment.unit || 'serving'
+          ...this.requestedServings(item, fragment)
         });
       }
     });
@@ -486,12 +495,34 @@ class UnifiedFoodService {
 
   /** Carry the quantity the person typed onto every result. */
   withRequestedServings(results, fragment) {
-    if (!fragment || fragment.servings === 1) return results;
-    return results.map((item) => ({
-      ...item,
-      requestedQuantity: fragment.servings,
-      requestedUnit: fragment.unit || 'serving'
-    }));
+    if (!fragment || (fragment.servings === 1 && !isMeasuredUnit(fragment.unit))) return results;
+    return results.map((item) => ({ ...item, ...this.requestedServings(item, fragment) }));
+  }
+
+  /**
+   * The typed amount as SERVINGS of this food, which is what a pick logs.
+   *
+   * A count is already that ("2 eggs"). A weight or a volume has to be
+   * converted against the food's own serving; the typed number used to be
+   * logged as it stood, so 150 g of rice was 150 servings. Where it can't be
+   * converted the row is one serving and carries `amountToConfirm`, the
+   * amount as typed, so the list asks instead of guessing.
+   */
+  requestedServings(item, fragment) {
+    // A row describe-and-log filed as "6 oz chicken breast" is that amount.
+    if (hasStatedAmount(fragment)) {
+      const filedAs = tokenize(`${amountWords(fragment)} ${fragment.searchText}`).sort().join(' ');
+      if (tokenize(item.name).sort().join(' ') === filedAs) {
+        return { requestedQuantity: 1, requestedUnit: 'serving' };
+      }
+    }
+    if (!isMeasuredUnit(fragment.unit)) {
+      return { requestedQuantity: fragment.servings, requestedUnit: fragment.unit || 'serving' };
+    }
+    const servings = servingsForAmount(fragment, item);
+    return servings == null
+      ? { requestedQuantity: 1, requestedUnit: 'serving', amountToConfirm: amountWords(fragment) }
+      : { requestedQuantity: servings, requestedUnit: 'serving' };
   }
 
   /**

@@ -238,3 +238,47 @@ describe('robustness', () => {
     expect(names(results)).toContain('Pancakes');
   });
 });
+
+describe('a typed weight or volume is converted to servings', () => {
+  const pick = async (query, name, serving) => {
+    foodApiSearch.mockImplementation(async () => [{ ...usda(name), serving }]);
+    return (await unifiedFoodService.search(query, { userId: 'u1' }))[0];
+  };
+
+  test.each([
+    ['6 oz chicken breast', 'Chicken breast', { size: 3, unit: 'oz' }, 2],
+    ['150 g rice', 'Rice', { size: 100, unit: 'g' }, 1.5],
+    ['1 cup milk', 'Milk', { size: 120, unit: 'ml' }, 1.97],
+    // FatSecret states the serving as text.
+    ['6 oz chicken breast', 'Chicken breast', { size: 1, unit: '3 oz' }, 2]
+  ])('%s against %s %j is %d servings', async (query, name, serving, servings) => {
+    const top = await pick(query, name, serving);
+    expect(top.requestedQuantity).toBe(servings);
+    expect(top.amountToConfirm).toBeUndefined();
+  });
+
+  test.each([
+    ['150 g rice', 'Rice', { size: 1, unit: 'cup' }, '150 g'],
+    ['6 oz chicken breast', 'Chicken breast', { size: 1, unit: 'fillet' }, '6 oz'],
+    // "1 cup (240 ml)" misread upstream as 1 g: 220 cal in a gram is not food.
+    ['6 oz chicken breast', 'Chicken breast', { size: 1, unit: 'g' }, '6 oz']
+  ])('%s against %s %j asks instead of guessing', async (query, name, serving, typed) => {
+    expect(await pick(query, name, serving)).toMatchObject({ requestedQuantity: 1, amountToConfirm: typed });
+  });
+
+  test('a count is still a count, whatever the serving is', async () => {
+    const top = await pick('2 eggs', 'Eggs', { size: 50, unit: 'g' });
+    expect(top.requestedQuantity).toBe(2);
+    expect(top.amountToConfirm).toBeUndefined();
+  });
+
+  test('a row already filed as that amount is one of it', async () => {
+    expect((await pick('2 eggs', '2 eggs', { size: 1, unit: 'serving' })).requestedQuantity).toBe(1);
+  });
+
+  test('foods separated by the person are converted too', async () => {
+    foodApiSearch.mockImplementation(async (q) => [{ ...usda(q), serving: { size: 3, unit: 'oz' } }]);
+    const results = await unifiedFoodService.search('6 oz chicken and 2 eggs', { userId: 'u1' });
+    expect(results.map((r) => r.requestedQuantity)).toEqual([2, 2]);
+  });
+});

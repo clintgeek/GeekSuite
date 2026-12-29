@@ -243,6 +243,26 @@ describe('one tap logs it', () => {
     expect(meal).toBe('breakfast');
   });
 
+  it('asks how much when the typed weight does not fit the food, and logs only the answer', async () => {
+    const onLogItems = vi.fn().mockResolvedValue({ ok: 1, fail: 0, logIds: ['log-1'] });
+    suggest.mockResolvedValue([food('Rice', { requestedQuantity: 1, amountToConfirm: '150 g', serving: { size: 1, unit: 'bowl' } })]);
+
+    renderBox({ onLogItems, mealType: 'lunch' });
+    type('150 g rice');
+    await vi.advanceTimersByTimeAsync(200);
+    // Three words read as a sentence, so the list is folded until asked for.
+    fireEvent.click(await screen.findByRole('button', { name: /or pick an exact food/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose how much Rice' }));
+
+    expect(await screen.findByTestId('amount-to-confirm')).toHaveTextContent('You typed 150 g. One serving of this is 1 bowl.');
+    expect(onLogItems).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Servings'), { target: { value: '0.75' } });
+    fireEvent.click(within(screen.getByTestId('serving-sheet')).getByRole('button', { name: 'Log it' }));
+    await waitFor(() => expect(onLogItems).toHaveBeenCalledTimes(1));
+    expect(onLogItems.mock.calls[0][0][0]).toMatchObject({ name: 'Rice', servings: 0.75 });
+  });
+
   it('offers an undo that deletes exactly what it wrote', async () => {
     const onLogItems = vi.fn().mockResolvedValue({ ok: 1, fail: 0, logIds: ['log-1'] });
     const onUndo = vi.fn().mockResolvedValue();

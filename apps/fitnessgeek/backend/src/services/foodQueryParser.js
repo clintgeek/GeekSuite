@@ -21,6 +21,8 @@
  * genuinely ambiguous.
  */
 
+import { normalizeUnit, toBase } from './unitConversion.js';
+
 /** Quantity words that can lead a fragment. */
 const WORD_QUANTITIES = {
   a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6,
@@ -192,15 +194,24 @@ function splitFragments(normalized) {
  */
 const GROUP_QUANTITIES = { dozen: 12, couple: 2, few: 3, pair: 2, handful: 1 };
 
+/** "Quarter pounder" is a burger's name, not a quarter of a pounder. */
+const isPounder = (word) => /^pounders?$/.test(word || '');
+
 /** A leading numeral, fraction or quantity word. Returns [servings, rest]. */
 function takeQuantity(words) {
   if (words.length === 0) return [null, words];
   const first = words[0];
 
-  const fraction = first.match(/^(\d+)\/(\d+)$/);
+  const fraction = !isPounder(words[1]) && first.match(/^(\d+)\/(\d+)$/);
   if (fraction) {
     const value = Number(fraction[1]) / Number(fraction[2]);
     if (Number.isFinite(value) && value > 0 && words.length > 1) return [value, words.slice(1)];
+  }
+
+  // "1 1/2 cups rice" is one and a half, not one of something called "1/2 cups rice".
+  const part = /^\d+$/.test(first) && words.length > 2 && words[1].match(/^(\d+)\/(\d+)$/);
+  if (part && Number(part[1]) < Number(part[2])) {
+    return [Number(first) + Number(part[1]) / Number(part[2]), words.slice(2)];
   }
 
   const times = first.match(/^(\d+(?:\.\d+)?)x$/);
@@ -210,7 +221,10 @@ function takeQuantity(words) {
   // and `parseFloat('7up')` is 7.
   if (/^\d+(?:\.\d+)?$/.test(first)) {
     const numeric = Number(first);
-    if (numeric > 0 && numeric <= 200 && words.length > 1) {
+    // Over 200 is a name or a typo when it counts things, and ordinary when
+    // it is a weight ("250 g rice").
+    const weighed = words.length > 2 && isMeasuredUnit(takeUnit(words.slice(1))[0]);
+    if (numeric > 0 && (numeric <= 200 || weighed) && words.length > 1) {
       // "2 dozen eggs"
       const group = GROUP_QUANTITIES[words[1]];
       if (group != null && words.length > 2) return [numeric * group, words.slice(2)];
@@ -227,7 +241,7 @@ function takeQuantity(words) {
     while (index < words.length) {
       const word = words[index];
       const factor = GROUP_QUANTITIES[word] ?? WORD_QUANTITIES[word];
-      if (factor == null) break;
+      if (factor == null || isPounder(words[index + 1])) break;
       value *= factor;
       index += 1;
     }
@@ -244,6 +258,10 @@ function takeQuantity(words) {
 function takeUnit(words) {
   if (words.length === 0) return [null, words];
   const first = words[0];
+  // "12 fl oz milk": two words, one unit. Read as a bare 12 it logged twelve.
+  if (words.length > 2 && /^(?:fl\.?|fluid)$/.test(first) && /^(?:oz\.?|ounces?)$/.test(words[1])) {
+    return ['fl oz', words.slice(2)];
+  }
   // "a cup of coffee" — only treat it as a unit when something follows it.
   if (UNIT_WORDS.has(first) && words.length > 1) {
     return [singularize(first), words.slice(1)];
@@ -262,6 +280,10 @@ export function parseFragment(fragment) {
   if (!normalized) return null;
 
   let words = normalized.split(' ').filter(Boolean);
+
+  // "6oz chicken": the number and its unit typed as one word.
+  const joined = words.length > 1 && words[0].match(/^(\d+(?:\.\d+)?)(g|kg|oz|ml|l|lbs?)$/);
+  if (joined) words = [joined[1], joined[2], ...words.slice(1)];
 
   const [quantity, afterQuantity] = takeQuantity(words);
   words = afterQuantity;
@@ -297,6 +319,109 @@ export function parseFragment(fragment) {
     headNoun: headNounOf(searchText),
     tokens: tokenize(searchText)
   };
+}
+
+// ── The amount, and what it means against a food's serving ─────────────
+
+/** Spellings `unitConversion` doesn't carry, including USDA's own codes. */
+const UNIT_ALIASES = { litre: 'l', grm: 'g', mlt: 'ml', 'fl oz': 'floz', 'fluid ounce': 'floz' };
+
+/** `{kind: 'mass'|'volume', unit, factor}`, or null for "slice", "serving", nothing. */
+function measureOf(unit) {
+  const word = singularize(String(unit || '').trim().toLowerCase().replace(/\./g, '').replace(/\s+/g, ' '));
+  return normalizeUnit(UNIT_ALIASES[word] || word);
+}
+
+/** Is this unit a weight or a volume, so that its number is not a count? */
+export const isMeasuredUnit = (unit) => measureOf(unit) != null;
+
+/** Did the person say how much? A bare "bagel" (one, no unit) did not. */
+export function hasStatedAmount({ servings, unit } = {}) {
+  const n = Number(servings) || 1;
+  return n !== 1 || Boolean(unit && unit !== 'serving');
+}
+
+const tidyAmount = (n) => Math.round((Number(n) || 1) * 100) / 100;
+const ABBREVIATED = new Set(['g', 'kg', 'oz', 'fl oz', 'ml', 'l', 'lb', 'tbsp', 'tsp']);
+
+/** The stated amount in words: "6 oz", "2 cups", "half", "12". */
+export function amountWords({ servings, unit } = {}) {
+  const n = tidyAmount(servings);
+  const number = n === 0.5 ? 'half' : n === 0.25 ? 'quarter' : String(n);
+  if (!unit) return number;
+  if (n <= 1 || ABBREVIATED.has(unit)) return `${number} ${unit}`;
+  return `${number} ${unit}${/(?:s|sh|ch|x)$/.test(unit) ? 'es' : 's'}`;
+}
+
+/** Nothing edible is denser than pure fat; same bound as foodSanityRails. */
+const MAX_CAL_PER_BASE_UNIT = 9.5;
+/** A conversion past this says the food's serving is wrong, not that she ate it. */
+const MAX_CONVERTED_SERVINGS = 50;
+
+const MEASURE_IN_TEXT = /(?:(\d+)\s+)?(\d+(?:\.\d+)?)(?:\/(\d+))?\s*(fl\.?\s?oz|fluid ounces?|[a-z]+)/g;
+
+/**
+ * Every weight or volume a food states for ONE of its servings, as base units
+ * (g or ml). FatSecret puts it in the unit's text, `{size: 1, unit: "3 oz"}`
+ * or "1 cup (158 g)", so the text is read as well as the fields.
+ */
+function servingMeasures(serving) {
+  const found = [];
+  const add = (amount, unit) => {
+    const measure = measureOf(unit);
+    if (!measure || !(Number(amount) > 0)) return;
+    found.push({ ...toBase(amount, measure.unit), unit: measure.unit });
+  };
+  if (!serving) return found;
+
+  add(serving.metric_amount, serving.metric_unit);
+  const size = Number(serving.size);
+  add(size, serving.unit);
+  if (measureOf(serving.unit)) return found;
+
+  // The text describes the whole serving only when `size` doesn't multiply it.
+  const text = String(serving.unit || '').toLowerCase();
+  if (size === 1 || size === Number.parseFloat(text)) {
+    for (const [, whole, top, bottom, unit] of text.matchAll(MEASURE_IN_TEXT)) {
+      if (bottom) add(Number(whole || 0) + Number(top) / Number(bottom), unit);
+      else add(top, unit);
+    }
+  }
+  return found;
+}
+
+/**
+ * How many of this food's servings a stated weight or volume is: 6 oz of a
+ * food served by the 3 oz is 2.
+ *
+ * Null when it cannot be said honestly: the serving has no weight or volume,
+ * it is the other kind (grams of something served by the cup), or its stated
+ * size is impossible for its calories. Callers must not fall back to the
+ * typed number: that is how 150 g of rice became 150 servings.
+ *
+ * @param {{servings: number, unit: string|null}} amount
+ * @param {{serving?: object, nutrition?: object}} food
+ * @returns {number|null}
+ */
+export function servingsForAmount({ servings, unit } = {}, food) {
+  const typed = measureOf(unit);
+  if (!typed || !(Number(servings) > 0)) return null;
+
+  const calories = Number(food?.nutrition?.calories_per_serving) || 0;
+  const measures = servingMeasures(food?.serving)
+    .filter((m) => calories / m.value <= MAX_CAL_PER_BASE_UNIT);
+
+  let match = measures.find((m) => m.kind === typed.kind);
+  let measure = typed;
+  // "12 oz latte" means fluid ounces when the food is served by volume.
+  if (!match && typed.kind === 'mass' && /^(?:oz|ounce)$/.test(typed.unit)) {
+    match = measures.find((m) => m.kind === 'volume');
+    measure = measureOf('fl oz');
+  }
+  if (!match) return null;
+
+  const count = Math.round((Number(servings) * measure.factor / match.value) * 100) / 100;
+  return count > 0 && count <= MAX_CONVERTED_SERVINGS ? count : null;
 }
 
 /**
@@ -360,6 +485,10 @@ export default {
   parseFoodQuery,
   parseFragment,
   itemIsGroundedInQuery,
+  isMeasuredUnit,
+  hasStatedAmount,
+  amountWords,
+  servingsForAmount,
   normalizeQuery,
   tokenize,
   singularize,

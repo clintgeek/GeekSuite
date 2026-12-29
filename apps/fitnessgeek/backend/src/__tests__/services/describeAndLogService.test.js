@@ -116,7 +116,8 @@ describe('the nachos plate', () => {
 
     expect(result.logged).toHaveLength(1);
     expect(result.logged[0]).toMatchObject({
-      name: 'Nachos with beef, chicken and cheese',
+      // Filed with its amount: the row holds all twelve nachos' worth.
+      name: '12 nachos with beef, chicken and cheese',
       servings: 12,
       mealType: 'dinner',
       source: 'estimate'
@@ -430,5 +431,78 @@ describe('a meal the caller already chose', () => {
 
     expect(result.logged.map((row) => row.mealType)).toEqual(['breakfast', 'breakfast']);
     expect(savedLogs.map((row) => row.meal_type)).toEqual(['breakfast', 'breakfast']);
+  });
+});
+
+describe('the amount he said', () => {
+  const oneEstimate = (name, calories) => estimateDishes.mockImplementation(async () => ({
+    ok: true, dishes: [estimated(0, name, calories)]
+  }));
+  /** A catalog of his own rows, found by exact name the way Mongo would. */
+  const history = (...rows) => findOne.mockImplementation((filter) => chain(rows.find((r) => filter.name.test(r.name)) || null));
+  const bagel = { _id: 'f-bagel', name: 'Bagel', nutrition: { calories_per_serving: 280 }, serving: { size: 1, unit: 'bagel' } };
+
+  test('half a bagel does not reuse the row for a whole one', async () => {
+    history(bagel);
+    oneEstimate('Bagel', 140);
+
+    const result = await run('half a bagel');
+
+    expect(result.logged[0]).toMatchObject({ source: 'estimate', calories: 140, loggedServings: 1 });
+  });
+
+  test('a cup of oatmeal does not reuse the row for plain "oatmeal"', async () => {
+    history({ ...bagel, _id: 'f-oat', name: 'Oatmeal' });
+    oneEstimate('Oatmeal', 160);
+
+    expect((await run('a cup of oatmeal')).logged[0].source).toBe('estimate');
+  });
+
+  test('an amount is filed under a name that says so, and is found again', async () => {
+    oneEstimate('Bagel', 140);
+    await run('half a bagel');
+    const minted = create.mock.calls.at(-1)[0];
+    expect(minted.name).toBe('Half bagel');
+
+    history({ ...minted, _id: 'f-half' });
+    estimateDishes.mockClear();
+    const again = await run('half a bagel');
+    expect(again.logged[0]).toMatchObject({ source: 'history', calories: 140, loggedServings: 1 });
+    expect(estimateDishes).not.toHaveBeenCalled();
+
+    // And a whole bagel must not find the half.
+    oneEstimate('Bagel', 280);
+    expect((await run('a bagel')).logged[0]).toMatchObject({ source: 'estimate', calories: 280 });
+  });
+
+  test('a weight becomes the serving of the row it mints, logged once', async () => {
+    oneEstimate('Chicken breast', 280);
+    const result = await run('6 oz chicken breast');
+
+    expect(create.mock.calls.at(-1)[0]).toMatchObject({ name: '6 oz chicken breast', serving: { size: 6, unit: 'oz' } });
+    expect(result.logged[0]).toMatchObject({ calories: 280, loggedServings: 1 });
+  });
+
+  const tenders = (serving) => unifiedSearch.mockImplementation(async () => [{
+    id: 'cat-1', name: 'Kroger Chicken Tenders', source: 'fatsecret', serving,
+    nutrition: { calories_per_serving: 220, protein_grams: 14, carbs_grams: 16, fat_grams: 11 }
+  }]);
+
+  test('6 oz of a branded food served by the 3 oz is two servings, not six', async () => {
+    tenders({ size: 3, unit: 'oz' });
+    const result = await run('6 oz kroger chicken tenders');
+    expect(result.logged[0]).toMatchObject({ source: 'catalog', loggedServings: 2, calories: 440 });
+  });
+
+  test('a weight the brand cannot be measured in is estimated, not guessed', async () => {
+    tenders({ size: 1, unit: 'serving' });
+    oneEstimate('Kroger chicken tenders', 430);
+    const result = await run('6 oz kroger chicken tenders');
+    expect(result.logged[0]).toMatchObject({ source: 'estimate', loggedServings: 1, calories: 430 });
+  });
+
+  test('a branded count is still a count', async () => {
+    tenders({ size: 3, unit: 'oz' });
+    expect((await run('2 kroger chicken tenders')).logged[0]).toMatchObject({ source: 'catalog', loggedServings: 2 });
   });
 });

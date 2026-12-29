@@ -407,3 +407,20 @@ describe('when the saved lookup fails', () => {
     expect(result.logged[0].source).toBe('estimate');
   });
 });
+
+describe('a weight is not a number of saved meals or foods', () => {
+  test('"6 oz homemade quesadilla" is not six quesadillas', async () => {
+    estimateDishes.mockImplementation(async () => ({ ok: true, dishes: [estimated(0, 'Quesadilla', 480)] }));
+    const result = await run('6 oz homemade quesadilla');
+    expect(result.logged).toHaveLength(1);
+    expect(result.logged[0]).toMatchObject({ source: 'estimate', calories: 480 });
+  });
+
+  test('a saved food with a weight is converted, and a count still multiplies', async () => {
+    mealFind.mockImplementation(() => chain([]));
+    find.mockImplementation(() => chain([food('f-chili', 'Homemade Chili', 200, { serving: { size: 8, unit: 'oz' } })]));
+
+    expect((await run('12 oz homemade chili')).logged[0]).toMatchObject({ source: 'saved-food', loggedServings: 1.5, calories: 300 });
+    expect((await run('2 homemade chili')).logged[0]).toMatchObject({ source: 'saved-food', loggedServings: 2 });
+  });
+});

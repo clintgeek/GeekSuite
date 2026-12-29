@@ -501,9 +501,16 @@ const FoodComposer = ({
   }, [onUpdateLog, priorFor, setServings, logFoods, mealType, day]);
 
   const handlePick = useCallback((food, key) => {
+    // She typed a weight this food can't be measured in ("150 g" of something
+    // sold by the cup). Ask how much rather than log a guess; once it is in
+    // the log, another tap is another serving, as on any row.
+    if (food.amountToConfirm && !priorFor(key)) {
+      setAdjusting(food);
+      return undefined;
+    }
     const servings = Number(food.requestedQuantity) > 0 ? Number(food.requestedQuantity) : 1;
     return pickOne({ ...food, servings }, key);
-  }, [pickOne]);
+  }, [pickOne, priorFor]);
 
   /**
    * The quick picks: one food is a pick like a row; several go as one gesture.

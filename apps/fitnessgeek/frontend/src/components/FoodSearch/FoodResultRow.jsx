@@ -76,6 +76,10 @@ const WIDE_ROW = '@container (min-width: 800px)';
  * nothing visible gets tapped again. `disabled` is any write in flight in the
  * box — the row ignores taps until it's done (REVIEW_2026-10 B7).
  *
+ * `food.amountToConfirm` ("6 oz") is an amount that was typed but can't be
+ * turned into servings of this food. The corner says "Amount" instead of
+ * "+ Add", because a tap opens the serving sheet rather than logging a guess.
+ *
  * A saved meal (`kind: 'meal'` from suggest, CONTRACTS-DONE C6) is a row too,
  * with its whole-meal calories; it has no "Make it 2", because it is several
  * entries, not one.
@@ -141,6 +145,7 @@ const FoodResultRow = ({
     ? ['Saved meal', count ? `${count} food${count === 1 ? '' : 's'}` : null]
     : [displayName(food?.brand), servingText, servings !== 1 ? `×${servings}` : null];
   const isAdded = Boolean(added && !isMeal);
+  const asks = Boolean(food?.amountToConfirm && !isMeal && !isAdded);
   const canAdjust = Boolean(isAdded && onAdjust);
   const addedCount = Math.round((Number(added?.servings) || 1) * 100) / 100;
   // "Added" / "2 added", with a drawn check rather than a ✓ glyph (C11).
@@ -212,7 +217,7 @@ const FoodResultRow = ({
         onClick={tap}
         aria-disabled={inert || undefined}
         aria-busy={pending || undefined}
-        aria-label={`${isAdded ? 'Add another' : 'Add'} ${name}, ${fmt(calories)} cal`}
+        aria-label={asks ? `Choose how much ${name}` : `${isAdded ? 'Add another' : 'Add'} ${name}, ${fmt(calories)} cal`}
         sx={{
           flex: 1,
           minWidth: 0,
@@ -304,7 +309,7 @@ const FoodResultRow = ({
 
         {!canAdjust && side(pending
           ? <CircularProgress size={16} color="inherit" aria-label={`Adding ${name}`} />
-          : isAdded ? '' : '+ Add')}
+          : isAdded ? '' : asks ? 'Amount' : '+ Add')}
       </ButtonBase>
 
       {/* Once it is in the log: the serving sheet, on that entry. */}

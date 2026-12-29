@@ -261,3 +261,30 @@ describe('the structured-output schemas match the gateway contract', () => {
     expect(schema.type).toBeUndefined();
   });
 });
+
+describe('estimateDishes: the amount reaches the model', () => {
+  const lineFor = async (text) => {
+    const { parseMealDescription } = await import('../../services/mealDescriptionParser.js');
+    feature.mockResolvedValue(declined());
+    await aiFoodService.estimateDishes(parseMealDescription(text, { hour: 12 }).entries);
+    return feature.mock.calls.at(-1)[1].user.match(/^1\. .*$/m)[0];
+  };
+
+  test.each([
+    ['half a bagel', '1. bagel — TOTAL amount eaten: 0.5 of one bagel'],
+    ['0.5 avocado', '1. avocado — TOTAL amount eaten: 0.5 of one avocado'],
+    ['1/2 cup rice', '1. rice — TOTAL amount eaten: 0.5 cup'],
+    ['a cup of oatmeal', '1. oatmeal — TOTAL amount eaten: 1 cup'],
+    ['a slice of pizza', '1. pizza — TOTAL amount eaten: 1 slice'],
+    ['6 oz chicken breast', '1. chicken breast — TOTAL amount eaten: 6 oz']
+  ])('%s', async (text, line) => {
+    expect(await lineFor(text)).toBe(line);
+  });
+
+  test.each([
+    ['12 nachos', '1. nachos — TOTAL amount eaten: 12'],
+    ['a bagel', '1. bagel']
+  ])('%s is described as before', async (text, line) => {
+    expect(await lineFor(text)).toBe(line);
+  });
+});

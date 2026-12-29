@@ -17,6 +17,7 @@
 
 import logger from '../config/logger.js';
 import aiGeekClient from './aiGeekClient.js';
+import { hasStatedAmount } from './foodQueryParser.js';
 
 const COMMON_BRAND_HINTS = [
   'Starbucks',
@@ -358,8 +359,13 @@ class AIFoodService {
     const described = list.map((entry, index) => {
       const parts = [`${index + 1}. ${entry.dish}`];
       if (entry.components?.length) parts.push(`(with ${entry.components.join(', ')})`);
-      const count = Number(entry.servings) > 1 ? ` — TOTAL amount eaten: ${entry.servings}${entry.unit ? ' ' + entry.unit : ''}` : '';
-      return parts.join(' ') + count;
+      // Whenever he said how much, not only above one: the result is logged
+      // as it comes back, so an amount left out here is an amount lost. Half
+      // a bagel used to reach the model as "bagel" and log a whole one.
+      if (!hasStatedAmount(entry)) return parts.join(' ');
+      const amount = Math.round((Number(entry.servings) || 1) * 100) / 100;
+      const of = entry.unit ? ` ${entry.unit}` : amount < 1 ? ` of one ${entry.dish}` : '';
+      return `${parts.join(' ')} — TOTAL amount eaten: ${amount}${of}`;
     }).join('\n');
 
     const result = await aiGeekClient.feature('dishEstimate', {
@@ -401,7 +407,7 @@ ${describedList}
 
 Rules:
 - Return EXACTLY one result per numbered dish, using the same index. Never add a dish that is not listed, and never split one dish into several.
-- Give nutrition for the FULL amount described, as a single entry. If it says 12 nachos, give the numbers for all twelve together. The caller does NOT multiply — whatever you return is what gets logged.
+- Give nutrition for the FULL amount described, as a single entry. If it says 12 nachos, give the numbers for all twelve together; if it says 0.5 of one bagel, give the numbers for half a bagel, not a whole one. The caller does NOT multiply — whatever you return is what gets logged.
 - Assume a normal restaurant or home portion for the dish as described. If it says homemade, assume a home portion; if it names a restaurant, assume a restaurant portion.
 - Components in brackets are toppings or fillings that are part of that one dish. Include them in that dish's numbers. Do not return them separately.
 - Be reasonable rather than precise. Being 20% out is fine and expected.

@@ -38,7 +38,15 @@ import unifiedFoodService from './unifiedFoodService.js';
 import { checkEntry } from './foodSanityRails.js';
 import { rankFoodResults, isConfidentMatch } from './foodRanker.js';
 import { parseMealDescription } from './mealDescriptionParser.js';
-import { parseFoodQuery, normalizeQuery, tokenize } from './foodQueryParser.js';
+import {
+  parseFoodQuery,
+  normalizeQuery,
+  tokenize,
+  hasStatedAmount,
+  isMeasuredUnit,
+  amountWords,
+  servingsForAmount
+} from './foodQueryParser.js';
 import { matchSavedItem, matchSavedMealSpans } from './savedItemMatcher.js';
 import { householdMemberIds, foodReadableFilter } from './householdAccess.js';
 
@@ -75,13 +83,25 @@ const tokenKey = (text) => tokenize(text).slice().sort().join(' ');
 
 /**
  * The name a described dish is filed under, and therefore the key his history
- * is matched on. The quantity belongs IN it: "12 nachos with cheese" and
+ * is matched on. The amount belongs IN it: "12 nachos with cheese" and
  * "6 nachos with cheese" are different amounts of food and must not collide.
+ * Nor may "half bagel" and "bagel", or "6 oz chicken" and "6 chicken".
  */
 export function entryKey(entry) {
-  const servings = Number(entry?.servings) || 1;
   const base = entry?.description || entry?.dish || '';
-  return servings > 1 ? `${servings} ${base}` : base;
+  return base && hasStatedAmount(entry) ? `${amountWords(entry)} ${base}` : base;
+}
+
+/**
+ * What an estimate is filed under. With an amount stated the row holds the
+ * TOTAL for that amount, so its name has to say so. Filed under the model's
+ * bare "Bagel", half a bagel would be found by the next plain "bagel" and log
+ * half of one.
+ */
+function estimateName(entry, modelName) {
+  if (modelName && !hasStatedAmount(entry)) return modelName;
+  const key = entryKey(entry);
+  return key.charAt(0).toUpperCase() + key.slice(1);
 }
 
 /**
@@ -256,6 +276,8 @@ export async function resolveEntries(entries, { userId, saved } = {}) {
   // resolved too or they would be reported as dropped (or estimated twice).
   const consumed = new Set();
   for (const span of matchSavedMealSpans(entries, savedItems)) {
+    const first = entries[span.start];
+    if (isMeasuredUnit(first.unit) && first.servings !== 1) continue;
     const run = entries.slice(span.start, span.end + 1);
     resolved[span.start] = { ...resolveSavedMeal(entries[span.start], span.meal), consumes: run };
     for (let k = span.start + 1; k <= span.end; k += 1) consumed.add(k);
@@ -268,20 +290,27 @@ export async function resolveEntries(entries, { userId, saved } = {}) {
     // Before history, because history cannot tell his saved "Homemade
     // Quesadilla" meal from any old row named "Quesadillas": it strips the
     // qualifier that is the whole difference, and it never reads meals.
+    // A weight is not a count: "6 oz homemade quesadilla" is not six of them.
+    // A saved meal has no weight to convert against, so it is left to the
+    // estimate, which is told the amount. A bare "a cup of" still means one.
+    const weighed = isMeasuredUnit(entry.unit) && entry.servings !== 1;
     const savedMatch = matchSavedItem(entry, savedItems);
-    if (savedMatch?.kind === 'meal') {
+    if (savedMatch?.kind === 'meal' && !weighed) {
       resolved[i] = resolveSavedMeal(entry, savedMatch.meal);
       continue;
     }
-    if (savedMatch?.kind === 'food') {
+    const savedServings = savedMatch?.kind === 'food'
+      ? servingsForAmount(entry, savedMatch.food) ?? (weighed ? null : entry.servings)
+      : null;
+    if (savedServings != null) {
       const food = savedMatch.food;
       resolved[i] = {
         entry,
         source: 'saved-food',
-        // No `servingsOverride`: unlike a history row, a food he named
-        // himself is one unit, so "2 homemade tamales" really is two
-        // servings of it. This is the case the matcher's eligibility rule
-        // exists to make safe.
+        // Unlike a history row, a food he named himself is one unit, so
+        // "2 homemade tamales" really is two servings of it. This is the case
+        // the matcher's eligibility rule exists to make safe.
+        servingsOverride: savedServings,
         name: food.name,
         nutrition: food.nutrition || {},
         serving: food.serving,
@@ -312,10 +341,15 @@ export async function resolveEntries(entries, { userId, saved } = {}) {
 
     if (detectBrand(entry.description)) {
       const branded = await findInCatalog(entry, userId);
-      if (branded) {
+      // Published facts are per serving, so a weight is converted to servings;
+      // one that can't be is estimated instead, by a model told the amount.
+      const measured = isMeasuredUnit(entry.unit);
+      const servings = branded && measured ? servingsForAmount(entry, branded) : entry.servings;
+      if (branded && servings != null) {
         resolved[i] = {
           entry,
           source: 'catalog',
+          servingsOverride: servings,
           name: branded.name,
           nutrition: branded.nutrition || {},
           serving: branded.serving,
@@ -351,9 +385,13 @@ export async function resolveEntries(entries, { userId, saved } = {}) {
           // is already twelve nachos' worth. Multiplying by twelve again is how
           // one plate became 13,800 calories in testing.
           servingsOverride: 1,
-          name: dish.name || entryKey(entries[target]),
+          name: estimateName(entries[target], dish.name),
           nutrition: dish.nutrition,
-          serving: { size: 1, unit: dish.servingDescription || 'serving' },
+          // A weight he stated is the row's serving, so a later search can
+          // convert against it.
+          serving: isMeasuredUnit(entries[target].unit) && entries[target].servings >= 0.1
+            ? { size: entries[target].servings, unit: entries[target].unit }
+            : { size: 1, unit: dish.servingDescription || 'serving' },
           foodId: null,
           spread,
           // Carried so the one question we are allowed to ask can offer real

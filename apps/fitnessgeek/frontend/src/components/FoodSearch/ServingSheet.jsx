@@ -99,6 +99,14 @@ const ServingSheet = ({ open, food, defaultMealType = 'snack', editing = null, o
       </DialogTitle>
 
       <DialogContent>
+        {/* An amount that was typed but doesn't fit this food's serving. */}
+        {food.amountToConfirm && !editing && (
+          <Typography data-testid="amount-to-confirm" sx={{ fontSize: '0.875rem', color: 'text.primary', mt: 1 }}>
+            You typed {food.amountToConfirm}. {servingText && !/^servings?$/i.test(String(serving.unit).trim())
+              ? `One serving of this is ${servingText}.`
+              : 'This food doesn’t say how big a serving is.'}
+          </Typography>
+        )}
         {units.length > 0 && (
           <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1.5, mt: 2 }}>
             <ToggleButtonGroup

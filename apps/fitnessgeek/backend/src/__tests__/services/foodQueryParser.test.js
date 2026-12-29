@@ -199,3 +199,21 @@ describe('edges', () => {
     expect(parseFragment('homemade')).toBeNull();
   });
 });
+
+describe('amounts, as people type them', () => {
+  test.each([
+    ['half a bagel', 'bagel', 0.5, null],
+    ['1/2 cup rice', 'rice', 0.5, 'cup'],
+    ['a cup of oatmeal', 'oatmeal', 1, 'cup'],
+    ['2 eggs', 'eggs', 2, null],
+    ['1 1/2 cups rice', 'rice', 1.5, 'cup'],
+    ['250 g rice', 'rice', 250, 'g'],
+    ['6oz chicken', 'chicken', 6, 'oz'],
+    ['12 fl oz milk', 'milk', 12, 'fl oz'],
+    ['quarter pounder', 'quarter pounder', 1, null],
+    ['2 quarter pounders', 'quarter pounders', 2, null],
+    ['300 calorie burrito', '300 calorie burrito', 1, null]
+  ])('%s', (text, searchText, servings, unit) => {
+    expect(parseFragment(text)).toMatchObject({ searchText, servings, unit });
+  });
+});
