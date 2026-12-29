@@ -2,8 +2,7 @@ import React, { useCallback } from 'react';
 import { Tab, Tabs } from '@mui/material';
 import { useSearchParams } from 'react-router-dom';
 
-// Same look as the Health dashboard's text tabs: hairline under the row,
-// primary indicator, 44px+ rows.
+// Text tabs: hairline under the row, primary indicator, 44px+ rows.
 const tabsSx = {
   borderBottom: (t) => `1px solid ${t.palette.divider}`,
   minHeight: 48,
@@ -23,10 +22,14 @@ const tabsSx = {
  * The tab named by `?tab=`, falling back to the first key for a missing or
  * unknown value, and a setter that replaces (not pushes) the history entry
  * and leaves every other query parameter alone.
+ *
+ * `aliases` maps the name of a tab that is gone to the one that took its
+ * place, so an old link still opens the right thing.
  */
-export function useTabParam(keys) {
+export function useTabParam(keys, aliases = {}) {
   const [params, setParams] = useSearchParams();
-  const raw = params.get('tab');
+  const asked = params.get('tab');
+  const raw = aliases[asked] || asked;
   const tab = keys.includes(raw) ? raw : keys[0];
   const setTab = useCallback(
     (next) => {

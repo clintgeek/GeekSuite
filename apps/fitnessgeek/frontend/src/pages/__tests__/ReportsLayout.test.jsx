@@ -1,7 +1,7 @@
 /**
  * Reports, UX review 2026-10-17 (ia-copy-data.md §3, D-5 to D-11; visual.md C10).
  *
- *   D-5  Food (with its own range toggle) → Notes from the AI → Body and recovery.
+ *   D-5  Food (with its own range toggle) → Notes from the AI, and nothing about the body.
  *   D-8  The day ribbon: "Each day (5 logged)", "Oct 10–16", macros in words,
  *        a status word, colour only on over days.
  *   D-9  Calories by meal per day, with protein; top foods say "over 7 days".
@@ -21,9 +21,6 @@ const { reportsService, insightsService } = vi.hoisted(() => ({
 }));
 vi.mock('../../services/reportsService.js', () => ({ reportsService }));
 vi.mock('../../services/insightsService.js', () => ({ insightsService }));
-vi.mock('../../components/Reports/BodyRecoverySection.jsx', () => ({
-  default: () => <section data-testid="body-recovery" />,
-}));
 vi.mock('@geeksuite/ui', async (importOriginal) => ({
   ...(await importOriginal()),
   useToast: () => ({ notify: vi.fn() }),
@@ -68,15 +65,15 @@ beforeEach(() => {
 });
 
 describe('D-5 — order and intro', () => {
-  it('Food, then Notes from the AI, then Body and recovery', async () => {
+  it('Food, then Notes from the AI, and no weight, blood pressure or watch cards after them', async () => {
     renderReports();
     await screen.findByText('A steady week.');
     const food = screen.getByTestId('reports-food');
     const notes = screen.getByTestId('reports-ai-notes');
-    const body = screen.getByTestId('body-recovery');
     const follows = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(follows(food, notes)).toBe(true);
-    expect(follows(notes, body)).toBe(true);
+    expect(document.getElementById('body-recovery')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/last 90 days|blood pressure|resting heart rate|sleep|Weight/i);
   });
 
   it('the range toggle sits in the Food section header', async () => {
@@ -90,7 +87,7 @@ describe('D-5 — order and intro', () => {
 
   it('the intro says what the page is, with no range sentence', async () => {
     renderReports();
-    expect(screen.getByText('How your eating went, and how your body is trending.')).toBeInTheDocument();
+    expect(screen.getByText('How your eating went.')).toBeInTheDocument();
     expect(screen.queryByText(/Deep dive/)).toBeNull();
     await screen.findByText('A steady week.');
   });

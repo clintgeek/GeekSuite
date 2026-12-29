@@ -1,5 +1,5 @@
 /**
- * bodyRecoveryModel — what the Reports "Body & recovery" section shows, as
+ * bodyRecoveryModel — what Activity's "Your last 90 days" section shows, as
  * pure data (DOCS/FITNESSGEEK_TRENDS_PLAN.md D1–D3).
  *
  * Every number obeys the smoothing rule (FITNESSGEEK_BODY_DATA_PLAN §0):
@@ -25,9 +25,8 @@
  * (`localDateString()`), the same day the trends request sends.
  */
 import { bodyCompChange, rollingMean, utcDateString } from '@geeksuite/utils';
-import { categorizeBP } from '../../utils/bpUtils.js';
-import { buildWeightTrend, splitAtGaps } from '../Weight/weightTrend.js';
-import { formatDay, formatSpan, signedLb, STEADY_LB } from '../BodyComposition/bodyCompFormat.js';
+import { splitAtGaps } from '../Weight/weightTrend.js';
+import { formatDay, formatSpan } from '../BodyComposition/bodyCompFormat.js';
 
 /** The section always shows this many days of trend, whatever the page's range. */
 export const TREND_DAYS = 90;
@@ -204,7 +203,7 @@ export function signedValue(n, { decimals = 0, unit = '' } = {}) {
 
 /**
  * The change line under a card's number, in words. Neutral on purpose: which
- * way is "good" depends on the metric (and, for weight, on the goal), so the
+ * way is "good" depends on the metric so the
  * direction is said, not graded.
  *
  * With `window` (the section's stated comparison week), a change measured
@@ -326,72 +325,6 @@ export function fitnessAgeGap(model) {
   if (gap === 0) return 'The same as your age';
   const n = Math.abs(gap);
   return `${n} ${n === 1 ? 'year' : 'years'} ${gap > 0 ? 'younger' : 'older'} than your age`;
-}
-
-/**
- * The weight card: the same numbers the dashboard's weight stat shows
- * (`weightService.getWeightStats()` — 7-day mean now vs the 7-day mean ~30
- * days earlier), plus the sparkline from `buildWeightTrend`'s 7-day line.
- */
-export function weightModel(logs, stats, { end, window = null }) {
-  const trend = buildWeightTrend(logs || []).trend;
-  const from = addDays(end, -(TREND_DAYS - 1));
-  const series = trend.filter((p) => p.x >= from && p.x <= end);
-  const s = stats || {};
-  const current = num(s.currentMean) === null
-    ? null
-    : { mean: s.currentMean, to: s.latestDate || null };
-
-  let change = null;
-  if (num(s.totalChange) !== null) {
-    const v = roundTo(s.totalChange, 1);
-    // Against the section's stated week, no dates (D-6); otherwise its own.
-    const stated = s.referenceDate && utcDateString(s.referenceDate) === (window || comparisonWindow(end)).to;
-    change = Math.abs(v) < STEADY_LB
-      ? { kind: 'level', text: stated ? 'About level' : `About level with the week to ${formatDay(s.referenceDate)}` }
-      : { kind: 'delta', amount: signedLb(v), text: stated ? '' : `vs the week to ${formatDay(s.referenceDate)}` };
-  } else if (s.availableFrom) {
-    change = { kind: 'pending', text: `Change from ${formatDay(s.availableFrom)}` };
-  }
-
-  return {
-    current,
-    change,
-    segments: series.length ? splitAtGaps(series, (p) => p.x) : [],
-  };
-}
-
-/**
- * Blood pressure: the 7- and 30-day averages BP Insights shows, over whole
- * calendar days ending today (a reading's `log_date` is its calendar day).
- * Two overlapping averages, not a change — the 30-day one is the steadier
- * reference, the 7-day one the recent read.
- */
-export function bpModel(logs, { end }) {
-  const rows = (logs || [])
-    .map((l) => ({ day: utcDateString(l?.log_date), sys: num(Number(l?.systolic)), dia: num(Number(l?.diastolic)) }))
-    .filter((r) => r.day && r.sys !== null && r.dia !== null && r.sys > 0 && r.dia > 0);
-
-  const over = (days) => {
-    const from = addDays(end, -(days - 1));
-    const inside = rows.filter((r) => r.day >= from && r.day <= end);
-    if (!inside.length) return null;
-    const mean = (f) => Math.round(inside.reduce((a, r) => a + r[f], 0) / inside.length);
-    return { systolic: mean('sys'), diastolic: mean('dia'), count: inside.length };
-  };
-
-  const avg7 = over(7);
-  const avg30 = over(30);
-  const lead = avg7 || avg30;
-  const latest = rows.reduce((a, r) => (a === null || r.day > a ? r.day : a), null);
-  return {
-    avg7,
-    avg30,
-    category: lead ? categorizeBP(lead.systolic, lead.diastolic) : null,
-    categoryOf: avg7 ? '7-day' : avg30 ? '30-day' : null,
-    latest,
-    total: rows.length,
-  };
 }
 
 /** Smallest y-range for a sparkline, centred on the data. */

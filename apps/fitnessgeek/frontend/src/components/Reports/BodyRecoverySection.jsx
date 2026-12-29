@@ -1,24 +1,12 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Button, Typography } from '@mui/material';
+import { localDateString } from '@geeksuite/utils';
 import { Surface, SectionLabel, DisplayHeading, SurfaceSkeleton } from '../primitives';
-import { useBodyRecoveryTrends } from '../../hooks/useBodyRecoveryTrends.js';
+import { influxService } from '../../services/influxService.js';
+import logger from '../../utils/logger.js';
 import { formatSpan } from '../BodyComposition/bodyCompFormat.js';
-import {
-  bpModel,
-  fitnessAgeModel,
-  garminCards,
-  sharedComparisonWindow,
-  weightModel,
-} from './bodyRecoveryModel.js';
-import {
-  BodyCompCard,
-  BPCard,
-  FitnessAgeCard,
-  IntensityCard,
-  StressBatteryCard,
-  TrendCard,
-  WeightCard,
-} from './BodyRecoveryCards.jsx';
+import { fitnessAgeModel, garminCards, sharedComparisonWindow, TREND_DAYS } from './bodyRecoveryModel.js';
+import { FitnessAgeCard, IntensityCard, StressBatteryCard, TrendCard } from './BodyRecoveryCards.jsx';
 
 const grid = {
   display: 'grid',
@@ -27,11 +15,9 @@ const grid = {
   gap: { xs: 3, md: 4 },
 };
 
-// Without a label (the body cards alone, under "Your body") the group is a
-// plain block: a "Body" label under a "Your body" heading says it twice.
 const Group = ({ label, children }) => (
-  <Box component={label ? 'section' : 'div'} aria-label={label} sx={{ mb: 6, '&:last-of-type': { mb: 0 } }}>
-    {label && <SectionLabel sx={{ mb: 2.5 }}>{label}</SectionLabel>}
+  <Box component="section" aria-label={label} sx={{ mb: 6, '&:last-of-type': { mb: 0 } }}>
+    <SectionLabel sx={{ mb: 2.5 }}>{label}</SectionLabel>
     {children}
   </Box>
 );
@@ -42,103 +28,107 @@ const Skeletons = ({ n }) => (
   </Box>
 );
 
-/** One source failed: said once, in place of its cards, never blanking the rest. */
-const SourceNotice = ({ children, action, testId }) => (
-  <Surface data-testid={testId} sx={{ borderStyle: 'dashed', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 3 }}>
-    <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem', lineHeight: 1.5, flex: '1 1 240px' }}>
-      {children}
-    </Typography>
-    {action}
-  </Surface>
-);
+/**
+ * The watch's daily history. `end` is the viewer's local calendar day, sent
+ * to the server (which never guesses "today") and used for every window here.
+ *
+ *   'ok'           the days arrived
+ *   'not_enabled'  this person has no history to read (the switch in Settings)
+ *   'unavailable'  the route answered, but the data server is down
+ *   'error'        anything else
+ */
+function useWatchTrends() {
+  const [state, setState] = useState(() => ({ status: 'loading', data: null, end: localDateString() }));
+  const alive = useRef(true);
+
+  const reload = useCallback(async () => {
+    const end = localDateString();
+    setState({ status: 'loading', data: null, end });
+    let next;
+    try {
+      const data = await influxService.getTrends({ days: TREND_DAYS, end });
+      if (data?.reason === 'not_enabled') next = { status: 'not_enabled', data: null };
+      else if (data && data.available !== false && Array.isArray(data.days)) next = { status: 'ok', data };
+      else next = { status: 'unavailable', data: null };
+    } catch (err) {
+      if (err?.response?.status === 403) next = { status: 'not_enabled', data: null };
+      else {
+        logger.error('[BodyRecoverySection] trends failed:', err);
+        next = { status: 'error', data: null };
+      }
+    }
+    if (alive.current) setState({ ...next, end });
+  }, []);
+
+  useEffect(() => {
+    alive.current = true;
+    reload();
+    return () => { alive.current = false; };
+  }, [reload]);
+
+  return { ...state, reload };
+}
 
 /**
- * Reports › Body & recovery — 90-day trends (DOCS/FITNESSGEEK_TRENDS_PLAN.md D1–D3).
- *
- * It ignores the page's 7/14/30-day toggle on purpose: a trend under the
- * smoothing rule needs a 7-day mean now against one ~30 days earlier, and a
- * sparkline long enough to show a direction. It sits below the food report
- * and its AI notes with its own "last 90 days" label, so it never needs to
- * apologise for the toggle (UX review 2026-10-17, D-5).
+ * Trends › Activity: what the watch recorded over the last 90 days
+ * (DOCS/FITNESSGEEK_TRENDS_PLAN.md D1–D3).
  *
  * The comparison week is said once, in the header (D-6); a card names its
  * own dates only when its source forces a different window. The header's
- * week is the one the cards actually used (sharedComparisonWindow) — it used
- * to be the planned week even when the history started later, so it said
- * "Sep 11–17" above cards comparing with Sep 16–22.
+ * week is the one the cards actually used (sharedComparisonWindow).
  *
- * Four sources (Garmin trends, body-comp summary, weights, BP), each landing
- * or failing on its own.
- *
- * A person with no watch (`watch` false from Trends, or the trends route
- * answering "not enabled") sees the body cards and NOTHING about a watch: no
- * empty heart-rate cards, no "connect" card. Trends says it once, in one
- * quiet line at the foot of the page. Likewise the body-composition card is
- * left out for someone who has never sent a scan: it is a smart-scale
- * feature, and "No scans yet" only tells them about a thing they don't own.
- *
+ * Weight, body scans and blood pressure are not here: each has its own page.
  * Not shown, by decision (plan D3): SpO2 and breathing.
  */
-const BodyRecoverySection = ({ watch }) => {
-  const { loading, end, garmin, weight, bodyComp, bp, reload } = useBodyRecoveryTrends();
+const BodyRecoverySection = () => {
+  const { status, data, end, reload } = useWatchTrends();
 
-  const cards = useMemo(
-    () => (garmin.status === 'ok' ? garminCards(garmin.data, { end }) : null),
-    [garmin, end],
-  );
-  const fitnessAge = useMemo(() => (garmin.status === 'ok' ? fitnessAgeModel(garmin.data) : null), [garmin]);
+  const cards = useMemo(() => (status === 'ok' ? garminCards(data, { end }) : null), [status, data, end]);
+  const fitnessAge = useMemo(() => (status === 'ok' ? fitnessAgeModel(data) : null), [status, data]);
   const compareWindow = useMemo(() => sharedComparisonWindow(cards, end), [cards, end]);
-  const weightM = useMemo(() => weightModel(weight.logs, weight.stats, { end, window: compareWindow }), [weight, end, compareWindow]);
-  const bpM = useMemo(() => bpModel(bp.logs, { end }), [bp, end]);
 
-  const garminPending = garmin.status === 'loading';
+  // No history to read: the day above is the whole page, with nothing said
+  // about what is missing.
+  if (status === 'not_enabled') return null;
+
+  const failed = status === 'unavailable' || status === 'error';
   const span = formatSpan(compareWindow.from, compareWindow.to);
-
-  // No watch: known from Trends, or from the trends route itself.
-  const noWatch = watch === false || garmin.status === 'not_connected';
-  // A smart-scale card only for someone who has sent a scan (a failed read
-  // still says so: it is never drawn as "no scans").
-  const hasScans = bodyComp.status !== 'ok' || !!bodyComp.summary?.total_scans;
-
-  let garminNotice = null;
-  if (noWatch) {
-    garminNotice = null;
-  } else if (garmin.status === 'unavailable' || garmin.status === 'error') {
-    garminNotice = (
-      <SourceNotice
-        testId="garmin-unavailable"
-        action={(
-          <Button onClick={reload} variant="tonal" sx={{ minHeight: 44 }}>
-            Try again
-          </Button>
-        )}
-      >
-        {garmin.status === 'unavailable'
-          ? 'Garmin trends aren’t available right now. The cards below are unaffected.'
-          : 'Garmin trends didn’t load. The cards below are unaffected.'}
-      </SourceNotice>
-    );
-  }
 
   return (
     <Box component="section" aria-labelledby="body-recovery-heading" id="body-recovery">
       <Box sx={{ mb: 4 }}>
-        <DisplayHeading size="card" id="body-recovery-heading">
-          {noWatch ? 'Your body, last 90 days' : 'Body and recovery, last 90 days'}
-        </DisplayHeading>
-        <Typography data-testid="body-recovery-window" sx={{ color: 'text.secondary', fontSize: '0.875rem', lineHeight: 1.55, mt: 1.5, maxWidth: 720 }}>
-          {compareWindow.planned
-            ? `Each number is a 7-day average, compared with the same week a month ago (${span}).`
-            : `Each number is a 7-day average, compared with the week of ${span}.`}
-        </Typography>
+        <DisplayHeading size="card" id="body-recovery-heading">Your last 90 days</DisplayHeading>
+        {!failed && (
+          <Typography data-testid="body-recovery-window" sx={{ color: 'text.secondary', fontSize: '0.875rem', lineHeight: 1.55, mt: 1.5, maxWidth: 720 }}>
+            {compareWindow.planned
+              ? `Each number is a 7-day average, compared with the same week a month ago (${span}).`
+              : `Each number is a 7-day average, compared with the week of ${span}.`}
+          </Typography>
+        )}
       </Box>
 
-      {noWatch ? null : garminNotice ? (
-        <Box sx={{ mb: 6 }}>{garminNotice}</Box>
+      {failed ? (
+        <Surface data-testid="garmin-unavailable" sx={{ borderStyle: 'dashed', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 3 }}>
+          <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem', lineHeight: 1.5, flex: '1 1 240px' }}>
+            Couldn’t load your last 90 days. The rest of this page is up to date.
+          </Typography>
+          <Button onClick={reload} variant="tonal" sx={{ minHeight: 44 }}>
+            Try again
+          </Button>
+        </Surface>
       ) : (
         <>
-          <Group label="Heart and recovery">
-            {garminPending || !cards ? <Skeletons n={3} /> : (
+          <Group label="Movement">
+            {!cards ? <Skeletons n={3} /> : (
+              <Box sx={grid}>
+                <TrendCard card={cards.steps} end={end} window={compareWindow} />
+                <IntensityCard card={cards.intensity} end={end} window={compareWindow} />
+                <FitnessAgeCard model={fitnessAge} />
+              </Box>
+            )}
+          </Group>
+          <Group label="Heart and sleep">
+            {!cards ? <Skeletons n={3} /> : (
               <Box sx={grid}>
                 <TrendCard card={cards.restingHR} end={end} window={compareWindow} />
                 <TrendCard card={cards.hrv} end={end} window={compareWindow} />
@@ -148,33 +138,8 @@ const BodyRecoverySection = ({ watch }) => {
               </Box>
             )}
           </Group>
-          <Group label="Activity">
-            {garminPending || !cards ? <Skeletons n={3} /> : (
-              <Box sx={grid}>
-                <IntensityCard card={cards.intensity} end={end} window={compareWindow} />
-                <TrendCard card={cards.steps} end={end} window={compareWindow} />
-                <FitnessAgeCard model={fitnessAge} />
-              </Box>
-            )}
-          </Group>
         </>
       )}
-
-      <Group label={noWatch ? undefined : 'Body'}>
-        {loading && weight.status === 'loading' ? <Skeletons n={3} /> : (
-          <Box sx={grid}>
-            {weight.status === 'ok'
-              ? <WeightCard model={weightM} end={end} />
-              : <SourceNotice testId="weight-error">Weight didn’t load.</SourceNotice>}
-            {hasScans && (bodyComp.status === 'ok'
-              ? <BodyCompCard summary={bodyComp.summary} />
-              : <SourceNotice testId="body-comp-error">Body composition didn’t load.</SourceNotice>)}
-            {bp.status === 'ok'
-              ? <BPCard model={bpM} />
-              : <SourceNotice testId="bp-error">Blood pressure didn’t load.</SourceNotice>}
-          </Box>
-        )}
-      </Group>
     </Box>
   );
 };

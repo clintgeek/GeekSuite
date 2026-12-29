@@ -1,6 +1,6 @@
 // Wave A scenes (pages): Today (its rows, dialogs, other days, failed loads
 // and empty states), Saved foods, Weight, More and the sidebar, the first run,
-// the ErrorBoundary, and Trends (Food, Activity, Health). Prefix 5x, plus 20x
+// the ErrorBoundary, and Trends (Food, Activity). Prefix 5x, plus 20x
 // (first run) and 70x/71x (the two container pages). See scenes.mjs for how
 // this file is gathered.
 //
@@ -989,7 +989,7 @@ const boundaryScene = {
   },
 };
 
-// ── Trends: Activity and Health (Garmin) ─────────────────────────────
+// ── Trends: Activity (Garmin) ─────────────────────────────
 
 const iso = (hh, mm = 0, day = TODAY) => new Date(`${day}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00`).toISOString();
 
@@ -1020,106 +1020,7 @@ const GARMIN_ON = {
   },
 };
 const activityOps = (extra = {}) => ({ ...OPS, ...GARMIN_ON, ...extra });
-
-// Raw InfluxQL rows, one every ten minutes up to the afternoon, under the
-// measurement's own column names (intradaySeries.js).
-const intradayRows = (field, fn) => {
-  const rows = [];
-  for (let m = 0; m <= 14 * 60; m += 10) rows.push({ time: iso(Math.floor(m / 60), m % 60), [field]: fn(m / 60) });
-  return rows;
-};
-const INTRADAY = {
-  available: true,
-  heartRate: intradayRows('HeartRate', (h) => Math.round(58 + (h > 6.5 && h < 7.5 ? 80 : 0) + (h > 12 && h < 12.8 ? 22 : 0) + Math.sin(h * 3) * 6)),
-  stress: intradayRows('stressLevel', (h) => Math.max(5, Math.round(28 + Math.sin(h * 1.7) * 18))),
-  bodyBattery: intradayRows('BodyBatteryLevel', (h) => Math.max(8, Math.round(h < 6 ? 40 + h * 9 : 94 - (h - 6) * 5.5))),
-  breathing: intradayRows('BreathingRate', (h) => Math.round(14 + Math.sin(h * 2))),
-};
-const SLEEP_ANALYSIS = {
-  available: true,
-  qualityScore: 78,
-  qualityLabel: 'GOOD',
-  warnings: [],
-  metrics: {
-    architecture: { totalMinutes: 438, asleepMinutes: 412, deepPercent: 18, lightPercent: 55, remPercent: 20, awakePercent: 6, sleepEfficiency: 94 },
-    continuity: { awakenings: 2, transitionsPerHour: 3.1, stageTransitions: 21 },
-    cardiovascular: { restingHeartRate: 54, avgHeartRate: 58, avgDeepSleepHR: 52 },
-    hrvRecovery: { avgHRV: 61, baselineHRV: 58, baselineNights: 7, hrvDeviation: 5, hrvStatus: 'BALANCED' },
-    stress: { avgStress: 19, stressSpikes: 1, bodyBatteryStart: 34, bodyBatteryEnd: 88, bodyBatteryChange: 54 },
-    respiration: { avgRespirationRate: 14.2 },
-  },
-  recommendations: [
-    { priority: 'MEDIUM', category: 'DEEP_SLEEP', issue: 'Deep sleep a little under 20%', suggestion: 'Keep the room cool and skip alcohol within three hours of bed.', impact: 'More deep sleep helps muscle repair and memory.' },
-    { priority: 'LOW', category: 'CONSISTENCY', issue: 'Bedtime moved by 50 minutes', suggestion: 'Aim for the same bedtime within 30 minutes.', impact: 'A steady bedtime improves the score over a few weeks.' },
-  ],
-};
-const INFLUX_ON = { GetFitnessUserSettings: { fitnessUserSettings: { ...SETTINGS, influxEnabled: true } } };
-
-// Page-scoped /api/influx/* answers; dropped in teardown or on a throw.
-async function influxRoutes(page, { sleep = SLEEP_ANALYSIS, intraday = INTRADAY } = {}) {
-  await page.route('**/api/influx/**', (r) => {
-    const url = r.request().url();
-    if (/\/influx\/status/.test(url)) return json(r, { userEnabled: true, serverConnected: true, error: null });
-    if (/\/influx\/intraday\//.test(url)) return json(r, intraday);
-    if (/\/influx\/sleep-analysis\//.test(url)) return json(r, sleep);
-    return json(r, { available: false });
-  });
-}
-
-// A Trends › Health scene: influx on, the REST answers up, the section's pill
-// tab clicked. `path` lets one scene arrive by the old /health address.
-const TREND_TABS = ['Food', 'Activity', 'Health'];
-const healthScene = (name, tabName, check, { influxOn = true, answers, path = '/trends?tab=health' } = {}) => ({
-  name,
-  async setup(page, h) {
-    await influxRoutes(page, answers);
-    try {
-      await withOps(page, { ...OPS, ...(influxOn ? INFLUX_ON : {}), ...ledger(logDay()), ...GARMIN_ON }, async () => {
-        await page.goto(h.base + path, { waitUntil: 'networkidle' });
-        await h.settle(1500);
-        landedOn(page, '/trends', { tab: 'health' });
-        await assertContainerTabs(page, h, 'Trends sections', TREND_TABS, 'Health');
-        if (tabName) {
-          await (await need(healthTabs(page).getByRole('tab', { name: tabName }), `the ${tabName} tab`)).click();
-          await h.settle(1500);
-        }
-        await check(page, h);
-      });
-    } catch (err) {
-      await page.unroute('**/api/influx/**');
-      throw err;
-    }
-  },
-  async teardown(page) {
-    await page.unroute('**/graphql');
-    await page.unroute('**/api/influx/**');
-  },
-});
-
-// Health's own sections, under Trends: a lighter row of small pill tabs
-// (aria-label "Health sections"), every one whole — none with its label cut —
-// and the selected one on screen. On a phone five full-width tabs cut
-// "Settings" off the end; they scroll sideways now (d-fixes).
-const healthTabs = (page) => page.locator('[data-testid="health-tabs"]');
-async function assertTabsWhole(page, h) {
-  const vp = page.viewportSize();
-  await need(page.getByRole('tablist', { name: 'Health sections' }), 'the "Health sections" pill tabs');
-  const tabs = await healthTabs(page).getByRole('tab').evaluateAll((els) => els.map((el) => {
-    const r = el.getBoundingClientRect();
-    const label = el.innerText.trim();
-    return { label, clipped: el.scrollWidth > el.clientWidth + 1, x: r.x, right: r.right, h: r.height, selected: el.getAttribute('aria-selected') === 'true' };
-  }));
-  h.log(`tabs ${JSON.stringify(tabs.map((t) => [t.label, Math.round(t.x), Math.round(t.right)]))}`);
-  if (tabs.length !== 2) throw new Error(`expected 2 tabs (Overview, Sleep), saw ${tabs.length}`);
-  const cut = tabs.filter((t) => t.clipped);
-  if (cut.length) throw new Error(`tab labels cut: ${cut.map((t) => t.label).join(', ')}`);
-  const sel = tabs.find((t) => t.selected);
-  if (!sel || sel.x < -0.5 || sel.right > vp.width + 0.5) throw new Error(`the selected tab is off screen: ${JSON.stringify(sel)}`);
-  // Two rows of tabs, one above the other: the outer one first.
-  const outer = await page.getByRole('tablist', { name: 'Trends sections' }).boundingBox();
-  const inner = await healthTabs(page).boundingBox();
-  if (!outer || !inner || inner.y < outer.y + outer.height - 1) throw new Error(`Health's tabs are not below the Trends tabs: ${JSON.stringify({ outer, inner })}`);
-}
+const TREND_TABS = ['Food', 'Activity'];
 
 // Trends for a person with no watch (no Garmin login, the watch-data switch
 // off). The app keeps its last answer in localStorage so Trends opens in the
@@ -1161,7 +1062,8 @@ const garminScenes = [
   pageScene('70-trends-food', () => OPS, async (page, h) => {
     await assertContainerTabs(page, h, 'Trends sections', TREND_TABS, 'Food');
     await need(page.locator('[data-testid="reports-food"]'), 'the Food report');
-    await absent(page.getByRole('tablist', { name: 'Health sections' }), 'Health’s tabs on the Food tab');
+    // Food only: weight, blood pressure and the watch have their own pages.
+    for (const gone of ['#body-recovery', '[data-testid="trend-weight"]', '[data-testid="trend-bp"]']) await absent(page.locator(gone), `${gone} on the Food tab`);
     // The export is a quiet, worded button at the foot, not "Export CSV" up top.
     const dl = await need(page.locator('[data-testid="reports-download"]'), 'the download button');
     if ((await dl.first().innerText()).trim() !== 'Download as a spreadsheet') throw new Error(`the download reads "${await dl.first().innerText()}"`);
@@ -1179,8 +1081,7 @@ const garminScenes = [
     const words = (await line.first().innerText()).replace(/\s+/g, ' ').trim();
     if (words !== 'Have a Garmin watch? Connect it in Settings to see activity, sleep and heart rate here.') throw new Error(`the watch line reads "${words}"`);
     if ((await line.first().getAttribute('href')) !== '/settings#devices') throw new Error(`the watch line goes to ${await line.first().getAttribute('href')}`);
-    await need(page.getByRole('heading', { name: 'Your body, last 90 days' }), 'the body section without watch cards');
-    await absent(page.locator('[data-testid="trend-restingHR"]'), 'a watch card for a person with no watch');
+    await absent(page.locator('#body-recovery'), 'the 90-day watch section for a person with no watch');
     await scrollToSection(page, h, '[data-testid="trends-watch-line"]', 360);
   }),
 
@@ -1211,12 +1112,16 @@ const garminScenes = [
     await absent(page.locator('[data-testid="reports-food"]'), 'the Food report under the Activity tab');
   }, { path: '/trends', wait: 1800 }),
 
-  // Trends › Health from the top: the two rows of tabs, Overview selected.
-  healthScene('70b-trends-health', null, async (page, h) => {
-    await assertTabsWhole(page, h);
-    await need(healthTabs(page).getByRole('tab', { name: /overview/i, selected: true }), 'Overview selected');
-    await need(page.locator('svg[role="img"]').first(), 'a chart');
-  }),
+  // The Health tab is gone; its old address opens Activity: one night of
+  // sleep, workouts in miles, then the 90-day view.
+  pageScene('70b-trends-old-health-link', () => activityOps(), async (page, h) => {
+    await assertContainerTabs(page, h, 'Trends sections', TREND_TABS, 'Activity');
+    const nights = await page.locator('[data-testid="activity-sleep"]').count();
+    if (nights !== 1) throw new Error(`expected one night of sleep, saw ${nights}`);
+    await need(page.getByText(/3\.18 mi/), 'the run in miles');
+    await absent(page.getByText(/\d km\b/), 'kilometres');
+    await need(page.getByRole('heading', { name: 'Your last 90 days' }), 'the 90-day view');
+  }, { path: '/health', wait: 1800 }),
 
   // Activity with a connected Garmin: today so far, the night's sleep, recent
   // workouts. The old /activity address opens the tab.
@@ -1233,39 +1138,6 @@ const garminScenes = [
     await need(page.getByText('Connect a Garmin watch', { exact: true }), 'the empty state');
     await need(page.getByRole('link', { name: 'Connect Garmin' }), 'Connect Garmin');
   }, { path: '/trends?tab=activity', wait: 1500 }),
-
-  // Health with the home data server off: what it needs, and the switch. The
-  // old /health address opens the tab.
-  healthScene('59-health-off', null, async (page) => {
-    const card = await need(page.locator('[data-testid="connect-watch"]'), 'the connect-a-watch card');
-    await need(card.getByText('Connect a Garmin watch', { exact: true }), 'its title');
-    await need(card.getByRole('button', { name: 'Set it up' }), 'the Set it up button');
-  }, { influxOn: false, path: '/health' }),
-
-  // Health, Overview: heart rate, stress and Body Battery through the day.
-  healthScene('59a-health-overview', 'Overview', async (page, h) => {
-    await need(healthTabs(page).getByRole('tab', { name: /overview/i, selected: true }), 'Overview selected');
-    await assertTabsWhole(page, h);
-    await need(page.locator('svg[role="img"]').first(), 'a chart');
-  }),
-  // Sleep: the score, the metric cards, and the accordions below.
-  healthScene('59b-health-sleep', 'Sleep', async (page) => {
-    await need(page.getByText('Your sleep', { exact: true }), 'the sleep summary');
-    await need(page.getByText('78/100'), 'the sleep score');
-  }),
-  // Watch settings: not a tab any more. A button at the foot opens the
-  // data-server switch and the baselines.
-  healthScene('59e-health-settings', null, async (page, h) => {
-    await assertTabsWhole(page, h);
-    await (await need(page.locator('[data-testid="watch-settings-toggle"]'), 'the "Watch settings" button')).click();
-    await h.settle(800);
-    await need(page.locator('[data-testid="watch-settings-panels"]'), 'the watch settings panels');
-    await need(page.getByRole('checkbox', { name: 'Use the home data server (InfluxDB)' }), 'the data-server switch');
-  }),
-  // The days the server has nothing for: sleep says so in a sentence.
-  healthScene('59f-health-sleep-none', 'Sleep', async (page) => {
-    await need(page.getByText('No sleep recorded for this night'), 'the empty sleep state');
-  }, { answers: { sleep: { available: false } } }),
 ];
 
 export const scenes = [

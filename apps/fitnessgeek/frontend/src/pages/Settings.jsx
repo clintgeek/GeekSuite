@@ -494,6 +494,23 @@ const Settings = () => {
     }
   };
 
+  // The 90-day view on Trends › Activity reads a data server at home.
+  const toggleHistory = async (influxEnabled) => {
+    const before = settings.influxEnabled;
+    note.clear();
+    setSettings((prev) => ({ ...prev, influxEnabled }));
+    try {
+      await settingsService.updateSettings({ influxEnabled });
+      note.saved('history');
+    } catch (err) {
+      logger.error('Error saving the watch history switch:', err);
+      setSettings((prev) => ({ ...prev, influxEnabled: before }));
+      const message = errorMessage(err, COULDNT);
+      note.failed('history', message);
+      notify(message, { tone: 'error' });
+    }
+  };
+
   const connected = Boolean(garminUsernameSaved);
   const garminLoginChanged = garminUsername.trim() !== garminUsernameSaved || Boolean(garminPassword);
 
@@ -631,6 +648,25 @@ const Settings = () => {
               away, so its "Saved" is said here, under the fold. */}
           {garminOn && connected && <SaveNote note={note} for="garmin-login" sx={{ mt: 2, mb: 2 }} />}
         </Box>
+
+        {/* Not shown to a person without the watch: it is only ever about
+            what the watch recorded. */}
+        {(garminOn || settings.influxEnabled) && (
+          <Box id="watch-history" sx={{ borderTop: (t) => `1px solid ${t.palette.divider}`, mt: connected ? 0 : 4, pt: 2 }}>
+            <FormControlLabel
+              control={<Switch checked={Boolean(settings.influxEnabled)} onChange={(e) => toggleHistory(e.target.checked)} />}
+              label={(
+                <RowWords
+                  title="Show my last 90 days"
+                  body="Watch history, read from the data server at home. Leave this off unless one has been set up for you."
+                />
+              )}
+              labelPlacement="start"
+              sx={{ ...SWITCH_ROW, alignItems: 'flex-start', '& .MuiSwitch-root': { mt: 0.5 } }}
+            />
+            <SaveNote note={note} for="history" sx={{ mt: 0 }} />
+          </Box>
+        )}
 
       </>
     );

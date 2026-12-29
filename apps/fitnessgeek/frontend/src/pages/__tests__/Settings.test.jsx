@@ -148,6 +148,21 @@ describe('Settings — saves as it changes (IA-3)', () => {
     expect(document.body.textContent).not.toMatch(/apnea|oxygen|spo2|breathing|plain text/i);
   });
 
+  it('the 90-day switch saves influxEnabled alone, and goes back beside its words when that fails', async () => {
+    withWatch();
+    mount();
+    const toggle = await screen.findByRole('checkbox', { name: /Show my last 90 days/i });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(settingsService.updateSettings).toHaveBeenCalledWith({ influxEnabled: true }));
+    const row = within(document.getElementById('watch-history'));
+    expect(await row.findByRole('status')).toHaveTextContent('Saved');
+    settingsService.updateSettings.mockRejectedValueOnce(new Error('Network Error'));
+    fireEvent.click(toggle);
+    expect((await row.findByRole('alert')).textContent).not.toMatch(/Network Error/);
+    expect(toggle).toBeChecked();
+  });
+
   it('a failed Garmin switch goes back and says so beside it', async () => {
     settingsService.updateSettings.mockRejectedValueOnce(new Error('Network Error'));
     mount();
@@ -396,6 +411,7 @@ describe('Settings — one app (ONE_APP_PLAN.md §2, §3)', () => {
     expect(watch).not.toBeChecked();
     expect(screen.queryByLabelText(/Garmin email/i)).toBeNull();
     expect(screen.queryByLabelText(/Garmin password/i)).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /90 days/i })).toBeNull();
     // Turning it on asks for the login.
     fireEvent.click(watch);
     expect(await screen.findByLabelText(/Garmin email/i)).toBeInTheDocument();

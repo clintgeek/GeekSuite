@@ -26,14 +26,6 @@ export const influxService = {
   },
 
   /**
-   * Intraday metrics (heart rate, stress, body battery, respiration) for a date range.
-   * Both params are YYYY-MM-DD strings. For a single day, pass the same date twice.
-   */
-  async getIntraday(startDate, endDate) {
-    return unwrap(await restApi.get(`/influx/intraday/${startDate}/${endDate}`));
-  },
-
-  /**
    * Daily Garmin trends — DOCS/FITNESSGEEK_TRENDS_PLAN.md §3. One point per
    * calendar day, oldest first, for the `days` ending at `end` (the caller's
    * local YYYY-MM-DD — the server never guesses "today"):
@@ -54,13 +46,6 @@ export const influxService = {
     // the window ends on a day that has not happened here yet.
     const qp = new URLSearchParams({ days: String(days), end: end || localDateString() });
     return unwrap(await restApi.get(`/influx/trends?${qp}`));
-  },
-
-  /**
-   * Detailed sleep analysis for a single date (HRV, recovery, cardio metrics).
-   */
-  async getSleepAnalysis(date) {
-    return unwrap(await restApi.get(`/influx/sleep-analysis/${date}`));
   },
 };
 

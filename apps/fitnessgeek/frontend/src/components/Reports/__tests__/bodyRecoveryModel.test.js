@@ -7,7 +7,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   addDays,
-  bpModel,
   comparisonWindow,
   describeTrendChange,
   fitnessAgeGap,
@@ -17,7 +16,6 @@ import {
   metricTrend,
   pointsOf,
   sparkRange,
-  weightModel,
   windowCaption,
 } from '../bodyRecoveryModel.js';
 
@@ -174,41 +172,6 @@ describe('fitness age', () => {
 
   it('null without an estimate', () => {
     expect(fitnessAgeModel({ fitnessAge: null, days: [] })).toBeNull();
-  });
-});
-
-describe('weightModel', () => {
-  it('uses the smoothed stats and never phrases a pending change as a number', () => {
-    const m = weightModel([], { currentMean: 201.3, latestDate: END, totalChange: null, availableFrom: '2026-10-09' }, { end: END });
-    expect(m.current.mean).toBe(201.3);
-    expect(m.change).toEqual({ kind: 'pending', text: 'Change from Oct 9' });
-  });
-
-  it('a change against the section\'s stated week carries no dates (D-6)', () => {
-    const m = weightModel([], { currentMean: 201.3, latestDate: END, totalChange: -3.2, referenceDate: '2026-08-24' }, { end: END });
-    expect(m.change).toEqual({ kind: 'delta', amount: '−3.2 lb', text: '' });
-  });
-
-  it('a change against another week names it', () => {
-    const m = weightModel([], { currentMean: 201.3, latestDate: '2026-09-20', totalChange: -3.2, referenceDate: '2026-08-21' }, { end: END });
-    expect(m.change).toEqual({ kind: 'delta', amount: '−3.2 lb', text: 'vs the week to Aug 21' });
-  });
-});
-
-describe('bpModel', () => {
-  const log = (daysAgo, systolic, diastolic) => ({ log_date: `${addDays(END, -daysAgo)}T00:00:00.000Z`, systolic, diastolic });
-
-  it('7- and 30-day averages over whole calendar days ending today', () => {
-    const m = bpModel([log(0, 120, 80), log(6, 124, 78), log(7, 140, 90), log(29, 132, 84), log(30, 180, 110)], { end: END });
-    expect(m.avg7).toEqual({ systolic: 122, diastolic: 79, count: 2 });
-    expect(m.avg30).toEqual({ systolic: 129, diastolic: 83, count: 4 });
-    expect(m.categoryOf).toBe('7-day');
-  });
-
-  it('nothing in 30 days: no averages, but the latest day', () => {
-    const m = bpModel([log(45, 120, 80)], { end: END });
-    expect(m.avg30).toBeNull();
-    expect(m.latest).toBe(addDays(END, -45));
   });
 });
 

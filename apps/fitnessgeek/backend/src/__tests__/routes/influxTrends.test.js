@@ -16,9 +16,6 @@ jest.unstable_mockModule(mod('../../middleware/auth.js'), () => ({
 jest.unstable_mockModule(mod('../../models/UserSettings.js'), () => ({
   __esModule: true, default: { getOrCreate: async () => settings },
 }));
-jest.unstable_mockModule(mod('../../services/sleepAnalysisService.js'), () => ({
-  __esModule: true, default: { analyzeSleep: jest.fn() },
-}));
 jest.unstable_mockModule(mod('../../services/influxService.js'), () => ({
   __esModule: true, default: { InfluxUnavailableError, getDailyTrends },
 }));
@@ -95,8 +92,11 @@ describe('GET /api/influx/trends', () => {
   });
 });
 
-describe('the recovery score is gone', () => {
-  test.each(['recovery-context', 'recovery-recommendations'])('GET /%s/:date → 404', async (route) => {
-    await request(app).get(`/api/influx/${route}/2026-03-10`).expect(404);
+describe('the Health tab’s routes are gone', () => {
+  test.each([
+    'recovery-context/2026-03-10', 'recovery-recommendations/2026-03-10',
+    'sleep-analysis/2026-03-10', 'intraday/2026-03-10/2026-03-10',
+  ])('GET /%s → 404', async (path) => {
+    await request(app).get(`/api/influx/${path}`).expect(404);
   });
 });

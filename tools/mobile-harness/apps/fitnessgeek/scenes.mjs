@@ -1,5 +1,5 @@
 // FitnessGeek. ONE app (apps/fitnessgeek/DOCS/ONE_APP_PLAN.md): Today is the
-// old Home and Food log in one page, Trends holds Reports / Activity / Health,
+// old Home and Food log in one page, Trends holds Food / Activity,
 // Saved foods holds My meals / My foods, and there is no Simple or Full mode.
 // One person (Chef, the context's fixtures) walks every scene; a scene that
 // needs another state patches his data for itself. Scenes are independent:
@@ -470,35 +470,25 @@ export const scenes = [
       await scrollToSection(page, h, '[data-testid="report-days-logged"]', 96);
     },
   },
-  // Reports › Body & recovery (FITNESSGEEK_TRENDS_PLAN D1–D3): 90-day Garmin
-  // trends from GET /api/influx/trends (fixtures' INFLUX_TRENDS), then the
-  // body cards. Three shots, one per group — the section is several screens
-  // tall on a phone. The sparklines are one lazy Nivo island.
+  // Activity › Your last 90 days (FITNESSGEEK_TRENDS_PLAN D1–D3): Garmin trends
+  // from GET /api/influx/trends (fixtures' INFLUX_TRENDS). Two shots, one per
+  // group. The sparklines are one lazy Nivo island.
   {
-    name: '07s-reports-body-recovery',
-    goto: '/trends?tab=food',
+    name: '07s-activity-90-days-heart',
+    goto: '/trends?tab=activity',
     wait: 2000,
     async setup(page, h) {
       await must(page.locator('[data-testid="trend-restingHR"]'), 'resting HR trend card');
-      await scrollToSection(page, h, '#body-recovery', 88);
+      await scrollToSection(page, h, 'section[aria-label="Heart and sleep"]', 88);
     },
   },
   {
-    name: '07t-reports-activity',
-    goto: '/trends?tab=food',
+    name: '07t-activity-90-days-movement',
+    goto: '/trends?tab=activity',
     wait: 2000,
     async setup(page, h) {
       await must(page.locator('[data-testid="trend-intensity"]'), 'intensity minutes card');
-      await scrollToSection(page, h, 'section[aria-label="Activity"]', 88);
-    },
-  },
-  {
-    name: '07u-reports-body',
-    goto: '/trends?tab=food',
-    wait: 2000,
-    async setup(page, h) {
-      await must(page.locator('[data-testid="trend-bp"]'), 'blood pressure card');
-      await scrollToSection(page, h, 'section[aria-label="Body"]', 88);
+      await scrollToSection(page, h, '#body-recovery', 88);
     },
   },
   {
@@ -739,27 +729,20 @@ export const scenes = [
     teardown: (page) => page.unroute('**/graphql'),
   },
   {
-    // Body & recovery for a user without the Influx connection: the trends
-    // route answers 403 (settings.influxEnabled false). The body cards stay;
-    // the Garmin groups become one quiet line. Page-scoped route, so last.
-    name: '18-reports-no-influx',
+    // Activity for a watch owner without the 90-day history
+    // (settings.influxEnabled false): the day is the whole page, with nothing
+    // said about what is missing. Page-scoped route, so last.
+    name: '18-activity-no-history',
     async setup(page, h) {
       await page.route('**/api/influx/trends*', (r) =>
         // What the endpoint sends a user without Influx (a 200 — a 403 would
         // make the auth interceptor refresh the token on every visit).
         json(r, { available: false, reason: 'not_enabled', days: [], fitnessAge: null, activeKcal30: null }));
       try {
-        await page.goto(h.base + '/trends?tab=food', { waitUntil: 'networkidle' });
+        await page.goto(h.base + '/trends?tab=activity', { waitUntil: 'networkidle' });
         await h.settle(1800);
-        // Without a watch there is nothing to say "not connected" about: the
-        // Garmin groups are simply not drawn, and the heading says what is.
-        await must(page.getByRole('heading', { name: 'Your body, last 90 days' }), 'the heading "Your body, last 90 days"');
-        await must(page.locator('[data-testid="trend-weight"]'), 'weight card still shown');
-        await absent(page.locator('[data-testid="garmin-not-connected"]'), 'the "not connected" line');
-        await absent(page.locator('[data-testid="trend-restingHR"]'), 'the resting heart rate card');
-        await absent(page.getByText('Heart and recovery'), 'the "Heart and recovery" group');
-        await absent(page.getByRole('link', { name: /connect garmin/i }), 'a "Connect Garmin" link');
-        await scrollToSection(page, h, '#body-recovery', 88);
+        await must(page.getByText('Today so far'), 'Today so far');
+        await absent(page.locator('#body-recovery'), 'the 90-day section');
       } catch (err) {
         await page.unroute('**/api/influx/trends*');
         throw err;

@@ -1,10 +1,10 @@
 /**
- * Plain words for the watch's own terms, and how to read a watch-data answer.
+ * Plain words for the watch's own terms.
  *
  * Garmin's names stay ("Body Battery", "HRV"): they are what the watch and
  * its app call these, so a person can match one screen with the other. Each
  * gets one short sentence the first time it appears on a screen. One place,
- * so Activity, Health and the trend cards say the same thing.
+ * so Activity and the trend cards say the same thing.
  */
 export const EXPLAIN = {
   hrv: 'The tiny changes in time between heartbeats. Higher usually means better rested.',
@@ -24,20 +24,4 @@ export const hoursMinutes = (minutes) => {
   if (minutes == null || !Number.isFinite(n)) return '—';
   const whole = Math.round(n);
   return `${whole >= 60 ? `${Math.floor(whole / 60)}h ` : ''}${whole % 60}m`;
-};
-
-export const WATCH_DOWN_TEXT = 'Couldn’t reach your watch data just now. Nothing is lost; try again in a moment.';
-
-/**
- * What a `/api/influx/*` answer amounts to:
- *   'ok'    there is data to draw
- *   'empty' the watch sent nothing for this day
- *   'down'  the data server could not be reached. This is a FAILED read and
- *           must never be drawn as an empty day. The server's own `message`
- *           ("InfluxDB is unavailable") is not for a person and is not shown.
- */
-export const watchOutcome = (response) => {
-  if (!response) return 'empty';
-  if (response.available === false) return response.reason === 'influx_unavailable' ? 'down' : 'empty';
-  return 'ok';
 };

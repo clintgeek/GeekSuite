@@ -20,7 +20,6 @@ const { reportsService, insightsService, notify } = vi.hoisted(() => ({
 
 vi.mock('../../../services/reportsService.js', () => ({ reportsService }));
 vi.mock('../../../services/insightsService.js', () => ({ insightsService }));
-vi.mock('../BodyRecoverySection.jsx', () => ({ default: () => null }));
 vi.mock('@geeksuite/ui', async (importOriginal) => ({
   ...(await importOriginal()),
   useToast: () => ({ notify }),
@@ -112,7 +111,7 @@ describe('Reports — every window is the local calendar', () => {
     renderReports();
     const button = await screen.findByRole('button', { name: 'Download as a spreadsheet' });
     expect(screen.queryByText(/Export CSV/)).toBeNull();
-    // Last on the page: after the food report and the body section, not
+    // Last on the page: after the food report, not
     // the first action under the title.
     const follows = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(follows(screen.getByTestId('reports-food'), button)).toBe(true);

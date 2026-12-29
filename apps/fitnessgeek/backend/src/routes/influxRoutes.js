@@ -2,7 +2,6 @@ import express from 'express';
 const router = express.Router();
 import influxService from '../services/influxService.js';
 const { InfluxUnavailableError } = influxService;
-import sleepAnalysisService from '../services/sleepAnalysisService.js';
 import UserSettings from '../models/UserSettings.js';
 import { authenticateToken } from '../middleware/auth.js';
 import logger from '../config/logger.js';
@@ -141,72 +140,6 @@ router.get('/trends', authenticateToken, async (req, res) => {
     }
     logger.error({ userId: req.user.id, end, days, error: err.message }, 'Error fetching influx trends');
     res.status(500).json({ error: 'Failed to fetch trends from InfluxDB' });
-  }
-});
-
-/**
- * GET /api/influx/sleep-analysis/:date
- * Get comprehensive sleep analysis with advanced metrics
- */
-router.get('/sleep-analysis/:date', authenticateToken, checkInfluxEnabled, async (req, res) => {
-  try {
-    const { date } = req.params;
-
-    // Validate date format
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      return res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
-    }
-
-    // Get user baselines if available
-    const settings = await UserSettings.getOrCreate(req.user.id);
-    const baselines = {
-      weeklyHRV: settings.healthBaselines?.weeklyHRV || null,
-      restingHR: settings.healthBaselines?.restingHR || null
-    };
-
-    const analysis = await sleepAnalysisService.analyzeSleep(date, baselines);
-    res.json(analysis);
-  } catch (err) {
-    if (err instanceof InfluxUnavailableError) {
-      logger.warn({ userId: req.user.id, date: req.params.date, message: err.message }, 'Influx unavailable for sleep analysis');
-      return res.json(influxUnavailableResponse(err, { date }));
-    }
-    logger.error({
-      userId: req.user.id,
-      date: req.params.date,
-      error: err.message
-    }, 'Error analyzing sleep data');
-    res.status(500).json({ error: 'Failed to analyze sleep data' });
-  }
-});
-
-/**
- * GET /api/influx/intraday/:startDate/:endDate
- * Get intraday metrics for charting (HR, stress, body battery)
- */
-router.get('/intraday/:startDate/:endDate', authenticateToken, checkInfluxEnabled, async (req, res) => {
-  try {
-    const { startDate, endDate } = req.params;
-
-    // Validate dates
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
-      return res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
-    }
-
-    const data = await influxService.getIntradayMetrics(startDate, endDate);
-    res.json(data);
-  } catch (err) {
-    if (err instanceof InfluxUnavailableError) {
-      logger.warn({ userId: req.user.id, startDate, endDate, message: err.message }, 'Influx unavailable for intraday metrics');
-      return res.json(influxUnavailableResponse(err, { startDate, endDate }));
-    }
-    logger.error({
-      userId: req.user.id,
-      startDate: req.params.startDate,
-      endDate: req.params.endDate,
-      error: err.message
-    }, 'Error fetching intraday metrics');
-    res.status(500).json({ error: 'Failed to fetch intraday metrics' });
   }
 });
 

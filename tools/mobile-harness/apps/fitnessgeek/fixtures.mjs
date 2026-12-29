@@ -431,7 +431,7 @@ export const OPS = {
   // Sarah shares food logs: a whole day, so "Same as Sarah's dinner" (L7),
   // Copy Meal's "Whose log" and the household view all have something real.
   GetHouseholdMemberLogs: (vars = {}) => ({ fitnessHouseholdMemberLogs: sarahDay(vars.date || TODAY) }),
-  GetGarminStatus: { garminStatus: { __typename: 'GarminStatus', connected: true, last_sync: daysAgo(0) } },
+  GetGarminStatus: { garminStatus: { __typename: 'GarminStatus', enabled: true, hasCredentials: true, hasTokens: true, lastConnectedAt: daysAgo(0) } },
   GetGarminDaily: {
     garminDaily: {
       __typename: 'GarminDaily', date: TODAY, steps: 8421, calories: 2632, activeCalories: 512,

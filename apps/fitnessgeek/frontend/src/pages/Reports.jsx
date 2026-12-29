@@ -12,7 +12,6 @@ import { Link as RouterLink } from 'react-router-dom';
 import { GeekErrorState, useToast } from '@geeksuite/ui';
 import Shell from './embeddedShell.jsx';
 import DayRibbon from '../components/Reports/DayRibbon.jsx';
-import BodyRecoverySection from '../components/Reports/BodyRecoverySection.jsx';
 import { AINoteFooter, AI_NOTES_NAME, aiNotesTitle, lastDaysSource } from '../components/Reports/aiNotes.jsx';
 import { formatSpan } from '../components/BodyComposition/bodyCompFormat.js';
 import { SectionLabel, DisplayHeading, LabelPanel, LabelBar } from '../components/primitives';
@@ -182,12 +181,8 @@ const AIPanel = ({ title, testId, loading, loadingLabel, error, data, empty, emp
   );
 };
 
-/**
- * `watch` is false only when Trends knows this person has no Garmin watch:
- * the body section then leaves out everything a watch would fill. Undefined
- * (the default) lets that section decide from its own answer.
- */
-const Reports = ({ embedded = false, watch }) => {
+/** Trends › Food: food, and nothing else (the body has its own pages). */
+const Reports = ({ embedded = false }) => {
   const { notify } = useToast();
   const [range, setRange] = useState('7');
   const [loading, setLoading] = useState(true);
@@ -354,7 +349,7 @@ const Reports = ({ embedded = false, watch }) => {
           would only push the numbers down the screen. */}
       {!embedded && (
         <Typography sx={{ color: 'text.secondary', fontSize: '1.0625rem' }}>
-          How your eating went, and how your body is trending.
+          How your eating went.
         </Typography>
       )}
 
@@ -612,10 +607,6 @@ const Reports = ({ embedded = false, watch }) => {
         </Box>
       </Box>
       )}
-
-      {/* Body and recovery: its own 90-day window and its own loading, so the
-          range toggle and the food report's states never reach it. */}
-      <BodyRecoverySection watch={watch} />
 
       {/* The download, last and quiet: the same days as the range above. */}
       {!nothingLogged && !error && (

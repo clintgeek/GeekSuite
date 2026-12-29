@@ -5,12 +5,11 @@ import { EmptyState } from '../primitives';
 /**
  * The one card a person without a watch sees where watch data would be:
  * what would show here, and one button. No empty charts, no setup form, no
- * server names. `action` is the button (a link to Settings on Activity, the
- * "Set it up" disclosure on Health).
+ * server names. `action` is the button (a link to Settings).
  */
 const ConnectWatchCard = ({
   title = 'Connect a Garmin watch',
-  copy = 'Connect a Garmin watch to see heart rate, sleep and recovery here.',
+  copy = 'Connect a Garmin watch to see steps, sleep, heart rate and workouts here.',
   action,
   ...rest
 }) => (

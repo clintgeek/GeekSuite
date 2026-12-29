@@ -161,6 +161,14 @@ const settingsScenes = [
       await scrollToSection(page, h, '#garmin', 80);
     },
   }),
+  // The 90-day switch, for a person whose watch is on.
+  stubbed('61c-settings-watch-history', {
+    ...SETTINGS_PAGE,
+    async fn(page, h) {
+      await must(page.locator('#watch-history').getByRole('checkbox', { name: /Show my last 90 days/ }), 'the 90-day switch');
+      await scrollToSection(page, h, '#watch-history', 160);
+    },
+  }),
   // Account at the bottom: who is signed in, and Sign out.
   stubbed('61d-settings-account', {
     ...SETTINGS_PAGE,
@@ -504,8 +512,8 @@ const reports = [
     async fn(page) {
       const food = await must(page.locator('[data-testid="reports-food"]'), 'Food section');
       const first = await food.boundingBox();
-      const body = await page.locator('#body-recovery').boundingBox();
-      if (body && body.y < first.y) throw new Error('Body and recovery is above Food');
+      if (!first) throw new Error('the Food section is not drawn');
+      await absent(page.locator('#body-recovery'), 'the 90-day watch section on Food');
       await must(page.locator('[data-testid="report-days-logged"]'), 'days logged line');
       await must(page.locator('[data-testid="meal-row"]').first(), 'meal rows');
       await assertDownloadAtFoot(page);
@@ -570,9 +578,9 @@ const reports = [
       await scrollToSection(page, h, '[data-testid="reports-empty"]', 120);
     },
   }),
-  // Body and recovery with Garmin on: the header's window line, then the cards (07s-07u shoot the groups).
-  stubbed('66d-reports-garmin-header', {
-    ops: REPORT_OPS, path: '/trends?tab=food', wait: 2000,
+  // Activity › Your last 90 days: the header's window line, then the cards (07s and 07t shoot the groups).
+  stubbed('66d-activity-90-days-header', {
+    ops: OPS, path: '/trends?tab=activity', wait: 2000,
     async fn(page, h) {
       await must(page.locator('[data-testid="trend-restingHR"]'), 'resting HR card');
       // The header names the week the cards compare with. It said "Sep 11–17"

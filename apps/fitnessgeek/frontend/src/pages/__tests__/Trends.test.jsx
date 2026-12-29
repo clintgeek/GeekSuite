@@ -8,13 +8,12 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 // fetched again when the tabs arrive.
 const foodMounts = vi.fn();
 vi.mock('../Reports.jsx', () => ({
-  default: function FoodStub({ embedded, watch }) {
+  default: function FoodStub({ embedded }) {
     React.useEffect(() => { foodMounts(); }, []);
-    return <div data-testid="p-food" data-watch={String(watch)}>{String(embedded)}</div>;
+    return <div data-testid="p-food">{String(embedded)}</div>;
   },
 }));
 vi.mock('../Activity.jsx', () => ({ default: () => <div data-testid="p-activity" /> }));
-vi.mock('../HealthDashboard.jsx', () => ({ default: () => <div data-testid="p-health" /> }));
 
 const getSettings = vi.fn();
 vi.mock('../../services/apiService', () => ({ apiService: { get: (...a) => getSettings(...a) } }));
@@ -37,7 +36,7 @@ const setup = (url) =>
   );
 const only = async (id) => {
   expect(await screen.findByTestId(id)).toBeInTheDocument();
-  for (const other of ['p-food', 'p-activity', 'p-health'].filter((x) => x !== id)) {
+  for (const other of ['p-food', 'p-activity'].filter((x) => x !== id)) {
     expect(screen.queryByTestId(other)).toBeNull();
   }
 };
@@ -56,20 +55,30 @@ describe('Trends, with a watch connected', () => {
     expect(getSettings).toHaveBeenCalledWith('/user/settings');
   });
 
-  it('defaults to Food, embedded, under the three tabs', async () => {
+  it('defaults to Food, embedded, under the two tabs', async () => {
     setup('/trends');
     await only('p-food');
     expect(screen.getByTestId('p-food')).toHaveTextContent('true');
     expect(await screen.findByRole('tablist', { name: 'Trends sections' })).toBeInTheDocument();
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Food', 'Activity', 'Health']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Food', 'Activity']);
     expect(screen.getByRole('tab', { name: 'Food' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByTestId('trends-watch-line')).toBeNull();
   });
 
   it('selects from ?tab=', async () => {
+    setup('/trends?tab=activity');
+    await only('p-activity');
+    expect(screen.getByRole('tab', { name: 'Activity' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  // /health and old bookmarks still ask for the tab that is gone.
+  it('?tab=health opens Activity, and Food is still one tap away', async () => {
     setup('/trends?tab=health');
-    await only('p-health');
-    expect(screen.getByRole('tab', { name: 'Health' })).toHaveAttribute('aria-selected', 'true');
+    await only('p-activity');
+    expect(screen.getByRole('tab', { name: 'Activity' })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.click(screen.getByRole('tab', { name: 'Food' }));
+    await only('p-food');
+    expect(screen.getByTestId('where').textContent).toContain('tab=food');
   });
 
   it('falls back to Food for an unknown tab', async () => {
@@ -106,22 +115,16 @@ describe('Trends, with no watch', () => {
     expect(screen.queryByRole('tab')).toBeNull();
     // After the Food view, not above it.
     expect(screen.getByTestId('p-food').compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The Food view is told, so its body section leaves the watch cards out.
-    expect(screen.getByTestId('p-food')).toHaveAttribute('data-watch', 'false');
   });
 
-  it.each([
-    ['activity', 'Connect a Garmin watch to see steps, sleep, heart rate and workouts here.'],
-    ['health', 'Connect a Garmin watch to see heart rate, sleep and recovery here.'],
-  ])('a link to ?tab=%s lands on one friendly card, not silently on Food', async (tab, copy) => {
+  it.each(['activity', 'health'])('a link to ?tab=%s lands on one friendly card, not silently on Food', async (tab) => {
     setup(`/trends?tab=${tab}`);
     const card = await screen.findByTestId('connect-watch');
     expect(card).toHaveTextContent('Connect a Garmin watch');
-    expect(card).toHaveTextContent(copy);
+    expect(card).toHaveTextContent('Connect a Garmin watch to see steps, sleep, heart rate and workouts here.');
     expect(screen.getByRole('link', { name: 'Connect in Settings' })).toHaveAttribute('href', '/settings#devices');
     expect(screen.queryByTestId('p-food')).toBeNull();
     expect(screen.queryByTestId('p-activity')).toBeNull();
-    expect(screen.queryByTestId('p-health')).toBeNull();
     expect(tabs()).toBeNull();
     // And a way on to what she can see.
     await userEvent.click(screen.getByRole('link', { name: 'See your food trends' }));
@@ -138,8 +141,6 @@ describe('Trends, while the answer is on its way', () => {
     await only('p-food');
     expect(tabs()).toBeNull();
     expect(screen.queryByTestId('trends-watch-line')).toBeNull();
-    // Not known yet, so nothing is hidden inside Food on a guess.
-    expect(screen.getByTestId('p-food')).toHaveAttribute('data-watch', 'undefined');
     await act(async () => { answer(WATCH); });
     expect(await screen.findByRole('tablist', { name: 'Trends sections' })).toBeInTheDocument();
     expect(screen.getByTestId('p-food')).toBeInTheDocument();
@@ -151,7 +152,7 @@ describe('Trends, while the answer is on its way', () => {
     setup('/trends?tab=health');
     await waitFor(() => expect(getSettings).toHaveBeenCalled());
     expect(screen.queryByTestId('p-food')).toBeNull();
-    expect(screen.queryByTestId('p-health')).toBeNull();
+    expect(screen.queryByTestId('p-activity')).toBeNull();
     expect(screen.queryByTestId('connect-watch')).toBeNull();
     expect(tabs()).toBeNull();
   });
@@ -171,7 +172,7 @@ describe('Trends, when the setting cannot be read', () => {
   it('shows the tabs: a failed read must never hide a watch owner’s data', async () => {
     getSettings.mockRejectedValue(new Error('Request failed with status code 502'));
     setup('/trends?tab=health');
-    await only('p-health');
+    await only('p-activity');
     expect(tabs()).not.toBeNull();
     expect(screen.queryByTestId('trends-watch-line')).toBeNull();
     expect(screen.queryByTestId('connect-watch')).toBeNull();

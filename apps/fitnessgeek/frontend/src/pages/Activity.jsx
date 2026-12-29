@@ -18,6 +18,7 @@ import { GeekErrorState } from '@geeksuite/ui';
 import Shell from './embeddedShell.jsx';
 import { fitnessGeekService } from '../services/fitnessGeekService';
 import { DisplayHeading, StatNumber, EmptyState, LabelPanel, FactHeadline, Rule, ListRow } from '../components/primitives';
+import BodyRecoverySection from '../components/Reports/BodyRecoverySection.jsx';
 import ConnectWatchCard from '../components/Reports/ConnectWatchCard.jsx';
 import { EXPLAIN, hoursMinutes, sentenceWord } from '../components/Reports/watchWords.js';
 import { localDateString } from '@geeksuite/utils';
@@ -85,6 +86,8 @@ const Fact = ({ name, note, hint, value, first = false }) => (
   </ListRow>
 );
 
+const METRES_PER_MILE = 1609.344;
+
 const activityIcons = {
   running: RunIcon,
   cycling: BikeIcon,
@@ -102,10 +105,11 @@ const getActivityIcon = (type) => {
 const ActivityCard = ({ activity, first }) => {
   const Icon = getActivityIcon(activity.activityType);
   const duration = activity.duration ? Math.round(activity.duration / 60) : null;
-  const distance = activity.distance ? (activity.distance / 1000).toFixed(2) : null;
+  // Garmin sends metres; the app speaks pounds and miles.
+  const distance = activity.distance ? (activity.distance / METRES_PER_MILE).toFixed(2) : null;
   const facts = [
     duration != null && `${duration} min`,
-    distance && `${distance} km`,
+    distance && `${distance} mi`,
     activity.averageHR && `${activity.averageHR} bpm avg`,
   ].filter(Boolean);
 
@@ -235,7 +239,6 @@ const Activity = ({ embedded = false }) => {
       <Shell embedded={embedded}>
         {header}
         <ConnectWatchCard
-          copy="Connect a Garmin watch to see steps, sleep, heart rate and workouts here."
           action={(
             <Button component={RouterLink} to="/settings#garmin" variant="contained">
               Connect Garmin
@@ -407,7 +410,7 @@ const Activity = ({ embedded = false }) => {
         </Box>
       )}
 
-      {/* When it was last fetched, and a way to fetch again. Garmin syncs
+      {/* When the day above was last fetched, and a way to fetch again. Garmin syncs
           through the day, and the only way to see a walk that just synced
           was to leave and come back. It is also the page's one control: the
           shell's scrolling <main> held nothing that could take focus, so a
@@ -427,6 +430,9 @@ const Activity = ({ embedded = false }) => {
           {refreshing ? 'Refreshing…' : 'Refresh'}
         </Button>
       </Box>
+
+      {/* The longer view: its own 90 days, its own loading and failure. */}
+      <BodyRecoverySection />
     </Shell>
   );
 };

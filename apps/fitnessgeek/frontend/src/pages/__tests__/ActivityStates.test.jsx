@@ -15,6 +15,8 @@ const svc = vi.hoisted(() => ({
   getGarminActivities: vi.fn(),
 }));
 vi.mock('../../services/fitnessGeekService', () => ({ fitnessGeekService: svc }));
+// The 90-day section has its own suite.
+vi.mock('../../components/Reports/BodyRecoverySection.jsx', () => ({ default: () => <section data-testid="trend-section" /> }));
 
 const { default: Activity } = await import('../Activity.jsx');
 
@@ -102,6 +104,25 @@ describe('connected, and nothing has synced', () => {
     expect(await screen.findByText('Nothing from your watch yet')).toBeInTheDocument();
     expect(screen.queryByText('Recent activities')).toBeNull();
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
+  });
+});
+
+describe('the page', () => {
+  it('today, then one night of sleep, then the longer view', async () => {
+    renderPage();
+    const today = await screen.findByText('Today so far');
+    const night = screen.getAllByTestId('activity-sleep');
+    expect(night).toHaveLength(1);
+    const longer = screen.getByTestId('trend-section');
+    const follows = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(today, night[0])).toBe(true);
+    expect(follows(night[0], longer)).toBe(true);
+  });
+
+  it('workouts are in miles', async () => {
+    renderPage();
+    expect(await screen.findByText(/3\.11 mi/)).toBeInTheDocument(); // 5,000 m
+    expect(document.body.textContent).not.toMatch(/\d km\b/);
   });
 });
 

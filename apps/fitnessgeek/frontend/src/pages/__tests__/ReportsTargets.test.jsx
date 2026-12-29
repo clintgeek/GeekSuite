@@ -22,9 +22,6 @@ vi.mock('../../services/insightsService.js', () => ({
     getTrendWatch: vi.fn(async () => null),
   },
 }));
-// The Body & recovery section has its own suite; here it would only make
-// real network calls that fail noisily in jsdom.
-vi.mock('../../components/Reports/BodyRecoverySection.jsx', () => ({ default: () => null }));
 vi.mock('@geeksuite/ui', async (importOriginal) => ({
   ...(await importOriginal()),
   useToast: () => ({ notify: vi.fn() }),

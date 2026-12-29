@@ -17,6 +17,9 @@ vi.mock('../../services/fitnessGeekService', () => ({
   },
 }));
 
+// The 90-day section has its own suite.
+vi.mock('../../components/Reports/BodyRecoverySection.jsx', () => ({ default: () => <section data-testid="trend-section" /> }));
+
 const { fitnessGeekService } = await import('../../services/fitnessGeekService');
 const { default: Activity } = await import('../Activity.jsx');
 

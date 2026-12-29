@@ -7,23 +7,18 @@ import ConnectWatchCard from '../components/Reports/ConnectWatchCard.jsx';
 import { useWatchConnection, CONNECT_WATCH_HREF } from '../components/Reports/useWatchConnection.js';
 
 // Lazy, and only the selected tab is mounted: opening Trends does not fetch
-// Garmin data for the Health tab.
+// Garmin data for the Activity tab.
 const Reports = lazy(() => import('./Reports.jsx'));
 const Activity = lazy(() => import('./Activity.jsx'));
-const HealthDashboard = lazy(() => import('./HealthDashboard.jsx'));
 
 const TABS = [
   { key: 'food', label: 'Food', Inner: Reports },
   { key: 'activity', label: 'Activity', Inner: Activity },
-  { key: 'health', label: 'Health', Inner: HealthDashboard },
 ];
 const KEYS = TABS.map((t) => t.key);
-
-// What a person with no watch reads when a link brings them to a watch tab.
-const NO_WATCH_COPY = {
-  activity: 'Connect a Garmin watch to see steps, sleep, heart rate and workouts here.',
-  health: 'Connect a Garmin watch to see heart rate, sleep and recovery here.',
-};
+// Health was a third tab until 2026-12. /health and old bookmarks still ask
+// for it; what the watch recorded is under Activity now.
+const OLD_TABS = { health: 'activity' };
 
 /** The one quiet line at the foot of Trends for a person with no watch. The
  * whole line is the link, so it is a full-width, 44px target. */
@@ -56,15 +51,15 @@ const WatchLine = () => (
  * Trends: how your eating went and, for a person with a watch, what the watch
  * recorded.
  *
- * Without a watch, two of the three tabs were only "Connect a Garmin watch".
- * So the tabs exist only for someone who has one: everyone else gets the Food
+ * Without a watch, Activity would only say "Connect a Garmin watch". So the
+ * tabs exist only for someone who has one: everyone else gets the Food
  * view with no tab bar, and one quiet line at the foot saying a watch can be
  * connected. Until the answer is known the page is Food without tabs (tabs
  * are added, never flashed in and taken away); if the answer cannot be read,
  * the tabs show, so a watch owner is never locked out by a failed request.
  */
 export default function Trends() {
-  const [tab, setTab] = useTabParam(KEYS);
+  const [tab, setTab] = useTabParam(KEYS, OLD_TABS);
   const { status, showWatch } = useWatchConnection();
   const { Inner } = TABS.find((t) => t.key === tab);
 
@@ -75,20 +70,17 @@ export default function Trends() {
     // A watch owner (or an answer we could not read): whichever tab is chosen.
     panel = <Inner embedded />;
   } else if (tab === 'food') {
-    // Food alone. `watch` is false only when the answer (or this device's
-    // memory of it) says there is no watch.
-    panel = <Reports embedded watch={status === 'none' ? false : undefined} />;
+    panel = <Reports embedded />;
   } else if (status === 'checking') {
-    // A link to Activity or Health, answer not known yet: hold the space
+    // A link to Activity, answer not known yet: hold the space
     // rather than show Food and swap it out.
     panel = <SurfaceSkeleton rows={5} />;
   } else {
-    // A link to Activity or Health and no watch: one friendly card saying
+    // A link to Activity and no watch: one friendly card saying
     // what would be here and how to get it.
     panel = (
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
         <ConnectWatchCard
-          copy={NO_WATCH_COPY[tab]}
           action={(
             <Button component={RouterLink} to={CONNECT_WATCH_HREF} variant="contained">
               Connect in Settings
