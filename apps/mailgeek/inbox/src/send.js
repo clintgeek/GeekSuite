@@ -40,6 +40,17 @@ export function nextRetryAt({ attempts, createdAtMs, nowMs }) {
   return Math.min(nowMs + delay, createdAtMs + RETRY.giveUpAfter);
 }
 
+/** The longest signature kept, in characters (DAILY_USE_SPEC D5). */
+export const SIGNATURE_MAX = 2000;
+
+/** A signature as it is kept: plain text, LF line ends, no control characters but newline and tab, no trailing space. */
+export function cleanSignature(raw) {
+  if (typeof raw !== 'string') throw new SendError(400, 'bad_signature');
+  const text = raw.replace(/\r\n/g, '\n').replace(/[^\P{Cc}\n\t]/gu, '').trimEnd();
+  if (text.length > SIGNATURE_MAX) throw new SendError(400, 'signature_too_long');
+  return text;
+}
+
 /** What the client sees for a row that already exists (a second tap, a poll). */
 export function resultFor(row) {
   if (IN_PROGRESS.includes(row.state)) return { status: 409, body: { error: 'in_progress', state: row.state, clientId: row.clientId } };
@@ -173,7 +184,7 @@ export function createSender(deps) {
       return store.claim({ clientId, identityId: identity.id, recipientCount: built.envelope.to.length, recipientDomains, draft });
     };
     // [N1] With a draft, the read and the tombstone write happen under the
-    // draft's lock: a save that is mid-append or mid-expunge finishes first,
+    // draft's lock: a save that is mid-append or mid-cleanup finishes first,
     // and a save waiting behind this meets the tombstone.
     const claim = draft ? await drafts.withLock(draft.draftId, buildAndClaim) : await buildAndClaim();
     if (claim.existing) return resultFor(claim.existing);
@@ -279,10 +290,22 @@ export function createSender(deps) {
       return publicRow(row);
     },
 
-    /** The From choices: id, address and name only (never a password path). */
+    /** The From choices: id, address, name and signature only (never a password path). */
     publicIdentities() {
       if (state !== 'on') return [];
-      return identities.map((i) => ({ id: i.id, address: i.address, name: i.name }));
+      return identities.map((i) => ({ id: i.id, address: i.address, name: i.name, signature: store.signature(i.address) }));
+    },
+
+    /** Keep the signature of one identity, named by its address. Resolves the text as kept. */
+    setSignature(from, text) {
+      if (state === 'off') throw new SendError(503, 'sending_off');
+      if (state !== 'on') throw new SendError(503, 'sending_misconfigured');
+      const want = typeof from === 'string' ? from.trim().toLowerCase() : '';
+      const idn = identities.find((i) => i.address.toLowerCase() === want);
+      if (!idn) throw new SendError(400, 'bad_identity');
+      const signature = cleanSignature(text);
+      store.putSignature(idn.address, signature);
+      return signature;
     },
 
     recent() {
@@ -380,6 +403,13 @@ export function createSendRouter(sender) {
   router.get('/send/identities', offGate, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     return res.json({ identities: sender.publicIdentities(), drafts: sender.draftsOn });
+  });
+
+  router.put('/send/signature', offGate, (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      return res.json({ ok: true, signature: sender.setSignature(req.body?.from, req.body?.text) });
+    } catch (err) { return fail(res, next)(err); }
   });
 
   router.get('/send/:clientId', offGate, (req, res, next) => {

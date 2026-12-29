@@ -18,6 +18,7 @@ import DraftsOutlinedIcon from '@mui/icons-material/DraftsOutlined';
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import ChecklistIcon from '@mui/icons-material/Checklist';
+import DeleteSweepOutlinedIcon from '@mui/icons-material/DeleteSweepOutlined';
 import { GeekErrorState, useBackToClose } from '@geeksuite/ui';
 import { rowWho, shortDate, threadWho } from './format.js';
 import { whenOverlayEntryGone } from './overlayEntry.js';
@@ -25,6 +26,8 @@ import { BulkDock, SelectMark, SelectionBar } from './Selection.jsx';
 import { EmptyState, Stamp } from './Postmark.jsx';
 import { SANS, SERIF, useAirmail } from './theme/airmail.js';
 import { TAP, visuallyHidden } from './shared.js';
+import { PULL_AT, useListGestures } from './useListGestures.js';
+import { folderLabel } from './MoveMenu.jsx';
 
 /** Search box: Enter (or the search key on a phone keyboard) runs it; × clears. */
 export function SearchBox({ active, onSearch, onClear, autoFocus = false, onEscape, sx, query = '' }) {
@@ -67,11 +70,6 @@ export function SearchBox({ active, onSearch, onClear, autoFocus = false, onEsca
   );
 }
 
-const folderLabel = (f) => {
-  if (f.path === 'INBOX') return 'Inbox';
-  if (f.specialUse === '\\Junk') return 'Spam';
-  return f.name || f.path;
-};
 
 const FOLDER_ICONS = {
   '\\Inbox': InboxOutlinedIcon,
@@ -118,7 +116,7 @@ function ListSkeleton() {
  * onStart, onToggle(uid), onAll, onNone, onDone, onAction(kind), dockRef, dockAtTop }. A row's
  * stamp picks it; while `active`, so does the row itself, and nothing opens.
  */
-export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection, scrollMemory, showRecipients = false, focusUid, snippets = false, stale = false, self, searchWide = true, onScope, onMoreResults, moreBusy = false }) {
+export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection, scrollMemory, showRecipients = false, focusUid, snippets = false, stale = false, self, searchWide = true, onScope, onMoreResults, moreBusy = false, swipe = null, onSwipe, onEmpty }) {
   const a = useAirmail();
   // The folder menu is a layer over the list, so the phone's Back closes it
   // and does not leave the app (F1). While it is open it holds one history
@@ -172,6 +170,17 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
   const folderNow = folders.find((x) => x.path === folder);
   const searching = Boolean(search);
   const picking = Boolean(selection?.active);
+  // Swipe a row to file it, pull the list down to refresh it (DAILY_USE_SPEC D6, D7).
+  // Rows do not swipe while picking, nor in search results, which may be another folder's.
+  const gestures = useListGestures({
+    scroller,
+    swipe: picking || searching ? null : swipe,
+    onSwipe: (uid, action) => { const row = items.find((m) => String(m.uid) === uid); return row && onSwipe ? onSwipe(row, action) : null; },
+    onRefresh: picking ? undefined : onRefresh,
+    refreshing: loading,
+  });
+  const SWIPE_LOOK = { archive: { Icon: ArchiveOutlinedIcon, text: 'Archive', color: a.accent, ink: a.onAccent }, trash: { Icon: DeleteOutlineIcon, text: 'Trash', color: a.red, ink: a.onAccent } };
+  const pullShown = gestures.pulling ? PULL_AT : gestures.pull;
   // The actions sit under the thumb on a phone, and under the count on a wide
   // screen, where the foot of the list is where toasts land.
   const dock = picking && (
@@ -227,6 +236,9 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
         {selection && items.length > 0 && (
           <Tooltip title="Select messages"><IconButton onClick={selection.onStart} aria-label="Select messages" sx={{ ...TAP, color: a.ink2 }}><ChecklistIcon /></IconButton></Tooltip>
         )}
+        {onEmpty && !searching && total > 0 && (
+          <Tooltip title="Empty Trash"><span><IconButton onClick={onEmpty} disabled={loading} aria-label="Empty Trash" sx={{ ...TAP, color: a.ink2 }}><DeleteSweepOutlinedIcon /></IconButton></span></Tooltip>
+        )}
         <Tooltip title="Refresh"><span><IconButton onClick={onRefresh} disabled={loading} aria-label="Refresh" sx={{ ...TAP, color: a.ink2 }}><RefreshIcon /></IconButton></span></Tooltip>
       </Stack>
       )}
@@ -274,7 +286,19 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
       {error && items.length === 0 && !loading && (
         <GeekErrorState title="Could not load this folder." description={error} onRetry={onRefresh} />
       )}
-      <List ref={scroller} onKeyDown={onListKey} onScroll={scrollMemory ? (e) => { scrollMemory.current = e.currentTarget.scrollTop; } : undefined} disablePadding sx={{ overflowY: 'auto', flex: 1, overscrollBehavior: 'contain', pb: fabSpace && !picking ? 'calc(88px + env(safe-area-inset-bottom))' : 0 }}>
+      {/* The pull's spinner: it follows the finger down and stays while the refresh runs. */}
+      {pullShown > 0 && (
+        <Box aria-hidden data-pull sx={{ position: 'relative', height: 0, zIndex: 2, pointerEvents: 'none' }}>
+          <Box sx={{
+            position: 'absolute', left: '50%', top: 0, width: 36, height: 36, ml: '-18px', borderRadius: '50%', display: 'grid', placeItems: 'center',
+            bgcolor: a.paper, border: `1px solid ${a.rule}`, boxShadow: '0 2px 8px rgba(0,0,0,0.18)',
+            transform: `translateY(${Math.round(pullShown) - 28}px)`, opacity: Math.min(1, pullShown / PULL_AT),
+          }}>
+            <CircularProgress size={18} {...(gestures.pulling ? null : { variant: 'determinate', value: Math.min(100, (pullShown / PULL_AT) * 100) })} />
+          </Box>
+        </Box>
+      )}
+      <List ref={scroller} {...gestures.handlers} onKeyDown={onListKey} onScroll={scrollMemory ? (e) => { scrollMemory.current = e.currentTarget.scrollTop; } : undefined} disablePadding sx={{ overflowY: 'auto', flex: 1, overscrollBehavior: 'contain', pb: fabSpace && !picking ? 'calc(88px + env(safe-area-inset-bottom))' : 0 }}>
         {items.map((m) => {
           const unread = !m.seen;
           const selected = m.uid === selectedUid;
@@ -290,15 +314,35 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
             // The row is the stamp (which picks the message) and the rest (which opens it).
             // The grounds and the hairline belong to the row, so the two read as one.
             <Box
-              component="li" key={m.uid}
+              component="li" key={m.uid} data-swipe={m.uid}
               sx={{
-                display: 'flex', alignItems: 'stretch', position: 'relative', listStyle: 'none',
-                bgcolor: lit ? alpha(a.accent, a.tint.selected) : unread ? alpha(a.accent, a.tint.unread) : 'transparent',
+                display: 'flex', alignItems: 'stretch', position: 'relative', listStyle: 'none', overflow: 'hidden',
+                // Up and down is the page's; sideways is the row's (D6).
+                touchAction: 'pan-y',
                 // The hairline starts where the text does, so the stamps read as one column.
-                '&::after': { content: '""', position: 'absolute', left: 68, right: 0, bottom: 0, height: '1px', bgcolor: a.rule, pointerEvents: 'none' },
-                ...(selected && { '&::before': { content: '""', position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, bgcolor: a.accent, pointerEvents: 'none' } }),
+                '&::after': { content: '""', position: 'absolute', left: 68, right: 0, bottom: 0, height: '1px', bgcolor: a.rule, pointerEvents: 'none', zIndex: 1 },
+                ...(selected && { '&::before': { content: '""', position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, bgcolor: a.accent, pointerEvents: 'none', zIndex: 1 } }),
               }}
             >
+              {/* The ground a swiped row uncovers: what letting go will do. */}
+              {gestures.ground && gestures.ground.uid === String(m.uid) && (() => {
+                const look = SWIPE_LOOK[gestures.ground.action];
+                if (!look) return null;
+                const right = gestures.ground.dir === 'right';
+                return (
+                  <Box aria-hidden data-ground={gestures.ground.action} sx={{
+                    position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: right ? 'flex-start' : 'flex-end', gap: '8px', px: '20px',
+                    bgcolor: look.color, color: look.ink, fontSize: '0.875rem', fontWeight: 700, opacity: gestures.ground.armed ? 1 : 0.6,
+                  }}>
+                    <look.Icon />{look.text}
+                  </Box>
+                );
+              })()}
+              {/* What slides: the whole row, on the list's own paper so the ground shows only where it has left. */}
+              <Box data-slide sx={{
+                display: 'flex', alignItems: 'stretch', flex: 1, minWidth: 0, position: 'relative', bgcolor: a.paper,
+                backgroundImage: lit || unread ? `linear-gradient(${alpha(a.accent, lit ? a.tint.selected : a.tint.unread)}, ${alpha(a.accent, lit ? a.tint.selected : a.tint.unread)})` : 'none',
+              }}>
               {selection && (
                 <SelectMark
                   tabIndex={-1}
@@ -308,7 +352,7 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
                 />
               )}
               <ListItemButton
-                onClick={() => (picking ? selection.onToggle(m.uid) : onOpen(m))} selected={selected} disabled={picking && selection.busy}
+                onClick={() => { if (gestures.swipedJustNow()) return; if (picking) selection.onToggle(m.uid); else onOpen(m); }} selected={selected} disabled={picking && selection.busy}
                 data-row={m.uid} tabIndex={m.uid === stopUid ? 0 : -1} onFocus={() => setCursorUid(m.uid)}
                 // Space picks the message; Enter (and a click) opens it.
                 onKeyUp={selection && !picking ? (e) => { if (e.key === ' ' && e.target === e.currentTarget) { e.preventDefault(); selection.onToggle(m.uid); } } : undefined}
@@ -350,6 +394,7 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
                   {unread && <Box component="span" sx={visuallyHidden}>Unread</Box>}
                 </Box>
               </ListItemButton>
+              </Box>
             </Box>
           );
         })}

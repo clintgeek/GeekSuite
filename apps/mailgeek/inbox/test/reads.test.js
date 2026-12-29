@@ -7,8 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
 import { openMirrorStore } from '../src/mirrorStore.js';
-import { createReads } from '../src/reads.js';
+import { createReads, applyWriteTo } from '../src/reads.js';
 import { createApp } from '../src/app.js';
+import { createImapMailbox } from '../src/mailbox.js';
 import { loadReadsConfig, ConfigError } from '../src/config.js';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'reads-'));
@@ -226,4 +227,35 @@ test('READS: mirror needs the mirror; anything but mirror or imap refuses to sta
   assert.equal(loadReadsConfig({ READS: ' Mirror ' }, { dir: '/x' }), 'mirror');
   assert.throws(() => loadReadsConfig({ READS: 'mirror' }, null), ConfigError);
   assert.throws(() => loadReadsConfig({ READS: 'yes' }, { dir: '/x' }), ConfigError);
+});
+
+test('Empty Trash reaches the mirror at once: the rows are gone from the next Trash list, and only those', async () => {
+  const store = mirrorWith(3);
+  store.moveRows('INBOX', [1, 2, 3], 'Trash', { 1: 11, 2: 12, 3: 13 });
+  const reads = createReads({ mailbox: fakeMailbox(), store, sync: fakeSync(), logger: quiet });
+  assert.equal((await reads.listMessages('Trash')).total, 3);
+  applyWriteTo(store, { kind: 'empty', folder: 'Trash', uids: [11, 13] }, quiet);
+  assert.deepEqual((await reads.listMessages('Trash')).messages.map((m) => m.uid), [12]);
+  assert.equal((await reads.listFolders()).find((f) => f.path === 'Trash').messages, 1);
+});
+
+test('a folder the app made is in the folder list at once, once', async () => {
+  const store = mirrorWith(1);
+  const reads = createReads({ mailbox: fakeMailbox(), store, sync: fakeSync(), logger: quiet });
+  for (const folder of ['Trips', 'Trips', 'Projects']) applyWriteTo(store, { kind: 'folder', folder, name: folder, uids: [] }, quiet);
+  const list = await reads.listFolders();
+  assert.deepEqual(list.filter((f) => f.path === 'Trips'), [{ path: 'Trips', name: 'Trips', specialUse: null, messages: 0, unseen: 0 }]);
+  assert.equal(list.find((f) => f.path === 'Projects').messages, 4);
+});
+
+test('a letter comes with its folder\'s UIDVALIDITY, from the mirror and from the mail server, so a write can check it', async () => {
+  const reads = createReads({ mailbox: fakeMailbox(), store: mirrorWith(1), sync: fakeSync(), logger: quiet });
+  assert.equal((await reads.fetchSource('INBOX', 1)).uidValidity, '7');
+  const client = {
+    usable: true, mailbox: { uidValidity: 42n }, on() {}, async connect() {}, async logout() {},
+    async getMailboxLock() { return { release() {} }; },
+    async fetchOne() { return { uid: 1, source: eml(1), flags: new Set() }; },
+  };
+  const mailbox = createImapMailbox({}, { logger: quiet, createClient: () => client });
+  assert.equal((await mailbox.fetchSource('INBOX', 1)).uidValidity, '42');
 });

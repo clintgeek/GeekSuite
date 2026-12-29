@@ -2,6 +2,12 @@
 import '@testing-library/jest-dom';
 import { afterEach } from 'vitest';
 import { cleanup } from '@testing-library/react';
+import { undoSend } from '../undoSend.js';
+
+// A send waits six seconds for Undo (DAILY_USE_SPEC D8). Tests that send are
+// about what is sent, not the wait: it is off unless a test turns it on.
+undoSend.ms = 0;
+afterEach(() => { undoSend.ms = 0; });
 
 // jsdom has no matchMedia / ResizeObserver / IntersectionObserver; MUI's
 // useMediaQuery, GeekShell/GeekSheet breakpoints and the library sentinel

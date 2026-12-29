@@ -66,6 +66,67 @@ export function isPublicAddress(ip) {
   return false;
 }
 
+/**
+ * The guard for a request this server makes to an address found in a letter
+ * (a picture, an unsubscribe). The hostname is resolved ONCE, every address
+ * must be public, and the request goes to the address that was checked, with
+ * the hostname only as TLS servername and Host header: a second DNS answer
+ * (rebinding) can't change where we connect. DNS counts against the deadline.
+ *
+ * Throws `makeError(code)`: bad_url, bad_scheme, unresolvable, timeout, not_public.
+ *
+ * @param {string} rawUrl
+ * @param {object} opts
+ * @param {string[]} opts.protocols  e.g. ['https:']
+ * @param {number} opts.timeoutMs  for the whole request, DNS included
+ * @param {(code: string) => Error} opts.makeError
+ * @param {(host: string) => Promise<{ address: string }[]>} [opts.lookup]
+ * @param {(ip: string) => boolean} [opts.isAllowedAddress]  tests widen this to reach 127.0.0.1
+ * @returns {Promise<{ isHttps: boolean, deadline: number, options: object }>} `options` for http(s).request
+ */
+export async function vetTarget(rawUrl, opts) {
+  const { protocols, timeoutMs, makeError } = opts;
+  const lookup = opts.lookup || ((host) => dns.lookup(host, { all: true, verbatim: true }));
+  const isAllowed = opts.isAllowedAddress || isPublicAddress;
+
+  let url;
+  try { url = new URL(rawUrl); } catch { throw makeError('bad_url'); }
+  if (!protocols.includes(url.protocol)) throw makeError('bad_scheme');
+  if (url.username || url.password) throw makeError('bad_url');
+
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  // One deadline for the whole request: DNS, connect, headers and body all
+  // come out of the same timeoutMs, so a hung resolver can't outlast it.
+  const deadline = Date.now() + timeoutMs;
+  let addrs;
+  if (net.isIP(host)) addrs = [{ address: host }];
+  else {
+    let dnsTimer;
+    const dnsTimeout = new Promise((_, reject) => {
+      dnsTimer = setTimeout(() => reject(makeError('timeout')), timeoutMs);
+    });
+    try {
+      addrs = await Promise.race([
+        Promise.resolve().then(() => lookup(host)).catch(() => { throw makeError('unresolvable'); }),
+        dnsTimeout,
+      ]);
+    } finally { clearTimeout(dnsTimer); }
+  }
+  if (!Array.isArray(addrs) || !addrs.length) throw makeError('unresolvable');
+  if (!addrs.every((a) => isAllowed(String(a?.address || '')))) throw makeError('not_public');
+
+  const isHttps = url.protocol === 'https:';
+  const options = {
+    host: addrs[0].address,
+    port: url.port || (isHttps ? 443 : 80),
+    path: `${url.pathname}${url.search}`,
+    agent: false,
+    headers: { Host: url.host },
+  };
+  if (isHttps && !net.isIP(host)) options.servername = host;
+  return { isHttps, deadline, options };
+}
+
 export class EndpointError extends Error {
   constructor(code) { super(code); this.code = code; }
 }

@@ -21,11 +21,13 @@ import ReplyAllIcon from '@mui/icons-material/ReplyAll';
 import ForwardIcon from '@mui/icons-material/Forward';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import OpenInFullIcon from '@mui/icons-material/OpenInFull';
+import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined';
 import { GeekErrorState, useGeekToastClearance } from '@geeksuite/ui';
 import { addressLine, readerDate, senderName, shortDate } from './format.js';
 import DockButton from './DockButton.jsx';
 import MessageBody from './MessageBody.jsx';
 import LetterFullScreen from './LetterFullScreen.jsx';
+import InviteCard from './InviteCard.jsx';
 import Attachments from './Attachments.jsx';
 import { SHORTCUT_KEYS } from './shortcuts.js';
 import ImagesBar from './ImagesBar.jsx';
@@ -81,7 +83,7 @@ function usePaneHeight(ref, on) {
  * under each icon. One source, so the letter's own bar, the phone's dock and
  * the top bar can never offer different things.
  */
-export function ReaderActions({ message, show = ['answer', 'mark', 'file'], labeled = false, can = {}, busy = false, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit }) {
+export function ReaderActions({ message, show = ['answer', 'mark', 'file'], labeled = false, can = {}, busy = false, onToggleRead, onToggleFlag, onMove, onMoveTo, onNotJunk, onReply, onReplyAll, onForward, onEdit }) {
   const a = useAirmail();
   if (!message) return null;
   const B = labeled ? DockButton : ActionButton;
@@ -109,6 +111,8 @@ export function ReaderActions({ message, show = ['answer', 'mark', 'file'], labe
       {has('file') && (
         <>
           {can.archive && <B label="Archive" text="Archive" onClick={() => onMove('archive')} disabled={busy} keys={SHORTCUT_KEYS.archive}><ArchiveOutlinedIcon /></B>}
+          {/* Any folder (DAILY_USE_SPEC D1). */}
+          {onMoveTo && <B label="Move to a folder" text="Move" onClick={onMoveTo} disabled={busy}><DriveFileMoveOutlinedIcon /></B>}
           {can.junk && <B label="Spam" text="Spam" onClick={() => onMove('junk')} disabled={busy}><ReportGmailerrorredIcon /></B>}
           {can.notJunk && <B label="Not spam" text="Not spam" onClick={onNotJunk} disabled={busy}><MarkunreadMailboxOutlinedIcon /></B>}
           {can.inbox && <B label="Move to Inbox" text="Inbox" onClick={() => onMove('inbox')} disabled={busy}><MoveToInboxOutlinedIcon /></B>}
@@ -197,9 +201,9 @@ function FoldedLetters({ letters: all, self, busy, onShow, sx }) {
   );
 }
 
-export function MessageReader({ message, loading, error, onRetry, onBack, showBack, can = {}, busy = false, dock = false, topRow = true, fit = true, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit, imagesBusy = false, onShowImages, onAlwaysImages, onNotice, focusTitle = false, thread = null, self, onShowLetter, letterBusy = false }) {
+export function MessageReader({ message, loading, error, onRetry, onBack, showBack, can = {}, busy = false, dock = false, topRow = true, fit = true, onToggleRead, onToggleFlag, onMove, onMoveTo, onNotJunk, onReply, onReplyAll, onForward, onEdit, imagesBusy = false, onShowImages, onAlwaysImages, onNotice, onUnsubscribe, unsubscribeBusy = false, focusTitle = false, thread = null, self, onShowLetter, letterBusy = false }) {
   const a = useAirmail();
-  const actions = { message, can, busy, onToggleRead, onToggleFlag, onMove, onNotJunk, onReply, onReplyAll, onForward, onEdit };
+  const actions = { message, can, busy, onToggleRead, onToggleFlag, onMove, onMoveTo, onNotJunk, onReply, onReplyAll, onForward, onEdit };
   const sender = message ? senderName(message.from) : '';
   // The letter's frame is sized to the pane it is in, whatever the layout:
   // the header scrolls away, then the frame fills the pane and scrolls alone.
@@ -282,6 +286,12 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
                 <Typography component="div" sx={{ fontSize: '0.75rem', lineHeight: 1.45, color: a.ink2, fontVariantNumeric: 'tabular-nums' }}>
                   {readerDate(message.date)}
                 </Typography>
+                {/* The list's own way off it (DAILY_USE_SPEC D3). Nothing happens without this tap. */}
+                {message.unsubscribe && onUnsubscribe && (
+                  <Button size="small" onClick={onUnsubscribe} disabled={unsubscribeBusy} sx={{ minHeight: 44, my: '-8px', ml: '-8px', px: '8px', fontSize: '0.8125rem' }}>
+                    Unsubscribe
+                  </Button>
+                )}
               </Box>
               {message.html && (
                 <Tooltip title="Full screen" describeChild>
@@ -300,8 +310,11 @@ export function MessageReader({ message, loading, error, onRetry, onBack, showBa
                 onAlways={onAlwaysImages}
               />
             )}
-            <Attachments folder={message.folder} uid={message.uid} files={message.attachments} onError={onNotice} />
+            {/* The invite's own nameless calendar part is the card below, not a file to keep (D4). A named .ics stays. */}
+            <Attachments folder={message.folder} uid={message.uid} onError={onNotice}
+              files={message.invite ? (message.attachments || []).filter((f) => f.filename || !/^text\/calendar/i.test(f.contentType || '')) : message.attachments} />
             <Box sx={{ borderTop: `1px solid ${a.rule}`, pt: '16px' }}>
+              <InviteCard invite={message.invite} />
               <MessageBody html={message.html} text={message.text} height={fit && paneHeight ? Math.max(200, paneHeight - FRAME_GAP) : undefined} />
             </Box>
             {later.length > 0 && <FoldedLetters letters={later} self={self} busy={letterBusy} onShow={onShowLetter} sx={{ mt: '16px' }} />}

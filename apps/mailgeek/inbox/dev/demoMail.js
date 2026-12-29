@@ -113,6 +113,16 @@ const RECEIPT = `<html><body style="font-family:Arial,sans-serif;color:#1a1a1a">
 <tr><td><strong>Total</strong></td><td></td><td align="right"><strong>43.45</strong></td></tr>
 </table></body></html>`;
 
+const CONCERT = [
+  'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hillcrest Primary//Demo//EN', 'METHOD:REQUEST',
+  'BEGIN:VEVENT', 'UID:winter-concert@hillcrest.example.test', 'DTSTAMP:20261201T090000Z', 'SEQUENCE:0', 'STATUS:CONFIRMED',
+  'DTSTART;TZID=Europe/London:20261217T180000', 'DTEND;TZID=Europe/London:20261217T193000',
+  'SUMMARY:Winter concert', 'LOCATION:Main hall\\, Hillcrest Primary',
+  'ORGANIZER;CN="Hillcrest Primary":mailto:office@hillcrest.example.test',
+  'ATTENDEE;CN="Sam Rivers";RSVP=TRUE:mailto:sam@example.test',
+  'END:VEVENT', 'END:VCALENDAR', '',
+].join('\r\n');
+
 /**
  * The letters, oldest first inside each folder. Each: { folder, at (ms), seen,
  * flagged, mail (MailComposer options) }. Folder is a special use, not a path.
@@ -164,9 +174,13 @@ function plan(now) {
     html: '<div style="width:640px;font-family:Arial,sans-serif;color:#1c2733"><div style="background:#123a5c;color:#ffffff;padding:16px 24px;font-size:20px;font-weight:bold">Coastline Rail</div><div style="padding:16px 24px"><h2 style="margin:0 0 4px">Your booking is confirmed</h2><p style="margin:0 0 16px">Reference <b>CR7K2M</b></p><div style="width:592px;border:1px solid #c9d3dc"><div style="float:left;width:295px;padding:12px 16px;box-sizing:border-box;border-right:1px solid #c9d3dc"><b>Out, 9 January</b><br>Harbour Road 08:14 &rarr; Castlebridge 10:02<br>Coach C, seat 41 (window, table)</div><div style="float:left;width:295px;padding:12px 16px;box-sizing:border-box"><b>Return, 9 January</b><br>Castlebridge 17:35 &rarr; Harbour Road 19:21<br>Coach B, seat 12 (aisle)</div><div style="clear:both"></div></div><p style="color:#777;font-size:12px">Tickets are attached. Show them on your phone or print them.</p></div></div>',
     attachments: [{ filename: 'tickets-CR7K2M.pdf', contentType: 'application/pdf', content: pdf([['Coastline Rail', 'CR7K2M', 'Harbour Road 08:14 to Castlebridge 10:02', 'Coach C seat 41'], ['Return', 'Castlebridge 17:35 to Harbour Road 19:21', 'Coach B seat 12']]) }] });
   add('inbox', 9 * HOUR, { from: P.letter, to: [ME], subject: 'Issue 214: the last lighthouse keeper', messageId: id('nl1'), html: NEWSLETTER,
+    headers: { 'List-Unsubscribe': '<https://longread.example.test/unsubscribe?u=8842>, <mailto:leave@longread.example.test?subject=unsubscribe>', 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
     text: 'The Sunday Long Read, issue 214. Five things worth an hour. 1. The last lighthouse keeper.' }, { seen: false });
   add('inbox', DAY + 1 * HOUR, { from: P.school, to: [ME], subject: 'Term dates and the winter concert', messageId: id('sch1'),
     text: 'Dear parents and carers,\n\nTerm ends on Friday the 18th at 1.30pm. The winter concert is on Wednesday the 16th at 6pm in the hall; each family may have three tickets. Please reply with the number you need by Monday.\n\nCostumes for Year 3 are plain dark trousers and a white top. No need to buy anything new.\n\nWith thanks,\nThe office, Hillcrest Primary' });
+  add('inbox', 3 * DAY + 6 * HOUR, { from: P.school, to: [ME], subject: 'Winter concert: Thursday 17 December, 6pm', messageId: id('sch3'),
+    text: 'Dear parents and carers,\n\nThe invitation to the winter concert is below. Doors open at 5.45pm. Please use the side gate.\n\nThe office, Hillcrest Primary',
+    icalEvent: { method: 'REQUEST', filename: 'winter-concert.ics', content: CONCERT } });
   add('inbox', DAY + 7 * HOUR, { from: P.hardware, to: [ME], subject: 'Your receipt from Fenwick Hardware', messageId: id('fh1'), html: RECEIPT });
   add('inbox', 2 * DAY + 9 * HOUR, { from: P.marco, to: [ME], cc: [P.jo], subject: 'Minutes from Tuesday, and one question about the budget line for the new boiler that I could not answer on the night', messageId: id('min1'),
     text: 'Sam, Jo,\n\nMinutes attached as text below. The one thing I could not answer: did we agree the boiler comes out of this year or next?\n\n1. Apologies: none.\n2. Roof fund stands at 4,120.\n3. Boiler: two quotes in, third due Friday.\n4. Hall bookings up on last quarter.\n5. Next meeting the second Tuesday.\n\nMarco' });

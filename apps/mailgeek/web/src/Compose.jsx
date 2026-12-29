@@ -36,6 +36,7 @@ import { addressLine } from './format.js';
 import { useComposeScreen } from './layout.js';
 import RecipientField from './RecipientField.jsx';
 import { LOOKS_LIKE_ADDRESS, formatRecipients, parseRecipients } from './recipients.js';
+import { SIGNATURE_MAX, swapSignature, withSignature } from './signature.js';
 
 /**
  * Which recipient lines a refused send points at: a list of 'to' | 'cc' | 'bcc'.
@@ -132,14 +133,19 @@ const SAVING_RESUMES = new Set(['invalid', 'rate_limited', 'signed_out', 'off', 
 function startingPoint(start, identities) {
   const known = (id) => (identities.some((i) => i.id === id) ? id : identities[0]?.id || '');
   const base = {
-    draftId: newClientId(), identityId: identities[0]?.id || '', to: '', cc: '', bcc: '', subject: '', text: '',
+    // A new letter may start with someone to write to (an unsubscribe by mail: DAILY_USE_SPEC D3).
+    draftId: newClientId(), identityId: identities[0]?.id || '', to: start.mode === 'new' && start.to ? String(start.to) : '', cc: '', bcc: '',
+    subject: start.mode === 'new' && start.subject ? String(start.subject) : '', text: '',
     inReplyTo: null, forward: null, replaces: null, replacesMessageId: null, held: [], replyGone: false, closed: null,
   };
+  // A letter begun here starts with the identity's signature (D5). A draft has whatever it was saved with.
+  const sig = identities[0]?.signature || '';
+  if (start.mode === 'new') return { ...base, text: withSignature('', sig) };
   if (start.mode === 'reply' || start.mode === 'all') {
-    return { ...base, subject: replySubject(start.subject), text: replyText(start.message), inReplyTo: { folder: start.folder, uid: start.uid } };
+    return { ...base, subject: replySubject(start.subject), text: withSignature(replyText(start.message), sig), inReplyTo: { folder: start.folder, uid: start.uid } };
   }
   if (start.mode === 'forward') {
-    return { ...base, subject: forwardSubject(start.subject), text: forwardText(start.message), forward: { folder: start.folder, uid: start.uid } };
+    return { ...base, subject: forwardSubject(start.subject), text: withSignature(forwardText(start.message), sig), forward: { folder: start.folder, uid: start.uid } };
   }
   if (start.mode === 'draft') { // opened from the Drafts folder (GET /api/drafts/open)
     const d = start.draft;
@@ -230,7 +236,13 @@ const TITLES = { new: 'New message', reply: 'Reply', all: 'Reply all', forward: 
  *   drafts?: { client: ReturnType<import('./draftClient.js').createDraftClient>, local: ReturnType<import('./localDrafts.js').createLocalDrafts> } | null,
  * }} props
  */
-export default function Compose({ start, identities, client, onClose, onSent, drafts = null, suggest }) {
+/**
+ * `undoMs` (DAILY_USE_SPEC D8): how long Send waits before anything is posted.
+ * In that time the compose is out of sight and `onHold({ undo, ms })` lets the
+ * owner offer Undo; `onHold({ ms: 0 })` says the wait is over and the letter
+ * is going; `onHold(null)` says the compose is back or done. 0: no wait.
+ */
+export default function Compose({ start, identities, client, onClose, onSent, drafts = null, suggest, undoMs = 0, onHold, onSignature }) {
   const { sheet: phone, short } = useComposeScreen();
   const a = useAirmail();
   const isReply = start.mode === 'reply' || start.mode === 'all';
@@ -300,6 +312,38 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
     if (key in filled.current) filled.current = { ...filled.current, [key]: value };
   };
 
+  // The signature follows the From identity (D5), where it still stands as it
+  // was put in. `how` is `edit` (the person picked) or `prefill` (the app did).
+  const signatureOf = (id) => identities.find((i) => i.id === id)?.signature || '';
+  const setBody = (value) => {
+    if (value === form.current.text) return;
+    // An untouched letter stays untouched: the app's own change is not the person's edit.
+    if (form.current.text === filled.current.text) prefill('text', setText, value); else edit('text', setText)(value);
+  };
+  const changeIdentity = (id, how) => {
+    const was = form.current.identityId;
+    how('identityId', setIdentityId, id);
+    setBody(swapSignature(form.current.text, signatureOf(was), signatureOf(id)));
+  };
+  // Editing the signature itself, from here.
+  const [sigOpen, setSigOpen] = React.useState(false);
+  const [sigText, setSigText] = React.useState('');
+  const [sigState, setSigState] = React.useState('idle'); // idle | saving | failed
+  const openSignature = () => { setSigText(signatureOf(form.current.identityId)); setSigState('idle'); setSigOpen(true); };
+  const saveSig = async () => {
+    const id = form.current.identityId;
+    const was = signatureOf(id);
+    setSigState('saving');
+    try {
+      const saved = await onSignature(id, sigText);
+      setBody(swapSignature(form.current.text, was, saved));
+      setSigOpen(false);
+      setSigState('idle');
+    } catch {
+      setSigState('failed');
+    }
+  };
+
   React.useEffect(() => {
     if (!autosave) return undefined;
     // A restored local copy was typed by the person and never reached the server: it is saved again.
@@ -320,7 +364,7 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
       // adds none to a forward). If the pick cannot be read, the forward still
       // opens, on the first identity.
       client.draft(start.folder, start.uid)
-        .then((d) => { if (alive && d?.identityId && identities.some((i) => i.id === d.identityId)) prefill('identityId', setIdentityId, d.identityId); })
+        .then((d) => { if (alive && d?.identityId && identities.some((i) => i.id === d.identityId)) changeIdentity(d.identityId, prefill); })
         .catch(() => {})
         .finally(() => alive && setDraftState('ready'));
       return () => { alive = false; };
@@ -328,7 +372,7 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
     client.draft(start.folder, start.uid, { all: start.mode === 'all' })
       .then((d) => {
         if (!alive) return;
-        if (d.identityId) prefill('identityId', setIdentityId, d.identityId);
+        if (d.identityId) changeIdentity(d.identityId, prefill);
         prefill('to', setTo, formatRecipients(d.to));
         prefill('cc', setCc, formatRecipients(d.cc));
         setFooter(d.footer || null);
@@ -376,6 +420,36 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
     if (bad.includes('bcc')) setShowBcc(true);
     if (bad.length) document.getElementById(`compose-${bad[0]}`)?.focus();
   }, [result]);
+
+  // Undo send (D8). Send takes the compose off the screen and waits; nothing
+  // has been posted. The wait ends by itself (send), by Undo (the compose
+  // comes back as it was), or early when the app is hidden or the compose is
+  // taken away: a letter the person sent is never left unsent.
+  const [away, setAway] = React.useState(false);
+  const holdEnd = React.useRef(null);
+  const hold = () => new Promise((resolve) => {
+    let over = false;
+    let timer = null;
+    const onHide = () => { if (document.visibilityState === 'hidden') end(true); };
+    const onGone = () => end(true);
+    function end(go) {
+      if (over) return;
+      over = true;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onGone);
+      holdEnd.current = null;
+      if (go) onHold?.({ ms: 0 });
+      resolve(go);
+    }
+    timer = setTimeout(() => end(true), undoMs);
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onGone);
+    holdEnd.current = end;
+    setAway(true);
+    onHold?.({ ms: undoMs, undo: () => end(false) });
+  });
+  React.useEffect(() => () => { holdEnd.current?.(true); }, []);
 
   const addFiles = (picked) => {
     const next = [...files, ...Array.from(picked || [])];
@@ -432,6 +506,10 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
         };
       }
       setTried(payload);
+      if (undoMs > 0 && !locked) {
+        const go = await hold();
+        if (!go) { autosave?.resume(); return; } // Undo: nothing was posted, and the id is unused
+      }
       out = await client.send(payload);
       setResult(out);
       if (isFinal(out)) {
@@ -442,6 +520,8 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
       if (out && SAVING_RESUMES.has(out.outcome)) autosave?.resume();
       busy.current = false;
       setSending(false);
+      // Back on screen unless it went: undone, or the server said why not.
+      if (!(out && isFinal(out))) { setAway(false); onHold?.(null); }
     }
   };
 
@@ -486,7 +566,7 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
   // The phone's Back is one more way out, never a way to leave the app with
   // the letter open (F1). With the question up, Back answers "keep writing".
   // Declining to close keeps the history entry, so the next Back asks again.
-  useBackToClose(true, () => {
+  useBackToClose(!away, () => {
     if (sending) return;
     if (confirm) setConfirm(null); else requestClose();
   });
@@ -579,7 +659,7 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
   );
 
   return (
-    <Dialog open fullScreen={phone} fullWidth maxWidth="md" onClose={sending ? undefined : requestClose} aria-labelledby="compose-title"
+    <Dialog open={!away} fullScreen={phone} fullWidth maxWidth="md" onClose={sending ? undefined : requestClose} aria-labelledby="compose-title"
       TransitionComponent={phone ? SlideUp : undefined}
       PaperProps={{ sx: { bgcolor: a.paper, color: a.ink, backgroundImage: 'none', overflow: 'hidden', ...(phone ? { pl: 'env(safe-area-inset-left)', pr: 'env(safe-area-inset-right)' } : { maxWidth: 760 }) } }}>
       {/* The edge of the envelope. */}
@@ -608,7 +688,7 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
             {identities.length > 1 && (
               <Line a={a} label="From" labelId="compose-from-label">
                 <Select variant="standard" disableUnderline fullWidth labelId="compose-from-label" id="compose-from" value={identityId}
-                  onChange={(e) => edit('identityId', setIdentityId)(e.target.value)} disabled={fieldsOff}
+                  onChange={(e) => changeIdentity(e.target.value, (key, setter, value) => edit(key, setter)(value))} disabled={fieldsOff}
                   sx={{ fontSize: 'inherit', color: 'inherit', '& .MuiSelect-select': { py: '10px', minHeight: '24px !important' }, '& .MuiSelect-select:focus': { backgroundColor: 'transparent' } }}>
                   {identities.map((i) => <MenuItem key={i.id} value={i.id}>{i.name ? `${i.name} <${i.address}>` : i.address}</MenuItem>)}
                 </Select>
@@ -640,7 +720,7 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
             </Line>
             <InputBase multiline fullWidth autoFocus={!startInTo} inputRef={bodyInput} minRows={phone ? 10 : 12} value={text} onChange={(e) => edit('text', setText)(e.target.value)} disabled={fieldsOff}
               // A reply or forward starts with the original under two empty lines: writing starts above it.
-              onFocus={(e) => { if (!touched.current && from.text.startsWith('\n\n') && e.target.value === from.text) e.target.setSelectionRange?.(0, 0); }}
+              onFocus={(e) => { if (!touched.current && filled.current.text.startsWith('\n\n') && e.target.value === filled.current.text) e.target.setSelectionRange?.(0, 0); }}
               placeholder="Write your message" inputProps={{ 'aria-label': 'Message' }}
               sx={{
                 ...pad, py: '16px', alignItems: 'flex-start', flex: '1 0 auto', color: a.ink, fontSize: { xs: '1rem', sm: '0.9375rem' }, lineHeight: 1.6,
@@ -654,6 +734,11 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
               <Button size="small" variant="outlined" startIcon={<AttachFileIcon />} onClick={() => fileInput.current?.click()} disabled={fieldsOff} sx={{ minHeight: 44, borderRadius: '22px', px: '16px' }}>
                 Attach files
               </Button>
+              {onSignature && (
+                <Button size="small" onClick={openSignature} disabled={fieldsOff} sx={{ minHeight: 44, borderRadius: '22px', px: '16px', ml: '8px', color: a.ink2 }}>
+                  Signature…
+                </Button>
+              )}
               {files.length > 0 && (
                 <Stack component="ul" aria-label="Attachments" sx={{ listStyle: 'none', p: 0, m: 0, mt: '8px', gap: '6px' }}>
                   {files.map((f, i) => (
@@ -717,6 +802,22 @@ export default function Compose({ start, identities, client, onClose, onSent, dr
         </Box>
       )}
       {!(phone && short) && foot}
+      <Dialog open={sigOpen} onClose={sigState === 'saving' ? undefined : () => setSigOpen(false)} fullWidth maxWidth="sm" aria-labelledby="compose-signature">
+        <DialogTitle id="compose-signature">Signature</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" sx={{ color: a.ink2, mb: '8px' }}>
+            Added to letters you start from {identities.find((i) => i.id === identityId)?.address || 'this address'}, under a “-- ” line. Plain text.
+          </Typography>
+          <InputBase multiline fullWidth autoFocus minRows={4} maxRows={10} value={sigText} onChange={(e) => setSigText(e.target.value)} disabled={sigState === 'saving'}
+            inputProps={{ 'aria-label': 'Signature', maxLength: SIGNATURE_MAX }}
+            sx={{ p: '10px 12px', border: `1px solid ${a.border}`, borderRadius: '8px', color: a.ink, fontSize: { xs: '1rem', sm: '0.9375rem' }, lineHeight: 1.5, alignItems: 'flex-start', '&.Mui-focused': { borderColor: a.accent } }} />
+          {sigState === 'failed' && <Alert severity="error" sx={{ mt: '8px' }}>Could not save the signature. Try again.</Alert>}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setSigOpen(false)} disabled={sigState === 'saving'} sx={{ minHeight: 44 }}>Cancel</Button>
+          <Button onClick={saveSig} disabled={sigState === 'saving'} variant="contained" sx={{ minHeight: 44, borderRadius: '22px', px: '20px' }}>Save</Button>
+        </DialogActions>
+      </Dialog>
       <Dialog open={Boolean(confirm)} onClose={() => setConfirm(null)} aria-labelledby="compose-confirm">
         <DialogTitle id="compose-confirm">{asking === 'discard' ? 'Discard this draft?' : asking === 'unsent' ? 'Discard this message?' : 'Close without the attached files?'}</DialogTitle>
         <DialogContent>

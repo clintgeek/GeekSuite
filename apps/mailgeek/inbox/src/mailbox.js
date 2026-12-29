@@ -142,7 +142,7 @@ export function createImapMailbox(imap, deps = {}) {
         const msg = await c.fetchOne(String(uid), { uid: true, source: true, flags: true }, { uid: true });
         if (!msg || !msg.source) return null;
         const flags = msg.flags instanceof Set ? msg.flags : new Set(msg.flags || []);
-        return { source: msg.source, seen: flags.has('\\Seen'), flagged: flags.has('\\Flagged') };
+        return { source: msg.source, seen: flags.has('\\Seen'), flagged: flags.has('\\Flagged'), uidValidity: validityText(c.mailbox?.uidValidity) };
       });
     },
 

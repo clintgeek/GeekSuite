@@ -12,7 +12,10 @@
 // table: which drafts were sent or discarded, so a late save cannot bring one
 // back.
 //
-// Nothing here stores a subject, a body, a full address or a file name.
+// Signatures (DAILY_USE_SPEC D5) are kept here too, one per sending identity.
+//
+// Apart from the signatures (the person's own text, under their own address),
+// nothing here stores a subject, a body, a full address or a file name.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -59,6 +62,11 @@ const SCHEMA = `
     draft_id TEXT PRIMARY KEY,
     reason TEXT NOT NULL,
     at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS signatures (
+    address TEXT PRIMARY KEY,
+    text TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
   );
 `;
 
@@ -131,6 +139,9 @@ export function openSendStore(dir, deps = {}) {
       WHERE state = 'accepted'`),
     recent: db.prepare(`SELECT * FROM sends WHERE state != 'done' ORDER BY created_at DESC LIMIT 50`),
     prune: db.prepare(`DELETE FROM sends WHERE created_at < ? AND state IN ('done', 'failed', 'uncertain')`),
+    sigGet: db.prepare('SELECT text FROM signatures WHERE address = ?'),
+    sigPut: db.prepare(`INSERT INTO signatures (address, text, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(address) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at`),
     pruneLog: db.prepare('DELETE FROM send_log WHERE at < ?'),
     log: db.prepare(`INSERT INTO send_log (at, client_id, identity_id, state, recipient_count, recipient_domains, smtp_code, message_id, append_result)
       SELECT ?, client_id, identity_id, state, recipient_count, recipient_domains, smtp_code, message_id, append_result
@@ -303,6 +314,15 @@ export function openSendStore(dir, deps = {}) {
     /** Removes the tombstone only if it still has that reason. */
     removeTombstone(draftId, reason) {
       return Number(q.tombDel.run(draftId, reason).changes) > 0;
+    },
+
+    // ── signatures (DAILY_USE_SPEC D5), by identity address, letter case ignored ──
+    /** The identity's signature, '' when it has none. */
+    signature(address) {
+      return q.sigGet.get(String(address).toLowerCase())?.text ?? '';
+    },
+    putSignature(address, text) {
+      q.sigPut.run(String(address).toLowerCase(), text, now());
     },
 
     // ── outbox: the exact bytes sent, until the Sent copy lands ──

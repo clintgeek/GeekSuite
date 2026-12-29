@@ -239,6 +239,48 @@ export const scenes = [
       if (await leave.count()) await leave.click();
     },
   },
+  {
+    // Move to any folder (DAILY_USE_SPEC D1): on a phone the menu rises from the foot.
+    name: '23-move-menu',
+    goto: '/',
+    setup: async (page, h) => {
+      await open(page, h, 'Hall keys');
+      await page.getByRole('button', { name: 'Move to a folder' }).first().click();
+      await page.getByRole('dialog', { name: 'Move to' }).waitFor({ timeout: 8000 });
+      await h.settle(500);
+    },
+    teardown: async (page) => { await page.keyboard.press('Escape'); },
+  },
+  {
+    // Empty Trash asks first (D2). The scene never says yes.
+    name: '24-empty-trash-ask',
+    goto: '/',
+    setup: async (page, h) => {
+      await folder(page, h, 'Trash');
+      await page.getByRole('button', { name: 'Empty Trash' }).click();
+      await page.getByRole('dialog', { name: 'Empty Trash?' }).waitFor({ timeout: 8000 });
+      await h.settle(400);
+    },
+    teardown: async (page) => { await page.getByRole('button', { name: 'Cancel' }).click(); },
+  },
+  {
+    // A calendar invite is a card above the letter (D4).
+    name: '25-invite-card',
+    goto: '/',
+    setup: (page, h) => open(page, h, 'Winter concert: Thursday'),
+  },
+  {
+    // Unsubscribe asks before the server tells the sender (D3). The scene never says yes.
+    name: '26-unsubscribe-ask',
+    goto: '/',
+    setup: async (page, h) => {
+      await open(page, h, 'Issue 214');
+      await page.getByRole('button', { name: 'Unsubscribe' }).click();
+      await page.getByRole('dialog', { name: 'Unsubscribe?' }).waitFor({ timeout: 8000 });
+      await h.settle(400);
+    },
+    teardown: async (page) => { await page.getByRole('button', { name: 'Cancel' }).click(); },
+  },
 ];
 
 export const waivers = [

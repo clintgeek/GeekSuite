@@ -4,9 +4,10 @@
 // went to, back to the folder they came from, naming them by the UIDs the
 // mail server itself reported for them there (the move's `uidMap`). If the
 // server reported none, or not for every message that moved, there is no
-// Undo: a UID is never guessed. The way back can only be to the Inbox,
-// Archive, Spam or Trash, because those are the only places the server moves
-// to; a move out of any other folder has no Undo either.
+// Undo: a UID is never guessed. The way back is to the Inbox, Archive, Spam
+// or Trash by the server's own name for them, and to any other folder by its
+// path (DAILY_USE_SPEC D1). Drafts is never moved into, so a move out of it
+// has no Undo.
 
 const KEY = Object.freeze({ '\\Inbox': 'inbox', '\\Archive': 'archive', '\\Junk': 'junk', '\\Trash': 'trash' });
 const isUid = (n) => Number.isInteger(n) && n > 0 && n < 2 ** 32;
@@ -22,10 +23,12 @@ export function targetKey(folder) {
  * @param {{ path: string, specialUse?: string }} from  the folder the messages were in
  * @param {number[]} moved                             the UIDs the server says it moved
  * @param {{ folder?: string, uidMap?: object }} out   the move's answer
- * @returns {{ folder: string, uids: number[], to: string, uidValidity?: string } | null}  the move that undoes it, or null
+ * @returns {{ folder: string, uids: number[], to?: string, toFolder?: string, uidValidity?: string } | null}  the move that undoes it, or null
  */
 export function undoPlan(from, moved, out) {
-  const to = targetKey(from);
+  const key = targetKey(from);
+  const back = key ? { to: key } : (from && typeof from.path === 'string' && from.path && from.specialUse !== '\\Drafts' ? { toFolder: from.path } : null);
+  const to = back;
   const folder = out?.folder;
   const map = out?.uidMap;
   if (!to || typeof folder !== 'string' || !folder || folder === from.path) return null;
@@ -39,7 +42,7 @@ export function undoPlan(from, moved, out) {
   if (new Set(uids).size !== uids.length) return null;
   // The folder's UIDVALIDITY when the server gave it: the Undo then moves only if it still holds.
   const uidValidity = typeof out.uidValidity === 'string' && /^[1-9][0-9]{0,9}$/.test(out.uidValidity) ? out.uidValidity : null;
-  return { folder, uids: uids.sort((x, y) => x - y), to, ...(uidValidity ? { uidValidity } : null) };
+  return { folder, uids: uids.sort((x, y) => x - y), ...back, ...(uidValidity ? { uidValidity } : null) };
 }
 
 /** What one moved message is said to have done. */

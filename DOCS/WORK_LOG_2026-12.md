@@ -3,6 +3,21 @@
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
 
+## 2026-12-28 — MailGeek: the daily-use wave (apps/mailgeek/DOCS/DAILY_USE_SPEC.md)
+
+Asked by Chef after a comparison with Gmail and Roundcube. One commit.
+- Move a letter, a selection or a conversation to any folder, and make a folder ("Move").
+- **Empty Trash**: the first thing in MailGeek that deletes letters. Trash only, by the
+  server's own Trash flag, after a question, by UID. The spec records the rule change.
+- Unsubscribe beside the sender: one click (the server posts it, after a yes), by mail, or
+  by link, whichever the letter offers.
+- A calendar invite shows as a card above the letter. Read only.
+- A signature per sending identity, kept on the server, edited from compose.
+- Swipe a row right to archive, left to trash; pull the list down to refresh.
+- Undo send: six seconds behind a toast.
+- Not seen on a real phone, against the real mail server, or against a real list.
+- Open for Chef: the mirror keeps raw copies of deleted letters in its `eml/` folder.
+
 ## 2026-12-28 — MailGeek: a wide letter fits its frame; full screen (READING_SPEC R6)
 
 - A letter wider than its frame (a fixed 640px block on a phone) is laid out at its own width

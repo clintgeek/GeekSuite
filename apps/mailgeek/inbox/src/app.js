@@ -12,6 +12,7 @@ import { cleanQuery } from './mailbox.js';
 import { toFtsMatch } from './ftsQuery.js';
 import { checkPushEndpoint, EndpointError } from './netcheck.js';
 import { createTriage, createTriageRouter } from './triage.js';
+import { createUnsubscribeRouter } from './unsubscribe.js';
 import { createSender, createSendRouter } from './send.js';
 import { createDraftsRouter } from './drafts.js';
 import { createImageSigner } from './imageToken.js';
@@ -56,6 +57,7 @@ function forwardSetCookie(res, headers) {
  * @param {ReturnType<import('./drafts.js').createDrafts> | null} [deps.drafts] drafts (DRAFTS_SPEC); absent = DRAFTS off, routes not mounted
  * @param {ReturnType<typeof createImageSigner>} [deps.imageSigner] /img/ tokens; default: a fresh random key
  * @param {(url: string) => Promise<{ type: string, body: Buffer }>} [deps.fetchImage] remote image fetch (tests inject)
+ * @param {(url: string) => Promise<{ ok: boolean, status: number }>} [deps.postOneClick] one-click unsubscribe request (tests and the demo inject)
  * @param {number} [deps.attachmentMaxBytes] largest attachment served (tests inject a small one)
  * @param {object | null} [deps.imageSenders] the "always show images" list; default: the mirror store, if on
  */
@@ -420,8 +422,11 @@ export function createApp(deps) {
     } catch (err) { return next(err); }
   });
 
-  // Triage (read/unread, flag, move, Not junk): the only write routes on mail.
+  // Triage (read/unread, flag, move, Not junk, a new folder, Empty Trash): the only write routes on mail.
   if (triage) api.use(createTriageRouter(triage, { onWrite: deps.onTriageWrite, logger }));
+
+  // One-click unsubscribe (DAILY_USE_SPEC D3): a request to the list's own address, taken from the letter.
+  api.use(createUnsubscribeRouter({ mailbox, postOneClick: deps.postOneClick, logger }));
 
   // A send or a draft write that went through changed Sent or Drafts on the
   // mail server: tell the owner (the mirror nudge), so a list read from the

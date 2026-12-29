@@ -18,7 +18,7 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { SecondFactorGate, getMe, loginRedirect, logout, startRefreshTimer, stopRefreshTimer } from '@geeksuite/auth';
 import { useUser } from '@geeksuite/user';
 import { GeekErrorState, GeekShell, GeekToastProvider, useBackToClose, useGeekShell, useGeekToastClearance, useRefetchOnResume, useToast } from '@geeksuite/ui';
-import { addImageSender, api, bulkAction, findPeople, getFeatures, getMessage, getThread, listThreads, listFolders, getSendSetup, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
+import { addImageSender, api, bulkAction, createFolder, emptyTrash, saveSignature, unsubscribe as unsubscribeLetter, findPeople, getFeatures, getMessage, getThread, listThreads, listFolders, getSendSetup, listMessages, moveMessage, notJunk, searchMessages, setFlagged, setSeen } from './api.js';
 import { byFolder, firstToRead, letterUids, noThreads, rowOfThread, rowsOutcome } from './threads.js';
 import { canFor, newResults, rowsOfResults, searchedAlone } from './results.js';
 import { createSendClient } from './sendClient.js';
@@ -27,13 +27,16 @@ import { createLocalDrafts } from './localDrafts.js';
 import Compose from './Compose.jsx';
 import SendProblems from './SendProblems.jsx';
 import { dismiss, loadDismissed, problemRows } from './sendProblems.js';
-import { parseMessageLink } from './format.js';
+import { parseMessageLink, senderName } from './format.js';
 import { createRequestGuard } from './requestGuard.js';
 import { useMailScreen } from './layout.js';
 import { whenOverlayEntryGone } from './overlayEntry.js';
-import { MOVED_TEXT, undoPlan, undoSummary } from './undo.js';
+import { undoSend } from './undoSend.js';
+import { MOVED_TEXT, targetKey, undoPlan, undoSummary } from './undo.js';
+import MoveMenu, { folderLabel } from './MoveMenu.jsx';
+import AskFirst from './AskFirst.jsx';
 import { neighbour } from './shortcuts.js';
-import { BULK_ACTIONS, bulkErrorText, bulkSummary, goneUids, keptUids } from './bulk.js';
+import { BULK_ACTIONS, bulkActionOf, bulkErrorText, bulkSummary, goneUids, keptUids, moveToFolder } from './bulk.js';
 import NotificationsDialog from './Notifications.jsx';
 import { AirmailStripe, EmptyState } from './Postmark.jsx';
 import { useAirmail } from './theme/airmail.js';
@@ -203,6 +206,21 @@ function Mailbox({ user, barSlot }) {
     return () => { alive = false; };
   }, [drafts]);
   const startCompose = (start) => setCompose({ key: Date.now(), ...start });
+  const composeNow = React.useRef(null);
+  composeNow.current = compose;
+  // Undo send (DAILY_USE_SPEC D8): while a sent letter waits, a toast offers
+  // the way back. One wait at a time; whatever it says next replaces it.
+  const holdToast = React.useRef(null);
+  const onComposeHold = (h) => {
+    if (holdToast.current != null) { dismissToast(holdToast.current); holdToast.current = null; }
+    if (!h) return;
+    holdToast.current = h.undo
+      ? notify('Sending…', {
+        duration: h.ms + 1500,
+        action: <Button color="inherit" size="small" onClick={h.undo} sx={{ fontWeight: 700, minHeight: 36, '@media (pointer: coarse)': { minHeight: 44 } }}>Undo</Button>,
+      })
+      : notify('Sending…', { duration: 20000 });
+  };
   // Sends that need a look (may have gone out, refused, copy not saved). Read
   // when sending is on and again whenever a compose closes.
   const [sendRows, setSendRows] = React.useState([]);
@@ -650,7 +668,7 @@ function Mailbox({ user, barSlot }) {
     if (undoBusy.current) return;
     undoBusy.current = true;
     try {
-      const out = await bulkAction(plan.folder, plan.uids, { action: 'move', to: plan.to, ...(plan.uidValidity ? { uidValidity: plan.uidValidity } : null) });
+      const out = await bulkAction(plan.folder, plan.uids, { action: 'move', ...(plan.to ? { to: plan.to } : { toFolder: plan.toFolder }), ...(plan.uidValidity ? { uidValidity: plan.uidValidity } : null) });
       const said = undoSummary(plan.uids.length, out);
       notify(said.text, said.failed ? { tone: 'error', duration: 7000 } : { tone: 'success' });
     } catch (err) {
@@ -682,7 +700,7 @@ function Mailbox({ user, barSlot }) {
   // letter stayed, the row stays and the list is read again.
   const moveRow = async (row, kind, text) => {
     const from = folder;
-    const body = BULK_ACTIONS[kind].body;
+    const body = bulkActionOf(kind).body;
     const out = await bulkAction(from, letterUids([row]), listValidity.current ? { ...body, uidValidity: listValidity.current } : body);
     loadFolders();
     if (keptUids(out.failed).length > 0) {
@@ -695,24 +713,44 @@ function Mailbox({ user, barSlot }) {
     removeFromList(row.uid);
     sayMoved(text, from, out.done, out);
   };
+  // `to`: one of the four the server names itself ('archive', 'trash', …), or
+  // `{ folder, label }`: any other folder, by its path (DAILY_USE_SPEC D1).
   const move = (to) => triage(async (uid) => {
+    const said = typeof to === 'string' ? (MOVED_TEXT[to] || 'Moved.') : `Moved to ${to.label}.`;
     if (single) {
       const from = message.folder;
       const moved = message.uid;
       const out = await moveMessage(from, moved, to, ...ownValidity());
       loadFolders();
       afterSingleMove();
-      sayMoved(MOVED_TEXT[to] || 'Moved.', from, [moved], out);
+      sayMoved(said, from, [moved], out);
       return;
     }
     const row = openRow();
-    if (row?.conversation) { await moveRow(row, to, MOVED_TEXT[to] || 'Moved.'); return; }
+    if (row?.conversation) { await moveRow(row, typeof to === 'string' ? to : moveToFolder(to.folder, to.label), said); return; }
     const from = folder;
     const out = await moveMessage(from, uid, to, ...stamp());
     removeFromList(uid);
     loadFolders();
-    sayMoved(MOVED_TEXT[to] || 'Moved.', from, [uid], out);
+    sayMoved(said, from, [uid], out);
   });
+  // "Move to…": which is asked about ('letter' or 'selection'), and the pick.
+  const [moveAsk, setMoveAsk] = React.useState(null);
+  const moveFrom = moveAsk === 'letter' && single ? message.folder : folder;
+  const pickMoveFolder = (f) => {
+    const asked = moveAsk;
+    setMoveAsk(null);
+    // A folder the server has its own name for is moved to by that name, as its button would.
+    const key = targetKey(f);
+    const to = key || { folder: f.path, label: folderLabel(f) };
+    if (asked === 'letter') move(to);
+    else if (asked === 'selection') runBulk(key || moveToFolder(f.path, folderLabel(f)));
+  };
+  const makeFolder = async (name) => {
+    const made = await createFolder(name);
+    loadFolders();
+    return { path: made.path, name: made.name || name, specialUse: null };
+  };
   const markNotJunk = () => triage(async (uid) => {
     if (single) {
       const from = message.folder;
@@ -732,6 +770,93 @@ function Mailbox({ user, barSlot }) {
     sayMoved(MOVED_TEXT.notJunk, from, [uid], out);
   });
 
+  // A row swiped away in the list (DAILY_USE_SPEC D6): the same move as the
+  // letter's own button, for a row that need not be the open one. Only what
+  // the server says moved leaves the screen.
+  const swipeRow = async (row, kind) => {
+    const action = BULK_ACTIONS[kind];
+    if (!action?.moves || busy || bulkBusy || triageBusy.current) return;
+    triageBusy.current = true;
+    const from = folder;
+    try {
+      const uids = row.conversation ? letterUids([row]) : [row.uid];
+      const answer = await bulkAction(from, uids, listValidity.current ? { ...action.body, uidValidity: listValidity.current } : action.body);
+      const out = row.conversation ? rowsOutcome([row], answer) : answer;
+      loadFolders();
+      if (!out.done.includes(row.uid)) {
+        toastError(bulkSummary(kind, out).text);
+        if (folderNow.current === from) loadPage(from, 1, false);
+        if (answer.done.length > 0) sayMoved(MOVED_TEXT[kind], from, answer.done, answer, { tone: 'error' });
+        return;
+      }
+      if (folderNow.current === from) {
+        if (open?.uid === row.uid) removeFromList(row.uid, { openNext: wide });
+        else { touchList(); setItems((prev) => prev.filter((x) => x.uid !== row.uid)); setTotal((t) => Math.max(0, t - 1)); }
+      }
+      sayMoved(MOVED_TEXT[kind], from, answer.done, answer);
+    } catch (err) {
+      toastError(triageErrorText(err));
+      if (changedUnder(err)) rereadAfterChange();
+    } finally {
+      triageBusy.current = false;
+    }
+  };
+
+  // Empty Trash (DAILY_USE_SPEC D2): the one thing here that deletes mail, so it asks first.
+  const [emptyAsk, setEmptyAsk] = React.useState(false);
+  const [emptying, setEmptying] = React.useState(false);
+  const letters = (n) => `${n} letter${n === 1 ? '' : 's'}`;
+  const emptyNow = async () => {
+    const from = folder;
+    setEmptying(true);
+    try {
+      const out = await emptyTrash(from);
+      const text = out.left > 0 ? `${letters(out.deleted)} deleted. ${out.left} could not be and ${out.left === 1 ? 'is' : 'are'} still in Trash.` : `${letters(out.deleted)} deleted.`;
+      notify(text, out.left > 0 ? { tone: 'error', duration: 7000 } : { tone: 'success' });
+    } catch (err) {
+      const s = err?.response?.status;
+      toastError(s === 501 ? "This mail server can't empty a folder safely, so nothing was deleted." : s === 400 ? 'Only Trash can be emptied. Nothing was deleted.' : `Could not empty Trash. ${errorText(err)}`);
+    } finally {
+      setEmptying(false);
+      setEmptyAsk(false);
+      loadFolders();
+      if (folderNow.current === from) { closeReader(); stopSelecting(); loadPage(from, 1, false, { fresh: true }); }
+    }
+  };
+
+  // Unsubscribe (D3). One click: the server tells the sender, after a yes.
+  // By mail: a letter to the list's address, for the person to send. By link:
+  // the list's own page, opened like any link in a letter.
+  const [unsubAsk, setUnsubAsk] = React.useState(null); // the letter asked about
+  const [unsubBusy, setUnsubBusy] = React.useState(false);
+  const unsubWay = (m) => {
+    const u = m?.unsubscribe;
+    if (!u) return null;
+    if (u.oneClick) return 'click';
+    if (u.mailto?.address && canSend) return 'mail';
+    return u.link ? 'link' : null;
+  };
+  const askUnsubscribe = () => {
+    const way = unsubWay(message);
+    if (way === 'click') setUnsubAsk({ folder: message.folder ?? folder, uid: message.uid, uidValidity: message.uidValidity || ((message.folder ?? folder) === folder ? listValidity.current : null), who: senderName(message.from) });
+    else if (way === 'mail') startCompose({ mode: 'new', to: message.unsubscribe.mailto.address, subject: message.unsubscribe.mailto.subject || 'unsubscribe' });
+    else if (way === 'link') window.open(message.unsubscribe.link, '_blank', 'noopener,noreferrer');
+  };
+  const unsubscribeNow = async () => {
+    const at = unsubAsk;
+    setUnsubBusy(true);
+    try {
+      await unsubscribeLetter(at.folder, at.uid, ...(at.uidValidity ? [at.uidValidity] : []));
+      notify(`Unsubscribed from ${at.who}.`, { tone: 'success' });
+    } catch (err) {
+      const code = err?.response?.data?.error;
+      toastError(code === 'unsubscribe_failed' || code === 'bad_unsubscribe_address' ? `${at.who} did not accept the request. You are still subscribed.` : `Could not unsubscribe. ${errorText(err)}`);
+    } finally {
+      setUnsubBusy(false);
+      setUnsubAsk(null);
+    }
+  };
+
   const toggleSelected = (uid) => {
     if (bulkBusy) return;
     setSelecting(true);
@@ -747,7 +872,7 @@ function Mailbox({ user, barSlot }) {
   // and changes nothing on the screen it no longer belongs to. Only what the
   // server says was done is shown as done; what failed stays picked.
   const runBulk = async (kind) => {
-    const action = BULK_ACTIONS[kind];
+    const action = bulkActionOf(kind);
     if (!action || bulkBusy || selected.size === 0) return;
     const from = folder;
     const wasSearch = search?.query;
@@ -857,6 +982,8 @@ function Mailbox({ user, barSlot }) {
     }
   };
   const can = canFor(special);
+  // How many Empty Trash would delete: the folder's own count when the server gave one.
+  const trashCount = folders.find((f) => f.path === folder)?.messages ?? total;
   // A search result from another folder gets that folder's actions (READING_SPEC R4).
   const letterSpecial = single ? folders.find((f) => f.path === message.folder)?.specialUse : special;
   const letterCan = single ? canFor(letterSpecial) : can;
@@ -893,12 +1020,16 @@ function Mailbox({ user, barSlot }) {
       showRecipients={special === '\\Sent' || special === '\\Drafts'}
       // Previews: beside the subject where a row has the room, on a line of their own on a phone.
       snippets={wide ? true : 'line'}
+      // Swipe right to archive, left to trash, where the folder has them. Sent and Drafts have neither (D6).
+      onEmpty={special === '\\Trash' ? () => setEmptyAsk(true) : undefined}
+      swipe={special === '\\Sent' || special === '\\Drafts' ? null : { right: can.archive ? 'archive' : null, left: can.trash ? 'trash' : null }}
+      onSwipe={swipeRow}
       // All-mail results are opened one at a time: a pick across folders has no one folder to act in.
       selection={search?.scope === 'all' ? null : {
         active: selecting,
         selected,
         busy: bulkBusy,
-        can,
+        can: { ...can, moveTo: true },
         readNext: picked.some((m) => !m.seen) || picked.length === 0 ? 'read' : 'unread',
         flagNext: picked.length > 0 && picked.every((m) => m.flagged) ? 'unflag' : 'flag',
         onStart: () => setSelecting(true),
@@ -906,7 +1037,7 @@ function Mailbox({ user, barSlot }) {
         onAll: () => { if (!bulkBusy) setSelected(new Set(items.map((m) => m.uid))); },
         onNone: () => { if (!bulkBusy) setSelected(new Set()); },
         onDone: stopSelecting,
-        onAction: runBulk,
+        onAction: (kind) => (kind === 'moveTo' ? setMoveAsk('selection') : runBulk(kind)),
         dockRef,
         dockAtTop: wide,
       }}
@@ -923,6 +1054,7 @@ function Mailbox({ user, barSlot }) {
     onToggleRead: toggleRead,
     onToggleFlag: toggleFlag,
     onMove: move,
+    onMoveTo: message && !letterIsDraft ? () => setMoveAsk('letter') : undefined,
     onNotJunk: markNotJunk,
     onEdit: letterIsDraft && message ? editDraft : undefined,
     onReply: canSend && message && !letterIsDraft ? () => startCompose({ mode: 'reply', ...letterAt(), subject: message.subject, message }) : undefined,
@@ -966,6 +1098,8 @@ function Mailbox({ user, barSlot }) {
       imagesBusy={imagesBusy}
       onShowImages={() => loadImages()}
       onNotice={toastError}
+      onUnsubscribe={unsubWay(message) ? askUnsubscribe : undefined}
+      unsubscribeBusy={unsubBusy}
       onAlwaysImages={() => loadImages({ always: true })}
     />
   );
@@ -1010,6 +1144,16 @@ function Mailbox({ user, barSlot }) {
       )}
       <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative', bgcolor: wide ? a.desk : a.paper, color: a.ink, pl: 'env(safe-area-inset-left)', pr: 'env(safe-area-inset-right)' }}>
       <AirmailStripe />
+      <MoveMenu open={Boolean(moveAsk)} folders={folders} from={moveFrom} onPick={pickMoveFolder} onCreate={makeFolder} onClose={() => setMoveAsk(null)}
+        title={moveAsk === 'selection' ? `Move ${selected.size} to` : 'Move to'} />
+      <AskFirst open={emptyAsk} busy={emptying} danger onYes={emptyNow} onNo={() => setEmptyAsk(false)}
+        title="Empty Trash?" yes={`Delete ${letters(trashCount)}`}>
+        {`Delete all ${letters(trashCount)} in Trash for good? This cannot be undone.`}
+      </AskFirst>
+      <AskFirst open={Boolean(unsubAsk)} busy={unsubBusy} onYes={unsubscribeNow} onNo={() => setUnsubAsk(null)}
+        title="Unsubscribe?" yes="Unsubscribe">
+        {`MailGeek will tell ${unsubAsk?.who || 'the sender'} to stop sending you this list.`}
+      </AskFirst>
       {compose && (
         <Compose
           key={compose.key}
@@ -1017,7 +1161,18 @@ function Mailbox({ user, barSlot }) {
           identities={identities}
           client={sendClient}
           onClose={closeCompose}
-          onSent={(out) => { closeCompose(); notify(out.copyPending ? 'Sent. The copy in Sent is still being saved.' : 'Sent.', { tone: 'success' }); }}
+          // A letter that went after another compose took its place closes nothing: that compose is not it.
+          onSent={(out) => { onComposeHold(null); if (composeNow.current?.key === compose.key) closeCompose(); else loadSendRows(); notify(out.copyPending ? 'Sent. The copy in Sent is still being saved.' : 'Sent.', { tone: 'success' }); }}
+          undoMs={undoSend.ms}
+          // The signature is kept on the server, per identity (D5); every compose after this one starts with the new one.
+          onSignature={async (id, text) => {
+            const who = identities.find((i) => i.id === id);
+            const out = await saveSignature(who.address, text);
+            const saved = typeof out?.signature === 'string' ? out.signature : text;
+            setIdentities((prev) => prev.map((i) => (i.id === id ? { ...i, signature: saved } : i)));
+            return saved;
+          }}
+          onHold={onComposeHold}
           drafts={drafts}
           suggest={suggestPeople}
         />

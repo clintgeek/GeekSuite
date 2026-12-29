@@ -130,6 +130,7 @@ const ROUTES = [
   ['get', '/api/send'],
   ['get', `/api/send/${'0b9c5a4e-1f2d-4c3b-8a7e-6d5c4b3a2f10'}`],
   ['get', '/api/send/draft?folder=INBOX&uid=7'],
+  ['put', '/api/send/signature'],
   ['get', '/api/send/identities'],
 ];
 
@@ -618,13 +619,13 @@ test('GET /api/send/:clientId: no-store, metadata only, strict UUID', async () =
   assert.equal(list.headers['cache-control'], 'no-store');
 });
 
-test('GET /api/send/identities: id, address and name only; no-store; not taken for a clientId', async () => {
+test('GET /api/send/identities: id, address, name and signature only; no-store; not taken for a clientId', async () => {
   const s = build();
   const r = await request(s.app).get('/api/send/identities');
   assert.equal(r.status, 200);
   assert.equal(r.headers['cache-control'], 'no-store');
   assert.ok(Array.isArray(r.body.identities) && r.body.identities.length > 0);
-  for (const i of r.body.identities) assert.deepEqual(Object.keys(i).sort(), ['address', 'id', 'name']);
+  for (const i of r.body.identities) assert.deepEqual(Object.keys(i).sort(), ['address', 'id', 'name', 'signature']);
   assert.ok(!/pass|secret|\/run\//i.test(JSON.stringify(r.body)));
   assert.equal(s.smtp.calls.length, 0);
 });
@@ -715,4 +716,37 @@ test('GET /api/send/draft: folder names get the same checks as POST /api/send (C
     assert.equal(r.body.error, 'bad_reference');
   }
   assert.ok(!s.mailbox.calls.some((c) => c[0] === 'fetchSource' && c[1] !== 'INBOX'), 'a bad folder never reaches IMAP');
+});
+
+// ── signature (DAILY_USE_SPEC D5) ──
+
+const sign = (app, b) => request(app).put('/api/send/signature').send(b);
+const signatures = async (app) => Object.fromEntries((await request(app).get('/api/send/identities')).body.identities.map((i) => [i.address, i.signature]));
+
+test('signature: kept per identity, cleaned, replaced, cleared, and there after a restart', async () => {
+  const s = build();
+  assert.deepEqual([...new Set(Object.values(await signatures(s.app)))], ['']);
+  const r = await sign(s.app, { from: 'Clint@ClintGeek.com', text: 'Clint\r\n\tPhone\u0000\u0007 5\u0085  \n\n' });
+  assert.deepEqual([r.status, r.body], [200, { ok: true, signature: 'Clint\n\tPhone 5' }]);
+  await sign(s.app, { from: 'info@rallycenter.org', text: 'Rally' });
+  const want = { 'clint@clintgeek.com': 'Clint\n\tPhone 5', 'clint@fussymonkey.dev': '', 'info@rallycenter.org': 'Rally' };
+  assert.deepEqual(await signatures(s.app), want);
+  assert.deepEqual(await signatures(build({ dir: s.dataDir }).app), want);
+  assert.deepEqual((await sign(s.app, { from: 'info@rallycenter.org', text: '' })).body, { ok: true, signature: '' });
+  assert.equal((await signatures(s.app))['info@rallycenter.org'], '');
+  assert.ok(!s.logger.text().includes('Phone'));
+});
+
+test('signature: only for an identity, only text, at most 2000 characters', async () => {
+  const s = build();
+  for (const from of [undefined, null, '', 7, 'someone@example.test', 'clint', ['clint@clintgeek.com']]) {
+    const r = await sign(s.app, { from, text: 'x' });
+    assert.deepEqual([r.status, r.body], [400, { error: 'bad_identity' }], JSON.stringify(from));
+  }
+  for (const text of [undefined, null, 7, ['x']]) {
+    assert.deepEqual((await sign(s.app, { from: 'clint@clintgeek.com', text })).body, { error: 'bad_signature' });
+  }
+  const long = await sign(s.app, { from: 'clint@clintgeek.com', text: 'x'.repeat(2001) });
+  assert.deepEqual([long.status, long.body], [400, { error: 'signature_too_long' }]);
+  assert.equal((await sign(s.app, { from: 'clint@clintgeek.com', text: `${'x'.repeat(2000)}   \r\n` })).status, 200);
 });

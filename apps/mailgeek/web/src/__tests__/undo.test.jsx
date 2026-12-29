@@ -73,11 +73,14 @@ describe('undoPlan: the move that takes a move back, or none', () => {
     expect(undoPlan(INBOX, ['__proto__'], { folder: 'Archiv', uidMap: {} })).toBeNull();
   });
 
-  it('out of a folder the server cannot move back to (not Inbox, Archive, Spam or Trash): no Undo', () => {
+  it('out of a folder the server has no name for: back by its path; out of Drafts, or of nowhere: no Undo', () => {
     expect(targetKey(GARDEN)).toBeNull();
-    expect(undoPlan(GARDEN, [11], { folder: 'Papierkorb', uidMap: { 11: 3 } })).toBeNull();
+    // A folder the server has no name of its own for goes back by its path (DAILY_USE_SPEC D1).
+    expect(undoPlan(GARDEN, [11], { folder: 'Papierkorb', uidMap: { 11: 3 } })).toEqual({ folder: 'Papierkorb', uids: [3], toFolder: GARDEN.path });
     expect(undoPlan(undefined, [1], { folder: 'Archiv', uidMap: { 1: 41 } })).toBeNull();
-    expect(undoPlan({ path: 'Sent', specialUse: '\\Sent' }, [1], { folder: 'Papierkorb', uidMap: { 1: 41 } })).toBeNull();
+    expect(undoPlan({ path: 'Sent', specialUse: '\\Sent' }, [1], { folder: 'Papierkorb', uidMap: { 1: 41 } })).toEqual({ folder: 'Papierkorb', uids: [41], toFolder: 'Sent' });
+    // Nothing is ever moved into Drafts, so there is no way back to it.
+    expect(undoPlan({ path: 'Drafts', specialUse: '\\Drafts' }, [1], { folder: 'Papierkorb', uidMap: { 1: 41 } })).toBeNull();
     expect(undoPlan(INBOX, [1], { folder: 'INBOX', uidMap: { 1: 41 } })).toBeNull(); // "moved" to where it was
     expect([INBOX, ARCHIVE, SPAM, TRASH].map(targetKey)).toEqual(['inbox', 'archive', 'junk', 'trash']);
     expect(targetKey({ path: 'inbox' })).toBe('inbox');
@@ -134,12 +137,13 @@ describe('Undo on the open letter', () => {
     expect(api.bulkAction).not.toHaveBeenCalled();
   });
 
-  it('out of a folder with no kind (a project folder): said, no Undo', async () => {
+  it('out of a folder with no kind (a project folder): Undo moves it back by the folder\'s path', async () => {
     moved.out = { ok: true, folder: 'Papierkorb', uidMap: { 11: 60 } };
     await openIn('Projects/Garden', 'Seeds');
     fireEvent.click(await screen.findByLabelText('Trash'));
     expect(await screen.findByText('Moved to Trash.')).toBeInTheDocument();
-    expect(undo()).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(api.bulkAction).toHaveBeenCalledWith('Papierkorb', [60], { action: 'move', toFolder: 'Projects/Garden' }));
   });
 
   it('Not spam offers Undo back to Spam', async () => {

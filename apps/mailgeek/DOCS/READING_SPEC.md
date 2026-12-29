@@ -38,7 +38,8 @@ Not in this spec: signatures, HTML compose, snooze, rules, quiet hours, mute, un
 unsubscribe, custom folders, emptying Trash, saving attached files in drafts, a live
 "new mail" signal to the open app (the 60 s poll stays).
 
-Rules: no EXPUNGE, ever. IONOS is the store of record today (Design A), but it no longer
+Rules: no EXPUNGE, ever (changed 2026-12-28: Empty Trash, DAILY_USE_SPEC D2, is the one
+exception). IONOS is the store of record today (Design A), but it no longer
 has to be: Chef, 2026-12-27, "I don't need IONOS to keep the mail." Not POP (it has no
 folders, flags or Sent, and would leave the box holding the only copy); IMAP stays, and
 IONOS keeps its copy because it costs nothing. What the answer opens is a later slice in

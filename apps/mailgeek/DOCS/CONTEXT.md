@@ -110,6 +110,10 @@ real SMTP sessions). `cd packages/mail && npm test` (3).
 - No TLS on the SMTP door. A certificate could be mounted later; clients would have to trust it.
 - No queue: if the upstream is down, the caller is told and must try again itself.
 - Rate counters and "last used" are in memory between changes.
+- Inbox app: Empty Trash is the one action that deletes letters (DAILY_USE_SPEC D2). The
+  mirror still keeps their raw copies in its `eml/` folder; nothing prunes that folder.
+- Inbox app: a folder the person made is not mirrored: read straight from the mail server,
+  no conversations view, not in "all mail" search.
 - BookGeek sends through the relay since 2026-12-28 (client `bookgeek`; `MAILGEEK_URL` and
   `MAILGEEK_KEY` in its env file; the key was checked against the relay, no real Kindle
   mail has gone through yet). Its direct `SMTP_*` path is still in the code and the env

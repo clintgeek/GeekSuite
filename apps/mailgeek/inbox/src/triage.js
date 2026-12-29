@@ -1,11 +1,24 @@
 // Triage (PARALLEL_TASKS T3, INBOX_SPEC §5 design A): read/unread, flag, and
-// moves between Inbox, Archive, Junk and Trash. IONOS is the store, and only an
-// explicit action by Chef changes it.
+// moves to any folder but Drafts, making a folder, and Empty Trash
+// (DAILY_USE_SPEC D1, D2). IONOS is the store, and only an explicit action by
+// Chef changes it.
 //
-// NOTHING HERE DELETES MAIL. "Delete" is a move to Trash. This module never
-// calls messageDelete or EXPUNGE, and it refuses to move at all on a server
-// without the MOVE extension, because imapflow would then emulate the move as
-// COPY + \Deleted + EXPUNGE.
+// NOTHING DELETES MAIL EXCEPT EMPTY TRASH (Chef, 2026-12-28). Every other
+// "delete" is a move to Trash. The one exception is emptyTrash() below, and it
+// deletes only:
+//   - when the request says { confirm: 'empty' };
+//   - in the folder the mail server itself marks \Trash, looked up on every
+//     call, never by a name (ours or a guess of imapflow's);
+//   - on a server with UIDPLUS, by an explicit list of the UIDs it has just
+//     read there: UID EXPUNGE, never a bare EXPUNGE, which would also take
+//     whatever else is marked \Deleted;
+//   - and it looks again afterwards, so the answer says what is really gone.
+// No other file may delete a letter (test/noDelete.test.js). drafts.js alone
+// has its own, older expunge: superseded copies of a draft, never a letter
+// (DRAFTS_SPEC §3).
+//
+// This module refuses to move at all on a server without the MOVE extension,
+// because imapflow would then emulate the move as COPY + \Deleted + EXPUNGE.
 
 import express from 'express';
 import { ImapFlow } from 'imapflow';
@@ -22,6 +35,27 @@ const IDLE_CLOSE_MS = 60_000;
 
 /** Most messages one bulk call may name. Keeps the IMAP command line short. */
 export const BULK_MAX = 500;
+
+/** Empty Trash deletes in runs of at most this many UIDs, for the same reason. */
+export const EMPTY_RUN = 500;
+
+/** A folder name the person may make has at most this many characters; a folder path a move may name, this many. */
+export const FOLDER_NAME_MAX = 60;
+export const FOLDER_PATH_MAX = 255;
+
+/**
+ * A new folder's name, trimmed, or null when it may not be used: 1 to 60
+ * characters, no control characters, nothing a mail server reads as a path or
+ * a wildcard, and not INBOX. The server's own delimiter is checked later, when
+ * the server has said what it is.
+ */
+export function cleanFolderName(raw) {
+  if (typeof raw !== 'string') return null;
+  const name = raw.trim();
+  if (name.length < 1 || name.length > FOLDER_NAME_MAX || !name.isWellFormed()) return null;
+  if (/[\p{Cc}/\\.%*"]/u.test(name)) return null;
+  return name.toUpperCase() === 'INBOX' ? null : name;
+}
 
 /** A refusal with an HTTP status; `code` is the only text the client sees. */
 export class TriageError extends Error {
@@ -139,22 +173,36 @@ export function createTriage(imap, deps = {}) {
     const list = await c.list();
     return list
       .filter((f) => !flagSet(f.flags).has('\\Noselect'))
-      .map((f) => ({ path: f.path, specialUse: f.specialUse || null }));
+      .map((f) => ({
+        path: f.path,
+        specialUse: f.specialUse || null,
+        // imapflow guesses a use from the folder's name when the server gives none.
+        guessed: f.specialUseSource === 'name',
+      }));
+  }
+
+  /** Run `fn` on the connection, and keep the quiet-minute close away while it runs. */
+  async function using(fn) {
+    busy += 1;
+    clearTimeout(idleTimer);
+    try {
+      return await fn(await connection());
+    } finally {
+      busy -= 1;
+      armIdleClose();
+    }
   }
 
   /**
    * The frame every action runs in: the folder must be in the folder list
-   * (else 404), `prepare` may refuse before anything is locked, and `body`
-   * runs under a write lock on the folder.
+   * (else 404, or the caller's own refusal in `unknown`), `prepare` may refuse
+   * before anything is locked, and `body` runs under a write lock on the folder.
    */
-  async function withSource(folder, prepare, body, { uidValidity } = {}) {
-    busy += 1;
-    clearTimeout(idleTimer);
-    try {
-      const c = await connection();
+  async function withSource(folder, prepare, body, { uidValidity, unknown } = {}) {
+    return using(async (c) => {
       const all = await folders(c);
       const source = all.find((f) => f.path === folder);
-      if (!source) throw new TriageError(404, 'no_such_folder');
+      if (!source) throw unknown || new TriageError(404, 'no_such_folder');
       const plan = prepare ? prepare(c, all, source) : null;
       const lock = await c.getMailboxLock(source.path, { readOnly: false });
       try {
@@ -170,10 +218,7 @@ export function createTriage(imap, deps = {}) {
       } finally {
         lock.release();
       }
-    } finally {
-      busy -= 1;
-      armIdleClose();
-    }
+    });
   }
 
   /** Run one action on one message; the message must be in the folder (else 404). */
@@ -273,9 +318,64 @@ export function createTriage(imap, deps = {}) {
     if (onlyFrom && source.path !== findSpecial(all, onlyFrom)?.path) throw new TriageError(400, 'not_in_junk');
     const target = findSpecial(all, specialUse);
     if (!target) throw new TriageError(409, 'no_target_folder');
+    return checkMove(c, source, target);
+  }
+
+  function checkMove(c, source, target) {
     if (target.path === source.path) throw new TriageError(400, 'same_folder');
     if (!c.capabilities?.has?.('MOVE')) throw new TriageError(501, 'move_not_supported');
     return target;
+  }
+
+  /** A move to a folder named by its path: exactly one the server lists now, and never Drafts. */
+  function planMoveTo(c, all, source, toFolder) {
+    const target = all.find((f) => f.path === toFolder);
+    if (!target) throw new TriageError(404, 'no_such_target');
+    if (target.specialUse === '\\Drafts') throw new TriageError(400, 'bad_target');
+    return checkMove(c, source, target);
+  }
+
+  /** Only the folder the server marks \Trash, and only a server that can delete exactly the UIDs named. */
+  function planEmpty(c, all, source) {
+    const trash = findSpecial(all, '\\Trash');
+    if (!trash || trash.guessed || trash.path !== source.path) throw new TriageError(400, 'not_trash');
+    if (!c.capabilities?.has?.('UIDPLUS')) throw new TriageError(501, 'expunge_not_supported');
+    return trash;
+  }
+
+  /** Every UID the locked folder holds right now, ascending. */
+  async function everyUid(c) {
+    const found = await c.search({ all: true }, { uid: true });
+    if (!Array.isArray(found)) throw new TriageError(502, 'lookup_failed');
+    return found.filter((u) => Number.isInteger(u) && u > 0).sort((x, y) => x - y);
+  }
+
+  /**
+   * THE ONLY PLACE A LETTER IS DELETED (see the top of this file). Reads what
+   * is in Trash, deletes those UIDs and no others, and looks again: a letter
+   * counts as deleted only when it is no longer there. A letter that arrives
+   * in Trash meanwhile was not read, so it is not touched and not counted.
+   */
+  async function doEmpty(c) {
+    const uids = await everyUid(c);
+    if (uids.length === 0) return { gone: [], left: 0 };
+    let thrown = null;
+    try {
+      for (let i = 0; i < uids.length; i += EMPTY_RUN) {
+        await c.messageDelete(uids.slice(i, i + EMPTY_RUN).join(','), { uid: true });
+      }
+    } catch (err) {
+      thrown = err; // some runs may have gone through: look before saying anything
+    }
+    let still;
+    try {
+      still = new Set(await everyUid(c));
+    } catch (err) {
+      throw thrown || err;
+    }
+    const gone = uids.filter((u) => !still.has(u));
+    if (thrown && gone.length === 0) throw thrown;
+    return { gone, left: uids.length - gone.length };
   }
 
   async function doMove(c, uid, target) {
@@ -299,6 +399,11 @@ export function createTriage(imap, deps = {}) {
       return act(folder, uid, (c, target) => doMove(c, uid, target), (c, all, source) => planMove(c, all, source, specialUse), opts);
     },
 
+    /** To a folder named by its path (DAILY_USE_SPEC D1): one the server lists, not Drafts, not the one it is in. */
+    async moveTo(folder, uid, toFolder, opts) {
+      return act(folder, uid, (c, target) => doMove(c, uid, target), (c, all, source) => planMoveTo(c, all, source, toFolder), opts);
+    },
+
     /** Only out of the Junk folder, only to INBOX. */
     async notJunk(folder, uid, opts) {
       return act(folder, uid, (c, target) => doMove(c, uid, target), (c, all, source) => planMove(c, all, source, '\\Inbox', { onlyFrom: '\\Junk' }), opts);
@@ -318,9 +423,40 @@ export function createTriage(imap, deps = {}) {
       return actMany(folder, uids, doMoveMany, (c, all, source) => planMove(c, all, source, specialUse), { uidValidity });
     },
 
+    async moveToMany(folder, uids, toFolder, opts) {
+      return actMany(folder, uids, doMoveMany, (c, all, source) => planMoveTo(c, all, source, toFolder), opts);
+    },
+
     /** Only out of the Junk folder, only to INBOX. */
     async notJunkMany(folder, uids, opts) {
       return actMany(folder, uids, doMoveMany, (c, all, source) => planMove(c, all, source, '\\Inbox', { onlyFrom: '\\Junk' }), opts);
+    },
+
+    /** Make a top-level folder. Resolves { path, name }. */
+    async createFolder(raw) {
+      const name = cleanFolderName(raw);
+      if (!name) throw new TriageError(400, 'bad_folder_name');
+      return using(async (c) => {
+        // Every folder counts here, also one that cannot hold mail: its name is taken.
+        const list = await c.list();
+        if (list.some((f) => f.delimiter && name.includes(f.delimiter))) throw new TriageError(400, 'bad_folder_name');
+        // On a server that keeps personal folders under a prefix, imapflow adds it.
+        const prefix = typeof c.namespace?.prefix === 'string' ? c.namespace.prefix : '';
+        const taken = new Set([name.toLowerCase(), `${prefix}${name}`.toLowerCase()]);
+        if (list.some((f) => taken.has(String(f.path).toLowerCase()))) throw new TriageError(409, 'folder_exists');
+        const made = await c.mailboxCreate(name);
+        if (!made) throw new TriageError(502, 'create_failed');
+        if (made.created === false) throw new TriageError(409, 'folder_exists');
+        return { path: made.path || name, name };
+      });
+    },
+
+    /**
+     * Delete, for good, what is in Trash now. Resolves { gone: number[], left }.
+     * A folder that is not the server's Trash, or is not there, is refused.
+     */
+    async emptyTrash(folder) {
+      return withSource(folder, planEmpty, doEmpty, { unknown: new TriageError(400, 'not_trash') });
     },
 
     close,
@@ -349,8 +485,9 @@ export function parseUids(raw) {
  * @param {ReturnType<typeof createTriage>} triage
  * @param {{ onWrite?: (folders: string[], change?: object) => void, logger?: any }} [opts]
  *   onWrite runs after a successful write with the folder(s) it touched (the
- *   mirror nudge) and what was done: { kind: 'seen'|'flag'|'move', folder,
- *   uids, value?, to?, uidMap? }. It is fire-and-forget: a throw is logged and
+ *   mirror nudge) and what was done: { kind: 'seen'|'flag'|'move'|'empty',
+ *   folder, uids, value?, to?, uidMap? }, or { kind: 'folder', folder, name }
+ *   for a folder that was made. It is fire-and-forget: a throw is logged and
  *   never reaches the response.
  *
  * Every write may carry `uidValidity` (digits, from the list the UIDs were
@@ -396,6 +533,14 @@ export function createTriageRouter(triage, opts = {}) {
   });
   const bad = (res, code) => { res.status(400).json({ error: code }); return null; };
 
+  /** Where a move goes: `to` (one of MOVE_TARGETS) or `toFolder` (a path), never both; null when neither is good. */
+  const moveTarget = (body) => {
+    if ((body.to === undefined) === (body.toFolder === undefined)) return null;
+    if (body.to !== undefined) return typeof body.to === 'string' && Object.hasOwn(MOVE_TARGETS, body.to) ? { to: body.to } : null;
+    const path = body.toFolder;
+    return typeof path === 'string' && path.length >= 1 && path.length <= FOLDER_PATH_MAX ? { toFolder: path } : null;
+  };
+
   // What a write did, for the mirror: only the UIDs the server said were done.
   const CHANGE = {
     seen: (folder, uids, body) => ({ kind: 'seen', folder, uids, value: body.seen === true }),
@@ -410,9 +555,11 @@ export function createTriageRouter(triage, opts = {}) {
   route('flag', (folder, uid, body, res, opts) => (
     typeof body.flagged === 'boolean' ? triage.setFlagged(folder, uid, body.flagged, opts) : bad(res, 'flagged_must_be_boolean')
   ), CHANGE.flag);
-  route('move', (folder, uid, body, res, opts) => (
-    typeof body.to === 'string' && Object.hasOwn(MOVE_TARGETS, body.to) ? triage.move(folder, uid, body.to, opts) : bad(res, 'bad_target')
-  ), CHANGE.move);
+  route('move', (folder, uid, body, res, opts) => {
+    const target = moveTarget(body);
+    if (!target) return bad(res, 'bad_target');
+    return target.toFolder ? triage.moveTo(folder, uid, target.toFolder, opts) : triage.move(folder, uid, target.to, opts);
+  }, CHANGE.move);
   route('not-junk', (folder, uid, body, res, opts) => triage.notJunk(folder, uid, opts), CHANGE.move);
 
   // Many messages, one call: { action, uids, ...what the single route takes }.
@@ -424,9 +571,11 @@ export function createTriageRouter(triage, opts = {}) {
     // started: nothing touches the mail server until the whole call is known good.
     seen: (folder, uids, body, opts) => (typeof body.seen === 'boolean' ? () => triage.setSeenMany(folder, uids, body.seen, opts) : 'seen_must_be_boolean'),
     flag: (folder, uids, body, opts) => (typeof body.flagged === 'boolean' ? () => triage.setFlaggedMany(folder, uids, body.flagged, opts) : 'flagged_must_be_boolean'),
-    move: (folder, uids, body, opts) => (
-      typeof body.to === 'string' && Object.hasOwn(MOVE_TARGETS, body.to) ? () => triage.moveMany(folder, uids, body.to, opts || {}) : 'bad_target'
-    ),
+    move: (folder, uids, body, opts) => {
+      const target = moveTarget(body);
+      if (!target) return 'bad_target';
+      return () => (target.toFolder ? triage.moveToMany(folder, uids, target.toFolder, opts) : triage.moveMany(folder, uids, target.to, opts || {}));
+    },
     'not-junk': (folder, uids, body, opts) => () => triage.notJunkMany(folder, uids, opts),
   };
   router.post('/folders/:folder/bulk', async (req, res, next) => {
@@ -445,6 +594,31 @@ export function createTriageRouter(triage, opts = {}) {
       // One nudge for the whole call, and none when nothing changed.
       if (out.done.length > 0) notify([...new Set([req.params.folder, out.folder].filter(Boolean))], CHANGE[body.action](req.params.folder, out.done, body, out));
       return res.json(out);
+    } catch (err) {
+      if (err instanceof TriageError) return res.status(err.status).json({ error: err.code });
+      return next(err);
+    }
+  });
+
+  // A new top-level folder (DAILY_USE_SPEC D1): { name }.
+  router.post('/folders', async (req, res, next) => {
+    try {
+      const out = await triage.createFolder(req.body?.name);
+      notify([out.path], { kind: 'folder', folder: out.path, name: out.name, uids: [] });
+      return res.status(201).json(out);
+    } catch (err) {
+      if (err instanceof TriageError) return res.status(err.status).json({ error: err.code });
+      return next(err);
+    }
+  });
+
+  // Empty Trash (DAILY_USE_SPEC D2): the one route that deletes mail, and only when asked in so many words.
+  router.post('/folders/:folder/empty', async (req, res, next) => {
+    if (req.body?.confirm !== 'empty') return res.status(400).json({ error: 'confirm_required' });
+    try {
+      const { gone, left } = await triage.emptyTrash(req.params.folder);
+      if (gone.length > 0) notify([req.params.folder], { kind: 'empty', folder: req.params.folder, uids: gone });
+      return res.json({ ok: left === 0, deleted: gone.length, left });
     } catch (err) {
       if (err instanceof TriageError) return res.status(err.status).json({ error: err.code });
       return next(err);

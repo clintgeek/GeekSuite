@@ -12,6 +12,8 @@
 import { simpleParser } from 'mailparser';
 import { sanitizeMailHtml, PUBLIC_ORIGIN_DEFAULT } from './sanitize.js';
 import { listedAttachments, previewKind } from './attachments.js';
+import { findInvite } from './invite.js';
+import { unsubscribeOf } from './unsubscribe.js';
 
 const addrList = (a) => {
   if (!a) return [];
@@ -88,6 +90,10 @@ export async function renderMessage(source, opts = {}) {
     // Pictures carried in the message, which always load. When some show,
     // the reader drops the "images hidden" bar (Chef #4800).
     inlineImages,
+    // How to leave the list this letter came from, and the meeting it carries
+    // (DAILY_USE_SPEC D3, D4): each null when there is none.
+    unsubscribe: unsubscribeOf(source),
+    invite: findInvite(parsed.attachments),
     // `index` is the file's place in this list: GET …/attachments/<index> downloads it.
     // `preview` (READING_SPEC R5): 'image' or 'pdf' when the app may show the
     // file, decided by its bytes. A picture also gets `previewUrl`, a token

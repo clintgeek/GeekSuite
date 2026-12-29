@@ -19,6 +19,13 @@ export const BULK_ACTIONS = Object.freeze({
   notJunk: { body: { action: 'not-junk' }, moves: true, did: 'moved to the Inbox', to: 'moved to the Inbox' },
 });
 
+/** A move of the selection to a folder the person picked (DAILY_USE_SPEC D1), shaped like the actions above. */
+export const moveToFolder = (folder, label) => Object.freeze({
+  body: { action: 'move', toFolder: folder }, moves: true, did: `moved to ${label}`, to: `moved to ${label}`,
+});
+/** A name from BULK_ACTIONS, or an action of the same shape. */
+export const bulkActionOf = (kind) => (typeof kind === 'string' ? BULK_ACTIONS[kind] : kind);
+
 /** The UIDs a failed list names as no longer in the folder. */
 export const goneUids = (failed) => failed.filter((f) => f.error === 'not_found').map((f) => f.uid);
 /** The UIDs that are still there and were not changed. */
@@ -31,7 +38,7 @@ export const keptUids = (failed) => failed.filter((f) => f.error !== 'not_found'
  * @returns {{ text: string, failed: boolean }}
  */
 export function bulkSummary(kind, { done, failed }) {
-  const words = BULK_ACTIONS[kind];
+  const words = bulkActionOf(kind);
   const gone = goneUids(failed).length;
   const kept = failed.length - gone;
   const parts = [];
@@ -54,6 +61,7 @@ export function bulkErrorText(err) {
   if (s === 501) return { text: "This mail server doesn't support moving messages.", unknown: false };
   if (s === 409) return { text: code === 'uid_validity_changed' ? 'This folder has changed on the mail server.' : 'This mailbox has no folder for that.', unknown: false };
   if (s === 404) return { text: 'That folder is no longer there.', unknown: false };
+  if (s === 400 && code === 'bad_target') return { text: 'Mail cannot be moved to that folder.', unknown: false };
   if (s === 400) return { text: code === 'too_many_uids' ? 'That is too many messages at once.' : 'That cannot be done in this folder.', unknown: false };
   if (s === 403) return { text: code === 'not_owner' ? 'This mailbox belongs to someone else.' : 'Something went wrong.', unknown: false };
   if (s === 502) return { text: 'Could not reach the mail server.', unknown: true };

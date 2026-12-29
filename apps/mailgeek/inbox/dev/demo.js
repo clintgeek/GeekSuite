@@ -6,7 +6,8 @@
 // conversations, reading from the mirror, the sanitizer, the image and
 // attachment roads, the send queue. What is a stand-in: the mail server (moves
 // and flags are applied to the mirror directly; a sent letter is "delivered"
-// nowhere and lands in Sent), and the sign-in (everyone is the owner). Reading
+// nowhere and lands in Sent), a mailing list's unsubscribe address (it always
+// says yes, and nothing is asked of the network), and the sign-in (everyone is the owner). Reading
 // and conversations are on. The mail lives in a temp folder made at start and
 // is the same every time: nothing here is kept.
 //
@@ -23,7 +24,7 @@ import { openMirrorStore } from '../src/mirrorStore.js';
 import { createReads, applyWriteTo } from '../src/reads.js';
 import { createApp } from '../src/app.js';
 import { parseForIndex } from '../src/threads.js';
-import { MOVE_TARGETS, TriageError } from '../src/triage.js';
+import { MOVE_TARGETS, TriageError, cleanFolderName } from '../src/triage.js';
 import { createSender } from '../src/send.js';
 import { openSendStore } from '../src/sendStore.js';
 import { createTransportFactory } from '../src/sendTransport.js';
@@ -73,9 +74,14 @@ export async function buildDemo({ now = Date.now(), logger = console, origin = '
   };
   const has = (folder, uid) => Boolean(store.getMessage(folder, uid));
   const moveAll = (folder, uids, use, opts) => {
-    check(folder, opts);
     const to = pathOfUse(use);
     if (!to) throw new TriageError(409, 'no_target_folder');
+    return moveAllTo(folder, uids, to, opts);
+  };
+  const moveAllTo = (folder, uids, to, opts) => {
+    check(folder, opts);
+    if (!store.getFolder(to)) throw new TriageError(404, 'no_such_target');
+    if (to === pathOfUse('\\Drafts')) throw new TriageError(400, 'bad_target');
     if (to === folder) throw new TriageError(400, 'same_folder');
     let next = store.getFolder(to)?.lastUid || 0;
     const uidMap = {};
@@ -98,6 +104,21 @@ export async function buildDemo({ now = Date.now(), logger = console, origin = '
     setSeen: async (folder, uid, v, opts) => one(flagAll(folder, [uid], opts)),
     setFlagged: async (folder, uid, v, opts) => one(flagAll(folder, [uid], opts)),
     move: async (folder, uid, to, opts) => one(moveAll(folder, [uid], MOVE_TARGETS[to], opts)),
+    moveTo: async (folder, uid, to, opts) => one(moveAllTo(folder, [uid], to, opts)),
+    moveToMany: async (folder, uids, to, opts) => moveAllTo(folder, uids, to, opts),
+    // A made folder is mirrored here (a real one is not), so letters moved to it can be read.
+    createFolder: async (raw) => {
+      const name = cleanFolderName(raw);
+      if (!name) throw new TriageError(400, 'bad_folder_name');
+      const known = store.folderList();
+      if (known.some((f) => f.path.toLowerCase() === name.toLowerCase())) throw new TriageError(409, 'folder_exists');
+      store.syncFolderState(name, 2000 + known.length);
+      return { path: name, name };
+    },
+    emptyTrash: async (folder) => {
+      if (folder !== pathOfUse('\\Trash')) throw new TriageError(400, 'not_trash');
+      return { gone: [...store.knownUids(folder)], left: 0 };
+    },
     notJunk: async (folder, uid, opts) => one(moveAll(folder, [uid], '\\Inbox', opts)),
     setSeenMany: async (folder, uids, v, opts) => flagAll(folder, uids, opts),
     setFlaggedMany: async (folder, uids, v, opts) => flagAll(folder, uids, opts),
@@ -132,6 +153,7 @@ export async function buildDemo({ now = Date.now(), logger = console, origin = '
     mailbox: reads, sender, triage, logger,
     config: { ownerUserId: OWNER, baseGeekUrl: 'http://basegeek.invalid', publicOrigin: origin, allowedOrigins: [], staticDir, imap: { user: ME.address } },
     authGated: asOwner, authSession: asOwner,
+    postOneClick: async () => ({ ok: true, status: 200 }),
     onTriageWrite: (folders, change) => applyWriteTo(store, change, logger),
     threads: { store, isReady: () => true },
     mirror: { store, isReady: () => true },

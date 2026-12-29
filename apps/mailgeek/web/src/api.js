@@ -102,7 +102,37 @@ export async function setFlagged(folder, uid, flagged, uidValidity) {
  * Resolves { ok, folder, uidMap? }: `uidMap` is { <uid here>: <uid there> } when the mail server reported it.
  */
 export async function moveMessage(folder, uid, to, uidValidity) {
-  const { data } = await api.post(`/folders/${enc(folder)}/messages/${uid}/move`, stamped({ to }, uidValidity));
+  const { data } = await api.post(`/folders/${enc(folder)}/messages/${uid}/move`, stamped(moveTarget(to), uidValidity));
+  return data;
+}
+
+/**
+ * Where a move goes, as the server takes it (DAILY_USE_SPEC D1): one of the
+ * four names it resolves itself, or `{ folder }`, the path of any other folder.
+ */
+export const moveTarget = (to) => (typeof to === 'string' ? { to } : { toFolder: to.folder });
+
+/** Make a top-level folder. Resolves { path, name }. */
+export async function createFolder(name) {
+  const { data } = await api.post('/folders', { name });
+  return data;
+}
+
+/** Empty Trash: deletes what is in it, for good (D2). Resolves { ok, deleted, left }. */
+export async function emptyTrash(folder) {
+  const { data } = await api.post(`/folders/${enc(folder)}/empty`, { confirm: 'empty' });
+  return data;
+}
+
+/** One-click unsubscribe (D3): the server posts to the address the letter itself names. Resolves { ok }. */
+export async function unsubscribe(folder, uid, uidValidity) {
+  const { data } = await api.post(`/folders/${enc(folder)}/messages/${uid}/unsubscribe`, stamped({}, uidValidity), { timeout: 20000 });
+  return data;
+}
+
+/** Save the signature of one sending identity (D5). Resolves { ok, signature }. */
+export async function saveSignature(from, text) {
+  const { data } = await api.put('/send/signature', { from, text });
   return data;
 }
 

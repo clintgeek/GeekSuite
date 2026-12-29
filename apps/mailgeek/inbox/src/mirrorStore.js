@@ -585,6 +585,12 @@ export function openMirrorStore(dir) {
       });
     },
 
+    /** A folder the app has just made, listed before the next sync sees it. A folder already known is left as it is. */
+    addFolderMeta(folderPath, name) {
+      if (!folderPath || q.metaAll.all().some((f) => f.path === folderPath)) return;
+      q.metaPut.run(String(folderPath), String(name || folderPath), null, 0, 0);
+    },
+
     /**
      * The folder list as the last sync saw it. A mirrored folder's counts are
      * counted from its rows (so the app's own writes show at once); any other

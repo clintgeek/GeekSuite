@@ -20,6 +20,7 @@ import FlagIcon from '@mui/icons-material/Flag';
 import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined';
 import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
 import ReportGmailerrorredIcon from '@mui/icons-material/ReportGmailerrorred';
+import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import MarkunreadMailboxOutlinedIcon from '@mui/icons-material/MarkunreadMailboxOutlined';
 import MoveToInboxOutlinedIcon from '@mui/icons-material/MoveToInboxOutlined';
@@ -114,6 +115,7 @@ export function BulkDock({ count, busy = false, can = {}, readNext = 'read', fla
         {flagNext === 'flag' ? <FlagOutlinedIcon /> : <FlagIcon />}
       </DockButton>
       {can.archive && <DockButton label={`Archive ${n}`} text="Archive" onClick={() => onAction('archive')} disabled={off}><ArchiveOutlinedIcon /></DockButton>}
+      {can.moveTo && <DockButton label={`Move ${n} to a folder`} text="Move" onClick={() => onAction('moveTo')} disabled={off}><DriveFileMoveOutlinedIcon /></DockButton>}
       {can.junk && <DockButton label={`Move ${n} to Spam`} text="Spam" onClick={() => onAction('junk')} disabled={off}><ReportGmailerrorredIcon /></DockButton>}
       {can.notJunk && <DockButton label={`Not spam: ${n}`} text="Not spam" onClick={() => onAction('notJunk')} disabled={off}><MarkunreadMailboxOutlinedIcon /></DockButton>}
       {can.inbox && <DockButton label={`Move ${n} to the Inbox`} text="Inbox" onClick={() => onAction('inbox')} disabled={off}><MoveToInboxOutlinedIcon /></DockButton>}

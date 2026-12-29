@@ -5,7 +5,7 @@
 // Remote fetch rules:
 //   - http(s) only, no userinfo; redirects are refused, never followed.
 //   - The hostname is resolved ONCE (every address); if any address is not
-//     public (netcheck.js isPublicAddress: private, loopback, link-local,
+//     public (netcheck.js vetTarget, isPublicAddress: private, loopback, link-local,
 //     CGNAT, unspecified, multicast, broadcast, ULA, IPv4-mapped forms...) the
 //     fetch is refused. The socket then goes to that vetted IP, with the
 //     hostname only as TLS servername and Host header, so a second DNS answer
@@ -17,9 +17,7 @@
 
 import http from 'node:http';
 import https from 'node:https';
-import net from 'node:net';
-import dns from 'node:dns/promises';
-import { isPublicAddress } from './netcheck.js';
+import { vetTarget } from './netcheck.js';
 
 export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 export const IMAGE_TIMEOUT_MS = 10_000;
@@ -53,8 +51,6 @@ export function sniffRasterType(buf) {
   return null;
 }
 
-const defaultLookup = (host) => dns.lookup(host, { all: true, verbatim: true });
-
 /**
  * Fetch one remote image under the rules above.
  *
@@ -67,55 +63,25 @@ const defaultLookup = (host) => dns.lookup(host, { all: true, verbatim: true });
  * @returns {Promise<{ type: string, body: Buffer }>}
  */
 export async function fetchRemoteImage(rawUrl, deps = {}) {
-  const lookup = deps.lookup || defaultLookup;
-  const isAllowed = deps.isAllowedAddress || isPublicAddress;
   const maxBytes = deps.maxBytes || IMAGE_MAX_BYTES;
   const timeoutMs = deps.timeoutMs || IMAGE_TIMEOUT_MS;
 
-  let url;
-  try { url = new URL(rawUrl); } catch { throw new ImageError('bad_url'); }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new ImageError('bad_scheme');
-  if (url.username || url.password) throw new ImageError('bad_url');
-
-  const host = url.hostname.replace(/^\[|\]$/g, '');
-  // One deadline for the whole fetch: DNS, connect, headers and body all come
-  // out of the same timeoutMs, so a hung resolver can't outlast it.
-  const deadline = Date.now() + timeoutMs;
-  let addrs;
-  if (net.isIP(host)) addrs = [{ address: host }];
-  else {
-    let dnsTimer;
-    const dnsTimeout = new Promise((_, reject) => {
-      dnsTimer = setTimeout(() => reject(new ImageError('timeout')), timeoutMs);
-    });
-    try {
-      addrs = await Promise.race([
-        Promise.resolve().then(() => lookup(host)).catch(() => { throw new ImageError('unresolvable'); }),
-        dnsTimeout,
-      ]);
-    } finally { clearTimeout(dnsTimer); }
-  }
-  if (!Array.isArray(addrs) || !addrs.length) throw new ImageError('unresolvable');
-  if (!addrs.every((a) => isAllowed(String(a?.address || '')))) throw new ImageError('not_public');
-  const ip = addrs[0].address;
-
-  const isHttps = url.protocol === 'https:';
+  // Resolved once, public addresses only, the socket pinned to the one checked.
+  const { isHttps, deadline, options: target } = await vetTarget(rawUrl, {
+    protocols: ['http:', 'https:'], timeoutMs, lookup: deps.lookup, isAllowedAddress: deps.isAllowedAddress, makeError: (code) => new ImageError(code),
+  });
   const mod = isHttps ? https : http;
   const options = {
+    ...target,
     method: 'GET',
-    host: ip,
-    port: url.port || (isHttps ? 443 : 80),
-    path: `${url.pathname}${url.search}`,
-    agent: false,
     headers: {
-      Host: url.host,
+      ...target.headers,
       'User-Agent': USER_AGENT,
       Accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif;q=0.9',
       'Accept-Encoding': 'identity',
       Connection: 'close',
     },
   };
-  if (isHttps && !net.isIP(host)) options.servername = host;
 
   return new Promise((resolve, reject) => {
     let settled = false;

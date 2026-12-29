@@ -37,6 +37,7 @@ const fake = { send: vi.fn(), draft: vi.fn() };
 vi.mock('../sendClient.js', async (orig) => ({ ...(await orig()), createSendClient: () => fake }));
 
 const { Inbox } = await import('../App.jsx');
+const { undoSend } = await import('../undoSend.js');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const sent = { outcome: 'sent', copyPending: false };
@@ -401,4 +402,59 @@ test('reply: an HTML-only original is quoted as text; an original with no words 
   expect(replyText({ from: [{ name: 'Ann', address: 'ann@x.test' }], date: '', text: '', html: '<p>Hello <b>there</b></p><script>x()</script>' })).toBe('\n\nAnn <ann@x.test> wrote:\n> Hello there\n');
   expect(replyText({ from: [], text: '', html: '' })).toBe('');
   expect(replyText(null)).toBe('');
+});
+
+// DAILY_USE_SPEC D8: Send waits, out of sight, behind an Undo.
+test('undo send: Undo inside the wait brings the letter back as it was, and nothing is posted', async () => {
+  undoSend.ms = 3000;
+  fake.send.mockResolvedValue(sent);
+  await openNew();
+  type('To', 'bob@y.test');
+  type('Subject', 'Hi');
+  type('Message', 'Hello');
+  press('Send');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(fake.send).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+  await screen.findByRole('dialog');
+  expect(screen.getByLabelText('Subject').value).toBe('Hi');
+  expect(screen.getByLabelText('Message').value).toBe('Hello');
+  await new Promise((r) => setTimeout(r, 3400));
+  expect(fake.send).not.toHaveBeenCalled();
+  // Sent again, it goes under the same id: the first press used none.
+  undoSend.ms = 0;
+});
+
+test('undo send: left alone, the letter goes when the wait is over', async () => {
+  undoSend.ms = 2500;
+  fake.send.mockResolvedValue(sent);
+  await openNew();
+  type('To', 'bob@y.test');
+  type('Message', 'Hello');
+  press('Send');
+  await screen.findByRole('button', { name: 'Undo' });
+  expect(fake.send).not.toHaveBeenCalled();
+  await waitFor(() => expect(fake.send).toHaveBeenCalledTimes(1), { timeout: 6000 });
+  expect(await screen.findByText('Sent.')).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('undo send: a letter the app is hidden on goes at once, and a refused one comes back with the reason', async () => {
+  undoSend.ms = 60_000;
+  fake.send.mockResolvedValue({ outcome: 'invalid', code: 'bad_recipient' });
+  await openNew();
+  type('To', 'bob@y.test');
+  type('Message', 'Hello');
+  press('Send');
+  await screen.findByRole('button', { name: 'Undo' });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+  try {
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => expect(fake.send).toHaveBeenCalledTimes(1));
+  } finally {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+  }
+  await screen.findByRole('dialog');
+  expect(screen.getByLabelText('Message').value).toBe('Hello');
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
 });

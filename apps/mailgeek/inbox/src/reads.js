@@ -101,7 +101,7 @@ export function createReads(deps) {
         const asked = digits(uidValidity);
         const row = (!asked || asked === validityOf(folder)) ? store.getMessage(folder, uid) : null;
         const source = row?.sha256 ? store.getRaw(row.sha256) : null;
-        if (source) return { source, seen: row.seen, flagged: row.flagged, from: 'mirror' };
+        if (source) return { source, seen: row.seen, flagged: row.flagged, uidValidity: validityOf(folder), from: 'mirror' };
       } catch (err) {
         logger.warn?.({ err: { message: err?.message } }, 'reads: mirror read failed, using IMAP');
       }
@@ -117,14 +117,18 @@ export function createReads(deps) {
  * The app's own write, told to the mirror at once so the next list does not
  * show the old state; the sync that follows confirms it. Never throws.
  * @param {ReturnType<import('./mirrorStore.js').openMirrorStore>} store
- * @param {{ kind: 'seen'|'flag'|'move', folder: string, uids: number[], value?: boolean, to?: string, uidMap?: object }} change
+ * @param {{ kind: 'seen'|'flag'|'move'|'empty'|'folder', folder: string, uids: number[], value?: boolean, to?: string, uidMap?: object, name?: string }} change
  */
 export function applyWriteTo(store, change, logger = console) {
   try {
+    // A folder the app made: listed at once. It holds no letters yet.
+    if (change?.kind === 'folder') { store.addFolderMeta(change.folder, change.name); return; }
     if (!change || !Array.isArray(change.uids) || change.uids.length === 0) return;
     if (change.kind === 'seen') store.markSeen(change.folder, change.uids, change.value === true);
     else if (change.kind === 'flag') store.markFlagged(change.folder, change.uids, change.value === true);
     else if (change.kind === 'move') store.moveRows(change.folder, change.uids, change.to || null, change.uidMap || null);
+    // Empty Trash: these letters are gone from the server, so their rows go, to nowhere.
+    else if (change.kind === 'empty') store.moveRows(change.folder, change.uids, null);
   } catch (err) {
     logger.warn?.({ err: { message: err?.message } }, 'reads: write not applied to the mirror');
   }
