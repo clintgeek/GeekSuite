@@ -87,7 +87,9 @@ export function useMedsToday(dateArg) {
     return () => { cancelled = true; };
   }, [date, version]);
 
-  const checklist = useMemo(() => medsChecklist(meds, logs), [meds, logs]);
+  const checklist = useMemo(() => medsChecklist(meds, logs, date), [meds, logs, date]);
+  // She takes something, even if nothing is due on this day.
+  const hasMeds = meds.some((m) => !m.stopped_on);
 
   // Doses with a write on its way. A second tap on the same dose before the
   // first has answered is ignored: it used to send the opposite answer at
@@ -130,7 +132,7 @@ export function useMedsToday(dateArg) {
   // check" with a retry, never the count.
   const ticksUnknown = !loading && logsFor !== date;
 
-  return { ...checklist, date, loading, loadError, ticksUnknown, ticksError, saving, error, toggle, reload };
+  return { ...checklist, hasMeds, date, loading, loadError, ticksUnknown, ticksError, saving, error, toggle, reload };
 }
 
 export default useMedsToday;

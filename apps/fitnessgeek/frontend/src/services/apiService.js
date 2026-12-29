@@ -166,7 +166,7 @@ const DELETE_MEAL = gql`
 // One field list for the query and both mutations. The two mutations used to
 // select `{ id }` alone, so Medications.jsx spliced a bare `{ id }` stub into
 // its list after every add/edit and the row rendered blank until a reload.
-const MEDICATION_FIELDS = 'id display_name is_supplement med_type rxcui ingredient_name brand_name form route strength dose_value dose_unit sig times_of_day suggested_indications user_indications supply_start_date days_supply notes';
+const MEDICATION_FIELDS = 'id display_name is_supplement med_type rxcui ingredient_name brand_name form route strength dose_value dose_unit sig times_of_day schedule_kind schedule_days stopped_on past_schedules { until kind days times } suggested_indications user_indications supply_start_date days_supply notes created_at';
 
 const GET_MEDICATIONS = gql`
   query GetFitnessMedications { fitnessMedications { ${MEDICATION_FIELDS} } }
@@ -177,7 +177,19 @@ const ADD_MEDICATION = gql`
 `;
 
 const UPDATE_MEDICATION = gql`
-  mutation UpdateFitnessMedication($id: ID!, $input: FitnessMedicationInput!) { updateFitnessMedication(id: $id, input: $input) { ${MEDICATION_FIELDS} } }
+  mutation UpdateFitnessMedication($id: ID!, $input: FitnessMedicationInput!, $as_of: String) { updateFitnessMedication(id: $id, input: $input, as_of: $as_of) { ${MEDICATION_FIELDS} } }
+`;
+
+const STOP_MEDICATION = gql`
+  mutation StopFitnessMedication($id: ID!, $date: String!) { stopFitnessMedication(id: $id, date: $date) { ${MEDICATION_FIELDS} } }
+`;
+
+const RESTART_MEDICATION = gql`
+  mutation RestartFitnessMedication($id: ID!, $date: String!) { restartFitnessMedication(id: $id, date: $date) { ${MEDICATION_FIELDS} } }
+`;
+
+const RESTORE_MEDICATION = gql`
+  mutation RestoreFitnessMedication($id: ID!) { restoreFitnessMedication(id: $id) { ${MEDICATION_FIELDS} } }
 `;
 
 const DELETE_MEDICATION = gql`
@@ -781,6 +793,10 @@ function routeRequest(method, url, data) {
     if (base === '/logs') return { mutation: ADD_FOOD_LOG, variables: { input: normalizeFoodLogInput(data) } };
     if (base === '/meals') return { mutation: ADD_MEAL, variables: { input: data } };
     if (base === '/medications' || base === '/meds') return { mutation: ADD_MEDICATION, variables: { input: data } };
+    // POST /meds/:id/stop and /restart ({ date }), and /restore (Undo of a remove).
+    if (parts[0] === 'meds' && parts[2] === 'stop') return { mutation: STOP_MEDICATION, variables: { id: parts[1], date: data.date } };
+    if (parts[0] === 'meds' && parts[2] === 'restart') return { mutation: RESTART_MEDICATION, variables: { id: parts[1], date: data.date } };
+    if (parts[0] === 'meds' && parts[2] === 'restore') return { mutation: RESTORE_MEDICATION, variables: { id: parts[1] } };
     if (base === '/bp' || base === '/blood-pressure') return { mutation: ADD_BP, variables: { input: data } };
 
     // App settings updates via PUT/POST mixed
@@ -815,7 +831,7 @@ function routeRequest(method, url, data) {
     // servings / meal_type / notes / nutrition and FoodLogUpdateInput allows it.
     if (parts[0] === 'logs') return { mutation: UPDATE_FOOD_LOG, variables: { id, input: normalizeFoodLogUpdateInput(data) } };
     if (parts[0] === 'meals') return { mutation: UPDATE_MEAL, variables: { id, input: data } };
-    if (parts[0] === 'medications' || parts[0] === 'meds') return { mutation: UPDATE_MEDICATION, variables: { id, input: data } };
+    if (parts[0] === 'medications' || parts[0] === 'meds') return { mutation: UPDATE_MEDICATION, variables: { id, input: data, as_of: localDateString() } };
     if (parts[0] === 'bp' || parts[0] === 'blood-pressure') return { mutation: UPDATE_BP, variables: { id, input: data } };
     return null;
   }

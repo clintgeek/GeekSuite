@@ -26,6 +26,7 @@ vi.mock('../../services/medsService.js', () => {
     save: vi.fn(),
     update: vi.fn(),
     remove: vi.fn(),
+    restore: vi.fn(),
     log: vi.fn(),
     getLogsByDate: vi.fn(),
     getById: vi.fn(),
@@ -176,10 +177,10 @@ describe('B15 — saves are guarded and say when they fail', () => {
 });
 
 describe('B18 — remove has Undo', () => {
-  it('says "Removed Lisinopril" with Undo, and Undo re-creates it from the row', async () => {
+  it('says "Removed Lisinopril" with Undo, and Undo restores the same medication', async () => {
     medsService.list.mockResolvedValue([MED]);
     medsService.remove.mockResolvedValue(true);
-    medsService.save.mockResolvedValue({ ...MED, id: 'm2' });
+    medsService.restore.mockResolvedValue(MED);
     render();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Lisinopril' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Remove Lisinopril' }));
@@ -187,10 +188,9 @@ describe('B18 — remove has Undo', () => {
     expect(await screen.findByText('Removed Lisinopril')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(medsService.save).toHaveBeenCalled());
-    const input = medsService.save.mock.calls[0][0];
-    expect(input).toMatchObject({ display_name: 'Lisinopril', strength: '10 mg', rxcui: '29046', times_of_day: ['morning'], user_indications: ['blood pressure'] });
-    expect(input).not.toHaveProperty('id');
+    // The same id, so its ticks come back with it; never a second copy.
+    await waitFor(() => expect(medsService.restore).toHaveBeenCalledWith('m1'));
+    expect(medsService.save).not.toHaveBeenCalled();
     expect(await screen.findByRole('button', { name: 'Edit Lisinopril' })).toBeInTheDocument();
   });
 

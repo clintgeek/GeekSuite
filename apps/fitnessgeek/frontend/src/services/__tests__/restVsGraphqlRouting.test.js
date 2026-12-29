@@ -160,6 +160,20 @@ describe('the medication mutations return the whole row', () => {
       .selectionSet.selections.map((s) => s.name.value);
     expect(selections).toContain('display_name');
     expect(selections).toContain('med_type');
+    // The device's day: when a changed schedule starts.
+    expect(call.variables).toMatchObject({ id: 'm1', input: { display_name: 'Lisinopril' }, as_of: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+  });
+
+  it('stop, restart and restore go to their own mutations, not to "add"', async () => {
+    await apiService.post('/meds/m1/stop', { date: '2026-12-28' });
+    await apiService.post('/meds/m1/restart', { date: '2026-12-29' });
+    await apiService.post('/meds/m1/restore', {});
+    const sent = mutate.mock.calls.slice(-3).map(([c]) => [c.mutation.definitions[0].selectionSet.selections[0].name.value, c.variables]);
+    expect(sent).toEqual([
+      ['stopFitnessMedication', { id: 'm1', date: '2026-12-28' }],
+      ['restartFitnessMedication', { id: 'm1', date: '2026-12-29' }],
+      ['restoreFitnessMedication', { id: 'm1' }],
+    ]);
   });
 });
 

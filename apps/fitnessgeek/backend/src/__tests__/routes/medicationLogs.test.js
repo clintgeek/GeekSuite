@@ -190,6 +190,30 @@ describe('GET /api/meds/logs/by-date is not shadowed and is owner-scoped', () =>
   });
 });
 
+describe('GET /api/meds/logs/range', () => {
+  const range = (query, user = OWNER) => request(buildApp()).get(`/api/meds/logs/range?${query}`).set('x-test-user', user);
+
+  test('answers the caller\'s own logs over whole UTC days, for one medication', async () => {
+    const lean = jest.fn().mockResolvedValue([{ _id: 'l1' }]);
+    MedicationLog.find.mockReset();
+    MedicationLog.find.mockReturnValue({ sort: () => ({ lean }) });
+    const res = await range('from=2026-11-29&to=2026-12-28&medication_id=med1');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([{ _id: 'l1' }]);
+    expect(MedicationLog.find).toHaveBeenCalledWith({
+      user_id: OWNER,
+      medication_id: 'med1',
+      log_date: { $gte: new Date('2026-11-29T00:00:00.000Z'), $lte: new Date('2026-12-28T23:59:59.999Z') },
+    });
+  });
+
+  test.each(['', 'from=2026-12-01', 'from=nope&to=2026-12-28', 'from=2026-12-28&to=2026-12-01', 'from=2020-01-01&to=2026-12-28'])('"%s" is a 400 and reads nothing', async (query) => {
+    MedicationLog.find.mockReset();
+    expect((await range(query)).status).toBe(400);
+    expect(MedicationLog.find).not.toHaveBeenCalled();
+  });
+});
+
 describe('GET /api/meds/search answers the same SHAPE when RxNav fails', () => {
   test('an upstream failure is an empty ARRAY, not the detail route\'s object', async () => {
     // The old catch answered with `{ ingredient, strengths, atcClasses,

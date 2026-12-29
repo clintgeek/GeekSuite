@@ -38,6 +38,16 @@ export const medsService = {
     return unwrap(response);
   },
 
+  // The dose logs from `from` to `to` (YYYY-MM-DD, inclusive, 100 days at most),
+  // for one medication or all of them.
+  async getLogsRange(from, to, medicationId) {
+    const params = { from, to, ...(medicationId ? { medication_id: medicationId } : {}) };
+    const logs = unwrap(await restApi.get(`/meds/logs/range`, { params }));
+    // Anything but a list is a failed read, never "no doses".
+    if (!Array.isArray(logs)) throw new Error('No dose logs came back');
+    return logs;
+  },
+
   // ─── GraphQL (via apiService mapping) ───
   async list() {
     const response = await apiService.get('/meds');
@@ -59,6 +69,23 @@ export const medsService = {
   async update(id, payload) {
     const response = await apiService.put(`/meds/${id}`, payload);
     return response.data || response;
+  },
+
+  // Not due from `date` (the device's day) on; its history stays.
+  async stop(id, date) {
+    const response = await apiService.post(`/meds/${id}/stop`, { date });
+    return response.data;
+  },
+
+  async restart(id, date) {
+    const response = await apiService.post(`/meds/${id}/restart`, { date });
+    return response.data;
+  },
+
+  // Undo of remove(): the same record, with its ticks.
+  async restore(id) {
+    const response = await apiService.post(`/meds/${id}/restore`, {});
+    return response.data;
   },
 
   // `deleteFitnessMedication` answers a Boolean. `response.data || response`

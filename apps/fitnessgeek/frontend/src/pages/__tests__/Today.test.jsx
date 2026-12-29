@@ -14,7 +14,7 @@
  * page. No mode: nothing here is "Simple" or "Full".
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, within, act, waitForElementToBeRemoved } from '@testing-library/react';
+import { render, screen, fireEvent, within, act, waitForElementToBeRemoved, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ThemeProvider } from '@mui/material/styles';
 import { createFitnessTheme } from '../../theme/theme.jsx';
@@ -427,6 +427,34 @@ describe('the first-run goal is used (review Phase 2.14)', () => {
 });
 
 describe('with no medications', () => {
+  // A weekly injection on a day it isn't due, and a painkiller for when it's needed.
+  const otherDay = () => ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][(new Date(`${todayValue}T12:00:00`).getDay() + 1) % 7];
+  const weekly = () => ({ id: 'w', display_name: 'Ozempic', times_of_day: [], schedule_kind: 'some_days', schedule_days: [otherDay()] });
+
+  it('a weekly injection not due today: no "Track your meds", no pill, no tick to miss', async () => {
+    medsService.list.mockResolvedValueOnce([weekly()]);
+    medsService.getLogsByDate.mockResolvedValueOnce([]);
+    renderHome(experience());
+    await waitFor(() => expect(medsService.list).toHaveBeenCalled());
+    await screen.findByTestId('today-strip-weight');
+    expect(screen.queryByTestId('track-meds')).toBeNull();
+    expect(screen.queryByTestId('today-strip-meds')).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /Ozempic/ })).toBeNull();
+  });
+
+  it('one taken only when needed can be ticked from Today, and is not in the count', async () => {
+    medsService.list.mockResolvedValueOnce([weekly(), { id: 'n', display_name: 'Ibuprofen', times_of_day: [], schedule_kind: 'as_needed' }]);
+    medsService.getLogsByDate.mockResolvedValueOnce([]);
+    medsService.log.mockClear();
+    renderHome(experience());
+    const box = await screen.findByRole('checkbox', { name: 'Ibuprofen' });
+    expect(screen.getByTestId('meds-nothing-due')).toBeInTheDocument();
+    fireEvent.click(box);
+    await waitFor(() => expect(medsService.log).toHaveBeenCalledWith('n', { date: todayValue, time_of_day: 'morning', taken: true }));
+    expect(await screen.findByRole('checkbox', { name: 'Ibuprofen, taken' })).toBeInTheDocument();
+    expect(screen.queryByTestId('today-strip-meds')).toBeNull();
+  });
+
   it('offers a quiet "Track your meds" to /medications, and no checklist', async () => {
     medsService.list.mockResolvedValueOnce([]);
     medsService.getLogsByDate.mockResolvedValueOnce([]);

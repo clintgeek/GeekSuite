@@ -303,7 +303,7 @@ describe('L23 — the checklist can tick yesterday', () => {
 
 describe('drug names read like a person wrote them', () => {
   it('tidies the database form', async () => {
-    const { tidyDrugName } = await import('../Medications.jsx');
+    const { tidyDrugName } = await import('../../utils/medExport.js');
     expect(tidyDrugName('Lisinopril 10 MG Oral Tablet')).toBe('Lisinopril 10 mg tablet');
     expect(tidyDrugName('Metformin 500 MG Extended Release Oral Tablet')).toBe('Metformin 500 mg extended release tablet');
     expect(tidyDrugName('Vitamin D')).toBe('Vitamin D');

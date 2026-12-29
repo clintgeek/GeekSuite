@@ -12,13 +12,14 @@ import { Surface, LabelPanel, ListRow, Page, EmptyState } from '../components/pr
 import { createFitnessTheme, tonalColors } from '../theme/theme.jsx';
 import PremiumDialog from '../components/primitives/PremiumDialog.jsx';
 import { thumbSaveProps } from '../components/BloodPressure/thumbSave.jsx';
+import MedHistoryDialog from '../components/Medications/MedHistoryDialog.jsx';
 import MedsChecklist from '../components/Home/MedsChecklist.jsx';
 import { useMedsToday, announceMedsChanged } from '../hooks/useMedsToday.js';
 import { useToday } from '../hooks/useToday.js';
 import { errorMessage } from '../utils/errorMessage.js';
 import { shortDay } from '../utils/dates.js';
-
-const TIME_OPTIONS = ['morning', 'afternoon', 'evening', 'bedtime'];
+import { daysUpTo, medIdOf, scheduleWords, WEEKDAYS } from '../utils/medSchedule.js';
+import { doseHistoryCsv, EXPORT_DAYS, exportText, medGroups, saveCsv, stoppedMeds, tidyDrugName } from '../utils/medExport.js';
 
 // The exported PDF is a printout: it takes its inks from the light theme (no
 // literal colours here), whatever mode the app is in.
@@ -56,15 +57,6 @@ function PickRow({ onClick, children, ...rest }) {
   );
 }
 
-// A medication with no time of day set is one daily dose (checkIns.js). It
-// used to match none of the four slot groups below, so it saved and then
-// vanished from the list: no way to see, edit or remove it (REVIEW B14).
-const hasNoTime = (m) => !(m.times_of_day || []).length;
-const MED_GROUPS = [
-  { key: 'daily', label: 'Daily', match: hasNoTime },
-  ...TIME_OPTIONS.map((slot) => ({ key: slot, label: slot, match: (m) => (m.times_of_day || []).includes(slot) })),
-];
-
 // "When do you take it?" (UX review L16), mapped onto the stored
 // `times_of_day` slots (MED_TIME_OF_DAY in @geeksuite/schemas):
 //   Morning → 'morning', Midday → 'afternoon', Evening → 'evening',
@@ -79,34 +71,52 @@ const TIME_CHOICES = [
   { value: 'evening', label: 'Evening' },
   { value: 'bedtime', label: 'Bedtime' },
 ];
-// The list's group names, in the same words as the form — ("Midday", never the stored key "afternoon").
-// The drug database writes "Lisinopril 10 MG Oral Tablet". People write
-// "Lisinopril 10 mg tablet". Display only; the rxcui carries the identity.
-const UNIT_WORD = { MG: 'mg', MCG: 'mcg', ML: 'mL', GM: 'g', MEQ: 'mEq', HR: 'hr', UNT: 'units' };
-export const tidyDrugName = (name) => String(name || '')
-  .replace(/\b(MG|MCG|ML|GM|MEQ|HR|UNT)\b/g, (m) => UNIT_WORD[m])
-  .replace(/\bOral (Tablet|Capsule|Solution|Suspension)\b/g, (m, form) => form.toLowerCase())
-  .replace(/\b(Extended Release|Delayed Release|Tablet|Capsule|Solution|Suspension|Injection|Cream|Ointment|Patch|Spray)\b/g, (m) => m.toLowerCase())
-  .trim();
 
-const SLOT_WORD = { daily: 'Once a day', morning: 'Morning', afternoon: 'Midday', evening: 'Evening', bedtime: 'Bedtime' };
+// How often. "Every day" is stored too, though a medication with no
+// schedule_kind means the same (every one saved before 2026-12-28).
+const SCHEDULE_CHOICES = [
+  { value: 'daily', label: 'Every day' },
+  { value: 'some_days', label: 'Some days' },
+  { value: 'as_needed', label: 'Only when I need it' },
+];
 
-const TYPE_ORDER = { rx: 0, otc: 1, supplement: 2 };
-const byTypeThenName = (a, b) => {
-  const tA = (a.med_type || 'rx');
-  const tB = (b.med_type || 'rx');
-  if (TYPE_ORDER[tA] !== TYPE_ORDER[tB]) return TYPE_ORDER[tA] - TYPE_ORDER[tB];
-  return (a.display_name || '').localeCompare(b.display_name || '');
+// The dialog's choice buttons: rounded, hairline edge; chosen = the soft blue
+// wash with a blue edge, so only Save is a filled button in the dialog. Not
+// chosen is quiet in both modes, so chosen stands out.
+const choiceGridSx = {
+  display: 'grid',
+  gridTemplateColumns: '1fr 1fr',
+  gap: 2,
+  '& .MuiToggleButton-root': {
+    minHeight: 56,
+    textTransform: 'none',
+    fontSize: '1.0625rem',
+    borderRadius: '12px',
+    border: (t) => `1px solid ${t.palette.divider}`,
+    color: 'text.secondary',
+    fontWeight: 600,
+    '&.Mui-selected, &.Mui-selected:hover': {
+      fontWeight: 700,
+      bgcolor: (t) => tonalColors(t).bg,
+      color: (t) => tonalColors(t).ink,
+      borderColor: 'primary.main',
+    },
+  },
 };
-
-// The fields a medication is saved with: what Undo re-creates a removed one from.
-const MED_INPUT_KEYS = ['display_name', 'is_supplement', 'med_type', 'rxcui', 'ingredient_name', 'brand_name', 'form', 'route', 'strength', 'dose_value', 'dose_unit', 'sig', 'times_of_day', 'suggested_indications', 'user_indications', 'notes'];
-const medInputFrom = (med) => {
-  const input = {};
-  for (const key of MED_INPUT_KEYS) {
-    if (med[key] !== undefined && med[key] !== null) input[key] = med[key];
-  }
-  return input;
+const questionSx = { fontSize: '1.125rem', fontWeight: 700, mb: 1 };
+const hintSx = { mt: 2, fontSize: '0.9375rem', color: 'text.secondary' };
+const groupTitleSx = { fontWeight: 600, fontSize: '0.8125rem', letterSpacing: '0.02em', color: 'text.secondary', lineHeight: 1.2, pb: 1.5, borderBottom: (t) => `1px solid ${t.palette.divider}` };
+const rowButtonSx = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 2,
+  width: '100%',
+  minHeight: 56,
+  py: 2,
+  textAlign: 'left',
+  borderRadius: '8px',
+  '&:focus-visible': { outline: (t) => `3px solid ${t.palette.primary.main}`, outlineOffset: 2 },
+  '@media (hover: hover)': { '&:hover': { bgcolor: (t) => t.palette.action.hover } },
 };
 
 function SuggestionChips({ suggestions, userTags, onChange }) {
@@ -165,9 +175,15 @@ export default function Medications() {
 
   const [displayName, setDisplayName] = useState('');
   const [timesOfDay, setTimesOfDay] = useState([]);
+  const [scheduleKind, setScheduleKind] = useState('daily');
+  const [scheduleDays, setScheduleDays] = useState([]);
   const [userTags, setUserTags] = useState([]);
   const [newTag, setNewTag] = useState('');
   const [medType, setMedType] = useState('rx');
+
+  // The 30-day history; the medication stays set while the dialog closes.
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyMed, setHistoryMed] = useState(null);
 
   const nameInputRef = useRef(null);
 
@@ -176,30 +192,10 @@ export default function Medications() {
   // the mail order places do it automatically anyway." The stored
   // supply_start_date / days_supply fields are left alone: saves omit them,
   // and the backend keeps what's there.
-  const buildExportText = () => {
-    const lines = [];
-    lines.push('Medications and supplements');
-    lines.push(`Made: ${shortDay(localDateString(), undefined, { withYear: true })}`);
-    lines.push('');
-    MED_GROUPS.forEach(group => {
-      const slotMeds = (myMeds || []).filter(group.match).sort(byTypeThenName);
-      if (slotMeds.length === 0) return;
-      lines.push(`${(SLOT_WORD[group.key] || group.label).toUpperCase()}`);
-      slotMeds.forEach(m => {
-        const type = (m.med_type || 'rx').toUpperCase();
-        const strength = m.strength ? ` ${m.strength}` : '';
-        const tags = (m.user_indications || []).join(', ');
-        lines.push(`- ${m.display_name}${strength} [${type}]${tags ? ` | What it’s for: ${tags}` : ''}`);
-      });
-      lines.push('');
-    });
-    return lines.join('\n');
-  };
-
   // "Copy text" says whether it worked: it used to do nothing visible either
   // way, so a failed copy (no clipboard permission) looked like success.
   const handleCopyExport = async () => {
-    const text = buildExportText();
+    const text = exportText(myMeds);
     try {
       if (!navigator.clipboard?.writeText) throw new Error('No clipboard');
       await navigator.clipboard.writeText(text);
@@ -219,11 +215,6 @@ export default function Medications() {
     const page = { w: 612, h: 792 };
     const margin = 40;
     let y = margin;
-
-    const bySlot = MED_GROUPS.map(group => ({
-      slot: SLOT_WORD[group.key] || group.label,
-      meds: (myMeds || []).filter(group.match).sort(byTypeThenName),
-    })).filter(s => s.meds.length > 0);
 
     // Header
     doc.setFont('helvetica', 'bold');
@@ -257,9 +248,11 @@ export default function Medications() {
     };
 
     const columns = [
-      { key: 'name', title: 'Name', width: 240 },
+      { key: 'name', title: 'Name', width: 140 },
+      { key: 'strength', title: 'Strength', width: 95 },
+      { key: 'when', title: 'When', width: 120 },
       { key: 'type', title: 'Type', width: 80 },
-      { key: 'ind', title: 'What it’s for', width: 210 },
+      { key: 'ind', title: 'What it’s for', width: 90 },
     ];
 
     const drawTableHeader = () => {
@@ -304,18 +297,24 @@ export default function Medications() {
       y += rowHeight + 6;
     };
 
-    bySlot.forEach(section => {
+    const drawSection = (title, meds, when) => {
       ensureRoom(60);
-      drawSectionHeader(section.slot);
+      drawSectionHeader(title);
       drawTableHeader();
-      const rows = section.meds.map(m => ({
+      meds.forEach((m, idx) => drawRow({
         name: m.display_name || '',
+        strength: tidyDrugName(m.strength),
+        when: when(m),
         type: (m.med_type || 'rx').toUpperCase(),
         ind: (m.user_indications || []).join(', '),
-      }));
-      rows.forEach((r, idx) => drawRow(r, idx));
+      }, idx));
       y += 6;
-    });
+    };
+    medGroups(myMeds).forEach((g) => drawSection(g.label, g.meds, scheduleWords));
+    const stoppedList = stoppedMeds(myMeds);
+    if (stoppedList.length) {
+      drawSection('Stopped', stoppedList, (m) => `Stopped ${shortDay(m.stopped_on, undefined, { withYear: true })}`);
+    }
 
     // Footer page numbers
     const pageCount = doc.getNumberOfPages();
@@ -326,6 +325,20 @@ export default function Medications() {
     }
 
     doc.save(`medications_${localDateString()}.pdf`);
+  };
+
+  // Every medication's doses, for a spreadsheet. (One medication's is in its
+  // history.) A failed read saves nothing: a file of "no" would be a lie.
+  const handleDoseHistory = async () => {
+    setBusy('history');
+    try {
+      const logs = await medsService.getLogsRange(daysUpTo(today, EXPORT_DAYS)[0], today);
+      saveCsv(doseHistoryCsv(myMeds, logs, today), `dose-history-${today}.csv`);
+    } catch (_) {
+      notify('Couldn’t read the dose history, so nothing was saved. Try again.', { tone: 'error' });
+    } finally {
+      setBusy(null);
+    }
   };
 
   const loadMeds = useCallback(() => {
@@ -369,7 +382,10 @@ export default function Medications() {
     rxcui: (selected?.rxcui || editingMed?.rxcui) || null,
     ingredient_name: details?.ingredient?.name || editingMed?.ingredient_name || null,
     strength: selectedStrength?.name || editingMed?.strength || null,
-    times_of_day: timesOfDay,
+    times_of_day: scheduleKind === 'as_needed' ? [] : timesOfDay,
+    // All seven days is every day.
+    schedule_kind: scheduleKind === 'some_days' && scheduleDays.length === WEEKDAYS.length ? 'daily' : scheduleKind,
+    schedule_days: scheduleKind === 'some_days' && scheduleDays.length < WEEKDAYS.length ? scheduleDays : [],
     suggested_indications: details?.suggested || editingMed?.suggested_indications || [],
     user_indications: userTags,
   });
@@ -424,6 +440,8 @@ export default function Medications() {
     setEditingMed(null);
     setDisplayName('');
     setTimesOfDay([]);
+    setScheduleKind('daily');
+    setScheduleDays([]);
     setUserTags([]);
     setSelectedStrength(null);
     setDetails(null);
@@ -477,12 +495,18 @@ export default function Medications() {
     setTimesOfDay((prev) => (prev.includes(slot) ? prev.filter((t) => t !== slot) : [...prev, slot]));
   };
 
+  const toggleDay = (day) => {
+    setScheduleDays((prev) => (prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]));
+  };
+
   const startEdit = async (m) => {
     setFormError(null);
     setEditingMed(m);
     setSelected(null);
     setDisplayName(m.display_name || '');
     setTimesOfDay(m.times_of_day || []);
+    setScheduleKind(m.schedule_kind || 'daily');
+    setScheduleDays(m.schedule_days || []);
     setUserTags(m.user_indications || []);
     setMedType(m.med_type || 'rx');
     setSelectedStrength(null);
@@ -502,14 +526,55 @@ export default function Medications() {
     }
   };
 
-  // Undo re-creates the removed medicine from the row's own fields — the same
-  // grammar as removing a food ("Removed … · Undo"). It comes back as a new
-  // medication; today's ticks for the old one don't follow it.
+  const undoButton = (onClick) => (
+    <Button size="small" sx={{ color: 'inherit', fontWeight: 700, minHeight: 44 }} onClick={onClick}>Undo</Button>
+  );
+
+  const replaceMed = (saved) => {
+    if (!saved) throw new Error('No medication came back');
+    setMyMeds((prev) => prev.map((m) => (medIdOf(m) === medIdOf(saved) ? saved : m)));
+    changed();
+  };
+
+  const startAgain = async (med, said = `${med.display_name} is back on your list`) => {
+    if (busy) return;
+    setBusy(medIdOf(med));
+    try {
+      replaceMed(await medsService.restart(medIdOf(med), localDateString()));
+      notify(said, { tone: 'success' });
+    } catch (err) {
+      notify(errorMessage(err, 'Couldn’t start that again. Try again.'), { tone: 'error' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // Not due from today on; its history stays.
+  const stopMed = async (med) => {
+    if (busy) return;
+    setBusy(medIdOf(med));
+    try {
+      const saved = await medsService.stop(medIdOf(med), localDateString());
+      replaceMed(saved);
+      notify(`Moved ${med.display_name} to Stopped`, { tone: 'info', action: undoButton(() => startAgain(saved, 'Undone ✓')) });
+    } catch (err) {
+      notify(errorMessage(err, 'Couldn’t stop that. Try again.'), { tone: 'error' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const showHistory = (med) => {
+    setHistoryMed(med);
+    setHistoryOpen(true);
+  };
+
+  // Undo brings back the same medication, with its ticks.
   const restoreMed = async (med) => {
     try {
-      const saved = await medsService.save(medInputFrom(med));
+      const saved = await medsService.restore(medIdOf(med));
       if (!saved) throw new Error('No medication came back');
-      setMyMeds((prev) => [saved, ...prev]);
+      setMyMeds((prev) => [saved, ...prev.filter((m) => medIdOf(m) !== medIdOf(saved))]);
       changed();
       notify('Undone ✓', { tone: 'success' });
     } catch (err) {
@@ -528,11 +593,7 @@ export default function Medications() {
       changed();
       notify(`Removed ${med.display_name || 'that medication'}`, {
         tone: 'info',
-        action: (
-          <Button size="small" sx={{ color: 'inherit', fontWeight: 700 }} onClick={() => restoreMed(med)}>
-            Undo
-          </Button>
-        ),
+        action: undoButton(() => restoreMed(med)),
       });
     } catch (err) {
       notify(errorMessage(err, 'Couldn’t remove that. Try again.'), { tone: 'error' });
@@ -553,6 +614,9 @@ export default function Medications() {
     }
   };
 
+  const groups = medGroups(myMeds);
+  const stopped = stoppedMeds(myMeds);
+  const noDaysPicked = scheduleKind === 'some_days' && scheduleDays.length === 0;
   const dialogOpen = Boolean(adding || editingMed);
   const strengths = Array.isArray(details?.strengths) ? details.strengths : [];
 
@@ -566,7 +630,7 @@ export default function Medications() {
     <Page>
       {/* No intro sentence: the title, the ticks and "Add a medication" say
           what the page is for, and the first ticks are higher on a phone. */}
-      {doses.total > 0 && (
+      {(doses.hasMeds || doses.items.length > 0) && (
         // The page's main panel: today's doses as big tick rows, in the
         // same card and title size as every other card.
         <Surface>
@@ -589,6 +653,7 @@ export default function Medications() {
           )}
           <MedsChecklist
             title={day === 'yesterday' ? 'Yesterday’s doses' : 'Today’s doses'}
+            nothingDue={day === 'yesterday' ? 'Nothing was due yesterday.' : 'Nothing due today.'}
             items={doses.items}
             taken={doses.taken}
             total={doses.total}
@@ -637,20 +702,15 @@ export default function Medications() {
             )}
           />
         </Box>
-      ) : (
+      ) : groups.length > 0 && (
       <LabelPanel title="Your medications, by time of day" titleComponent="h3">
         <Stack spacing={5} sx={{ pt: 1 }}>
           {/* Groups are named in the form's words; empty ones are skipped. */}
-          {MED_GROUPS.filter(g => myMeds.some(g.match)).map(({ key: slot, label, match }) => (
+          {groups.map(({ key: slot, label, meds }) => (
             <Box key={slot}>
-              <Typography component="h4" sx={{ fontWeight: 600, fontSize: '0.8125rem', letterSpacing: '0.02em', color: 'text.secondary', lineHeight: 1.2, pb: 1.5, borderBottom: (t) => `1px solid ${t.palette.divider}` }}>
-                {SLOT_WORD[slot] || label}
-              </Typography>
+              <Typography component="h4" sx={groupTitleSx}>{label}</Typography>
               <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-                {myMeds
-                  .filter(match)
-                  .sort(byTypeThenName)
-                  .map((m, index) => {
+                {meds.map((m, index) => {
                     const typeInfo = getMedTypeColor(m.med_type);
 
                     // The whole row is one button that opens the dialog, like a
@@ -663,18 +723,7 @@ export default function Medications() {
                           onClick={() => startEdit(m)}
                           aria-label={`Edit ${m.display_name}`}
                           data-testid="med-row"
-                          sx={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 2,
-                            width: '100%',
-                            minHeight: 56,
-                            py: 2,
-                            textAlign: 'left',
-                            borderRadius: '8px',
-                            '&:focus-visible': { outline: (t) => `3px solid ${t.palette.primary.main}`, outlineOffset: 2 },
-                            '@media (hover: hover)': { '&:hover': { bgcolor: (t) => t.palette.action.hover } },
-                          }}
+                          sx={rowButtonSx}
                         >
                         <Box sx={{ flex: 1, minWidth: 0 }}>
                           <Typography sx={{ fontWeight: 700, fontSize: '1rem' }}>
@@ -684,6 +733,13 @@ export default function Medications() {
                           {m.strength && (
                             <Typography sx={{ fontFamily: 'inherit', fontSize: '0.8125rem', color: 'text.secondary' }}>
                               {m.strength}
+                            </Typography>
+                          )}
+
+                          {/* The heading says the time of day; this says which days. */}
+                          {m.schedule_kind === 'some_days' && (
+                            <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>
+                              {scheduleWords({ ...m, times_of_day: [] })}
                             </Typography>
                           )}
 
@@ -721,8 +777,33 @@ export default function Medications() {
             text to paste into a message. (A .txt download was the text again.) */}
         <Button size="small" variant="outlined" onClick={handleDownloadPdf}>Download PDF</Button>
         <Button size="small" variant="outlined" onClick={handleCopyExport}>Copy text</Button>
+        <Button size="small" variant="outlined" onClick={handleDoseHistory} disabled={Boolean(busy)}>Dose history (spreadsheet)</Button>
       </Box>
       )}
+
+      {/* What she no longer takes: quiet, last, with its history kept. */}
+      {stopped.length > 0 && (
+        <Box component="section" aria-labelledby="meds-stopped" data-testid="meds-stopped">
+          <Typography id="meds-stopped" component="h3" sx={groupTitleSx}>Stopped</Typography>
+          <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+            {stopped.map((m, index) => (
+              <ListRow component="li" key={medIdOf(m)} first={index === 0} sx={{ py: 0, display: 'flex', alignItems: 'center', gap: 2 }}>
+                <ButtonBase onClick={() => startEdit(m)} aria-label={`Open ${m.display_name}`} sx={{ ...rowButtonSx, justifyContent: 'flex-start', flex: 1, minWidth: 0 }}>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography sx={{ fontWeight: 600, fontSize: '1rem', color: 'text.secondary' }}>{m.display_name}</Typography>
+                    <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>Stopped {shortDay(m.stopped_on, today)}</Typography>
+                  </Box>
+                </ButtonBase>
+                <Button onClick={() => startAgain(m)} disabled={Boolean(busy)} aria-label={`Start ${m.display_name} again`} sx={{ minHeight: 44, flexShrink: 0, fontWeight: 600 }}>
+                  Start again
+                </Button>
+              </ListRow>
+            ))}
+          </Box>
+        </Box>
+      )}
+
+      <MedHistoryDialog open={historyOpen} med={historyMed} today={today} onClose={() => setHistoryOpen(false)} />
 
       <PremiumDialog
         open={dialogOpen}
@@ -736,7 +817,7 @@ export default function Medications() {
             <Button
               variant="contained"
               onClick={editingMed ? updateMedication : saveMedication}
-              disabled={Boolean(busy) || !displayName.trim()}
+              disabled={Boolean(busy) || !displayName.trim() || noDaysPicked}
             >
               {busy ? 'Saving…' : 'Save'}
             </Button>
@@ -745,6 +826,16 @@ export default function Medications() {
         })}
       >
         <Stack spacing={3} sx={{ mt: 1 }}>
+          {editingMed && (
+            <Button
+              variant="outlined"
+              disabled={Boolean(busy)}
+              onClick={() => { const med = editingMed; cancelEdit(); showHistory(med); }}
+              sx={{ minHeight: 48, alignSelf: 'flex-start', fontWeight: 600 }}
+            >
+              See the last 30 days
+            </Button>
+          )}
           <Box>
             <Typography component="label" htmlFor="simple-med-name" sx={{ display: 'block', fontSize: '1.125rem', fontWeight: 700, mb: 1 }}>
               What&rsquo;s it called?
@@ -787,36 +878,45 @@ export default function Medications() {
           </Box>
 
           <Box>
-            <Typography id="simple-med-when" sx={{ fontSize: '1.125rem', fontWeight: 700, mb: 1 }}>
+            <Typography id="med-how-often" sx={questionSx}>How often do you take it?</Typography>
+            <Box role="group" aria-labelledby="med-how-often" sx={choiceGridSx}>
+              {SCHEDULE_CHOICES.map(({ value, label }) => (
+                <ToggleButton
+                  key={value}
+                  value={value}
+                  selected={scheduleKind === value}
+                  onChange={() => setScheduleKind(value)}
+                  color="primary"
+                  sx={value === 'as_needed' ? { gridColumn: '1 / -1' } : undefined}
+                >
+                  {label}
+                </ToggleButton>
+              ))}
+            </Box>
+            {scheduleKind === 'some_days' && (
+              <>
+                <Typography id="med-which-days" sx={{ fontSize: '1rem', fontWeight: 600, mt: 4, mb: 2 }}>Which days?</Typography>
+                <Box role="group" aria-labelledby="med-which-days" sx={{ ...choiceGridSx, gridTemplateColumns: 'repeat(4, 1fr)', '& .MuiToggleButton-root': { ...choiceGridSx['& .MuiToggleButton-root'], minHeight: 48, px: 0 } }}>
+                  {WEEKDAYS.map(({ value, short, name }) => (
+                    <ToggleButton key={value} value={value} aria-label={name} selected={scheduleDays.includes(value)} onChange={() => toggleDay(value)} color="primary">
+                      {short}
+                    </ToggleButton>
+                  ))}
+                </Box>
+                {noDaysPicked && <Typography sx={hintSx}>Pick at least one day.</Typography>}
+              </>
+            )}
+            {scheduleKind === 'as_needed' && (
+              <Typography sx={hintSx}>It never shows as missed. Tick it on the days you take it.</Typography>
+            )}
+          </Box>
+
+          {scheduleKind !== 'as_needed' && (
+          <Box>
+            <Typography id="simple-med-when" sx={questionSx}>
               When do you take it?
             </Typography>
-            <Box
-              role="group"
-              aria-labelledby="simple-med-when"
-              sx={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: 2,
-                '& .MuiToggleButton-root': {
-                  minHeight: 56,
-                  textTransform: 'none',
-                  fontSize: '1.0625rem',
-                  // Rounded, hairline edge; chosen = the soft blue wash with a
-                  // blue edge, so only Save is a filled button in this dialog.
-                  borderRadius: '12px',
-                  border: (t) => `1px solid ${t.palette.divider}`,
-                  // Not chosen is quiet in both modes, so chosen stands out.
-                  color: 'text.secondary',
-                  fontWeight: 600,
-                  '&.Mui-selected, &.Mui-selected:hover': {
-                    fontWeight: 700,
-                    bgcolor: (t) => tonalColors(t).bg,
-                    color: (t) => tonalColors(t).ink,
-                    borderColor: 'primary.main',
-                  },
-                },
-              }}
-            >
+            <Box role="group" aria-labelledby="simple-med-when" sx={choiceGridSx}>
               {TIME_CHOICES.map(({ value, label }) => (
                 <ToggleButton
                   key={value}
@@ -831,12 +931,13 @@ export default function Medications() {
             </Box>
             {/* No time chosen is "once a day, any time": said in words, not
                 as a fifth button that looked like a second Save. */}
-            <Typography data-testid="med-when-hint" sx={{ mt: 2, fontSize: '0.9375rem', color: 'text.secondary' }}>
+            <Typography data-testid="med-when-hint" sx={hintSx}>
               {timesOfDay.length === 0
-                ? 'No set time? Leave these off and it’s once a day.'
-                : `You’ll tick it ${timesOfDay.length === 1 ? 'once' : `${timesOfDay.length} times`} a day.`}
+                ? `No set time? Leave these off and it’s once ${scheduleKind === 'some_days' ? 'on each of those days' : 'a day'}.`
+                : `You’ll tick it ${timesOfDay.length === 1 ? 'once' : `${timesOfDay.length} times`} ${scheduleKind === 'some_days' ? 'on each of those days' : 'a day'}.`}
             </Typography>
           </Box>
+          )}
 
           {/* Everything the old full editor held, off the way until wanted. */}
           <Box>
@@ -920,21 +1021,40 @@ export default function Medications() {
 
           {formError && <Alert severity="error">{formError}</Alert>}
 
-          {/* Remove lives here, last, as a quiet text button: the list rows
-              are one button each. The toast that follows has Undo. */}
+          {/* Stopping keeps the history; Remove, last and quiet, is for
+              mistakes and says that it doesn't. */}
           {editingMed && (
-            <Box sx={{ borderTop: (t) => `1px solid ${t.palette.divider}`, pt: 2 }}>
-              <Button
-                startIcon={<DeleteIcon aria-hidden />}
-                aria-label={`Remove ${editingMed.display_name}`}
-                data-testid="med-remove"
-                disabled={Boolean(busy)}
-                onClick={() => { const med = editingMed; cancelEdit(); removeMed(med); }}
-                sx={{ minHeight: 44, px: 1, ml: -1, fontWeight: 600, textTransform: 'none', color: 'error.main' }}
-              >
-                Remove this medication
-              </Button>
-            </Box>
+            <Stack spacing={5} sx={{ borderTop: (t) => `1px solid ${t.palette.divider}`, pt: 4 }}>
+              <Box>
+                <Button
+                  variant="outlined"
+                  data-testid="med-stop"
+                  disabled={Boolean(busy)}
+                  onClick={() => { const med = editingMed; cancelEdit(); if (med.stopped_on) startAgain(med); else stopMed(med); }}
+                  sx={{ minHeight: 48, fontWeight: 600 }}
+                >
+                  {editingMed.stopped_on ? 'Start taking it again' : 'I’ve stopped taking this'}
+                </Button>
+                <Typography sx={hintSx}>
+                  {editingMed.stopped_on
+                    ? `Stopped ${shortDay(editingMed.stopped_on, today)}. The days in between won’t count as missed.`
+                    : 'It leaves your daily list and keeps its history. You can start it again.'}
+                </Typography>
+              </Box>
+              <Box>
+                <Button
+                  startIcon={<DeleteIcon aria-hidden />}
+                  aria-label={`Remove ${editingMed.display_name}`}
+                  data-testid="med-remove"
+                  disabled={Boolean(busy)}
+                  onClick={() => { const med = editingMed; cancelEdit(); removeMed(med); }}
+                  sx={{ minHeight: 44, px: 1, ml: -1, fontWeight: 600, textTransform: 'none', color: 'error.main' }}
+                >
+                  Remove this medication
+                </Button>
+                <Typography sx={{ ...hintSx, mt: 0 }}>Only if it was added by mistake. This deletes its history too.</Typography>
+              </Box>
+            </Stack>
           )}
         </Stack>
       </PremiumDialog>

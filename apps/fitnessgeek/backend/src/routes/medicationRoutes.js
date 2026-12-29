@@ -144,7 +144,7 @@ router.post('/', authenticateToken, validate({ body: createMedicationSchema }), 
       return res.status(400).json({ success: false, error: { message: 'display_name required' } });
     }
 
-    const exists = await Medication.findOne({ user_id: userId, display_name: payload.display_name });
+    const exists = await Medication.findOne({ user_id: userId, display_name: payload.display_name, deleted_at: null });
     let med;
     if (exists) {
       Object.assign(exists, payload);
@@ -162,7 +162,8 @@ router.post('/', authenticateToken, validate({ body: createMedicationSchema }), 
 router.get('/', authenticateToken, async (req, res) => {
   try {
     const userId = req.user?.id;
-    const meds = await Medication.find({ user_id: userId }).sort({ created_at: -1 });
+    // `deleted_at`: removed, but the gateway can still undo it.
+    const meds = await Medication.find({ user_id: userId, deleted_at: null }).sort({ created_at: -1 });
     res.json({ success: true, data: meds });
   } catch (error) {
     res.status(500).json({ success: false, error: { message: error.message } });
@@ -286,6 +287,31 @@ router.get('/logs/by-date', authenticateToken, async (req, res) => {
       .sort({ created_at: -1 });
     res.json({ success: true, data: logs });
   } catch (error) {
+    res.status(500).json({ success: false, error: { message: error.message } });
+  }
+});
+
+// The dose logs of a run of days, inclusive, for the history view and the CSV:
+//   GET /logs/range?from=YYYY-MM-DD&to=YYYY-MM-DD[&medication_id=...]
+// Oldest first. `medication_id` stays an id (not populated).
+const MAX_RANGE_DAYS = 100;
+router.get('/logs/range', authenticateToken, async (req, res) => {
+  try {
+    const userId = req.user?.id;
+    const { from, to, medication_id: medId } = req.query;
+    const start = toUtcMidnight(from);
+    const { end } = utcDayRange(to);
+    const span = (end - start) / 86400000;
+    if (!(span > 0 && span <= MAX_RANGE_DAYS)) {
+      return res.status(400).json({ success: false, error: { message: `from and to must be YYYY-MM-DD, at most ${MAX_RANGE_DAYS} days` } });
+    }
+    const filter = { user_id: userId, log_date: { $gte: start, $lte: end } };
+    if (medId) filter.medication_id = String(medId);
+    const logs = await MedicationLog.find(filter).sort({ created_at: 1 }).lean();
+    res.json({ success: true, data: logs });
+  } catch (error) {
+    if (badId(error)) return notFound(res);
+    reqLogger(req).error({ err: error }, '[GET /meds/logs/range] Error');
     res.status(500).json({ success: false, error: { message: error.message } });
   }
 });

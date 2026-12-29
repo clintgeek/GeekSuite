@@ -450,7 +450,7 @@ const Today = () => {
     <TodayStrip
       items={strip}
       // The ticks are on this page; "Meds" brings them into view.
-      onMedsClick={meds.total > 0 ? () => medsRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }) : undefined}
+      onMedsClick={meds.items.length > 0 ? () => medsRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }) : undefined}
     />
   );
 
@@ -488,7 +488,7 @@ const Today = () => {
   const medsSection = isToday && (
     <>
       {/* No medications yet: a quiet way in. */}
-      {!meds.loading && !meds.loadError && meds.total === 0 && (
+      {!meds.loading && !meds.loadError && !meds.hasMeds && (
         <Box>
           <Button
             component={RouterLink}
@@ -501,7 +501,7 @@ const Today = () => {
           </Button>
         </Box>
       )}
-      {meds.total > 0 && (
+      {meds.items.length > 0 && (
         <Surface ref={medsRef} sx={{ scrollMarginTop: 88 }}>
           <MedsChecklist
             items={meds.items}
