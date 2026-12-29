@@ -70,6 +70,24 @@ const MED_TIME_OF_DAY = Object.freeze(['morning', 'afternoon', 'evening', 'bedti
 const MED_TYPES = Object.freeze(['rx', 'otc', 'supplement']);
 
 /**
+ * How often it is taken. A medication with no `schedule_kind` is 'daily': that
+ * is every medication saved before 2026-12-28, and there is no migration.
+ *   daily      every day
+ *   some_days  the weekdays in `schedule_days` (a weekly injection is one day)
+ *   as_needed  never due, never missed; can still be ticked
+ */
+const MED_SCHEDULE_KINDS = Object.freeze(['daily', 'some_days', 'as_needed']);
+
+/**
+ * Weekdays by name, not number: 0 is Sunday to JavaScript and Monday to other
+ * people, and this app has written the wrong weekday that way before.
+ */
+const MED_WEEKDAYS = Object.freeze(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']);
+
+/** A calendar day on the person's own device. A string, so no timezone can move it. */
+const CALENDAR_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
  * The numeric bounds the schema enforces, in one place, so the zod request
  * validator can enforce exactly the same ones. Frozen so a consumer cannot
  * mutate the contract.
@@ -155,6 +173,41 @@ function medicationDefinition(mongoose) {
       enum: MED_TIME_OF_DAY,
       default: []
     },
+    // No default on purpose: absent means 'daily'. See MED_SCHEDULE_KINDS.
+    schedule_kind: {
+      type: String,
+      enum: [...MED_SCHEDULE_KINDS, null]
+    },
+    schedule_days: {
+      type: [String],
+      enum: MED_WEEKDAYS,
+      default: []
+    },
+    // "I've stopped taking this": not due from this day on. Null = taking it.
+    stopped_on: {
+      type: String,
+      match: CALENDAR_DAY,
+      default: null
+    },
+    // What the schedule used to be, oldest first, each entry with the first day
+    // it no longer applied. `kind: 'stopped'` is a gap between a stop and a
+    // start again. Written by the gateway whenever the schedule changes, so a
+    // change today never turns last month into missed doses.
+    past_schedules: {
+      type: [new mongoose.Schema({
+        until: { type: String, match: CALENDAR_DAY, required: true },
+        kind: { type: String, enum: [...MED_SCHEDULE_KINDS, 'stopped'], required: true },
+        days: { type: [String], enum: MED_WEEKDAYS, default: [] },
+        times: { type: [String], enum: MED_TIME_OF_DAY, default: [] }
+      }, { _id: false })],
+      default: []
+    },
+    // Removed, but still undoable. Reads skip it; the gateway deletes it and
+    // its dose log for good a day later (MED_UNDO_MS).
+    deleted_at: {
+      type: Date,
+      default: null
+    },
     suggested_indications: {
       type: [String],
       default: []
@@ -182,6 +235,9 @@ function medicationDefinition(mongoose) {
     }
   };
 }
+
+/** How long a removed medication is kept, for Undo, before it is really gone. */
+const MED_UNDO_MS = 24 * 60 * 60 * 1000;
 
 const medicationOptions = {
   timestamps: {
@@ -218,6 +274,9 @@ function createMedicationSchema(mongoose) {
 module.exports = {
   MED_TIME_OF_DAY,
   MED_TYPES,
+  MED_SCHEDULE_KINDS,
+  MED_WEEKDAYS,
+  MED_UNDO_MS,
   medicationBounds,
   medicationDefinition,
   medicationOptions,

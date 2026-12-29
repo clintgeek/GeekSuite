@@ -8,7 +8,7 @@
  *   - C1: a second BP reading in the same instant is BP_DUPLICATE, in words.
  *   - The newest BP reading of a day comes first.
  *   - A delete of nothing is an error, not `false`.
- *   - Deleting a medication deletes its dose logs.
+ *   - Deleting a medication can be undone for a day, then its dose logs go too.
  */
 import mongoose from 'mongoose';
 import { ApolloServer } from '@apollo/server';
@@ -179,8 +179,8 @@ describe('a delete of nothing is an error, not false', () => {
   });
 });
 
-describe('deleteFitnessMedication takes its dose logs with it', () => {
-  test('only that medication\'s, only that person\'s', async () => {
+describe('deleteFitnessMedication takes its dose logs with it, a day later', () => {
+  test('gone from the list at once; then only that medication\'s doses go, only that person\'s', async () => {
     const med = await Medication.create({ user_id: HEATHER, display_name: 'Lisinopril', times_of_day: ['morning'] });
     const keep = await Medication.create({ user_id: HEATHER, display_name: 'Vitamin D', times_of_day: ['morning'] });
     await doseLogs().insertMany([
@@ -191,6 +191,12 @@ describe('deleteFitnessMedication takes its dose logs with it', () => {
     ]);
     const data = await ok(`mutation ($id: ID!) { deleteFitnessMedication(id: $id) }`, { id: String(med._id) });
     expect(data.deleteFitnessMedication).toBe(true);
+    const list = `{ fitnessMedications { display_name } }`;
+    expect((await ok(list)).fitnessMedications).toEqual([{ display_name: 'Vitamin D' }]);
+    // Within the day the ticks are still there for Undo.
+    expect(await doseLogs().countDocuments({ medication_id: med._id, user_id: HEATHER })).toBe(2);
+    await Medication.updateOne({ _id: med._id }, { deleted_at: new Date(Date.now() - 25 * 3600 * 1000) });
+    await ok(list);
     expect(await Medication.countDocuments({ _id: med._id })).toBe(0);
     expect(await doseLogs().countDocuments({ medication_id: med._id, user_id: HEATHER })).toBe(0);
     expect(await doseLogs().countDocuments({ medication_id: keep._id })).toBe(1);

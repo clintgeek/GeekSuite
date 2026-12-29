@@ -502,6 +502,15 @@ export const typeDefs = gql`
     food_items: [MealItemInput]
   }
 
+  "What a medication's schedule used to be, up to but not including 'until' (YYYY-MM-DD)."
+  type FitnessMedicationPastSchedule {
+    until: String!
+    "daily, some_days, as_needed, or stopped (a gap when it wasn't being taken)"
+    kind: String!
+    days: [String!]
+    times: [String!]
+  }
+
   type FitnessMedication {
     id: ID!
     user_id: String!
@@ -518,6 +527,14 @@ export const typeDefs = gql`
     dose_unit: String
     sig: String
     times_of_day: [String]
+    "daily, some_days or as_needed. Null means daily."
+    schedule_kind: String
+    "For some_days: mon, tue, wed, thu, fri, sat, sun."
+    schedule_days: [String!]
+    "YYYY-MM-DD: not due from this day on. Null while it is being taken."
+    stopped_on: String
+    "Oldest first."
+    past_schedules: [FitnessMedicationPastSchedule!]
     suggested_indications: [String]
     user_indications: [String]
     supply_start_date: Date
@@ -541,6 +558,8 @@ export const typeDefs = gql`
     dose_unit: String
     sig: String
     times_of_day: [String]
+    schedule_kind: String
+    schedule_days: [String!]
     # Readable on FitnessMedication and present on the model
     # (packages/schemas/fitnessgeek/medication.js) but missing here, which
     # broke Add and Edit Medication outright rather than silently:
@@ -993,7 +1012,13 @@ export const typeDefs = gql`
     updateFitnessMeal(id: ID!, input: FitnessMealInput!): FitnessMeal
     deleteFitnessMeal(id: ID!): Boolean
     addFitnessMedication(input: FitnessMedicationInput!): FitnessMedication
-    updateFitnessMedication(id: ID!, input: FitnessMedicationInput!): FitnessMedication
+    "as_of: the device's calendar day (YYYY-MM-DD), the day a changed schedule starts."
+    updateFitnessMedication(id: ID!, input: FitnessMedicationInput!, as_of: String): FitnessMedication
+    "Not due from 'date' (YYYY-MM-DD, the device's day) on. Keeps its dose history."
+    stopFitnessMedication(id: ID!, date: String!): FitnessMedication
+    restartFitnessMedication(id: ID!, date: String!): FitnessMedication
+    "Undo of deleteFitnessMedication, for a day after it."
+    restoreFitnessMedication(id: ID!): FitnessMedication
     deleteFitnessMedication(id: ID!): Boolean
     addBloodPressure(input: BloodPressureInput!): BloodPressure
     updateBloodPressure(id: ID!, input: BloodPressureInput!): BloodPressure

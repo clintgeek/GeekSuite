@@ -213,7 +213,10 @@ the typeDefs. Only the module notes under the block are hand-maintained — put 
 | `updateFitnessMeal(id: ID!, input: FitnessMealInput!)` | `FitnessMeal` |
 | `deleteFitnessMeal(id: ID!)` | `Boolean` |
 | `addFitnessMedication(input: FitnessMedicationInput!)` | `FitnessMedication` |
-| `updateFitnessMedication(id: ID!, input: FitnessMedicationInput!)` | `FitnessMedication` |
+| `updateFitnessMedication(id: ID!, input: FitnessMedicationInput!, as_of: String)` | `FitnessMedication` |
+| `stopFitnessMedication(id: ID!, date: String!)` | `FitnessMedication` |
+| `restartFitnessMedication(id: ID!, date: String!)` | `FitnessMedication` |
+| `restoreFitnessMedication(id: ID!)` | `FitnessMedication` |
 | `deleteFitnessMedication(id: ID!)` | `Boolean` |
 | `addBloodPressure(input: BloodPressureInput!)` | `BloodPressure` |
 | `updateBloodPressure(id: ID!, input: BloodPressureInput!)` | `BloodPressure` |

@@ -906,6 +906,15 @@ describe('NewsPrefsInput accepts what the NewsGeek Settings page sends', () => {
 });
 
 describe('FitnessMedicationInput accepts what Medications.jsx actually sends', () => {
+  test('a schedule coerces, on add and on an edit that says which day it is', async () => {
+    const input = { display_name: 'Ozempic', times_of_day: [], schedule_kind: 'some_days', schedule_days: ['mon'], suggested_indications: [], user_indications: [] };
+    expect(await coercionErrors(FIXTURES['Mutation.addFitnessMedication'].source, { input })).toEqual([]);
+    expect(await coercionErrors(
+      'mutation ($id: ID!, $input: FitnessMedicationInput!, $as_of: String) { updateFitnessMedication(id: $id, input: $input, as_of: $as_of) { id } }',
+      { id: 'med1', input, as_of: '2026-12-28' },
+    )).toEqual([]);
+  });
+
   test('an empty suggested_indications coerces too — the common case', async () => {
     // The value being `[]` is exactly why this went unnoticed as "probably
     // harmless". It is not: the field's presence is what breaks it.

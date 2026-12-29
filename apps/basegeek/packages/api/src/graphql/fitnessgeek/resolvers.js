@@ -34,6 +34,8 @@ import {
 import correctionsModule from '@geeksuite/schemas/fitnessgeek/foodCorrections';
 import derivationModule from '@geeksuite/schemas/fitnessgeek/bodyCompositionDerivation';
 import { leanMassFor, loadBodyCompScans, toBodyCompPoint } from './bodyCompPoints.js';
+import medicationSchemaModule from '@geeksuite/schemas/fitnessgeek/medication';
+import { isCalendarDay, pastSchedulesAfterEdit, pastSchedulesAfterRestart, scheduleProblem } from './medicationSchedule.js';
 import { historyQuery, validateExperienceInput, validateFitnessMealsArgs, validateParseFoodEntryArgs } from './validation.js';
 import { runAIFeature } from '../../services/aiFeatureRunner.js';
 import { runInsight, sanitizeChatHistory, CHAT_MAX_CALLS_PER_DAY } from './insightsAI.js';
@@ -329,6 +331,39 @@ const isGuess = (food, sent, inline) =>
     || perServing(sent) === perServing(food.nutrition)
     || (inline?.source === 'ai' && perServing(sent) === perServing(inline.nutrition))
   );
+
+/** A calendar day sent by the device, or a refusal. */
+const medicationDay = (raw) => {
+  if (!isCalendarDay(raw)) throw userError("That date doesn't look right.");
+  return raw;
+};
+
+/** The caller's own medication, not removed, or NOT_FOUND in words. */
+const ownMedication = async (id, userId) => {
+  const med = isValidObjectId(id) ? await Medication.findOne({ _id: id, user_id: userId, deleted_at: null }) : null;
+  if (!med) throw userError('That medication was already removed.', 'NOT_FOUND');
+  return med;
+};
+
+/**
+ * Delete for good what the caller removed more than a day ago, dose logs
+ * first. Runs when their list is read. `medicationlogs` is REST's model
+ * (single writer of doses); this only deletes, by owner and id, so it goes
+ * through the raw collection rather than a second schema. A failure is
+ * retried on the next read and never costs anyone their list.
+ */
+const purgeRemovedMedications = async (userId) => {
+  try {
+    const cutoff = new Date(Date.now() - medicationSchemaModule.MED_UNDO_MS);
+    const gone = await Medication.find({ user_id: userId, deleted_at: { $ne: null, $lt: cutoff } }).select('_id');
+    if (!gone.length) return;
+    const ids = gone.map((m) => m._id);
+    await Medication.db.collection('medicationlogs').deleteMany({ user_id: userId, medication_id: { $in: ids } });
+    await Medication.deleteMany({ _id: { $in: ids }, user_id: userId });
+  } catch (err) {
+    logger.error({ err }, 'could not purge removed medications');
+  }
+};
 
 /** The caller's version of `food` if they have corrected it, else `food`. */
 const versionOr = (versions, food) => versions.get(String(food?._id)) || food;
@@ -1061,11 +1096,12 @@ export const resolvers = {
     },
     fitnessMedications: async (_, __, { user }) => {
       if (!user) throw new Error('Unauthorized');
-      return Medication.find({ user_id: user.id }).sort({ display_name: 1 });
+      await purgeRemovedMedications(user.id);
+      return Medication.find({ user_id: user.id, deleted_at: null }).sort({ display_name: 1 });
     },
     fitnessMedication: async (_, { id }, { user }) => {
       if (!user) throw new Error('Unauthorized');
-      return Medication.findOne({ _id: id, user_id: user.id });
+      return Medication.findOne({ _id: id, user_id: user.id, deleted_at: null });
     },
     bloodPressures: async (_, args, { user }) => {
       if (!user) throw new Error('Unauthorized');
@@ -1949,27 +1985,60 @@ export const resolvers = {
     },
     addFitnessMedication: async (_, { input }, { user }) => {
       if (!user) throw new Error('Unauthorized');
+      const problem = scheduleProblem(input);
+      if (problem) throw userError(problem);
       return new Medication({ ...input, user_id: user.id }).save();
     },
-    updateFitnessMedication: async (_, { id, input }, { user }) => {
+    updateFitnessMedication: async (_, { id, input, as_of }, { user }) => {
       if (!user) throw new Error('Unauthorized');
-      const med = await Medication.findOneAndUpdate({ _id: id, user_id: user.id }, { ...input, updated_at: new Date() }, { new: true });
+      const mine = { _id: id, user_id: user.id, deleted_at: null };
+      const before = await Medication.findOne(mine);
+      if (!before) throw new Error('Medication not found');
+      const problem = scheduleProblem(input, before);
+      if (problem) throw userError(problem);
+      // A client from before `as_of` existed gets UTC's day: at most one off.
+      const past = pastSchedulesAfterEdit(before, input, as_of == null ? utcDateString(new Date()) : medicationDay(as_of));
+      const med = await Medication.findOneAndUpdate(mine, { ...input, ...(past ? { past_schedules: past } : {}), updated_at: new Date() }, { new: true });
       if (!med) throw new Error('Medication not found');
+      return med;
+    },
+    stopFitnessMedication: async (_, { id, date }, { user }) => {
+      if (!user) throw new Error('Unauthorized');
+      const day = medicationDay(date);
+      const med = await ownMedication(id, user.id);
+      // Stopping twice keeps the first date.
+      if (!med.stopped_on) {
+        med.stopped_on = day;
+        await med.save();
+      }
+      return med;
+    },
+    restartFitnessMedication: async (_, { id, date }, { user }) => {
+      if (!user) throw new Error('Unauthorized');
+      const day = medicationDay(date);
+      const med = await ownMedication(id, user.id);
+      if (med.stopped_on) {
+        med.past_schedules = pastSchedulesAfterRestart(med, day);
+        med.stopped_on = null;
+        await med.save();
+      }
+      return med;
+    },
+    restoreFitnessMedication: async (_, { id }, { user }) => {
+      if (!user) throw new Error('Unauthorized');
+      const med = isValidObjectId(id)
+        ? await Medication.findOneAndUpdate({ _id: id, user_id: user.id }, { deleted_at: null }, { new: true })
+        : null;
+      if (!med) throw userError('That medication can’t be brought back any more.', 'NOT_FOUND');
       return med;
     },
     deleteFitnessMedication: async (_, { id }, { user }) => {
       if (!user) throw new Error('Unauthorized');
-      if (!isValidObjectId(id)) throw userError('That medication was already removed.', 'NOT_FOUND');
-      const med = await Medication.findOne({ _id: id, user_id: user.id });
-      if (!med) throw userError('That medication was already removed.', 'NOT_FOUND');
-      // Its dose logs go with it, as REST's DELETE /api/medications/:id does
-      // (medicationRoutes.js). Left behind, they were orphans the checklist
-      // could still trip over. The `medicationlogs` collection is REST's
-      // model (single writer of doses); this only deletes, by owner and id,
-      // so it goes through the raw collection rather than a second schema.
-      await Medication.db.collection('medicationlogs').deleteMany({ user_id: user.id, medication_id: med._id });
-      const result = await Medication.deleteOne({ _id: med._id, user_id: user.id });
-      return result.deletedCount === 1;
+      // Marked, not deleted, so Undo brings back the same record with its
+      // ticks. purgeRemovedMedications really deletes it a day later.
+      await ownMedication(id, user.id);
+      const med = await Medication.findOneAndUpdate({ _id: id, user_id: user.id, deleted_at: null }, { deleted_at: new Date() });
+      return Boolean(med);
     },
     addBloodPressure: async (_, { input }, { user }) => {
       if (!user) throw new Error('Unauthorized');
