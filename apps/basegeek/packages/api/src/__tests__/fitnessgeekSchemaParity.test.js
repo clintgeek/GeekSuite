@@ -482,6 +482,7 @@ const PAIRS = [
       'food_item_id',
       'servings',
       'notes',
+      'estimated',
       'nutrition.calories_per_serving',
       'nutrition.protein_grams',
       'nutrition.carbs_grams',

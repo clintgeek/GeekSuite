@@ -393,6 +393,11 @@ export const typeDefs = gql`
     notes: String
     nutrition: NutritionData
     calculatedNutrition: NutritionData
+    """
+    true: the numbers are a guess. false: a person set the calories. null: not
+    known, which is every entry logged before this field existed.
+    """
+    estimated: Boolean
     created_at: Date
     updated_at: Date
   }

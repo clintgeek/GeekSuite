@@ -312,6 +312,22 @@ const householdName = (raw) => {
   return name || undefined;
 };
 
+/** Calories per serving to a tenth, so a float's tail is not a change. */
+const perServing = (nutrition) => Math.round((Number(nutrition?.calories_per_serving) || 0) * 10) / 10;
+
+/**
+ * Is an entry about to be logged a guess? Yes when its food is one we made up
+ * (source 'ai') and the entry still says that food's calories. `sent` is the
+ * nutrition the client put on the entry, if any; `inline` is the search result
+ * it tapped, which can differ from the older saved row it resolved to.
+ */
+const isGuess = (food, sent, inline) =>
+  food?.source === 'ai' && (
+    !sent
+    || perServing(sent) === perServing(food.nutrition)
+    || (inline?.source === 'ai' && perServing(sent) === perServing(inline.nutrition))
+  );
+
 const resolveLogFoodItem = async (input, userId) => {
   const inline = input?.food_item;
   const inlineId = inline?.id ?? inline?._id;
@@ -1516,7 +1532,8 @@ export const resolvers = {
           // Provenance caption, byte-identical to REST's add-to-log —
           // FoodLogItem.jsx renders `notes` under the food name.
           notes: `Added from meal: ${meal.name}`,
-          nutrition: item.food_item_id.nutrition
+          nutrition: item.food_item_id.nutrition,
+          ...(isGuess(item.food_item_id) ? { estimated: true } : {}),
         });
         await log.save();
         logs.push(log);
@@ -1690,6 +1707,14 @@ export const resolvers = {
         if (serving_size != null) update['serving.size'] = serving_size;
         if (serving_unit != null) update['serving.unit'] = serving_unit;
       }
+      // Numbers a person typed over a guess are theirs: the food stops being an
+      // estimate, so logging it again is not marked as one.
+      const typed = Object.keys(update).filter((k) => k.startsWith('nutrition.'));
+      if (recipe || typed.length) {
+        const current = await FoodItem.findOne({ _id: id, user_id: user.id, source: 'ai' });
+        const changed = current && (recipe || typed.some((k) => update[k] !== (current.nutrition?.[k.slice('nutrition.'.length)] ?? null)));
+        if (changed) update.source = 'custom';
+      }
       const food = await FoodItem.findOneAndUpdate(
         { _id: id, user_id: user.id },
         update,
@@ -1715,6 +1740,7 @@ export const resolvers = {
         food_item_id: food._id,
         log_date: logDate,
         nutrition: input.nutrition || food.nutrition,
+        ...(isGuess(food, input.nutrition, food_item) ? { estimated: true } : {}),
       });
       await log.save();
       await DailySummary.updateFromLogs(user.id, logDate);
@@ -1742,6 +1768,12 @@ export const resolvers = {
       }
       if (newDay) patch.log_date = newDay;
 
+      // What the entry said before this edit: its own snapshot, or its food's
+      // when a snapshot was never written (all zeros, the schema default).
+      const snap = before.nutrition || {};
+      const written = LOG_NUTRITION_KEYS.some((k) => Number(snap[k]) > 0);
+      const base = written ? snap : (before.food_item_id?.nutrition || {});
+
       // C3: calorie/macro overrides land on the log's own snapshot, per
       // serving, and leave every other macro as it was. A whole `nutrition`
       // in the same input takes them on top; a snapshot never written (all
@@ -1751,15 +1783,19 @@ export const resolvers = {
         if (patch.nutrition) {
           patch.nutrition = { ...patch.nutrition, ...overrides };
         } else {
-          const snap = before.nutrition || {};
-          const written = LOG_NUTRITION_KEYS.some((k) => Number(snap[k]) > 0);
-          const base = written ? snap : (before.food_item_id?.nutrition || {});
           patch.nutrition = {
-            ...Object.fromEntries(LOG_NUTRITION_KEYS.map((k) => [k, Number(base[k]) || 0])),
+            // null is "not known" (an estimate that gave no sodium) and stays so.
+            ...Object.fromEntries(LOG_NUTRITION_KEYS.map((k) => [k, base[k] === null ? null : Number(base[k]) || 0])),
             ...overrides,
           };
         }
       }
+
+      // A person changed the calories: the number is theirs, no longer a guess.
+      // Servings, meal, day and notes say nothing about it. (Every write here is
+      // a person's; the background check writes the log directly.)
+      const personSetCalories = Boolean(patch.nutrition) && perServing(patch.nutrition) !== perServing(base);
+      if (personSetCalories) patch.estimated = false;
 
       const log = await FoodLog.findOneAndUpdate({ _id: id, user_id: user.id }, patch, { new: true }).populate('food_item_id');
       if (!log) throw new Error('Food log not found');
@@ -2002,7 +2038,8 @@ export const resolvers = {
           meal_type: targetMealType,
           servings: sourceLog.servings,
           notes: sourceLog.notes ? `(Copied) ${ sourceLog.notes }` : '',
-          nutrition: sourceLog.nutrition
+          nutrition: sourceLog.nutrition,
+          ...(sourceLog.estimated != null ? { estimated: sourceLog.estimated } : {}),
         });
         await newLog.save();
         newLogs.push(newLog);

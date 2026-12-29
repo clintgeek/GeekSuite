@@ -164,6 +164,13 @@ function foodLogDefinition(mongoose) {
       trim: true,
       maxlength: 500
     },
+    // True when these numbers are a guess (a described food, or an AI search
+    // result), false once a person has set the calories themselves. No default
+    // on purpose: absent means "not known", which is every entry written
+    // before 2026-12, and they must not claim to be measured.
+    estimated: {
+      type: Boolean
+    },
     // Store nutrition information at the time of logging (in case food item changes later)
     nutrition: {
       calories_per_serving: {
