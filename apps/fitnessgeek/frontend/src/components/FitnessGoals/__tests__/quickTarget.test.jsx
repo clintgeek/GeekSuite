@@ -8,7 +8,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { mifflinStJeorBMR, tdeeFromBMR } from '@geeksuite/utils';
+import { localDateString, mifflinStJeorBMR, tdeeFromBMR } from '@geeksuite/utils';
 
 vi.mock('../../../services/influxService.js', () => ({ influxService: { getTrends: vi.fn(async () => ({ available: false, days: [], activeKcal30: null })) } }));
 vi.mock('../../../services/settingsService.js', () => ({
@@ -109,6 +109,27 @@ describe('Quick target (?quick=1)', () => {
     expect(ng.calc_inputs).toMatchObject({ weight_lb: 180.4, height_in: 64, age: 52, gender: 'female' });
     expect(ng).not.toHaveProperty('target_weight');
     expect(Number.isNaN(ng.timeline_weeks)).toBe(false);
+  });
+
+  it('clears the days changed by hand from today on, keeps the past ones, and drops a removed plan\'s goal weight', async () => {
+    setup({ nutrition_goal: {
+      enabled: false, target_weight: 165, goal_weight_lbs: 165, daily_calorie_target: 1500,
+      day_overrides: [{ date: '2020-01-01', calories: 1900, __typename: 'X' }, { date: localDateString(), calories: 2000 }, { date: '2999-01-01', calories: 2100 }],
+    } });
+    await screen.findByTestId('quick-result');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(settingsService.updateSettings).toHaveBeenCalledTimes(1));
+    const ng = settingsService.updateSettings.mock.calls[0][0].nutrition_goal;
+    expect(ng.day_overrides).toEqual([{ date: '2020-01-01', calories: 1900 }]);
+    expect(ng).toMatchObject({ enabled: true, target_weight: null, goal_weight_lbs: null });
+  });
+
+  it('writes no list of changed days when there is nothing to clear', async () => {
+    setup({ nutrition_goal: { enabled: true, daily_calorie_target: 1500, day_overrides: null } });
+    await screen.findByTestId('quick-result');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(settingsService.updateSettings).toHaveBeenCalledTimes(1));
+    expect(settingsService.updateSettings.mock.calls[0][0].nutrition_goal).not.toHaveProperty('day_overrides');
   });
 
   it('B1: asks for a goal weight and saves it with the plan, where the Weight page reads it', async () => {

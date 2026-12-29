@@ -171,8 +171,17 @@ export function buildCaloriePlan({ profile, goal, usableLeanMassLb = null, scanB
  * The `nutrition_goal` write for a plan. The settings mutation MERGES into
  * nutrition_goal, so a plan without a target weight leaves the stored one
  * (and its timeline) alone rather than writing NaN over it.
+ *
+ * `stored` is the nutrition_goal being written over, removed or not:
+ *   - its days changed by hand (`day_overrides`) were changes to the plan being
+ *     replaced, so today's and later ones go; a day gone by keeps the number it
+ *     was measured against. With nothing to clear, the list isn't written;
+ *   - a REMOVED plan's goal weight goes too. This write turns the plan back
+ *     on, and the merge would bring that goal weight back with it.
  */
-export function nutritionGoalPayload(plan, { mode = 'standard', keto, startDate = new Date() } = {}) {
+export function nutritionGoalPayload(plan, { mode = 'standard', keto, startDate = new Date(), stored = null } = {}) {
+  const overrides = Array.isArray(stored?.day_overrides) ? stored.day_overrides : [];
+  const past = overrides.filter((o) => o.date < localDateString(startDate));
   const hasTarget = Number.isFinite(plan.targetWeight);
   const estimatedEnd = new Date(startDate);
   estimatedEnd.setDate(startDate.getDate() + (plan.timeline * 7));
@@ -188,6 +197,8 @@ export function nutritionGoalPayload(plan, { mode = 'standard', keto, startDate 
       // (@geeksuite/utils macros.js) and the settings write merges, so a
       // stale goal_weight_lbs would outlive every new target. Write both.
       goal_weight_lbs: plan.targetWeight,
+    } : stored?.enabled === false ? {
+      target_weight: null, goal_weight_lbs: null, timeline_weeks: null, estimated_end_date: null,
     } : {}),
     activity_level: plan.activityLevel,
     weight_change_rate: plan.weightChangeRate,
@@ -207,5 +218,6 @@ export function nutritionGoalPayload(plan, { mode = 'standard', keto, startDate 
     } : {}),
     mode,
     keto,
+    ...(past.length < overrides.length ? { day_overrides: past.map(({ date, calories }) => ({ date, calories })) } : {}),
   };
 }

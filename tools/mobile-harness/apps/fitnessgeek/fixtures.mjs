@@ -348,6 +348,8 @@ export const DERIVED = {
     __typename: 'DerivedDay', dayIndex: i, base_calories: 2100, activity_add_kcal: 200,
     target_calories: 2300, protein_g: 156, fat_g: 78, carbs_g: 145,
   })),
+  // One-day changes to a day's target; none in the standing fixture.
+  day_overrides: [],
 };
 
 const totals = FOOD_LOGS.reduce((acc, l) => {

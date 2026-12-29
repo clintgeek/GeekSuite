@@ -4,7 +4,7 @@
  * neither ever says "today".
  */
 import { describe, it, expect } from 'vitest';
-import { leftSentence, leftTitle, ringCaption } from '../leftWords.js';
+import { changedTargetWords, leftSentence, leftTitle, ringCaption } from '../leftWords.js';
 
 const TODAY = '2026-10-16';
 const PAST = '2026-10-15';
@@ -44,6 +44,19 @@ describe('leftSentence', () => {
         expect(`${s.headline} ${s.detail}`).not.toMatch(/today/i);
       }
     }
+  });
+});
+
+describe('a day whose number was changed by hand', () => {
+  it('a past one is not "on your current plan"', () => {
+    expect(leftSentence({ eaten: 1680, goal: 2600, day: PAST, today: TODAY, changed: true }).detail).toBe('1,680 eaten of 2,600');
+  });
+
+  it('says so, with the plan\'s own number, and "today" only on today', () => {
+    expect(changedTargetWords({ changed: true, planGoal: 2340, day: TODAY, today: TODAY })).toBe('You changed today’s target. Your plan says 2,340.');
+    expect(changedTargetWords({ changed: true, planGoal: 2340, day: PAST, today: TODAY })).toBe('You changed this day’s target. Your plan says 2,340.');
+    expect(changedTargetWords({ changed: true, planGoal: 0, day: AHEAD, today: TODAY })).toBe('You changed this day’s target.');
+    expect(changedTargetWords({ changed: false, planGoal: 2340, day: TODAY, today: TODAY })).toBeNull();
   });
 });
 

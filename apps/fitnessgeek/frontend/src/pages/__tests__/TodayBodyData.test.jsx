@@ -6,7 +6,7 @@
  * change or says why it can't.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('../../services/fitnessGeekService.js', () => ({
@@ -78,6 +78,18 @@ describe('Today — body data', () => {
     const button = screen.getByTestId('what-did-you-eat');
     expect(screen.getByTestId('home-hero').contains(banner)).toBe(false);
     expect(Boolean(button.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  });
+
+  it('asks about the plan when the 7-day average has moved far from its weight', async () => {
+    const ng = { enabled: true, bmr: 2000, bmr_calc_version: 2, bmr_source: 'mifflin', tdee: 2400, activity_level: 'sedentary', weight_change_rate: 1, daily_calorie_target: 1900, calc_inputs: { weight_lb: 250 } };
+    const at = (lb) => Array.from({ length: 7 }, (_, i) => ({ log_date: `2026-09-${15 + i}T00:00:00.000Z`, weight_value: lb }));
+    bodyCompService.getSummary.mockResolvedValue({ data: null });
+    weightService.getWeightLogs.mockResolvedValue({ data: at(220) });
+    setup({ ng });
+    const banner = await screen.findByTestId('plan-accuracy-banner');
+    await waitFor(() => expect(banner).toHaveAttribute('data-kind', 'weight'));
+    expect(banner).toHaveTextContent('Your weight has changed since this plan was made. Update it?');
+    weightService.getWeightLogs.mockResolvedValue({ data: [] });
   });
 
   it('shows no banner without a plan', async () => {

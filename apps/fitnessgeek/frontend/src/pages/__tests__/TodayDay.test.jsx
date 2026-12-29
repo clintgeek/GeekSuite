@@ -213,14 +213,14 @@ describe('another day', () => {
     expect(screen.getByTestId('insights')).toBeInTheDocument();
   });
 
-  it('"Change today\'s target" and the activity line are for today only', async () => {
+  it('the target editor names the day on screen, and the activity line is for today only', async () => {
     renderPage();
     fireEvent.click(await screen.findByTestId('macros-details-toggle'));
-    expect(await screen.findByTestId('day-target-editor')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Change today’s target')).toBeInTheDocument();
     await clickNav('Previous day');
     await screen.findByText('Leftover pizza');
     expect(screen.getByTestId('macro-strip')).toBeInTheDocument();
-    expect(screen.queryByTestId('day-target-editor')).toBeNull();
+    expect(screen.getByLabelText('Change this day’s target')).toBeInTheDocument();
     expect(screen.queryByTestId('activity-allowance')).toBeNull();
   });
 
@@ -330,6 +330,65 @@ describe('the target is the day\'s own', () => {
   });
 });
 
+describe('a day changed by hand', () => {
+  const WEEK = [2000, 2000, 2000, 2000, 2300, 2300, 2000];
+  const cell = (dayIndex, cal, date) => ({ dayIndex, base_calories: cal, activity_add_kcal: 0, target_calories: cal, protein_g: 150, fat_g: 70, carbs_g: 200, ...(date ? { date } : {}) });
+  const planRead = (day_overrides, todayIndex = 4, today = null) => ({
+    todayIndex, calories: { daily: 2100 }, fixed: {}, rules: {}, today: today || cell(todayIndex, WEEK[todayIndex]), weekly: WEEK.map((c, i) => cell(i, c)), day_overrides,
+  });
+  afterEach(() => {
+    goalsService.getDerivedMacros.mockImplementation(() => Promise.resolve({ data: { today: { target_calories: 2000 } } }));
+  });
+
+  it('uses that number on that date only, and says it was changed', async () => {
+    const own = cell(4, 2600, TODAY);
+    goalsService.getDerivedMacros.mockImplementation(() => Promise.resolve(planRead([own], 4, own)));
+    renderPage();
+    await screen.findByText('Greek yogurt');
+    expect(screen.getByTestId('target-link')).toHaveTextContent('2,600');
+    expect(screen.getByTestId('target-changed-note')).toHaveTextContent('You changed today’s target. Your plan says 2,300.');
+    await clickNav('Previous day');
+    await screen.findByText('Leftover pizza');
+    expect(screen.getByTestId('target-link')).toHaveTextContent('2,000');
+    expect(screen.queryByTestId('target-changed-note')).toBeNull();
+  });
+
+  it('the same weekday a week later is the plan\'s own again', async () => {
+    goalsService.getDerivedMacros.mockImplementation(() => Promise.resolve(planRead([cell(4, 2600, TODAY)])));
+    renderPage('/dashboard?date=2026-10-23');
+    expect(await screen.findByTestId('target-link')).toHaveTextContent('2,300');
+    expect(screen.queryByTestId('target-changed-note')).toBeNull();
+  });
+
+  it('a past day keeps its own number, and is not said to be on the current plan', async () => {
+    goalsService.getDerivedMacros.mockImplementation(() => Promise.resolve(planRead([cell(3, 2500, YESTERDAY)])));
+    renderPage(`/dashboard?date=${YESTERDAY}`);
+    await screen.findByText('Leftover pizza');
+    expect(screen.getByTestId('calories-sentence')).toHaveTextContent('You had 1,900 calories left');
+    expect(screen.getByTestId('home-hero')).toHaveTextContent('You changed this day’s target. Your plan says 2,000.');
+    expect(screen.getByTestId('home-hero').textContent).not.toMatch(/current plan|today/i);
+    fireEvent.click(screen.getByTestId('macros-details-toggle'));
+    expect(await screen.findByTestId('day-target-clear')).toHaveTextContent('Back to your plan’s number (2,000)');
+  });
+
+  it.each([[null], [undefined], [[]]])('no list of changed days (%s) is no changed days', async (list) => {
+    goalsService.getDerivedMacros.mockImplementation(() => Promise.resolve(planRead(list)));
+    renderPage();
+    await screen.findByText('Greek yogurt');
+    expect(screen.getByTestId('target-link')).toHaveTextContent('2,300');
+    expect(screen.queryByTestId('target-changed-note')).toBeNull();
+  });
+
+  it('a day too old for the gateway to keep has no editor', async () => {
+    goalsService.getDerivedMacros.mockImplementation(() => Promise.resolve(planRead([])));
+    renderPage('/dashboard?date=2026-08-10');
+    await screen.findByTestId('target-link');
+    fireEvent.click(screen.getByTestId('macros-details-toggle'));
+    await screen.findByTestId('calorie-plan-link');
+    expect(screen.queryByTestId('day-target-editor')).toBeNull();
+  });
+});
+
 describe('a removed plan', () => {
   it('is no plan: just keeping count, no target, no macro goals, no keto limit left over', async () => {
     const none = { base_calories: 0, activity_add_kcal: 0, target_calories: 0, protein_g: 0, fat_g: 0, carbs_g: 0 };
@@ -352,6 +411,10 @@ describe('a removed plan', () => {
       expect(strip).toHaveTextContent('Carbs');
       expect(strip.textContent).not.toMatch(/net carbs| of \d/i);
       expect(card.textContent).not.toMatch(/NaN|calories left|2,340/);
+      // Nothing to change a day of: the way in is setting up a plan.
+      expect(screen.queryByTestId('day-target-editor')).toBeNull();
+      expect(screen.getByTestId('calorie-plan-link')).toHaveTextContent('Set up a plan');
+      expect(screen.getByTestId('calorie-plan-link')).toHaveAttribute('href', '/calorie-wizard');
     } finally {
       goalsService.getDerivedMacros.mockImplementation(() => Promise.resolve({ data: { today: { target_calories: 2000 } } }));
       settingsService.getSettings.mockImplementation(() => Promise.resolve({ data: {} }));

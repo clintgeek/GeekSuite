@@ -18,11 +18,12 @@ import TodayStrip from '../components/Home/TodayStrip.jsx';
 import MedsChecklist from '../components/Home/MedsChecklist.jsx';
 import YourNumbers from '../components/Home/YourNumbers.jsx';
 import FirstRun from '../components/Home/FirstRun.jsx';
+import { currentAverage } from '../components/Weight/weightTrend.js';
 import { useDayData } from '../components/Home/useDayData.js';
 import { usePlan } from '../components/Home/usePlan.js';
 import { useHourNow } from '../components/Home/useHourNow.js';
 import { useLogEditing } from '../components/Home/useLogEditing.jsx';
-import { leftSentence } from '../components/Home/leftWords.js';
+import { changedTargetWords, leftSentence } from '../components/Home/leftWords.js';
 import AddFoodDialog from '../components/FoodLog/AddFoodDialog.jsx';
 import EditLogDialog from '../components/FoodLog/EditLogDialog.jsx';
 import SaveMealDialog from '../components/FoodLog/SaveMealDialog.jsx';
@@ -215,9 +216,12 @@ const Today = () => {
     [plan.keto, logs]
   );
 
+  // The 7-day average the Weight page shows, for the plan's note.
+  const averageLb = useMemo(() => currentAverage(checkIns.weights || []), [checkIns.weights]);
+
   const eaten = data.calories.consumed;
   const goal = data.calories.goal;
-  const sentence = leftSentence({ eaten, goal, day: selectedDate, today });
+  const sentence = leftSentence({ eaten, goal, day: selectedDate, today, changed: dayData.dayTarget.changed });
   // The first run asked the goal; "lose a little" with no target gets the one
   // step that helps, not "No daily target is set" (review Phase 2.14) — but
   // only when the target was actually read, never off a failed read.
@@ -344,6 +348,7 @@ const Today = () => {
     <PlanAccuracyBanner
       nutritionGoal={plan.nutritionGoal}
       scanBmr={plan.scanBmr}
+      weightLb={averageLb}
       // Never on a day that failed to load: one problem at a time.
       suppress={Boolean(loadProblem)}
       sx={{
@@ -365,6 +370,7 @@ const Today = () => {
       headline={sentence.headline}
       detail={detailText}
       problem={problemBlock || null}
+      targetNote={changedTargetWords({ ...dayData.dayTarget, day: selectedDate, today })}
       wash={isToday ? daylight.wash : null}
       offer={offerTarget && (
         <Button
@@ -385,6 +391,7 @@ const Today = () => {
       <DayDetails
         isToday={isToday}
         day={selectedDate}
+        today={today}
         totals={known.summary ? { calories: eaten, netCarbs: data.netCarbs, ...data.macros } : null}
         planMode={plan.planMode}
         netCarbLimit={plan.netCarbLimit}
@@ -392,6 +399,8 @@ const Today = () => {
         missingFiber={missingFiber}
         goal={goal}
         allowance={dayData.allowance}
+        dayTarget={dayData.dayTarget}
+        planKnown={known.goals}
         onTargetSaved={async () => { plan.reload(); await reload(); }}
       />
     </WhatIsLeft>

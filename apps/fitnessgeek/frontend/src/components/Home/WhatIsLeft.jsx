@@ -26,6 +26,9 @@ export const DETAILS_OPEN_KEY = 'fg.today.details.v1';
  * a failed read is never drawn as an empty day (review L1). The target at the
  * top right is the way to the calorie plan.
  *
+ * `targetNote` says the day's number was changed by hand, under the target it
+ * is about.
+ *
  * `wash` (today only) is the time-of-day sky colour from daylight.js: a faint
  * tint at the top of the card that fades into the paper.
  */
@@ -37,6 +40,7 @@ export default function WhatIsLeft({
   headline,
   detail,
   problem = null,
+  targetNote = null,
   offer = null,
   note = null,
   wash = null,
@@ -81,6 +85,12 @@ export default function WhatIsLeft({
           </ButtonBase>
         )}
       </Box>
+
+      {targetNote && !problem && (
+        <Typography data-testid="target-changed-note" sx={{ mt: -1, mb: 3, fontSize: '0.875rem', lineHeight: 1.4, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
+          {targetNote}
+        </Typography>
+      )}
 
       {problem || (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 4, sm: 6 } }}>

@@ -1,13 +1,11 @@
 /**
- * "Change today's target" writes ONE slot of the plan's Mon=0..Sun=6 weekly
- * schedule, and the gateway's `derivedMacros` reads the slot for the weekday
- * of the calendar day Today sends. The writer used
- * `new Date('YYYY-MM-DD').getDay()`: UTC midnight read in the device's zone,
- * which in every US zone is the evening before. Changing Friday's target
- * wrote Thursday's slot, said "saved", and Today kept the old number.
+ * "Change today's target" is for one date. It used to write the weekday's slot
+ * of the plan's weekly schedule, so raising one birthday Friday raised every
+ * Friday. It writes one `day_overrides` entry now, keeps the other changed
+ * days, and never touches the week.
  */
 import React from 'react';
-import { describe, it, expect, vi, beforeEach, afterAll, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const { getSettings, updateSettings } = vi.hoisted(() => ({
@@ -18,69 +16,86 @@ vi.mock('../../../services/settingsService.js', () => ({
   settingsService: { getSettings, updateSettings },
 }));
 
-const ORIGINAL_TZ = process.env.TZ;
-beforeAll(() => { process.env.TZ = 'America/Chicago'; });
-afterAll(() => { process.env.TZ = ORIGINAL_TZ; });
+import DayTargetEditor from '../DayTargetEditor.jsx';
 
-import DayTargetEditor, { mondayFirstIndex } from '../DayTargetEditor.jsx';
+const DAY = '2026-11-27';
+const PLAN = { enabled: true, min_safe_calories: 1500, daily_calorie_target: 2000, weekly_schedule: Array(7).fill(2000) };
+const stored = (nutrition_goal) => getSettings.mockResolvedValue({ data: { nutrition_goal } });
+const saveAs = (value) => {
+  fireEvent.change(screen.getByLabelText(/^Change /), { target: { value } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+};
+const sent = async () => {
+  await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
+  return updateSettings.mock.calls[0][0];
+};
 
-// The reader's rule, copied from the gateway's `derivedMacros` resolver.
-const readerIndex = (ymd) => (new Date(`${ymd}T00:00:00.000Z`).getUTCDay() + 6) % 7;
-
-describe('DayTargetEditor writes the slot the reader reads (America/Chicago)', () => {
+describe('DayTargetEditor', () => {
   beforeEach(() => {
     getSettings.mockReset();
-    updateSettings.mockReset();
+    updateSettings.mockReset().mockResolvedValue({ success: true });
   });
 
-  it('is running in a zone west of UTC', () => {
-    expect(new Date('2026-11-27').getDate()).toBe(26);
-  });
-
-  it('agrees with the reader for every day of a week', () => {
-    // 2026-11-23 is a Monday.
-    const days = ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29'];
-    expect(days.map(mondayFirstIndex)).toEqual([0, 1, 2, 3, 4, 5, 6]);
-    expect(days.map(mondayFirstIndex)).toEqual(days.map(readerIndex));
-  });
-
-  it('saving on a Friday changes Friday, not Thursday', async () => {
-    getSettings.mockResolvedValue({
-      data: { nutrition_goal: { min_safe_calories: 1200, weekly_schedule: [2000, 2000, 2000, 2000, 2000, 2000, 2000] } },
-    });
-    updateSettings.mockResolvedValue({ success: true });
+  it('writes this date and nothing else of the plan', async () => {
+    stored(PLAN);
     const onSaved = vi.fn();
-
-    render(<DayTargetEditor day="2026-11-27" goal={2000} onSaved={onSaved} />);
-    fireEvent.change(screen.getByLabelText(/change today/i), { target: { value: '2400' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
-    const sent = updateSettings.mock.calls[0][0].nutrition_goal.weekly_schedule;
-    expect(sent).toEqual([2000, 2000, 2000, 2000, 2400, 2000, 2000]);
-    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    render(<DayTargetEditor day={DAY} goal={2000} planGoal={2000} onSaved={onSaved} />);
+    saveAs('2400');
+    expect(await sent()).toEqual({ nutrition_goal: { day_overrides: [{ date: DAY, calories: 2400 }] } });
+    expect(await screen.findByText('Today’s target saved')).toBeInTheDocument();
+    expect(onSaved).toHaveBeenCalled();
   });
 
-  it('after "Remove plan", setting one day does not bring the old week back', async () => {
-    getSettings.mockResolvedValue({
-      data: { nutrition_goal: { enabled: false, min_safe_calories: 1200, daily_calorie_target: 2100, weekly_schedule: [2000, 2000, 2000, 2000, 2600, 2600, 2000] } },
-    });
-    updateSettings.mockResolvedValue({ success: true });
-    render(<DayTargetEditor day="2026-11-27" goal={0} />);
-    fireEvent.change(screen.getByLabelText(/change today/i), { target: { value: '1800' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
-    expect(updateSettings.mock.calls[0][0].nutrition_goal).toMatchObject({
-      enabled: true, daily_calorie_target: null, weekly_schedule: [0, 0, 0, 0, 1800, 0, 0],
-    });
+  it('keeps the other changed days, replaces this one, and sends only date and calories', async () => {
+    stored({ ...PLAN, day_overrides: [{ date: '2026-11-20', calories: 1800, __typename: 'X' }, { date: DAY, calories: 2200, __typename: 'X' }] });
+    render(<DayTargetEditor day={DAY} goal={2200} planGoal={2000} changed />);
+    saveAs('2400');
+    expect((await sent()).nutrition_goal.day_overrides).toEqual([{ date: '2026-11-20', calories: 1800 }, { date: DAY, calories: 2400 }]);
   });
 
-  it('writes nothing when the plan could not be read (no seven copies of today)', async () => {
-    getSettings.mockResolvedValue({ data: {} });
-    updateSettings.mockReset();
-    render(<DayTargetEditor day="2026-11-27" goal={2000} />);
-    fireEvent.change(screen.getByLabelText(/change today/i), { target: { value: '2400' } });
+  it('"Back to your plan\'s number" takes this day out and leaves the others', async () => {
+    stored({ ...PLAN, day_overrides: [{ date: '2026-11-20', calories: 1800 }, { date: DAY, calories: 2200 }] });
+    render(<DayTargetEditor day={DAY} goal={2200} planGoal={2000} changed />);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to your plan’s number (2,000)' }));
+    expect((await sent()).nutrition_goal.day_overrides).toEqual([{ date: '2026-11-20', calories: 1800 }]);
+    expect(await screen.findByText('Today is back to your plan’s number')).toBeInTheDocument();
+  });
+
+  it('offers the way back only on a changed day, and typing the plan\'s number is a way back too', async () => {
+    stored({ ...PLAN, day_overrides: [{ date: DAY, calories: 2200 }] });
+    render(<DayTargetEditor day={DAY} goal={2200} planGoal={2000} />);
+    expect(screen.queryByTestId('day-target-clear')).toBeNull();
+    saveAs('2000');
+    expect((await sent()).nutrition_goal.day_overrides).toEqual([]);
+  });
+
+  it('never goes under the plan\'s floor, and says what it saved', async () => {
+    stored(PLAN);
+    render(<DayTargetEditor day={DAY} goal={2000} planGoal={2000} />);
+    saveAs('1000');
+    expect((await sent()).nutrition_goal.day_overrides).toEqual([{ date: DAY, calories: 1500 }]);
+    expect(await screen.findByText('Saved as 1,500, the lowest your plan goes')).toBeInTheDocument();
+    expect(screen.getByLabelText('Change today’s target')).toHaveValue(1500);
+  });
+
+  it('names another day as "this day"', async () => {
+    stored(PLAN);
+    render(<DayTargetEditor day={DAY} isToday={false} goal={2000} planGoal={2000} />);
+    fireEvent.change(screen.getByLabelText('Change this day’s target'), { target: { value: '2400' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('This day’s target saved')).toBeInTheDocument();
+  });
+
+  it.each([['', true], ['0', true], ['-5', true], ['1800', false]])('Save on "%s" is disabled: %s', (value, disabled) => {
+    render(<DayTargetEditor day={DAY} goal={2000} planGoal={2000} />);
+    fireEvent.change(screen.getByLabelText('Change today’s target'), { target: { value } });
+    expect(screen.getByRole('button', { name: 'Save' }).disabled).toBe(disabled);
+  });
+
+  it.each([['could not be read', undefined], ['was removed meanwhile', { ...PLAN, enabled: false }]])('writes nothing when the plan %s', async (_, ng) => {
+    stored(ng);
+    render(<DayTargetEditor day={DAY} goal={2000} planGoal={2000} />);
+    saveAs('2400');
     expect(await screen.findByText('Couldn’t save that. Try again.')).toBeInTheDocument();
     expect(updateSettings).not.toHaveBeenCalled();
   });

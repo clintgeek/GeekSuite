@@ -74,6 +74,14 @@ describe('useWeight goal choice', () => {
     expect((await goalFor()).targetWeight).toBe(165);
   });
 
+  it('a removed plan is no goal, and does not bring an older one back', async () => {
+    const REMOVED = { ...SEPT_PLAN, enabled: false };
+    settings = { nutrition_goal: REMOVED };
+    expect(await goalFor()).toBeNull();
+    settings = { weight_goal: APRIL_WEIGHT_GOAL, nutrition_goal: REMOVED };
+    expect(await goalFor()).toBeNull();
+  });
+
   it('either store alone is used as before', async () => {
     settings = { weight_goal: APRIL_WEIGHT_GOAL };
     expect((await goalFor()).startWeight).toBe(307.5);

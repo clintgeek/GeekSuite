@@ -5,7 +5,7 @@ import {
 import { Check as CheckIcon } from '@mui/icons-material';
 import { useInRouterContext } from 'react-router-dom';
 import { GeekErrorState, useToast } from '@geeksuite/ui';
-import { isPlanCalculationStale, localDateString } from '@geeksuite/utils';
+import { localDateString } from '@geeksuite/utils';
 import { userService } from '../../services/userService.js';
 import { settingsService } from '../../services/settingsService.js';
 import { bodyCompService } from '../../services/bodyCompService.js';
@@ -22,7 +22,7 @@ import HeightField from './HeightField.jsx';
 import QuickTarget, { BigChoice, DoneButton } from './QuickTarget.jsx';
 import { PlanComparison, previewMacros } from './planProvenance.jsx';
 import {
-  planTarget, weekenderSuggestion, MEASURED_ACTIVITY, RATE_OPTIONS, usableMeasuredActivity,
+  planTarget, planWeightLb, weekenderSuggestion, MEASURED_ACTIVITY, RATE_OPTIONS, usableMeasuredActivity,
 } from './planMath.js';
 import { parseHeightToInches, buildCaloriePlan, nutritionGoalPayload } from './calorieCalc.js';
 import { Disclosure, PlanExtras, PlanHeadline, PlanWeek, PlanWorking } from './PlanResult.jsx';
@@ -160,6 +160,9 @@ async function readSettings() {
     return {
       ok: true,
       savedGoal: ng && ng.enabled ? ng : null,
+      // The same, removed or not: a removed plan still holds its numbers, and
+      // the next save must not bring them back (`nutritionGoalPayload`).
+      stored: ng || null,
       // The weight goal's target, used to prefill "goal weight".
       weightGoalTarget: wg && (wg.enabled || wg.is_active) && wgTarget > 0 ? wgTarget : null,
     };
@@ -282,6 +285,7 @@ const CalorieGoalWizard = () => {
   // MERGES into nutrition_goal).
   const [savedGoal, setSavedGoal] = useState(null);
   const [weightGoalTarget, setWeightGoalTarget] = useState(null);
+  const [stored, setStored] = useState(null);
   const [details, setDetails] = useState(null);
 
   const [stage, setStage] = useState('steps'); // 'summary' | 'steps' | 'result'
@@ -327,6 +331,7 @@ const CalorieGoalWizard = () => {
     const targetWeight = savedTarget && (!plausibleWeight(weight) || savedTarget < Number(weight)) ? String(round1(savedTarget)) : '';
 
     setSavedGoal(ng);
+    setStored(settings.stored);
     setWeightGoalTarget(settings.weightGoalTarget);
     setDetails({
       // Unrounded, as the quick target has always been handed it.
@@ -373,11 +378,15 @@ const CalorieGoalWizard = () => {
     const settings = await readSettings();
     if (!settings.ok) return;
     setSavedGoal(settings.savedGoal);
+    setStored(settings.stored);
     setWeightGoalTarget(settings.weightGoalTarget);
   };
 
   const scanBmr = details?.scanBmr || null;
   const measuredActivity = details?.measuredActivity || null;
+  // The 7-day average only: one weigh-in is not a changed weight.
+  const averageLb = details?.weightBasis === 'average' ? Number(details.weightRaw) : null;
+  const notice = planBannerKind(savedGoal, scanBmr, averageLb); // 'stale' | 'weight' | 'scan' | null
   const usableLeanMassLb = scanBmr?.source === 'scan' && Number(scanBmr?.lean_mass_lb) > 0
     ? Number(scanBmr.lean_mass_lb)
     : null;
@@ -425,7 +434,7 @@ const CalorieGoalWizard = () => {
       dailyCalories: Math.round(savedGoal.daily_calorie_target),
       bmr: Math.round(savedGoal.bmr || 0) || null,
       schedule: savedGoal.weekly_schedule,
-      stale: isPlanCalculationStale(savedGoal),
+      stale: notice === 'stale' || notice === 'weight',
     }
     : null;
 
@@ -475,8 +484,8 @@ const CalorieGoalWizard = () => {
   useEffect(() => {
     if (!wantsUpdate || status !== 'ready') return;
     setWantsUpdate(false);
-    if (stage === 'summary' && draft && planBannerKind(savedGoal, scanBmr)) setStage('result');
-  }, [wantsUpdate, status, stage, draft, savedGoal, scanBmr]);
+    if (stage === 'summary' && draft && notice) setStage('result');
+  }, [wantsUpdate, status, stage, draft, notice]);
 
   const startOver = () => {
     setJustSaved(false);
@@ -510,7 +519,7 @@ const CalorieGoalWizard = () => {
     if (!draft || saving) return;
     setSaving(true);
     setSaveError(null);
-    const payload = nutritionGoalPayload(draft, { mode, keto: mode === 'keto' ? ketoConfig : undefined });
+    const payload = nutritionGoalPayload(draft, { mode, keto: mode === 'keto' ? ketoConfig : undefined, stored });
     try {
       await settingsService.updateSettings({ nutrition_goal: payload });
     } catch (error) {
@@ -536,6 +545,7 @@ const CalorieGoalWizard = () => {
     // Shown from that rather than a re-read: a read that came back a moment
     // stale would put the old plan (and its warning) back on screen.
     setSavedGoal((prev) => ({ ...(prev || {}), ...payload }));
+    setStored((prev) => ({ ...(prev || {}), ...payload }));
     setSaving(false);
     setJustSaved(true);
     setStage('summary');
@@ -556,6 +566,7 @@ const CalorieGoalWizard = () => {
       return;
     }
     setSavedGoal(null);
+    setStored((prev) => ({ ...(prev || {}), enabled: false }));
     setRemoval('idle');
     setJustSaved(false);
     setStepIndex(0);
@@ -585,6 +596,7 @@ const CalorieGoalWizard = () => {
         usableLeanMassLb={usableLeanMassLb}
         scanBmr={scanBmr}
         scanLoadFailed={Boolean(details?.scanLoadFailed)}
+        stored={stored}
         onSaved={refreshSaved}
       />
     );
@@ -600,7 +612,6 @@ const CalorieGoalWizard = () => {
 
   // ── A plan already saved: the plan first, "Change plan" second ──────────
   if (stage === 'summary' && savedPlan && savedPlan.dailyCalories > 0) {
-    const notice = planBannerKind(savedGoal, scanBmr); // 'stale' | 'scan' | null
     const primary = notice ? 'fix' : justSaved ? 'done' : 'change';
     return (
       <Page narrow data-testid="plan-page">
@@ -609,11 +620,13 @@ const CalorieGoalWizard = () => {
             target is shown beside the old before a Save. The facts behind
             it are under "How this was worked out". */}
         {notice && (
-          <Alert severity="info" data-testid={notice === 'stale' ? 'plan-stale-notice' : 'plan-scan-notice'} sx={{ alignItems: 'flex-start' }}>
+          <Alert severity="info" data-testid={notice === 'scan' ? 'plan-scan-notice' : 'plan-stale-notice'} sx={{ alignItems: 'flex-start' }}>
             <AlertTitle>Your target can be more accurate now</AlertTitle>
             {notice === 'stale'
               ? 'Your details have changed since this was worked out. '
-              : 'Your body scans can stand in for an estimate. '}
+              : notice === 'weight'
+                ? `You weighed ${fmt(planWeightLb(savedGoal))} lb when this was worked out. You’re about ${fmt(averageLb)} lb now. `
+                : 'Your body scans can stand in for an estimate. '}
             You’ll see the old target beside the new one, and nothing changes until you save.
             <Box sx={{ mt: 3 }}>
               <Button variant="contained" onClick={reworkFromSaved} sx={{ minHeight: 44 }}>Update my target</Button>
@@ -645,7 +658,9 @@ const CalorieGoalWizard = () => {
                 ? `Your body scans measure ${fmt(scanBmr.bmr)} calories a day at rest. This plan uses an estimate of ${fmt(savedGoal.bmr)}.`
                 : notice === 'stale'
                   ? 'The weight, height and age this was worked out from weren’t kept. A new target uses your details as they are today.'
-                  : null}
+                  : notice === 'weight'
+                    ? `This was worked out from a weight of ${fmt(planWeightLb(savedGoal))} lb.`
+                    : null}
             />
             </Box>
           </Disclosure>

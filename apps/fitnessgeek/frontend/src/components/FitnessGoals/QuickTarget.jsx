@@ -105,6 +105,7 @@ export default function QuickTarget({
   usableLeanMassLb = null,
   scanBmr = null,
   scanLoadFailed = false,
+  stored = null,
   onSaved,
 }) {
   if (loading) {
@@ -124,12 +125,13 @@ export default function QuickTarget({
       usableLeanMassLb={usableLeanMassLb}
       scanBmr={scanBmr}
       scanLoadFailed={scanLoadFailed}
+      stored={stored}
       onSaved={onSaved}
     />
   );
 }
 
-function QuickTargetForm({ initialProfile, weightBasis, maintain, targetWeight, currentTarget, usableLeanMassLb, scanBmr, scanLoadFailed, onSaved }) {
+function QuickTargetForm({ initialProfile, weightBasis, maintain, targetWeight, currentTarget, usableLeanMassLb, scanBmr, scanLoadFailed, stored, onSaved }) {
   const { notify } = useToast();
   const inRouter = useInRouterContext();
 
@@ -195,7 +197,7 @@ function QuickTargetForm({ initialProfile, weightBasis, maintain, targetWeight, 
     if (!plan || saving) return;
     setSaving(true);
     try {
-      const goal = nutritionGoalPayload(plan, { mode: 'standard' });
+      const goal = nutritionGoalPayload(plan, { mode: 'standard', stored });
       // Emptying a goal she had clears it (review 2026-11-20). The settings
       // write merges, so a plan with no target left the old one standing and
       // the Weight page kept showing it; null is what the merge writes.

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
-import { isPlanCalculationStale, tdeeFromBMR } from '@geeksuite/utils';
-import { MEASURED_ACTIVITY, RATE_OPTIONS, minSafeCalories, planTarget } from '../FitnessGoals/planMath.js';
+import { isPlanCalculationStale } from '@geeksuite/utils';
+import { isPlanWeightStale, planWeightLb, targetAtBmr, weightMovesTarget } from '../FitnessGoals/planMath.js';
 import { fmt } from '../../utils/plainWords.js';
 
 /**
@@ -12,17 +12,21 @@ import { fmt } from '../../utils/plainWords.js';
  * with "Update" (opens the calorie plan with the new target already worked
  * out, one Save) and "Not now".
  *
- * Two reasons, in precedence order (`data-kind`):
+ * Three reasons, in precedence order (`data-kind`):
  *
  *   'stale' — the plan was worked out by an older calculation. The new
  *             number isn't known without recalculating, so it says only
  *             "Your details have changed since your target was set."
+ *   'weight' — the person's weight (the 7-day average) has moved far enough
+ *             since the plan was made to move its target (planMath.js
+ *             `isPlanWeightStale`).
  *   'scan'  — a measured figure from body scans exists and the plan doesn't
  *             use it. The new target is estimated from what the plan itself
  *             stores (`scanTargetEstimate`), rounded to the nearest 10 and
  *             said as "about": the calorie plan page works out the real one.
  *
- * "Not now" puts it away on this device for 30 days. It never shows while the
+ * "Not now" puts it away on this device for 30 days; the weight note stays
+ * away until the weight has moved that far again. It never shows while the
  * day couldn't be loaded (`suppress`): a card that says "Can't reach
  * FitnessGeek" must not also be offering to change a target.
  */
@@ -33,15 +37,19 @@ export const UPDATE_ROUTE = `${WIZARD_ROUTE}?update=1`;
 // per-plan 'fg.dashboard.scanBmrBanner.dismissed:*' keys are simply ignored.
 export const DISMISS_KEY = 'fg.home.planNote.dismissedAt.v2';
 export const DISMISS_DAYS = 30;
+// The weights the weight note was put away at: "<plan's lb>:<lb then>".
+export const WEIGHT_DISMISS_KEY = 'fg.home.planNote.weightDismissedAt.v1';
 const DISMISS_MS = DISMISS_DAYS * 24 * 60 * 60 * 1000;
 
 /** A saved, enabled plan with a target — anything else gets no banner. */
 const hasPlan = (ng) => !!ng && ng.enabled !== false && Number(ng.daily_calorie_target) > 0;
 
-/** Which banner, if any: 'stale' | 'scan' | null. Pure, for tests. */
-export function planBannerKind(nutritionGoal, scanBmr) {
+/** Which banner, if any: 'stale' | 'weight' | 'scan' | null. Pure, for tests.
+ * `weightLb` is the 7-day average; without it the weight is never a reason. */
+export function planBannerKind(nutritionGoal, scanBmr, weightLb = null) {
   if (!hasPlan(nutritionGoal)) return null;
   if (isPlanCalculationStale(nutritionGoal)) return 'stale';
+  if (isPlanWeightStale(nutritionGoal, weightLb, scanBmr)) return 'weight';
   if (scanBmr?.source === 'scan' && Number(scanBmr?.bmr) > 0 && nutritionGoal.bmr_source !== 'scan') return 'scan';
   return null;
 }
@@ -65,35 +73,34 @@ function writeDismissed(now = Date.now()) {
   }
 }
 
+// Put away for this plan, and the weight hasn't moved far enough again since.
+function weightDismissed(ng, weightLb) {
+  try {
+    const [planLb, atLb] = String(window.localStorage.getItem(WEIGHT_DISMISS_KEY) || '').split(':').map(Number);
+    return atLb > 0 && planLb === planWeightLb(ng) && !weightMovesTarget(ng, atLb, weightLb);
+  } catch {
+    return false;
+  }
+}
+function writeWeightDismissed(ng, weightLb) {
+  try {
+    window.localStorage.setItem(WEIGHT_DISMISS_KEY, `${planWeightLb(ng)}:${weightLb}`);
+  } catch {
+    // As above.
+  }
+}
+
 /**
  * About what the target becomes once the plan uses the body scans' figure,
- * from what the plan already stores: the same activity, the same speed, the
- * plan page's own floor and target arithmetic (planMath.js). Rounded to the
- * nearest 10 because it is an estimate; null when the plan doesn't hold
+ * from what the plan already stores (planMath.js `targetAtBmr`). Rounded to
+ * the nearest 10 because it is an estimate; null when the plan doesn't hold
  * enough to say, or when it would come out the same.
  */
 export function scanTargetEstimate(nutritionGoal, scanBmr) {
-  const ng = nutritionGoal || {};
-  const scan = Number(scanBmr?.bmr);
-  const current = Number(ng.daily_calorie_target);
-  const rate = Number(ng.weight_change_rate);
-  if (!(scan > 0) || !(current > 0) || !Number.isFinite(rate) || rate < 0 || ng.weight_change_rate == null) return null;
-  let tdee;
-  if (ng.activity_level === MEASURED_ACTIVITY) {
-    const stored = Number(ng.calc_inputs?.active_kcal);
-    const active = Number.isFinite(stored) && stored >= 0 ? stored : Number(ng.tdee) - Number(ng.bmr);
-    if (!Number.isFinite(active) || active < 0) return null;
-    tdee = Math.round(scan + active);
-  } else if (ng.activity_level) {
-    tdee = tdeeFromBMR(scan, ng.activity_level);
-  } else {
-    return null;
-  }
-  // A saved rate the safety floor slowed down goes back to the speed that
-  // was asked for, as the plan page does.
-  const requested = rate > 0 ? (RATE_OPTIONS.find((o) => o >= rate) ?? RATE_OPTIONS[RATE_OPTIONS.length - 1]) : 0;
-  const { dailyCalories } = planTarget({ tdee, requestedRate: requested, minSafe: minSafeCalories(scan) });
-  const about = Math.round(dailyCalories / 10) * 10;
+  const current = Number(nutritionGoal?.daily_calorie_target);
+  const target = targetAtBmr(nutritionGoal, scanBmr?.bmr);
+  if (target === null || !(current > 0)) return null;
+  const about = Math.round(target / 10) * 10;
   if (!(about > 0) || about === Math.round(current / 10) * 10) return null;
   return about;
 }
@@ -101,6 +108,7 @@ export function scanTargetEstimate(nutritionGoal, scanBmr) {
 /** The one line: what would change, with the numbers when they are known. */
 export function planNoteWords(kind, nutritionGoal, scanBmr) {
   if (kind === 'stale') return 'Your details have changed since your target was set.';
+  if (kind === 'weight') return 'Your weight has changed since this plan was made. Update it?';
   const about = scanTargetEstimate(nutritionGoal, scanBmr);
   return about
     ? `Your body scans suggest a target of about ${fmt(about)} calories.`
@@ -110,11 +118,12 @@ export function planNoteWords(kind, nutritionGoal, scanBmr) {
 // Small buttons, full 44px tap height.
 const actionSx = { minHeight: 44, px: 4, fontWeight: 700, textTransform: 'none' };
 
-export default function PlanAccuracyBanner({ nutritionGoal, scanBmr, suppress = false, sx }) {
-  const kind = planBannerKind(nutritionGoal, scanBmr);
+export default function PlanAccuracyBanner({ nutritionGoal, scanBmr, weightLb = null, suppress = false, sx }) {
+  let kind = planBannerKind(nutritionGoal, scanBmr, weightLb);
   const [dismissed, setDismissed] = useState(false);
 
-  if (!kind || suppress || dismissed || dismissedRecently()) return null;
+  if (kind === 'weight' && weightDismissed(nutritionGoal, weightLb)) kind = planBannerKind(nutritionGoal, scanBmr);
+  if (!kind || suppress || dismissed || (kind !== 'weight' && dismissedRecently())) return null;
 
   return (
     <Box
@@ -148,6 +157,9 @@ export default function PlanAccuracyBanner({ nutritionGoal, scanBmr, suppress = 
           variant="text"
           size="small"
           onClick={() => {
+            // Putting the weight note away also rests the other one: one "Not
+            // now" must not be answered with a second question.
+            if (kind === 'weight') writeWeightDismissed(nutritionGoal, weightLb);
             writeDismissed();
             setDismissed(true);
           }}

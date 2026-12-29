@@ -361,7 +361,7 @@ describe('behind "Macros and details"', () => {
     expect(screen.queryByTestId('activity-allowance')).toBeNull();
   });
 
-  it('"Change today\'s target" writes this weekday\'s slot of the plan, never below its floor, and re-reads the target', async () => {
+  it('"Change today\'s target" writes one entry for today and leaves the plan\'s week alone, never below its floor, and re-reads the target', async () => {
     settingsService.getSettings.mockResolvedValue({ data: { nutrition_goal: { enabled: true, daily_calorie_target: 2000, min_safe_calories: 1500, weekly_schedule: [2000, 2000, 2000, 2000, 2000, 2000, 2000] } } });
     renderPage();
     await openDetails();
@@ -372,12 +372,9 @@ describe('behind "Macros and details"', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(settingsService.updateSettings).toHaveBeenCalledTimes(1));
     const sent = settingsService.updateSettings.mock.calls[0][0].nutrition_goal;
-    expect(sent.enabled).toBe(true);
-    expect(sent.daily_calorie_target).toBe(2000);
-    // One slot changed, to the floor (1,500), not the 1,000 typed.
-    expect(sent.weekly_schedule.filter((v) => v === 1500)).toHaveLength(1);
-    expect(sent.weekly_schedule.filter((v) => v === 2000)).toHaveLength(6);
-    expect(await screen.findByText('Today’s target saved')).toBeInTheDocument();
+    // The floor (1,500), not the 1,000 typed, and it says so.
+    expect(sent).toEqual({ day_overrides: [{ date: TODAY, calories: 1500 }] });
+    expect(await screen.findByText('Saved as 1,500, the lowest your plan goes')).toBeInTheDocument();
     await waitFor(() => expect(goalsService.getDerivedMacros).toHaveBeenCalled());
   });
 

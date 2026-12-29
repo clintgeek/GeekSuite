@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { BMR_CALC_VERSION, tdeeFromBMR } from '@geeksuite/utils';
-import PlanAccuracyBanner, { planBannerKind, planNoteWords, scanTargetEstimate, DISMISS_KEY } from '../PlanAccuracyBanner.jsx';
+import PlanAccuracyBanner, { planBannerKind, planNoteWords, scanTargetEstimate, DISMISS_KEY, WEIGHT_DISMISS_KEY } from '../PlanAccuracyBanner.jsx';
 
 // Chef's plan as found 2026-09-22: no bmr_calc_version.
 const STALE = { enabled: true, bmr: 3314, tdee: 3977, daily_calorie_target: 2977, start_date: '2026-09-14T00:00:00.000Z' };
@@ -138,5 +138,66 @@ describe('PlanAccuracyBanner', () => {
     expect(screen.getByTestId('plan-accuracy-banner')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
     expect(screen.queryByTestId('plan-accuracy-banner')).toBeNull();
+  });
+});
+
+describe('the weight note', () => {
+  // Mostly sitting, 1 lb a week, made at 250 lb: 100 calories is 18.4 lb.
+  const PLAN = { ...CURRENT_MIFFLIN, bmr: 2000, tdee: 2400, daily_calorie_target: 1900, activity_level: 'sedentary', weight_change_rate: 1, calc_inputs: { weight_lb: 250 } };
+  const note = () => screen.queryByTestId('plan-accuracy-banner');
+  const notNow = () => fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+  beforeEach(() => { try { window.localStorage.clear(); } catch { /* jsdom */ } });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('is one plain question with a way to the plan, and shows once the weight has moved', () => {
+    const before = renderBanner(PLAN, NO_SCAN, { weightLb: 232 });
+    expect(note()).toBeNull();
+    before.unmount();
+    renderBanner(PLAN, NO_SCAN, { weightLb: 230 });
+    expect(note()).toHaveAttribute('data-kind', 'weight');
+    expect(note().textContent).toBe('Your weight has changed since this plan was made. Update it?UpdateNot now');
+    expect(screen.getByRole('link', { name: 'Update' })).toHaveAttribute('href', '/calorie-wizard?update=1');
+  });
+
+  it('an unknown weight is no reason, and neither is a removed plan', () => {
+    expect(planBannerKind(PLAN, NO_SCAN, null)).toBeNull();
+    expect(planBannerKind({ ...PLAN, enabled: false }, NO_SCAN, 200)).toBeNull();
+  });
+
+  it('"Not now" holds until the weight has moved that far again, however long that takes', () => {
+    const first = renderBanner(PLAN, NO_SCAN, { weightLb: 230 });
+    notNow();
+    first.unmount();
+    // The 30 days are for the other notes.
+    window.localStorage.setItem(DISMISS_KEY, String(Date.now() - 90 * DAY));
+    const later = renderBanner(PLAN, NO_SCAN, { weightLb: 213 });
+    expect(note()).toBeNull();
+    later.unmount();
+    renderBanner(PLAN, NO_SCAN, { weightLb: 211 });
+    expect(note()).toHaveAttribute('data-kind', 'weight');
+  });
+
+  it('putting it away does not bring the scan note up in its place', () => {
+    const first = renderBanner(PLAN, SCAN, { weightLb: 230 });
+    expect(note()).toHaveAttribute('data-kind', 'weight');
+    notNow();
+    first.unmount();
+    renderBanner(PLAN, SCAN, { weightLb: 230 });
+    expect(note()).toBeNull();
+  });
+
+  it('an earlier "Not now" to another note does not hide it, nor one for an older plan', () => {
+    window.localStorage.setItem(DISMISS_KEY, String(Date.now() - DAY));
+    window.localStorage.setItem(WEIGHT_DISMISS_KEY, '280:230');
+    renderBanner(PLAN, NO_SCAN, { weightLb: 230 });
+    expect(note()).toHaveAttribute('data-kind', 'weight');
+  });
+
+  it('survives localStorage throwing', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('SecurityError'); });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceeded'); });
+    renderBanner(PLAN, NO_SCAN, { weightLb: 230 });
+    notNow();
+    expect(note()).toBeNull();
   });
 });

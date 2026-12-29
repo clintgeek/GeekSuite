@@ -42,6 +42,7 @@ vi.mock('@geeksuite/ui', async (importOriginal) => {
 });
 
 const { settingsService } = await import('../../../services/settingsService.js');
+const { weightService } = await import('../../../services/weightService.js');
 const { userService } = await import('../../../services/userService.js');
 const { default: CalorieGoalWizard } = await import('../AIGoalPlanner.jsx');
 
@@ -380,6 +381,59 @@ describe('Calorie plan — a person who already has one', () => {
     // Saved at the current version, so the notice is gone.
     await screen.findByTestId('plan-summary');
     expect(screen.queryByTestId('plan-stale-notice')).toBeNull();
+  });
+
+  describe('when her weight has moved since', () => {
+    // 180 → 150 lb, active: 30 lb is about 211 calories.
+    const PLAN = { ...SAVED_PLAN, calc_inputs: { weight_lb: 180, height_in: 71, age: 30, gender: 'male' } };
+    const weighIns = (lb) => ({ success: true, data: Array.from({ length: 7 }, (_, i) => ({ log_date: `2026-12-${10 + i}T00:00:00.000Z`, weight_value: lb })) });
+    afterEach(() => { weightService.getWeightLogs.mockResolvedValue({ success: true, data: [] }); });
+
+    it('says what changed, changes nothing by itself, and is settled by a save', async () => {
+      weightService.getWeightLogs.mockResolvedValue(weighIns(150));
+      setup({ profile: KNOWN, weight: 150, nutrition_goal: { ...PLAN, target_weight: 140, goal_weight_lbs: 140 } });
+      const notice = await screen.findByTestId('plan-stale-notice');
+      expect(notice).toHaveTextContent('You weighed 180 lb when this was worked out. You’re about 150 lb now.');
+      expect(screen.getByTestId('plan-summary')).toHaveTextContent('2,037 calories');
+      fireEvent.click(screen.getByTestId('plan-working-toggle'));
+      expect(await screen.findByTestId('plan-working-note')).toHaveTextContent('This was worked out from a weight of 180 lb.');
+      expect(settingsService.updateSettings).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Update my target' }));
+      expect(await screen.findByTestId('plan-previous')).toHaveTextContent('It was 2,037.');
+      fireEvent.click(screen.getByRole('button', { name: 'Save plan' }));
+      await screen.findByTestId('plan-summary');
+      expect(settingsService.updateSettings.mock.calls[0][0].nutrition_goal.calc_inputs.weight_lb).toBe(150);
+      expect(screen.queryByTestId('plan-stale-notice')).toBeNull();
+    });
+
+    it('a smaller change is no reason, and neither is a single weigh-in with no average', async () => {
+      weightService.getWeightLogs.mockResolvedValue(weighIns(168));
+      const view = setup({ profile: KNOWN, weight: 168, nutrition_goal: PLAN });
+      await screen.findByTestId('plan-summary');
+      expect(screen.queryByTestId('plan-stale-notice')).toBeNull();
+      view.unmount();
+      weightService.getWeightLogs.mockResolvedValue({ success: true, data: [] });
+      setup({ profile: KNOWN, weight: 150, nutrition_goal: PLAN });
+      await screen.findByTestId('plan-summary');
+      expect(screen.queryByTestId('plan-stale-notice')).toBeNull();
+    });
+  });
+
+  it('a plan made after "Remove plan" does not bring the old goal weight or changed days back', async () => {
+    setup({ profile: KNOWN, weight: 180, nutrition_goal: { ...SAVED_PLAN, day_overrides: [{ date: '2020-01-01', calories: 2500 }, { date: '2999-01-01', calories: 2600 }] } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove plan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, remove it' }));
+    await screen.findByLabelText(/Weight now/i);
+    next();
+    fireEvent.click(await screen.findByTestId('plan-goal-maintain'));
+    next();
+    fireEvent.click(await screen.findByRole('button', { name: 'See my target' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save plan' }));
+    await waitFor(() => expect(settingsService.updateSettings).toHaveBeenCalledTimes(2));
+    expect(settingsService.updateSettings.mock.calls[1][0].nutrition_goal).toMatchObject({
+      enabled: true, target_weight: null, goal_weight_lbs: null, day_overrides: [{ date: '2020-01-01', calories: 2500 }],
+    });
   });
 
   // Home's "Update" link: /calorie-wizard?update=1.

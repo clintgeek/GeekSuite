@@ -12,6 +12,8 @@
  * timeline and the tracker's pace were both built on it.
  */
 
+import { lbToKg, tdeeFromBMR as tdeeFromBmr } from '@geeksuite/utils';
+
 /** 1 lb of body fat ≈ 3,500 kcal, so 1 lb/week ≈ 500 kcal/day. */
 export const KCAL_PER_LB_PER_WEEK_DAY = 500;
 /** Weekender: Fri and Sat each get up to this much more than the base target. */
@@ -126,4 +128,81 @@ export function tdeeFor({ bmr, activityLevel, measured, tdeeFromBMR }) {
     return Math.round(Number(bmr) + measured.mean);
   }
   return tdeeFromBMR(bmr, activityLevel);
+}
+
+/**
+ * The target a saved plan would have at another calories-at-rest figure, from
+ * what the plan itself stores: the same activity, the same speed, the same
+ * floor. Null when it doesn't hold enough to say.
+ */
+export function targetAtBmr(nutritionGoal, bmr) {
+  const ng = nutritionGoal || {};
+  const rest = Number(bmr);
+  const rate = Number(ng.weight_change_rate);
+  if (!(rest > 0) || ng.weight_change_rate == null || !(rate >= 0) || !ng.activity_level) return null;
+  let tdee;
+  if (ng.activity_level === MEASURED_ACTIVITY) {
+    const stored = ng.calc_inputs?.active_kcal;
+    const active = stored != null && Number(stored) >= 0 ? Number(stored) : Number(ng.tdee) - Number(ng.bmr);
+    if (!(active >= 0)) return null;
+    tdee = Math.round(rest + active);
+  } else {
+    tdee = tdeeFromBmr(rest, ng.activity_level);
+  }
+  // A saved rate the safety floor slowed down goes back to the speed that
+  // was asked for, as the plan page does.
+  const requestedRate = rate > 0 ? (RATE_OPTIONS.find((o) => o >= rate) ?? RATE_OPTIONS[RATE_OPTIONS.length - 1]) : 0;
+  return planTarget({ tdee, requestedRate, minSafe: minSafeCalories(rest) }).dailyCalories;
+}
+
+/**
+ * When a weight change makes a plan worth updating (2026-12-28).
+ *
+ * The rule is in calories, not pounds: the target would move by 100 or more.
+ * A pound is worth 4.5 calories at rest, times the activity level, so 10 lb
+ * moves a desk job's target by only 54 and a prompt then would offer about the
+ * same number back. 100 is 18 lb mostly sitting, 15 lb active, 12 lb extra
+ * active, 22 lb on the watch's figure, and 28 lb for a plan held at its floor
+ * of 80% of calories at rest. A plan held at the 1,200 minimum doesn't move
+ * at all, so it is never prompted for a number that would come back as 1,200.
+ */
+export const PLAN_WEIGHT_MOVE_KCAL = 100;
+/** With a fresh scan the new target comes from lean mass; the weight must
+ * still have really moved before the app says that it has. */
+const MIN_WEIGHT_MOVE_LB = 10;
+
+/** The weight a saved plan was worked out from, lb, or null. */
+export const planWeightLb = (ng) => [ng?.calc_inputs?.weight_lb, ng?.start_weight].map(Number).find((n) => n > 0) ?? null;
+
+/** Would going from one weight to the other move this plan's target enough to
+ * matter? By the weight term of the resting-calories formula (10 per kg). */
+export function weightMovesTarget(ng, fromLb, toLb) {
+  const planLb = planWeightLb(ng);
+  if (!planLb || !(Number(fromLb) > 0) || !(Number(toLb) > 0)) return false;
+  const at = (lb) => targetAtBmr(ng, Number(ng.bmr) + 10 * lbToKg(Number(lb) - planLb));
+  const from = at(fromLb);
+  const to = at(toLb);
+  return from !== null && to !== null && Math.abs(to - from) >= PLAN_WEIGHT_MOVE_KCAL;
+}
+
+/**
+ * Has the person's weight moved far enough from the plan's to update it?
+ *
+ * A plan made from body scans, with a recent scan to update from, is judged on
+ * what that scan makes of it: much of the weight lost is fat, which moves the
+ * scan's figure far less than the estimate's.
+ *
+ * @param {Object} ng the stored nutrition_goal
+ * @param {number|null} weightLb the 7-day average (weightTrend `currentAverage`)
+ * @param {Object|null} scanBmr the body-composition summary's `bmr`
+ */
+export function isPlanWeightStale(ng, weightLb, scanBmr = null) {
+  if (ng?.bmr_source === 'scan' && scanBmr?.source === 'scan' && Number(scanBmr.bmr) > 0) {
+    const planLb = planWeightLb(ng);
+    if (!planLb || !(Number(weightLb) > 0) || Math.abs(weightLb - planLb) < MIN_WEIGHT_MOVE_LB) return false;
+    const was = targetAtBmr(ng, ng.bmr);
+    const now = targetAtBmr(ng, scanBmr.bmr);
+    return was !== null && now !== null && Math.abs(now - was) >= PLAN_WEIGHT_MOVE_KCAL;
+  }
+  return weightMovesTarget(ng, planWeightLb(ng), weightLb);
 }

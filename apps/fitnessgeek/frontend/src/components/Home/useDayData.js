@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { weekdayIndexOf } from '@geeksuite/utils';
 import { fitnessGeekService } from '../../services/fitnessGeekService.js';
 import { goalsService } from '../../services/goalsService.js';
 import { weightService } from '../../services/weightService.js';
@@ -6,7 +7,6 @@ import { bpService } from '../../services/bpService.js';
 import { streakService } from '../../services/streakService.js';
 import { weightStatView } from '../Dashboard/weightStatView.js';
 import { newestReading } from '../../utils/checkIns.js';
-import { mondayFirstIndex } from './DayTargetEditor.jsx';
 
 /**
  * Everything Today reads for the day on screen (DOCS/ONE_APP_PLAN.md §1).
@@ -17,8 +17,9 @@ import { mondayFirstIndex } from './DayTargetEditor.jsx';
  * one, whichever day is being looked at.
  *
  * The TARGET is the day's own. The plan can hold a different number for each
- * weekday, and its answer carries all seven, so another day takes its own
- * slot from the plan already read (`targetsFor`); no new request. Only the
+ * weekday, and its answer carries all seven plus every number set by hand for
+ * one date, so another day takes its own from the plan already read
+ * (`targetsFor`); no new request. Only the
  * current plan is stored: a past day is measured against what today's plan
  * says for that weekday, not the plan it had then.
  *
@@ -66,15 +67,20 @@ const stepsOf = (garmin) => {
   const n = Number(garmin?.steps);
   return Number.isFinite(n) && n > 0 ? n : null;
 };
-// The plan's targets for `day`: its weekday's slot of the Monday-first week.
-// Today itself takes the gateway's `today`, the only one that could carry the
-// day's activity.
+// The targets for `day`: the number set by hand for that very date if there is
+// one, else its weekday's slot of the Monday-first week. Today itself takes the
+// gateway's `today`, the only one that could carry the day's activity.
+// `plan` is the weekday's own number, so a changed day can say what it was
+// changed from. No `day_overrides` in the answer is simply no changed days.
 const targetsFor = (payload, day, today) => {
-  if (!payload) return null;
-  const index = mondayFirstIndex(day);
-  const slot = payload.weekly?.[index];
-  if (day === today && (payload.todayIndex == null || payload.todayIndex === index)) return payload.today ?? slot ?? null;
-  return slot ?? payload.today ?? null;
+  if (!payload) return { targets: null, plan: null, changed: false };
+  const index = weekdayIndexOf(day);
+  const slot = payload.weekly?.[index] ?? null;
+  const own = (Array.isArray(payload.day_overrides) ? payload.day_overrides : []).find((d) => d?.date === day);
+  if (own) return { targets: own, plan: slot, changed: true };
+  const isToday = day === today && (payload.todayIndex == null || payload.todayIndex === index);
+  const targets = isToday ? payload.today ?? slot : slot ?? payload.today ?? null;
+  return { targets, plan: slot, changed: false };
 };
 const num = (v) => (typeof v === 'number' && !Number.isNaN(v) ? Math.round(v) : null);
 
@@ -112,6 +118,9 @@ export function useDayData({ day, today, onError }) {
   const [proteinBasis, setProteinBasis] = useState(null);
   // The target without, and the extra for, today's activity.
   const [allowance, setAllowance] = useState({ base: 0, add: 0 });
+  // `changed`: the shown day's number was set by hand. `planGoal`: the plan's
+  // own number for that weekday (0 = none).
+  const [dayTarget, setDayTarget] = useState({ changed: false, planGoal: 0 });
 
   const shownRef = useRef({ day: null, today: null });
   // The last settled answer of every read, for this `today`.
@@ -190,7 +199,8 @@ export function useDayData({ day, today, onError }) {
         lastPlanRef.current = null;
       }
       const payload = lastPlanRef.current?.payload || null;
-      const targets = targetsFor(payload, day, today);
+      const { targets, plan: planDay, changed } = targetsFor(payload, day, today);
+      setDayTarget({ changed, planGoal: num(planDay?.target_calories) ?? 0 });
       setProteinBasis(payload?.rules?.protein_basis || null);
       setAllowance({
         base: Math.round(targets?.base_calories || 0),
@@ -265,6 +275,7 @@ export function useDayData({ day, today, onError }) {
     checkIns,
     proteinBasis,
     allowance,
+    dayTarget,
     reload,
     reloadFood,
   };

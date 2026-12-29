@@ -464,6 +464,9 @@ const NO_TARGET = {
   ...DERIVED,
   calories: { __typename: 'DerivedCalories', daily: 0, weekly_schedule: [0, 0, 0, 0, 0, 0, 0] },
   today: { ...DERIVED.today, base_calories: 0, activity_add_kcal: 0, target_calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 },
+  // No plan means no week either: a 2,300 left here reads as a plan, and
+  // Today would offer the day editor where it should say "Set up a plan".
+  weekly: DERIVED.weekly.map((d) => ({ ...d, base_calories: 0, activity_add_kcal: 0, target_calories: 0, protein_g: 0, fat_g: 0, carbs_g: 0 })),
 };
 const noGoalSettings = (base = SETTINGS) => ({
   ...base,
