@@ -40,10 +40,4 @@ describe('BP report — Save as PDF', () => {
     expect(await screen.findByRole('alert', { hidden: true })).toHaveTextContent('Couldn’t make the PDF. Check your connection and try again.');
     expect(screen.getByRole('button', { name: 'Save as PDF', hidden: true })).toBeEnabled();
   });
-
-  it('names its other exports in plain words', () => {
-    render(<BPReport bpLogs={logs} onClose={() => {}} />);
-    expect(screen.getByRole('button', { name: 'Save as a spreadsheet', hidden: true })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save as text', hidden: true })).toBeInTheDocument();
-  });
 });

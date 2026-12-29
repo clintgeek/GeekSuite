@@ -61,9 +61,9 @@ describe('BPInsights headline', () => {
   });
 
   it('says "so was your last reading" when the two agree, and names the gap when the week is empty', () => {
-    expect(bpSummarySentence({ weekStage: 'Elevated', lastStage: 'Elevated', lastWhen: 'yesterday 6:30 PM' }))
+    expect(bpSummarySentence({ week: { enough: true, days: 4, count: 4 }, weekStage: 'Elevated', lastStage: 'Elevated', lastWhen: 'yesterday 6:30 PM' }))
       .toBe('Your average for the last 7 days is a little high. So was your last reading, yesterday 6:30 PM.');
-    expect(bpSummarySentence({ weekStage: null, lastStage: 'Stage 1', lastWhen: 'Oct 3' }))
+    expect(bpSummarySentence({ week: null, weekStage: null, lastStage: 'Stage 1', lastWhen: 'Oct 3' }))
       .toBe('No readings in the last 7 days. Your last one, Oct 3, was high.');
   });
 
@@ -82,17 +82,16 @@ describe('BPInsights headline', () => {
     expect(screen.queryByText('Normal')).toBeNull();
   });
 
-  it('the healthy range is a count, not a percent', () => {
+  it('says how many readings each average is from', () => {
     render(<BPInsights bpLogs={LOGS} />);
-    // …and it is the same 30 days as the average in the row above it.
-    expect(screen.getByTestId('bp-healthy-range')).toHaveTextContent('In the normal range 1 of 14 readings · last 30 days');
-    expect(document.body.textContent).not.toMatch(/7%/);
+    expect(screen.getByTestId('bp-now-count')).toHaveTextContent(/^from 14 readings$/);
+    expect(screen.getByText('Average, last 30 days').parentElement).toHaveTextContent('from 14 readings');
   });
 
-  it('counts normal readings over the last 30 days, not every reading ever', () => {
-    const old = Array.from({ length: 5 }, (_, i) => ({ id: `o${i}`, systolic: 110, diastolic: 70, log_date: `2026-06-0${i + 1}T00:00:00.000Z`, measured_at: `2026-06-0${i + 1}T13:00:00.000Z` }));
-    render(<BPInsights bpLogs={[...LOGS, ...old]} />);
-    expect(screen.getByTestId('bp-healthy-range')).toHaveTextContent('1 of 14 readings · last 30 days');
+  // The normal count is one row of "Readings by range"; the card repeated it.
+  it('leaves the count of normal readings to "Readings by range"', () => {
+    render(<BPInsights bpLogs={LOGS} />);
+    expect(screen.queryByText(/In the normal range/)).toBeNull();
   });
 
   it('A5: the heart is not basil when the week is a little high, and the 7-day figure is said once', () => {

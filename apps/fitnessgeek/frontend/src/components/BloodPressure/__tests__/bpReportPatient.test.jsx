@@ -9,7 +9,8 @@ vi.mock('../../../services/userService.js', () => ({
   userService: { getProfile: vi.fn(async () => ({ name: 'Heather Crocker', email: 'h@example.com', profile: { age: 52, gender: 'female' } })) },
 }));
 
-const { default: BPReport, patientName, patientDetails } = await import('../BPReport.jsx');
+const { default: BPReport } = await import('../BPReport.jsx');
+const { patientName, patientDetails } = await import('../../../utils/patient.js');
 
 const logs = [
   { id: '1', systolic: 128, diastolic: 82, pulse: 70, log_date: '2026-10-14T00:00:00.000Z', measured_at: '2026-10-14T12:40:00.000Z' },

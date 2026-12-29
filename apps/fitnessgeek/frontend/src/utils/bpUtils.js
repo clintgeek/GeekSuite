@@ -167,33 +167,3 @@ export const bpGuidance = (stage) => {
       return null;
   }
 };
-
-/**
- * Get blood pressure category description
- * @param {string} stage - Blood pressure stage
- * @returns {string} Description of the stage
- */
-export const getBPStageDescription = (stage) => {
-  const descriptions = {
-    'Normal': 'Blood pressure is within normal range',
-    'Elevated': 'Blood pressure is elevated but not yet hypertensive',
-    'Stage 1': 'Stage 1 hypertension - moderate elevation',
-    'Stage 2': 'Stage 2 hypertension - significant elevation',
-    'Unknown': 'Unable to categorize blood pressure reading'
-  };
-
-  return descriptions[stage] || descriptions['Unknown'];
-};
-
-/**
- * Get blood pressure ranges for each category
- * @returns {Object} Object with category ranges
- */
-export const getBPRanges = () => {
-  return {
-    'Normal': { systolic: '< 120', diastolic: '< 80' },
-    'Elevated': { systolic: '120-129', diastolic: '< 80' },
-    'Stage 1': { systolic: '130-139', diastolic: '80-89' },
-    'Stage 2': { systolic: '≥ 140', diastolic: '≥ 90' }
-  };
-};

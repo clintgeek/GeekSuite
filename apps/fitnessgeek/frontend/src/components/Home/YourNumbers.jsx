@@ -5,6 +5,7 @@ import { MetricTile } from '../primitives';
 import { newestReading } from '../../utils/checkIns.js';
 import { rowDay } from '../../utils/experience.js';
 import { categorizeBP } from '../../utils/bpUtils.js';
+import { bpStageWords } from '../../utils/plainWords.js';
 
 // Steps are drawn against the number Home always compared with. It is not a
 // goal anyone set; the tile says "of 8,000 today", not "goal".
@@ -37,7 +38,7 @@ export default function YourNumbers({ stats, checkIns, today, titleSx }) {
   const bpCategory = bp.systolic ? categorizeBP(bp.systolic, bp.diastolic, theme.palette.mode) : null;
   const bpStatus = !bp.systolic ? null
     : bp.trendValue === 'Low' ? { label: 'Low', tone: 'warning' }
-      : BP_TONE[bpCategory?.tone] ? { label: bpCategory.stage, tone: BP_TONE[bpCategory.tone] } : null;
+      : BP_TONE[bpCategory?.tone] ? { label: bpStageWords(bpCategory.stage).label, tone: BP_TONE[bpCategory.tone] } : null;
   const steps = stats.steps.value;
   const streak = Number.isFinite(stats.streak?.value) ? stats.streak.value : null;
 

@@ -48,4 +48,26 @@ describe('BPInsights trend direction', () => {
     render(<BPInsights bpLogs={readings([128, 130, 129, 131, 130, 129])} />);
     expect(trendRow()).toHaveTextContent('Steady');
   });
+
+  it('says what it compared', () => {
+    render(<BPInsights bpLogs={readings([120, 124, 130, 138, 144, 150])} />);
+    expect(screen.getByTestId('bp-trend-basis')).toHaveTextContent(
+      'Top number: the newest 3 readings average 144, the 3 before them 125. Within 3 counts as steady.',
+    );
+  });
+
+  // Four readings used to be enough, two against two.
+  it.each([
+    // Ten days apart, so it is the count and not the span that is too small.
+    ['too few readings in each half', readings([120, 122, 148, 150, 152]).map((r, i) => {
+      const day = new Date(Date.parse('2026-10-17T13:00:00Z') - i * 2.5 * 86400000).toISOString();
+      return { ...r, log_date: `${day.slice(0, 10)}T00:00:00.000Z`, measured_at: day };
+    })],
+    ['six readings crowded into three days', [...readings([120, 135, 150]), ...readings([121, 136, 151]).map((r) => ({ ...r, id: `${r.id}b`, measured_at: r.measured_at.replace('T13', 'T23') }))]],
+    ['one reading', readings([150])],
+  ])('gives no trend for %s', (_why, logs) => {
+    render(<BPInsights bpLogs={logs} />);
+    expect(screen.getByTestId('bp-trend')).toHaveTextContent('Trend, last 30 days Not enough readings yet');
+    expect(document.body.textContent).not.toMatch(/Going up|Coming down|Steady/);
+  });
 });
