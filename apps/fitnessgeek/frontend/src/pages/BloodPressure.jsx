@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useState, useEffect, useMemo, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import {
   Typography,
   Box,
@@ -10,6 +10,7 @@ import {
 import {
   MonitorHeart as BPIcon,
   CloudOff as CloudOffIcon,
+  AssignmentOutlined as SummaryIcon,
   PictureAsPdf as PdfIcon
 } from '@mui/icons-material';
 import { useToast } from '@geeksuite/ui';
@@ -404,6 +405,15 @@ const BloodPressure = () => {
                   squares it with the latest reading (review D-1). */}
               <Box sx={{ order: 2 }}>
                 <BPInsights bpLogs={bpLogs} />
+                <Button
+                  component={RouterLink}
+                  to="/doctor-summary"
+                  variant="tonal"
+                  startIcon={<SummaryIcon />}
+                  sx={{ minHeight: 44, mt: gap, width: '100%' }}
+                >
+                  Summary for your doctor
+                </Button>
               </Box>
               <Box sx={{ order: 5 }}>
                 <BPLogList

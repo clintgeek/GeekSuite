@@ -20,6 +20,7 @@ const Register = lazy(() => import('./pages/Register.jsx'));
 const FoodSearch = lazy(() => import('./pages/FoodSearch.jsx'));
 const Weight = lazy(() => import('./pages/Weight.jsx'));
 const BloodPressure = lazy(() => import('./pages/BloodPressure.jsx'));
+const DoctorSummary = lazy(() => import('./components/DoctorSummary/DoctorSummary.jsx'));
 const Medications = lazy(() => import('./pages/Medications.jsx'));
 const Settings = lazy(() => import('./pages/Settings.jsx'));
 const Trends = lazy(() => import('./pages/Trends.jsx'));
@@ -74,6 +75,10 @@ function AppRoutes() {
       {/* Public routes */}
       <Route path="/login" element={publicRouteElement(<Login />)} />
       <Route path="/register" element={publicRouteElement(<Register />)} />
+
+      {/* The summary for a doctor is a sheet of paper: no header, no tabs, so
+          what prints is what is on screen. Reached from Blood pressure. */}
+      <Route path="/doctor-summary" element={<ProtectedRoute><DoctorSummary /></ProtectedRoute>} />
 
       {/* Protected routes */}
       <Route path="/" element={

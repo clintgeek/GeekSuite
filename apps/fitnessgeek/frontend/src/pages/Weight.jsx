@@ -1,10 +1,11 @@
 import React, { lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Box, Button } from '@mui/material';
-import { CloudOff as CloudOffIcon } from '@mui/icons-material';
+import { CloudOff as CloudOffIcon, Download as DownloadIcon } from '@mui/icons-material';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useToast } from '@geeksuite/ui';
-import { utcDateString } from '@geeksuite/utils';
+import { localDateString, utcDateString } from '@geeksuite/utils';
 import { shortDay } from '../utils/dates.js';
+import { saveTextFile, weightsCsv } from '../utils/exportCsv.js';
 import { useGarminWeightPush } from '../components/Weight/useGarminWeightPush.js';
 import { useWeight } from '../hooks/useWeight.js';
 import { useBodyComp } from '../hooks/useBodyComp.js';
@@ -240,6 +241,16 @@ const Weight = () => {
               onUpdate={updateAndPush}
               unit="lbs"
             />
+            {hasLogs && (
+              <Button
+                variant="text"
+                startIcon={<DownloadIcon />}
+                onClick={() => saveTextFile(weightsCsv(weightLogs), `weight-${localDateString()}.csv`)}
+                sx={{ minHeight: 44, mt: 2, width: '100%', fontWeight: 600, color: 'text.secondary' }}
+              >
+                Download every weigh-in as a spreadsheet
+              </Button>
+            )}
           </Box>
         </Box>
 
