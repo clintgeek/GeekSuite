@@ -430,9 +430,10 @@ const todayScenes = [
     const date = (await (await need(page.locator('[data-testid="day-header-date"]'), 'the date over "Yesterday"')).innerText()).trim();
     if (!date.startsWith(weekdayOf(YEST))) throw new Error(`the date line reads "${date}", wanted ${weekdayOf(YEST)}, …`);
     await need(page.getByRole('heading', { name: 'Calories for this day' }), 'the card title for another day');
-    // 2,340 less yesterday's 156 + 190 + 315 + 465.
+    // Yesterday's own slot in the week (2,300; today's 2,340 has activity
+    // added) less yesterday's 156 + 190 + 315 + 465.
     const sentence = (await page.locator('[data-testid="calories-sentence"]').innerText()).trim();
-    if (sentence !== 'You had 1,214 calories left') throw new Error(`yesterday's sentence reads "${sentence}"`);
+    if (sentence !== 'You had 1,174 calories left') throw new Error(`yesterday's sentence reads "${sentence}"`);
     await need(page.getByRole('heading', { name: 'Meals', exact: true }), 'the meals heading without "Today’s"');
     await need(page.getByRole('button', { name: /^Edit Ribeye, grilled, 465 cal$/ }), 'yesterday’s dinner');
     await absent(page.locator('[data-testid="today-strip"]'), 'today’s check-in pills on another day');
