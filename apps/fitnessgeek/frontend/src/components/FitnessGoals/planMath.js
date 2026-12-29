@@ -30,7 +30,7 @@ export const minSafeCalories = (bmr) => Math.max(1200, Math.round(bmr * 0.8));
  * The seven-day schedule for a plan type. Identical arithmetic to the
  * wizard's original inline version.
  *
- * @param {'standard'|'weekender'|'auto'} planType
+ * @param {'standard'|'weekender'} planType
  * @param {number} baseTarget the daily target
  * @param {number} minSafe the safety floor
  */
@@ -49,7 +49,7 @@ export function computeWeeklySchedule(planType, baseTarget, minSafe) {
       return { day, calories: Math.round(Math.min(maxCals, Math.max(floor, raw))) };
     });
   }
-  // 'standard', 'auto' (adjusts at runtime), and anything unknown.
+  // 'standard', and anything unknown (an old plan's 'auto').
   return DAYS.map((day) => ({ day, calories: Math.round(baseTarget) }));
 }
 

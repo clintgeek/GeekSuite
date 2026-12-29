@@ -157,7 +157,6 @@ export function buildCaloriePlan({ profile, goal, usableLeanMassLb = null, scanB
     rules: {
       minSafeCalories: minSafe,
       capPercent: 20,
-      autoAdjust: goal.planType === 'auto',
       // A real Mifflin-St Jeor BMR for an adult is always comfortably
       // above zero. The Safety Check card reads this — not just
       // dailyCalories >= 1200 — so a floored, never-actually-computed

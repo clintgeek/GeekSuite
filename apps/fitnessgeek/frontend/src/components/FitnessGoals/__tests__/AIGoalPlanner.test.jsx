@@ -225,6 +225,40 @@ describe('Calorie plan — plain questions, one at a time', () => {
     expect(userService.updateProfile).not.toHaveBeenCalled();
   });
 
+  it('never offers, or promises, to make up for a day over', async () => {
+    const promise = /make up|rest of the week adjusts/i;
+    setup({ profile: KNOWN, weight: 180 });
+    await screen.findByLabelText(/Weight now/i);
+    expect(document.body.textContent).not.toMatch(promise);
+    next();
+    await answerTheRest({ targetWeight: '165' });
+    fireEvent.click(screen.getByTestId('plan-details-toggle'));
+    fireEvent.click(screen.getByTestId('plan-working-toggle'));
+    await screen.findByTestId('plan-type-weekender');
+    expect(screen.getByTestId('plan-type-standard')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(promise);
+  });
+
+  it('a saved plan with the old "make up for it" value opens as the same every day, and saves so', async () => {
+    setup({ profile: KNOWN, weight: 180, nutrition_goal: { ...SAVED_PLAN, plan_type: 'auto', weekly_schedule: Array(7).fill(2037) } });
+    expect(await screen.findByTestId('plan-summary')).toHaveTextContent('2,037 calories');
+    fireEvent.click(screen.getByTestId('plan-working-toggle'));
+    expect(await screen.findByText('Safe')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/make up|rest of the week adjusts/i);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change plan' }));
+    await screen.findByLabelText(/Weight now/i);
+    next();
+    await answerTheRest({ targetWeight: '165' });
+    fireEvent.click(screen.getByTestId('plan-details-toggle'));
+    expect(await screen.findByTestId('plan-type-standard')).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Save plan' }));
+    await waitFor(() => expect(settingsService.updateSettings).toHaveBeenCalledTimes(1));
+    const ng = settingsService.updateSettings.mock.calls[0][0].nutrition_goal;
+    expect(ng.plan_type).toBe('standard');
+    expect(new Set(ng.weekly_schedule).size).toBe(1);
+  });
+
   it('keeps what she had to type on her profile, only what was missing', async () => {
     setup({ profile: { height: '5\'11"', gender: 'male' }, weight: 180 });
     fireEvent.change(await screen.findByLabelText(/^Age$/i), { target: { value: '30' } });

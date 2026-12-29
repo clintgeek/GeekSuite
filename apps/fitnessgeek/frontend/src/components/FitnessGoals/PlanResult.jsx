@@ -167,15 +167,14 @@ export function PlanHeadline({ plan, mode = 'standard', keto = null, endDate = n
 
 /**
  * The week when its days differ, and what is worth saying about how it is
- * spread (a weekend boost with no room, a week that adjusts). Nothing at all
+ * spread (a weekend boost with no room). Nothing at all
  * for a plan that is the same every day.
  */
 export function PlanWeek({ plan }) {
   if (!plan) return null;
   const week = !isUniform(plan.schedule);
   const noRoom = plan.planType === 'weekender' && !weekenderHasRoom(plan.schedule);
-  const auto = Boolean(plan.rules?.autoAdjust);
-  if (!week && !noRoom && !auto) return null;
+  if (!week && !noRoom) return null;
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
       {week && <Week schedule={plan.schedule} />}
@@ -184,11 +183,6 @@ export function PlanWeek({ plan }) {
           {plan.weekenderSuggestion
             ? `No room for a weekend boost at this rate: every day is already at the floor. At ${plan.weekenderSuggestion.rate} lb a week you’d eat ${fmt(plan.weekenderSuggestion.weekday)} on other days and ${fmt(plan.weekenderSuggestion.weekend)} on Fri and Sat.`
             : 'No room for a weekend boost: every day is already at the safety floor, even at the slowest rate.'}
-        </Typography>
-      )}
-      {auto && (
-        <Typography variant="body2" data-testid="plan-auto-note" sx={{ color: 'text.secondary' }}>
-          {`If you go over on a day, the rest of the week adjusts to make up for it, never below ${fmt(plan.rules.minSafeCalories)} calories.`}
         </Typography>
       )}
     </Box>

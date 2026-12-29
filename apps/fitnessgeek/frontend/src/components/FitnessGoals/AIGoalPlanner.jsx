@@ -65,8 +65,11 @@ const ACTIVITY = [
 const PLAN_TYPES = [
   { id: 'standard', title: 'The same every day' },
   { id: 'weekender', title: 'More on Friday and Saturday', body: 'A little less on the other days' },
-  { id: 'auto', title: 'Make up for a day I go over', body: 'The rest of the week adjusts' },
 ];
+/** A stored `plan_type` as one of the choices. 'auto' was offered until
+ * 2026-12-28 and nothing ever acted on it: such a plan is the same every day,
+ * and is saved that way the next time it is saved. */
+const planTypeOf = (stored) => (PLAN_TYPES.some((p) => p.id === stored) ? stored : 'standard');
 
 const SEXES = [
   { value: 'female', label: 'Female' },
@@ -131,7 +134,7 @@ export function planFromSaved(ng, { fallbackWeight = 0 } = {}) {
     weightChangeRate: savedTarget ? savedTarget.effectiveRate : (ng.weight_change_rate || 0),
     requestedRate: ng.weight_change_rate || 0,
     floored: Boolean(savedTarget?.floored),
-    planType: ng.plan_type || 'standard',
+    planType: planTypeOf(ng.plan_type),
     schedule: daysFromSchedule(ng.weekly_schedule),
     weekenderSuggestion: savedTarget && ng.plan_type === 'weekender'
       ? weekenderSuggestion({ tdee: ng.tdee, minSafe: ng.min_safe_calories, currentRate: savedTarget.effectiveRate })
@@ -141,7 +144,6 @@ export function planFromSaved(ng, { fallbackWeight = 0 } = {}) {
       capPercent: 20,
       // A saved plan always had a real calories-at-rest figure at save time.
       calculationValid: bmr > 0,
-      autoAdjust: ng.plan_type === 'auto',
     },
   };
 }
@@ -351,7 +353,7 @@ const CalorieGoalWizard = () => {
       targetWeight,
       rate: offeredRate(ng?.weight_change_rate),
       maintain: ng ? (ng.weight_change_rate != null && Number(ng.weight_change_rate) === 0) : experienceGoal === 'maintain',
-      planType: PLAN_TYPES.some((p) => p.id === ng?.plan_type) ? ng.plan_type : 'standard',
+      planType: planTypeOf(ng?.plan_type),
     });
     setMode(ng?.mode === 'keto' ? 'keto' : 'standard');
     setKetoConfig(ng?.keto || DEFAULT_KETO);
