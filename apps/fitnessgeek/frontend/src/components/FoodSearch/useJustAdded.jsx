@@ -1,8 +1,11 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useToast } from '@geeksuite/ui';
 import JustAddedStrip from './JustAdded.jsx';
 import FixSheet from './FixSheet.jsx';
 import { useEntryFixes } from './useEntryFixes.js';
-import { applyItemChange } from './entries.js';
+import { applyItemChange, displayName, entryAfterReview } from './entries.js';
+import { onEstimateReviewed } from './estimateReview.js';
+import { changedWords } from '../FoodLog/estimateWords.js';
 import { runUndo, useUndoToast } from './undoToast.jsx';
 
 /**
@@ -38,6 +41,23 @@ export function useJustAdded({ setLogCalories, describeMeal, undoLogs } = {}) {
     });
   }, []);
   const fixes = useEntryFixes({ setLogCalories, describeMeal, undoLogs, onChanged });
+
+  // A guess the server checked and changed after the strip went up: the row
+  // takes the new number and says so. With the strip put away, a toast does.
+  const { notify } = useToast();
+  const entryRef = useRef(entry);
+  useEffect(() => { entryRef.current = entry; }, [entry]);
+  useEffect(() => onEstimateReviewed({
+    apply: (review) => {
+      if (!entryRef.current?.items.some((i) => i.logId === review.logId)) return false;
+      setEntry((prev) => (prev ? {
+        ...prev,
+        items: prev.items.map((i) => (i.logId === review.logId ? entryAfterReview(i, review) : i)),
+      } : prev));
+      return true;
+    },
+    announce: (review) => notify(`${displayName(review.name)}: ${changedWords(review)}`, { tone: 'info', duration: 10000 }),
+  }), [notify]);
 
   const clear = useCallback(() => { setEntry(null); setFixing(null); }, []);
   const show = useCallback((next) => { setEntry(next && next.items?.length ? next : null); }, []);

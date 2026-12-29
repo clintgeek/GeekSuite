@@ -1,9 +1,10 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { fitnessGeekService } from '../services/fitnessGeekService.js';
 import { foodService } from '../services/foodService.js';
 import logger from '../utils/logger.js';
 import { forgetRecentLogs } from './useRecentLogs.js';
 import { newIdempotencyKey } from '../components/FoodSearch/idempotency.js';
+import { onEstimateReviewed, watchEstimates } from '../components/FoodSearch/estimateReview.js';
 
 /**
  * Logging a food, and taking it back.
@@ -37,6 +38,9 @@ export const useFoodLogging = ({ date, onChanged }) => {
       .then(() => onChanged())
       .catch((err) => logger.warn('Refresh after a food write failed:', err?.message));
   }, [onChanged]);
+
+  // The server changed a guess after answering: the day on screen is stale.
+  useEffect(() => onEstimateReviewed({ refresh: refreshLater }), [refreshLater]);
 
   /**
    * @param {object[]} items   foods carrying a `servings` count
@@ -178,6 +182,7 @@ export const useFoodLogging = ({ date, onChanged }) => {
     const logIds = result?.logIds || [];
 
     if (logged.length > 0) refreshLater();
+    watchEstimates(logged);
 
     return {
       ok: logged.length,
@@ -261,10 +266,20 @@ export const useFoodLogging = ({ date, onChanged }) => {
       const value = Number(nutrition?.[key]);
       if (factor != null && Number.isFinite(value)) patch[key] = round1(value * factor);
     }
+    // Fiber, sugar and sodium move too. They have no override of their own, so
+    // they go as `nutrition`, which the gateway takes under the overrides;
+    // half the ramen with all of its sodium would be a food nobody ate.
+    const rest = {};
+    for (const key of ['fiber_grams', 'sugar_grams', 'sodium_mg']) {
+      const value = nutrition?.[key];
+      if (factor != null && typeof value === 'number' && value > 0) rest[key] = round1(value * factor);
+    }
+    if (Object.keys(rest).length > 0) patch.nutrition = { ...nutrition, ...rest };
     await fitnessGeekService.updateFoodLog(logId, patch);
     refreshLater();
     return {
       ...(nutrition || {}),
+      ...rest,
       calories_per_serving: patch.calories,
       ...(patch.protein_grams != null ? { protein_grams: patch.protein_grams } : {}),
       ...(patch.carbs_grams != null ? { carbs_grams: patch.carbs_grams } : {}),

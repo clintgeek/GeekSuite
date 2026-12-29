@@ -15,7 +15,15 @@ export function useEntryFixes({ setLogCalories, describeMeal, undoLogs, onChange
   const setCalories = useCallback(async (item, target) => {
     const nutrition = await setLogCalories?.(item.logId, item.nutrition, item.servings, target);
     if (!nutrition) throw new Error('not updated');
-    onChanged?.(item, { ...item, calories: Math.round(target), nutrition });
+    onChanged?.(item, {
+      ...item,
+      calories: Math.round(target),
+      nutrition,
+      // Her number now: not a guess, not one we changed, not one to query.
+      estimated: false,
+      reviewed: null,
+      veryLarge: false,
+    });
     notify(`Updated to ${cal(target)}`, { tone: 'success' });
   }, [setLogCalories, onChanged, notify]);
 

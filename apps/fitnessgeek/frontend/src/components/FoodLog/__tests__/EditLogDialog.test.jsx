@@ -296,3 +296,18 @@ describe('EditLogDialog: servings is a stepper, and says how it relates to calor
     expect(screen.getByRole('heading', { name: 'Egg, Large' })).toBeInTheDocument();
   });
 });
+
+describe('EditLogDialog says when the number is a guess', () => {
+  const LOG = { id: 'l', servings: 1, meal_type: 'lunch', log_date: '2026-10-15T00:00:00.000Z', nutrition: { calories_per_serving: 700 }, food_item: { name: 'Ramen' } };
+  const open = (log) => render(withTheme(<EditLogDialog open onClose={vi.fn()} onSave={vi.fn()} log={log} />));
+
+  it('in one plain line, with what the check changed', () => {
+    open({ ...LOG, estimated: true, notes: 'Adjusted 1400 \u2192 700 cal on review: a normal bowl' });
+    expect(screen.getByTestId('edit-log-estimated')).toHaveTextContent('We estimated this from your description. We checked this and changed it from 1,400 to 700.');
+  });
+
+  it('and says nothing for any other entry', () => {
+    open(LOG);
+    expect(screen.queryByTestId('edit-log-estimated')).toBeNull();
+  });
+});

@@ -208,6 +208,7 @@ function resolveSavedMeal(entry, meal) {
     components.push({
       foodId: String(food._id),
       name: food.name,
+      foodSource: food.source,
       nutrition: food.nutrition || {},
       serving: food.serving,
       servings: Math.round(perMeal * quantity * 1000) / 1000
@@ -314,6 +315,7 @@ export async function resolveEntries(entries, { userId, saved } = {}) {
         name: food.name,
         nutrition: food.nutrition || {},
         serving: food.serving,
+        foodSource: food.source,
         foodId: String(food._id),
         spread: null
       };
@@ -333,6 +335,7 @@ export async function resolveEntries(entries, { userId, saved } = {}) {
         name: history.food.name,
         nutrition: history.food.nutrition || {},
         serving: history.food.serving,
+        foodSource: history.food.source,
         foodId: String(history.food._id),
         spread: null
       };
@@ -353,6 +356,7 @@ export async function resolveEntries(entries, { userId, saved } = {}) {
           name: branded.name,
           nutrition: branded.nutrition || {},
           serving: branded.serving,
+          foodSource: branded.source,
           foodId: branded.id || branded._id || null,
           spread: null
         };
@@ -488,7 +492,11 @@ export async function reviewLoggedEntries(logged, { userId, date } = {}) {
         calories_per_serving: Math.round((Number(n.calories_per_serving) || 0) * factor),
         protein_grams: Math.round(((Number(n.protein_grams) || 0) * factor) * 10) / 10,
         carbs_grams: Math.round(((Number(n.carbs_grams) || 0) * factor) * 10) / 10,
-        fat_grams: Math.round(((Number(n.fat_grams) || 0) * factor) * 10) / 10
+        fat_grams: Math.round(((Number(n.fat_grams) || 0) * factor) * 10) / 10,
+        // Unknown stays unknown; half of "we don't know" is not 0.
+        fiber_grams: n.fiber_grams == null ? null : Math.round(Number(n.fiber_grams) * factor * 10) / 10,
+        sugar_grams: n.sugar_grams == null ? null : Math.round(Number(n.sugar_grams) * factor * 10) / 10,
+        sodium_mg: n.sodium_mg == null ? null : Math.round(Number(n.sodium_mg) * factor)
       };
       const note = `Adjusted ${was} → ${verdict.betterCalories} cal on review${verdict.why ? `: ${verdict.why}` : ''}`;
       log.notes = log.notes ? `${log.notes} · ${note}`.slice(0, 500) : note.slice(0, 500);
@@ -511,6 +519,14 @@ export async function reviewLoggedEntries(logged, { userId, date } = {}) {
   return { reviewed: estimates.length, corrected };
 }
 
+/**
+ * Is this entry's number a guess? Yes when the model made it up just now, and
+ * yes again when the food it reuses was minted from an earlier guess: a guess
+ * does not become a fact by being logged twice.
+ */
+const isEstimated = (resolution) =>
+  resolution.source === 'estimate' || resolution.foodSource === 'ai';
+
 /** Mint (or reuse) the catalog row this log points at. */
 async function ensureFoodItem(resolution, userId) {
   if (resolution.foodId) return resolution.foodId;
@@ -518,7 +534,9 @@ async function ensureFoodItem(resolution, userId) {
   const created = await FoodItem.create({
     name: resolution.name,
     user_id: userId,
-    source: 'custom',
+    // 'ai' for a food whose numbers were invented; 'custom' says a person
+    // made it, and until 2026-12 every estimate claimed that.
+    source: resolution.source === 'estimate' ? 'ai' : 'custom',
     nutrition: resolution.nutrition,
     serving: {
       size: Number(resolution.serving?.size) || 1,
@@ -591,6 +609,7 @@ async function writeSavedMeal(resolution, { userId, date, entryIndex, entryIndex
         meal_type: resolution.entry.mealType,
         servings: component.servings,
         notes: savedMealNote(mealName),
+        ...(component.foodSource === 'ai' ? { estimated: true } : {}),
         nutrition
       }).save();
 
@@ -603,6 +622,7 @@ async function writeSavedMeal(resolution, { userId, date, entryIndex, entryIndex
         calories: rails.totals.calories,
         nutrition,
         source: 'saved-meal',
+        estimated: component.foodSource === 'ai',
         savedMeal: resolution.savedMeal,
         flags: rails.flags,
         needsJudge: false,
@@ -740,6 +760,8 @@ export async function logDescription(text, { userId, date, hour, mealType, ...op
         log_date: date,
         meal_type: resolution.entry.mealType,
         servings,
+        // Only ever `true`. Left off, the entry makes no claim either way.
+        ...(isEstimated(resolution) ? { estimated: true } : {}),
         nutrition
       }).save();
 
@@ -753,6 +775,7 @@ export async function logDescription(text, { userId, date, hour, mealType, ...op
         calories: rails.totals.calories,
         nutrition,
         source: resolution.source,
+        estimated: isEstimated(resolution),
         flags: rails.flags,
         needsJudge: rails.severity === 'suspect',
         entryIndex: indexOf(resolution.entry)

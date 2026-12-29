@@ -191,6 +191,11 @@ const DISH_ESTIMATE_SCHEMA = {
             protein_grams: { type: 'number' },
             carbs_grams: { type: 'number' },
             fat_grams: { type: 'number' },
+            // Not required: an answer without them is still a usable estimate.
+            // A missing one is stored as unknown (null), never as 0.
+            fiber_grams: { type: 'number' },
+            sugar_grams: { type: 'number' },
+            sodium_mg: { type: 'number' },
             low_calories: { type: 'number' },
             high_calories: { type: 'number' }
           },
@@ -382,7 +387,7 @@ class AIFoodService {
       system: 'You are estimating the nutrition of real meals for a food log. Return ONLY valid JSON.',
       user: this.buildDishEstimatePrompt(described),
       schema: DISH_ESTIMATE_SCHEMA,
-      maxTokens: 900,
+      maxTokens: 1200,
       temperature: 0.2
     }, { timeoutMs: 20000 });
 
@@ -411,10 +416,12 @@ Rules:
 - Assume a normal restaurant or home portion for the dish as described. If it says homemade, assume a home portion; if it names a restaurant, assume a restaurant portion.
 - Components in brackets are toppings or fillings that are part of that one dish. Include them in that dish's numbers. Do not return them separately.
 - Be reasonable rather than precise. Being 20% out is fine and expected.
+- sodium_mg is in MILLIGRAMS and includes the salt in broth, sauce, cheese, bread and cured meat. A bowl of restaurant soup is usually over 1000.
+- fiber_grams and sugar_grams are parts of carbs_grams. Neither can be larger than it.
 - low_calories and high_calories should express your genuine uncertainty for this dish as described. If the description could plausibly mean a small home plate or a large restaurant plate, say so with a wide range.
 
 Return JSON of the form:
-{"dishes":[{"index":1,"name":"<the dish, named back>","serving_description":"<the amount>","calories":0,"protein_grams":0,"carbs_grams":0,"fat_grams":0,"low_calories":0,"high_calories":0}]}
+{"dishes":[{"index":1,"name":"<the dish, named back>","serving_description":"<the amount>","calories":0,"protein_grams":0,"carbs_grams":0,"fat_grams":0,"fiber_grams":0,"sugar_grams":0,"sodium_mg":0,"low_calories":0,"high_calories":0}]}
 
 Use your own numbers. The shape above is a template, not an answer.`;
   }
@@ -445,6 +452,12 @@ Use your own numbers. The shape above is a template, not an answer.`;
           let high = asCalories(row?.high_calories);
           if (low != null && high != null && low > high) [low, high] = [high, low];
 
+          // Fiber, sugar and sodium the model left out are UNKNOWN, and stay
+          // null. A 0 here is a claim ("no sodium in the ramen") that the
+          // day's totals would repeat as if it had been measured.
+          const orUnknown = (value) =>
+            typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+
           return {
             index: index - 1,
             name: String(row?.name || '').trim(),
@@ -453,7 +466,10 @@ Use your own numbers. The shape above is a template, not an answer.`;
               calories_per_serving: Math.round(calories),
               protein_grams: Math.max(0, Number(row?.protein_grams) || 0),
               carbs_grams: Math.max(0, Number(row?.carbs_grams) || 0),
-              fat_grams: Math.max(0, Number(row?.fat_grams) || 0)
+              fat_grams: Math.max(0, Number(row?.fat_grams) || 0),
+              fiber_grams: orUnknown(row?.fiber_grams),
+              sugar_grams: orUnknown(row?.sugar_grams),
+              sodium_mg: orUnknown(row?.sodium_mg)
             },
             lowCalories: low,
             highCalories: high
@@ -646,7 +662,8 @@ Return JSON: {"verdicts":[{"index":1,"reasonable":true},{"index":2,"reasonable":
             "carbs_grams": number,
             "fat_grams": number,
             "fiber_grams": number,
-            "sugar_grams": number
+            "sugar_grams": number,
+            "sodium_mg": number
           }
         }
       ],
@@ -677,7 +694,8 @@ Return JSON: {"verdicts":[{"index":1,"reasonable":true},{"index":2,"reasonable":
             "carbs_grams": 0,
             "fat_grams": 4,
             "fiber_grams": 0,
-            "sugar_grams": 0
+            "sugar_grams": 0,
+            "sodium_mg": 350
           }
         }
       ],

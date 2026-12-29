@@ -3,6 +3,7 @@ import { Box, ButtonBase, Typography } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { ChevronRight as ChevronIcon } from '@mui/icons-material';
 import { amountLabel, caloriesOf } from './amount.js';
+import { entryCal } from './estimateWords.js';
 
 /**
  * One logged food, as a row in its meal (DOCS/ONE_APP_PLAN.md §1.5): the
@@ -16,13 +17,14 @@ const FoodLogItem = ({ log, onEdit }) => {
   const food = log?.food_item || log?.food_item_id;
   if (!food) return null;
 
-  const calories = caloriesOf(log).toLocaleString('en-US');
+  // "about 450 cal" when we guessed it; plain when nothing says so.
+  const calories = entryCal(caloriesOf(log), log.estimated);
   const amount = amountLabel(log);
 
   return (
     <ButtonBase
       onClick={() => onEdit?.(log)}
-      aria-label={`Edit ${food.name}${amount ? `, ${amount}` : ''}, ${calories} cal`}
+      aria-label={`Edit ${food.name}${amount ? `, ${amount}` : ''}, ${calories}`}
       data-testid="food-log-row"
       sx={{
         width: '100%',
@@ -49,7 +51,7 @@ const FoodLogItem = ({ log, onEdit }) => {
         )}
       </Typography>
       <Typography component="span" sx={{ fontSize: '0.9375rem', color: 'text.secondary', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-        {calories} cal
+        {calories}
       </Typography>
       <ChevronIcon aria-hidden sx={{ fontSize: 20, color: 'text.secondary', flexShrink: 0, mr: -1 }} />
     </ButtonBase>

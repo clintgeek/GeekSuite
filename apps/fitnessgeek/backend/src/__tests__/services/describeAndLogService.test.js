@@ -282,6 +282,21 @@ describe('the background judge', () => {
     expect(updateFromLogs).toHaveBeenCalled();
   });
 
+  test('moves fiber, sugar and sodium too, and unknown stays unknown', async () => {
+    estimateDishes.mockImplementation(async () => ({
+      ok: true,
+      dishes: [estimated(0, 'Ramen', 1400, {
+        nutrition: { calories_per_serving: 1400, protein_grams: 40, carbs_grams: 160, fat_grams: 60, fiber_grams: 6, sugar_grams: null, sodium_mg: 3000 }
+      })]
+    }));
+    const { logged } = await run('a big bowl of ramen');
+    judgeEntries.mockImplementation(async () => ({
+      ok: true, verdicts: [{ index: 0, reasonable: false, betterCalories: 700, why: '' }]
+    }));
+    await reviewLoggedEntries(logged, { userId: 'u1', date: '2026-09-15' });
+    expect(savedLogs[0].nutrition).toMatchObject({ calories_per_serving: 700, fiber_grams: 3, sugar_grams: null, sodium_mg: 1500 });
+  });
+
   test('never rescales an entry she already adjusted while the judge was thinking', async () => {
     const logged = await logOneEstimate(1200);
     judgeEntries.mockImplementation(async () => {
@@ -504,5 +519,32 @@ describe('the amount he said', () => {
   test('a branded count is still a count', async () => {
     tenders({ size: 3, unit: 'oz' });
     expect((await run('2 kroger chicken tenders')).logged[0]).toMatchObject({ source: 'catalog', loggedServings: 2 });
+  });
+});
+
+describe('a guess is stored as a guess', () => {
+  test('an estimate marks its entry, its food and its reply', async () => {
+    estimateDishes.mockImplementation(async () => ({ ok: true, dishes: [estimated(0, 'Ramen', 550)] }));
+    const { logged } = await run('ramen');
+    expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'ai' }));
+    expect(savedLogs[0].estimated).toBe(true);
+    expect(logged[0].estimated).toBe(true);
+  });
+
+  const reuse = async (source) => {
+    findOne.mockImplementation(() => chain({ _id: 'f1', name: 'Ramen', source, nutrition: { calories_per_serving: 550 } }));
+    const { logged } = await run('ramen');
+    expect(logged[0].source).toBe('history');
+    return logged[0].estimated;
+  };
+
+  test('logging that food again is still a guess', async () => {
+    expect(await reuse('ai')).toBe(true);
+    expect(savedLogs[0].estimated).toBe(true);
+  });
+
+  test('a food a person made is not, and the entry makes no claim', async () => {
+    expect(await reuse('custom')).toBe(false);
+    expect(savedLogs[0]).not.toHaveProperty('estimated');
   });
 });

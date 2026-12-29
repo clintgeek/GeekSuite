@@ -151,6 +151,21 @@ describe('the half-typed-word fallback', () => {
   });
 });
 
+describe('sodium nobody stated', () => {
+  test('an estimate that left it out says null, not 0', async () => {
+    parseFood.mockImplementation(async () => ({
+      ok: true, data: { food_items: [{ name: 'Ramen', nutrition: { calories_per_serving: 550, sugar_grams: 0 } }] }
+    }));
+    const [ramen] = await service.parseWithAI('ramen', 'u1');
+    expect(ramen.nutrition).toMatchObject({ sodium_mg: null, fiber_grams: null, sugar_grams: 0 });
+  });
+
+  test('a saved food whose sodium is unknown is offered as unknown', () => {
+    const row = service.transformToStandardFormat(own('Ramen', { nutrition: { calories_per_serving: 550, sodium_mg: null } }), 'ai');
+    expect(row.nutrition.sodium_mg).toBeNull();
+  });
+});
+
 describe('a tapped AI result (C5)', () => {
   const aiAnswer = () => ({
     ok: true,

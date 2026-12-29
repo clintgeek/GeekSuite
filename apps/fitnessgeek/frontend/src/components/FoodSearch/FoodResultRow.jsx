@@ -94,7 +94,7 @@ const SOURCE_LABEL = {
   custom: 'Yours',
   local: 'Catalog',
   meal: 'Meal',
-  ai: 'AI'
+  ai: 'Estimate'
 };
 
 const round = (value, places = 0) => {

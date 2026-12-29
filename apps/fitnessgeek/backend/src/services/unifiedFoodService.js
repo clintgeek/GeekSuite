@@ -728,9 +728,10 @@ class UnifiedFoodService {
             protein_grams: nutrition.protein_grams || 0,
             carbs_grams: nutrition.carbs_grams || 0,
             fat_grams: nutrition.fat_grams || 0,
-            fiber_grams: nutrition.fiber_grams || 0,
-            sugar_grams: nutrition.sugar_grams || 0,
-            sodium_mg: nutrition.sodium_mg || 0
+            // An estimate that didn't say is unknown, not zero.
+            fiber_grams: nutrition.fiber_grams ?? null,
+            sugar_grams: nutrition.sugar_grams ?? null,
+            sodium_mg: nutrition.sodium_mg ?? null
           },
           serving: {
             size: item.servings || 1,
@@ -907,9 +908,11 @@ class UnifiedFoodService {
         protein_grams: food.nutrition?.protein_grams || 0,
         carbs_grams: food.nutrition?.carbs_grams || 0,
         fat_grams: food.nutrition?.fat_grams || 0,
-        fiber_grams: food.nutrition?.fiber_grams || 0,
-        sugar_grams: food.nutrition?.sugar_grams || 0,
-        sodium_mg: food.nutrition?.sodium_mg || 0
+        // null is stored for "not known" (an estimate that didn't say).
+        // Turning it into 0 here would log a confident zero on the next pick.
+        fiber_grams: food.nutrition?.fiber_grams === null ? null : food.nutrition?.fiber_grams || 0,
+        sugar_grams: food.nutrition?.sugar_grams === null ? null : food.nutrition?.sugar_grams || 0,
+        sodium_mg: food.nutrition?.sodium_mg === null ? null : food.nutrition?.sodium_mg || 0
       },
       serving: {
         size: food.serving?.size || 100,

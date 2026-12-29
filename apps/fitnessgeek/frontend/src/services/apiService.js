@@ -423,6 +423,8 @@ const NUTRITION_FIELDS = [
   'sodium_mg',
 ];
 
+const UNKNOWABLE_FIELDS = new Set(['fiber_grams', 'sugar_grams', 'sodium_mg']);
+
 // Returns undefined rather than an empty object when there is nothing to send:
 // omitting `nutrition` is what makes the gateway snapshot the food's own
 // nutrition onto the log, exactly as REST's `nutrition || foodItem.nutrition`.
@@ -430,6 +432,12 @@ const normalizeLogNutrition = (raw) => {
   if (!raw || typeof raw !== 'object') return undefined;
   const out = {};
   for (const key of NUTRITION_FIELDS) {
+    // null means "not known" for these three, and must arrive as null:
+    // Number(null) is 0, and left out it would be stored as the default 0.
+    if (raw[key] === null && UNKNOWABLE_FIELDS.has(key)) {
+      out[key] = null;
+      continue;
+    }
     const value = Number(raw[key]);
     if (Number.isFinite(value)) out[key] = value;
   }
@@ -527,9 +535,10 @@ function routeRequest(method, url, data) {
         protein_grams: Number(n.protein_grams) || 0,
         carbs_grams: Number(n.carbs_grams) || 0,
         fat_grams: Number(n.fat_grams) || 0,
-        fiber_grams: Number(n.fiber_grams) || 0,
-        sugar_grams: Number(n.sugar_grams) || 0,
-        sodium_mg: Number(n.sodium_mg) || 0,
+        // null is "not known" and stays that; anything else missing is 0.
+        fiber_grams: n.fiber_grams === null ? null : Number(n.fiber_grams) || 0,
+        sugar_grams: n.sugar_grams === null ? null : Number(n.sugar_grams) || 0,
+        sodium_mg: n.sodium_mg === null ? null : Number(n.sodium_mg) || 0,
       },
       ...(raw.recipe ? { recipe: normalizeRecipeInput(raw.recipe) } : {}),
       ...(raw.source ? { source: String(raw.source) } : {}),

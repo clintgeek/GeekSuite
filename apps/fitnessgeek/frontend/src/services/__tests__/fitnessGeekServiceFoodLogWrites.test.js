@@ -210,6 +210,12 @@ describe('addFoodToLog', () => {
 });
 
 describe('updateFoodLog', () => {
+  it('sends an unknown sodium as unknown, not as 0', async () => {
+    mutate.mockResolvedValue({ data: { updateFoodLog: { id: 'log1' } } });
+    await fitnessGeekService.updateFoodLog('log1', { nutrition: { calories_per_serving: 300, sodium_mg: null } });
+    expect(mutate.mock.calls.at(-1)[0].variables.input.nutrition).toEqual({ calories_per_serving: 300, sodium_mg: null });
+  });
+
   it('sends UpdateFoodLog with only the fields the edit dialog supplied', async () => {
     mutate.mockResolvedValue({ data: { updateFoodLog: { id: 'log1' } } });
 

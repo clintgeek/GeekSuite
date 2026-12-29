@@ -2,6 +2,7 @@ import React from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import { withAmount } from './entries.js';
 import { mealLabel } from '../../utils/plainWords.js';
+import { entryCal, changedWords } from '../FoodLog/estimateWords.js';
 
 /**
  * What was just logged, one line per entry: the name, its calories, and Fix.
@@ -31,9 +32,19 @@ export default function EntryList({ items = [], onFix, busy = false, showMeal = 
                 {mealLabel(item.mealType)}
               </Typography>
             )}
+            {item.reviewed && (
+              <Typography role="status" data-testid="entry-reviewed" sx={{ fontSize: '0.9375rem', color: 'text.secondary', lineHeight: 1.3 }}>
+                {changedWords(item.reviewed)}
+              </Typography>
+            )}
+            {item.veryLarge && (
+              <Typography data-testid="entry-very-large" sx={{ fontSize: '0.9375rem', color: 'text.secondary', lineHeight: 1.3 }}>
+                That is a lot for one entry. Is it right?
+              </Typography>
+            )}
           </Box>
           <Typography sx={{ fontSize: '1rem', fontWeight: 700, color: 'text.secondary', whiteSpace: 'nowrap' }}>
-            {Math.round(item.calories || 0).toLocaleString('en-US')} cal
+            {entryCal(item.calories, item.estimated)}
           </Typography>
           {onFix && item.logId && (
             <Button

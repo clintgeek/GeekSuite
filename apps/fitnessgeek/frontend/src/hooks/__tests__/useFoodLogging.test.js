@@ -25,6 +25,7 @@ const addMealToLog = vi.fn();
 const deleteFoodLog = vi.fn();
 const updateFoodLog = vi.fn();
 const describeApi = vi.fn();
+const getFoodLogEntry = vi.fn();
 const copyMeal = vi.fn();
 
 vi.mock('../../services/fitnessGeekService.js', () => ({
@@ -33,7 +34,8 @@ vi.mock('../../services/fitnessGeekService.js', () => ({
     addMealToLog: (...a) => addMealToLog(...a),
     deleteFoodLog: (...a) => deleteFoodLog(...a),
     updateFoodLog: (...a) => updateFoodLog(...a),
-    copyMeal: (...a) => copyMeal(...a)
+    copyMeal: (...a) => copyMeal(...a),
+    getFoodLogEntry: (...a) => getFoodLogEntry(...a)
   }
 }));
 
@@ -263,6 +265,16 @@ describe('fixing what was just logged', () => {
     expect(updateFoodLog).toHaveBeenCalledWith('log-1', { calories: 300, protein_grams: 15, carbs_grams: 30, fat_grams: 12 });
     expect(nutrition).toMatchObject({ calories_per_serving: 300, protein_grams: 15 });
     expect(forgetRecentLogs).toHaveBeenCalled();
+  });
+
+  it('fiber, sugar and sodium move with it, and unknown is sent as unknown', async () => {
+    const { result } = mount();
+    await act(async () => {
+      await result.current.setLogCalories('log-1', { calories_per_serving: 600, protein_grams: 20, fiber_grams: 4, sugar_grams: null, sodium_mg: 1800 }, 1, 300);
+    });
+    expect(updateFoodLog.mock.calls[0][1]).toMatchObject({
+      calories: 300, nutrition: { fiber_grams: 2, sugar_grams: null, sodium_mg: 900 },
+    });
   });
 
   it('an entry with no calories yet still takes a number, without inventing macros', async () => {

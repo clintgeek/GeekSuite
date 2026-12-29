@@ -40,6 +40,7 @@ const loginRedirect = vi.fn();
 vi.mock('@geeksuite/auth', async (importOriginal) => ({ ...(await importOriginal()), loginRedirect: (...a) => loginRedirect(...a) }));
 
 const { default: FoodComposer } = await import('../FoodSearch/FoodComposer.jsx');
+const { publishReview } = await import('../FoodSearch/estimateReview.js');
 const { forgetDrafts } = await import('../FoodSearch/composerDraft.js');
 
 const food = (name, overrides = {}) => ({
@@ -654,6 +655,19 @@ describe('resultStyle="card" stays open on what landed (Chef, 2026-10-16)', () =
     ],
     skipped: [], questions: [], totalCalories: 350,
   };
+
+  it('a guess the server changed afterwards: the card takes the new number and says so', async () => {
+    const guess = { ...twoThings, logged: [{ ...twoThings.logged[0], source: 'estimate' }, twoThings.logged[1]] };
+    renderBox({ onDescribe: vi.fn().mockResolvedValue(guess), onSetCalories: vi.fn(), mealType: 'lunch', resultStyle: 'card' });
+    type('a bowl of chicken soup and some crackers');
+    logIt();
+    const rows = within(await screen.findByTestId('result-card')).getAllByTestId('entry-row');
+    expect(rows[0]).toHaveTextContent('about 220 cal');
+    expect(rows[1]).not.toHaveTextContent('about');
+    act(() => publishReview({ logId: 'soup', name: 'Chicken soup', from: 220, to: 480, nutrition: { calories_per_serving: 480 } }));
+    expect(rows[0]).toHaveTextContent('about 480 cal');
+    expect(rows[0]).toHaveTextContent('We checked this and changed it from 220 to 480.');
+  });
 
   it('a result card: "Added to lunch", each item with its calories and Fix, Undo all and Done', async () => {
     const onClose = vi.fn();

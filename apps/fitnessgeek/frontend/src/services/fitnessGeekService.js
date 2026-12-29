@@ -151,6 +151,19 @@ export const fitnessGeekService = {
     }
   },
 
+  // One entry as it is stored now, or null when it is gone. REST, because the
+  // gateway only lists whole days; used once or twice after a describe to see
+  // whether the background check changed the number (estimateReview.js).
+  getFoodLogEntry: async (logId) => {
+    try {
+      const response = await restApi.get(`/logs/${logId}`);
+      return response.data?.data || null;
+    } catch (error) {
+      logger.warn('Could not re-read a food log:', error.message);
+      return null;
+    }
+  },
+
   // Delete food log — GraphQL `deleteFoodLog`, which returns a Boolean rather
   // than a body. `false` means "no such log for this user", which REST answered
   // with a 404 and therefore a thrown axios error; throwing keeps both callers

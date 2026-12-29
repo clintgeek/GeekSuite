@@ -262,6 +262,32 @@ describe('the structured-output schemas match the gateway contract', () => {
   });
 });
 
+describe('estimateDishes: fiber, sugar and sodium', () => {
+  const ramen = { index: 1, name: 'Ramen', calories: 550, protein_grams: 20, carbs_grams: 70, fat_grams: 20 };
+  const read = (row) => aiFoodService.parseDishEstimateResponse(JSON.stringify({ dishes: [row] }), 1)[0].nutrition;
+
+  test('are asked for, and kept', async () => {
+    feature.mockResolvedValue(declined());
+    await aiFoodService.estimateDishes([{ dish: 'ramen' }]);
+    const sent = feature.mock.calls.at(-1)[1];
+    expect(sent.user).toMatch(/"sodium_mg"/);
+    expect(sent.user).toMatch(/MILLIGRAMS/);
+    expect(Object.keys(sent.schema.schema.properties.dishes.items.properties))
+      .toEqual(expect.arrayContaining(['fiber_grams', 'sugar_grams', 'sodium_mg']));
+    expect(read({ ...ramen, fiber_grams: 3, sugar_grams: 4, sodium_mg: 1800 }))
+      .toMatchObject({ fiber_grams: 3, sugar_grams: 4, sodium_mg: 1800 });
+  });
+
+  test('left out, or nonsense, is unknown and never 0', () => {
+    expect(read({ ...ramen, sugar_grams: false, sodium_mg: -5 }))
+      .toMatchObject({ fiber_grams: null, sugar_grams: null, sodium_mg: null });
+  });
+
+  test('a stated 0 is believed', () => {
+    expect(read({ ...ramen, fiber_grams: 0 }).fiber_grams).toBe(0);
+  });
+});
+
 describe('estimateDishes: the amount reaches the model', () => {
   const lineFor = async (text) => {
     const { parseMealDescription } = await import('../../services/mealDescriptionParser.js');

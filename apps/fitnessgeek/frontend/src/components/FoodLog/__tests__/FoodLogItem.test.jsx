@@ -76,3 +76,16 @@ describe('what an entry comes to', () => {
     expect(caloriesOf(null)).toBe(0);
   });
 });
+
+describe('an entry we guessed', () => {
+  it('reads "about", to the eye and to a screen reader', () => {
+    render(<FoodLogItem log={{ ...EGGS, estimated: true }} onEdit={vi.fn()} />);
+    expect(screen.getByTestId('food-log-row')).toHaveTextContent('about 156 cal');
+    expect(screen.getByRole('button', { name: 'Edit Egg, \u00d72, about 156 cal' })).toBeInTheDocument();
+  });
+
+  it('an entry that does not say makes no claim', () => {
+    render(<FoodLogItem log={EGGS} onEdit={vi.fn()} />);
+    expect(screen.getByTestId('food-log-row')).not.toHaveTextContent('about');
+  });
+});

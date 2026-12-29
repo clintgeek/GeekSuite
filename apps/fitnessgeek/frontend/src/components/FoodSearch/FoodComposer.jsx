@@ -12,7 +12,9 @@ import QuickPicks from './QuickPicks';
 import EntryList from './EntryList.jsx';
 import FixSheet from './FixSheet.jsx';
 import { useEntryFixes } from './useEntryFixes.js';
-import { identityOf, applyItemChange, entryFromLogged, withAmount, sittingWhat } from './entries.js';
+import { identityOf, applyItemChange, displayName, entryAfterReview, entryFromLogged, withAmount, sittingWhat } from './entries.js';
+import { onEstimateReviewed } from './estimateReview.js';
+import { changedWords } from '../FoodLog/estimateWords.js';
 import SignInButton, { isSignedOutMessage } from './SignInButton.jsx';
 import { readDraft, writeDraft, draftsAvailable } from './composerDraft.js';
 import { useSpeechInput } from '../../hooks/useSpeechInput.js';
@@ -736,7 +738,7 @@ const FoodComposer = ({
       )));
       setResult((prev) => (prev ? {
         ...prev,
-        items: prev.items.map((i) => (i.logId === asked.logId ? { ...i, calories: Math.round(targetCalories) } : i)),
+        items: prev.items.map((i) => (i.logId === asked.logId ? { ...i, calories: Math.round(targetCalories), estimated: false, reviewed: null, veryLarge: false } : i)),
       } : prev));
       notify(`Updated to ${cal(targetCalories)}`, { tone: 'success' });
     } catch (err) {
@@ -876,6 +878,27 @@ const FoodComposer = ({
       return items.length ? { ...prev, items } : null;
     }),
   });
+
+  // The server checks a guess after it has answered, and may change it. The
+  // card's row takes the new number and says so, as the strip does.
+  const resultRef = useRef(result);
+  useEffect(() => { resultRef.current = result; }, [result]);
+  useEffect(() => onEstimateReviewed({
+    apply: (review) => {
+      // The sitting's list adds up calories, so it has to hear either way.
+      setSession((prev) => prev.map((item) => (
+        item.logIds?.length === 1 && item.logIds[0] === review.logId ? { ...item, nutrition: review.nutrition } : item
+      )));
+      setQuestion((prev) => (prev?.logId === review.logId ? null : prev));
+      if (!resultRef.current?.items.some((i) => i.logId === review.logId)) return false;
+      setResult((prev) => (prev ? {
+        ...prev,
+        items: prev.items.map((i) => (i.logId === review.logId ? entryAfterReview(i, review) : i)),
+      } : prev));
+      return true;
+    },
+    announce: (review) => notify(`${displayName(review.name)}: ${changedWords(review)}`, { tone: 'info', duration: 10000 }),
+  }), [notify]);
 
   // ── Rendering ────────────────────────────────────────────────────────
   const offline = !isOnline;

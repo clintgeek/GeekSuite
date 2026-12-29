@@ -4,6 +4,7 @@ import { useTheme, alpha } from '@mui/material/styles';
 import { useBackToClose } from './useBackToClose.js';
 import { errorMessage } from '../../utils/errorMessage.js';
 import { cal, fmt } from '../../utils/plainWords.js';
+import { entryCal } from '../FoodLog/estimateWords.js';
 import { describeFailure } from './composerText.js';
 import { newIdempotencyKey } from './idempotency.js';
 import { portionChoices, displayName } from './entries.js';
@@ -146,7 +147,7 @@ export default function FixSheet({ item, onClose, fixes }) {
           Change {name}
         </Typography>
         <Typography component="span" sx={{ display: 'block', fontSize: '1rem', color: 'text.secondary' }}>
-          Logged at {cal(logged)}
+          Logged at {entryCal(logged, item.estimated)}
         </Typography>
       </DialogTitle>
       <DialogContent sx={{ pb: 4 }}>

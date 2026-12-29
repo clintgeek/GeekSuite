@@ -126,6 +126,22 @@ export function entryFromLogged(row, { mealType, date, questions = [] } = {}) {
     date: row.date || date,
     savedMeal: row.savedMeal || null,
     range: asked ? { low: asked.low, high: asked.high } : null,
+    // A guess is shown as one ("about 450 cal"). `source` covers a server
+    // that doesn't send `estimated` yet.
+    estimated: Boolean(row.estimated ?? row.source === 'estimate'),
+    veryLarge: Boolean(row.flags?.includes('high-total-calories')),
+  };
+}
+
+/** The entry after the background check changed it: the new numbers, and what to say. */
+export function entryAfterReview(item, review) {
+  return {
+    ...item,
+    calories: review.to,
+    nutrition: review.nutrition || item.nutrition,
+    range: null,
+    veryLarge: false,
+    reviewed: { from: review.from, to: review.to },
   };
 }
 

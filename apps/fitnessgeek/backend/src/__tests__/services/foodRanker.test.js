@@ -240,3 +240,24 @@ describe('mechanics', () => {
     expect(() => scoreFoodResult(food('Toast'), null)).not.toThrow();
   });
 });
+
+describe('a food minted from a description (source "ai")', () => {
+  const personal = { favorites: new Set(), recent: new Map(), custom: new Set(['mine']), chosenForQuery: new Set() };
+  const topFor = (own) => rankFor('ramen', [
+    food('Ramen', { id: 'usda-1' }),
+    food('Ramen', { id: 'fs-1', source: 'fatsecret' }),
+    food('Ramen', { id: 'mine', source: 'ai', ...own })
+  ], { personal })[0].id;
+
+  test('still comes before a catalog food of the same name when it is their own', () => {
+    expect(topFor({})).toBe('mine');
+  });
+
+  test('comes after a food they typed in themselves', () => {
+    const ranked = rankFor('ramen', [
+      food('Ramen', { id: 'mine', source: 'ai' }),
+      food('Ramen', { id: 'typed', source: 'custom' })
+    ], { personal });
+    expect(ranked[0].id).toBe('typed');
+  });
+});

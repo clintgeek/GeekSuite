@@ -30,6 +30,7 @@ import {
   Add as PlusIcon
 } from '@mui/icons-material';
 import { displayName } from '../FoodSearch/entries.js';
+import { changedWords, reviewOf } from './estimateWords.js';
 
 const PARTIAL_NUMBER = /^\d*[.,]?\d*$/;
 const toNumber = (raw) => Number.parseFloat(String(raw ?? '').replace(',', '.'));
@@ -95,6 +96,7 @@ const EditLogDialog = ({
   const [favorite, setFavorite] = useState(null);
   const [favoriteBusy, setFavoriteBusy] = useState(false);
   const [favoriteError, setFavoriteError] = useState(false);
+  const review = log?.estimated ? reviewOf(log) : null;
   const favoriteFood = log?.food_item || log?.food_item_id;
   const favoriteFoodId = favoriteFood && typeof favoriteFood === 'object' ? (favoriteFood._id || favoriteFood.id) : null;
 
@@ -325,6 +327,13 @@ const EditLogDialog = ({
                 </Typography>
               )}
             </Box>
+          )}
+
+          {/* Why the number may be off, before the box that fixes it. */}
+          {log?.estimated && (
+            <Typography data-testid="edit-log-estimated" sx={{ mb: 4, fontSize: '0.9375rem', color: 'text.secondary' }}>
+              We estimated this from your description.{review ? ` ${changedWords(review)}` : ''}
+            </Typography>
           )}
 
           {/* One number, the whole entry — what she remembers. */}
