@@ -254,6 +254,14 @@ describe('updateFoodLog', () => {
     expect(call.variables.input).not.toHaveProperty('log_date');
   });
 
+  it('passes on that the number is for next time too, and says nothing otherwise', async () => {
+    mutate.mockResolvedValue({ data: { updateFoodLog: { id: 'log1' } } });
+    await fitnessGeekService.updateFoodLog('log1', { calories: 300, remember: true });
+    expect(lastCall().variables.input).toEqual({ calories: 300, remember: true });
+    await fitnessGeekService.updateFoodLog('log1', { calories: 300, remember: false });
+    expect(lastCall().variables.input).toEqual({ calories: 300 });
+  });
+
   it('sends a single field when that is all that changed', async () => {
     mutate.mockResolvedValue({ data: { updateFoodLog: { id: 'log1' } } });
 

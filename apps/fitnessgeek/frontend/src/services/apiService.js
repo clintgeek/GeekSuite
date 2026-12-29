@@ -618,6 +618,7 @@ function routeRequest(method, url, data) {
       const value = Number(raw[key]);
       if (raw[key] != null && raw[key] !== '' && Number.isFinite(value)) patch[key] = value;
     }
+    if (raw.remember === true) patch.remember = true;
     return patch;
   };
 

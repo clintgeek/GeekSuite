@@ -715,7 +715,7 @@ describe('resultStyle="card" stays open on what landed (Chef, 2026-10-16)', () =
     fireEvent.change(within(sheet).getByLabelText('Calories'), { target: { value: '300' } });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Save 300 cal' }));
 
-    await waitFor(() => expect(onSetCalories).toHaveBeenCalledWith('soup', twoThings.logged[0].nutrition, 1, 300));
+    await waitFor(() => expect(onSetCalories).toHaveBeenCalledWith('soup', twoThings.logged[0].nutrition, 1, 300, { remember: false }));
     await waitFor(() => expect(screen.queryByTestId('fix-sheet')).toBeNull());
     expect(within(screen.getByTestId('result-card')).getAllByTestId('entry-row')[0]).toHaveTextContent('300 cal');
   });

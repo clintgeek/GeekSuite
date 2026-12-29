@@ -48,7 +48,7 @@ describe('Save as a meal', () => {
     expect(screen.getByText('156 cal')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Meal name'), { target: { value: 'Eggs' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(onSave).toHaveBeenCalledWith({ name: 'Eggs', meal_type: 'breakfast', food_items: [{ food_item_id: 'f1', servings: 2 }] });
+    expect(onSave).toHaveBeenCalledWith({ name: 'Eggs', meal_type: 'breakfast', food_items: [{ food_item_id: 'f1', servings: 2, nutrition: { calories_per_serving: 78 } }] });
   });
 
   it('no list at all is nothing to save, not a crash', () => {

@@ -9,9 +9,9 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import FixSheet from '../FixSheet.jsx';
 
 const ITEM = { logId: 'soup', name: 'Chicken soup, 1 bowl', calories: 220, nutrition: { calories_per_serving: 220 }, servings: 1, mealType: 'lunch', date: '2026-11-27', range: { low: 150, high: 300 } };
-const open = (fixes = {}, onClose = vi.fn()) => {
+const open = (fixes = {}, onClose = vi.fn(), item = ITEM) => {
   const all = { setCalories: vi.fn().mockResolvedValue(), redescribe: vi.fn().mockResolvedValue(), ...fixes };
-  render(<FixSheet item={ITEM} onClose={onClose} fixes={all} />);
+  render(<FixSheet item={item} onClose={onClose} fixes={all} />);
   return { fixes: all, onClose };
 };
 const pressed = () => screen.getAllByRole('button', { pressed: true }).map((b) => b.getAttribute('aria-label'));
@@ -46,6 +46,44 @@ describe('Fix sheet: the chosen size is the number in the box', () => {
   });
 });
 
+describe('Fix sheet: for next time too?', () => {
+  const box = () => screen.queryByRole('checkbox', { name: 'Use this number next time too' });
+  const type = (value) => fireEvent.change(screen.getByLabelText('Calories'), { target: { value } });
+  const guess = { ...ITEM, estimated: true };
+
+  it('asks only once the number has changed', () => {
+    open({}, vi.fn(), guess);
+    expect(box()).toBeNull();
+    type('275');
+    expect(box()).toBeInTheDocument();
+  });
+
+  it('a number typed over an estimate: yes, unless she says no', async () => {
+    const { fixes } = open({}, vi.fn(), guess);
+    type('275');
+    expect(box()).toBeChecked();
+    fireEvent.click(box());
+    fireEvent.click(screen.getByTestId('fix-save'));
+    await waitFor(() => expect(fixes.setCalories).toHaveBeenCalledWith(guess, 275, { remember: false }));
+  });
+
+  it('Smaller and Bigger are about this plate, and a food that is no estimate starts at no', async () => {
+    const { fixes } = open({}, vi.fn(), guess);
+    fireEvent.click(size('bigger'));
+    expect(box()).not.toBeChecked();
+    type('275');
+    expect(box()).toBeChecked();
+    fireEvent.click(screen.getByTestId('fix-save'));
+    await waitFor(() => expect(fixes.setCalories).toHaveBeenCalledWith(guess, 275, { remember: true }));
+  });
+
+  it('a typed number on any other food starts at no', () => {
+    open();
+    type('275');
+    expect(box()).not.toBeChecked();
+  });
+});
+
 describe('Fix sheet: one filled button', () => {
   const filled = () => Array.from(document.querySelectorAll('.MuiButton-contained'));
 
@@ -56,7 +94,7 @@ describe('Fix sheet: one filled button', () => {
     fireEvent.click(size('smaller'));
     expect(filled()[0]).toHaveTextContent('Save 150 cal');
     fireEvent.click(filled()[0]);
-    await waitFor(() => expect(fixes.setCalories).toHaveBeenCalledWith(ITEM, 150));
+    await waitFor(() => expect(fixes.setCalories).toHaveBeenCalledWith(ITEM, 150, { remember: false }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 

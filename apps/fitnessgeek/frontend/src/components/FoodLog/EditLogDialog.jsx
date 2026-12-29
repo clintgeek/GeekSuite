@@ -31,6 +31,7 @@ import {
 } from '@mui/icons-material';
 import { displayName } from '../FoodSearch/entries.js';
 import { changedWords, reviewOf } from './estimateWords.js';
+import RememberNumber from './RememberNumber.jsx';
 
 const PARTIAL_NUMBER = /^\d*[.,]?\d*$/;
 const toNumber = (raw) => Number.parseFloat(String(raw ?? '').replace(',', '.'));
@@ -49,8 +50,12 @@ const SERVING_STEP = 0.25;
  * was about 300"); the day, a note, the per-serving numbers and the macros
  * sit behind "More options", closed. Either way they go out as the gateway's
  * per-serving overrides (CONTRACTS C3: `calories`, `protein_grams`,
- * `carbs_grams`, `fat_grams`), and only the ones that changed. The food in the
- * catalog is never touched.
+ * `carbs_grams`, `fat_grams`), and only the ones that changed.
+ *
+ * Changing the calories asks one thing: "Use this number next time too". Ticked
+ * to begin with for an estimate, or a change to the per-serving number (those
+ * mean the number was wrong); not for a new total on any other food, which may
+ * just be a bigger plate. Changing servings never asks: that is how much.
  *
  * "Day" moves the entry (`log_date`), which is how last night's dinner logged
  * this morning gets back to last night.
@@ -89,8 +94,11 @@ const EditLogDialog = ({
   // The whole entry's calories, as typed.
   const [totalCalories, setTotalCalories] = useState('');
   // Which number the person last set, so only that one goes out: the entry's
-  // total ('total') or the per-serving calories in the disclosure ('serving').
-  const [calorieSource, setCalorieSource] = useState('total');
+  // total ('total'), the per-serving calories in the disclosure ('serving'),
+  // or neither yet (null), when no calories go out at all.
+  const [calorieSource, setCalorieSource] = useState(null);
+  // null until she says; see `keep` below.
+  const [remember, setRemember] = useState(null);
   const [detailOpen, setDetailOpen] = useState(false);
   // null = not known yet (or couldn't be read): the button waits.
   const [favorite, setFavorite] = useState(null);
@@ -149,7 +157,9 @@ const EditLogDialog = ({
   ), [log, food_item_ref]);
   const initialServings = Number(log?.servings) > 0 ? Number(log.servings) : 1;
   const initialDay = rowDay(log) || '';
-  const initialTotal = Math.round((Number(initialNutrition.calories_per_serving) || 0) * initialServings);
+  // The entry's total at its own number, for this many servings.
+  const totalFor = (n) => Math.round((Number(initialNutrition.calories_per_serving) || 0) * n);
+  const initialTotal = totalFor(initialServings);
 
   useEffect(() => {
     if (log) {
@@ -159,7 +169,8 @@ const EditLogDialog = ({
       setNutrition(initialNutrition);
       setDay(initialDay);
       setTotalCalories(String(initialTotal));
-      setCalorieSource('total');
+      setCalorieSource(null);
+      setRemember(null);
       // Closed, unless what it hides is something she must see: a note she
       // wrote, or a day that is missing (Save waits for one).
       setDetailOpen(Boolean(String(log.notes || '').trim()) || !/^\d{4}-\d{2}-\d{2}$/.test(initialDay));
@@ -171,7 +182,7 @@ const EditLogDialog = ({
   const typedTotal = toNumber(totalCalories);
   const totalOk = Number.isFinite(typedTotal) && typedTotal >= 0 && typedTotal <= MAX_CALORIES * (servingsOk ? servingsCount : 1);
   const perServingOk = Number(nutrition.calories_per_serving) >= 0 && Number(nutrition.calories_per_serving) <= MAX_CALORIES;
-  const caloriesOk = calorieSource === 'total' ? totalOk : perServingOk;
+  const caloriesOk = calorieSource === 'serving' ? perServingOk : totalOk;
   const dayOk = /^\d{4}-\d{2}-\d{2}$/.test(day);
   const canSave = Boolean(log) && !loading && servingsOk && caloriesOk && dayOk;
 
@@ -179,6 +190,19 @@ const EditLogDialog = ({
   const perServingCalories = calorieSource === 'total'
     ? (totalOk && servingsOk ? typedTotal / servingsCount : Number(initialNutrition.calories_per_serving) || 0)
     : Number(nutrition.calories_per_serving) || 0;
+
+  // Only what changed goes out — an override that repeats the old number
+  // is still an override, and it would pin a value the person never set.
+  const changed = (key) => round(nutrition[key], 2) !== round(initialNutrition[key], 2);
+  // Per serving, or null when she hasn't changed it. A typed total is held
+  // against the total that was on screen: 167 for half of 333 is no change.
+  const newCalories = (() => {
+    if (!servingsOk || !caloriesOk) return null;
+    if (calorieSource === 'serving') return changed('calories_per_serving') ? Math.max(0, round(nutrition.calories_per_serving, 2)) : null;
+    if (calorieSource !== 'total' || typedTotal === totalFor(servingsCount)) return null;
+    return round(typedTotal / servingsCount, 2);
+  })();
+  const keep = remember ?? (Boolean(log?.estimated) || calorieSource === 'serving');
 
   const handleSave = () => {
     if (!canSave) return;
@@ -189,14 +213,9 @@ const EditLogDialog = ({
     };
     if (day !== initialDay) updateData.log_date = day;
 
-    // Only what changed goes out — an override that repeats the old number
-    // is still an override, and it would pin a value the person never set.
-    const changed = (key) => round(nutrition[key], 2) !== round(initialNutrition[key], 2);
-    if (calorieSource === 'total') {
-      const per = round(typedTotal / servingsCount, 2);
-      if (per !== round(initialNutrition.calories_per_serving, 2)) updateData.calories = per;
-    } else if (changed('calories_per_serving')) {
-      updateData.calories = Math.max(0, round(nutrition.calories_per_serving, 2));
+    if (newCalories != null) {
+      updateData.calories = newCalories;
+      if (keep) updateData.remember = true;
     }
     for (const key of MACROS) {
       if (changed(key)) updateData[key] = Math.max(0, round(nutrition[key], 2));
@@ -211,6 +230,8 @@ const EditLogDialog = ({
     const n = toNumber(next);
     if (calorieSource === 'total') {
       if (totalOk && prev > 0 && n > 0) setTotalCalories(String(Math.round((typedTotal / prev) * n)));
+    } else if (calorieSource === null) {
+      if (n > 0) setTotalCalories(String(totalFor(n)));
     } else if (n > 0) {
       setTotalCalories(String(Math.round((Number(nutrition.calories_per_serving) || 0) * n)));
     }
@@ -345,11 +366,12 @@ const EditLogDialog = ({
                 const next = e.target.value.trim();
                 if (PARTIAL_NUMBER.test(next)) changeTotal(next);
               }}
-              error={calorieSource === 'total' ? totalCalories !== '' && !totalOk : !perServingOk}
-              helperText={calorieSource === 'total' && totalCalories !== '' && !totalOk ? 'That looks too high. Check the number.' : 'The total for this entry. Type it here if you know it.'}
+              error={calorieSource !== 'serving' ? totalCalories !== '' && !totalOk : !perServingOk}
+              helperText={calorieSource !== 'serving' && totalCalories !== '' && !totalOk ? 'That looks too high. Check the number.' : 'The total for this entry. Type it here if you know it.'}
               inputProps={{ inputMode: 'decimal', autoComplete: 'off' }}
-              sx={{ mb: 4 }}
+              sx={{ mb: newCalories != null ? 1 : 4 }}
             />
+          {newCalories != null && <RememberNumber checked={keep} onChange={setRemember} disabled={loading} sx={{ mb: 3 }} />}
 
           {/* Servings: the serving sheet's − / + and number. */}
           <Box sx={{ mb: 4 }}>

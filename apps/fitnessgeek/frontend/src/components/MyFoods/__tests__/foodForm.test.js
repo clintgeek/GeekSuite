@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { getSourceName } from '../FoodSourceUtils.jsx';
 import { EMPTY_FOOD_FORM, foodPayloadFromForm } from '../foodForm.js';
 
 describe('foodPayloadFromForm', () => {
@@ -27,5 +28,12 @@ describe('foodPayloadFromForm', () => {
 
   it('survives no form at all', () => {
     expect(foodPayloadFromForm().name).toBe('');
+  });
+});
+
+describe('getSourceName', () => {
+  it('calls a guessed food an estimate', () => {
+    expect(getSourceName('ai')).toBe('Estimate');
+    expect(getSourceName('custom')).toBe('My foods');
   });
 });

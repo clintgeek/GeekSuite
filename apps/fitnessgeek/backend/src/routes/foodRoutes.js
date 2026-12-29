@@ -2,6 +2,7 @@ import express from 'express';
 const router = express.Router();
 import { authenticateToken } from '../middleware/auth.js';
 import FoodItem from '../models/FoodItem.js';
+import foodCorrections from '@geeksuite/schemas/fitnessgeek/foodCorrections';
 import FoodLog from '../models/FoodLog.js';
 import UserSettings from '../models/UserSettings.js';
 import logger from '../config/logger.js';
@@ -73,6 +74,7 @@ router.get('/', async (req, res) => {
         serving: f.serving,
         source: f.source || 'local'
       }));
+      foods = unifiedFoodService.withCorrections(foods, await unifiedFoodService.getCorrections(userId));
     }
 
     res.json({
@@ -117,12 +119,14 @@ router.get('/favorites', async (req, res) => {
       _id: { $in: settings.favorite_foods },
       is_deleted: false
     }).lean();
+    // This person's corrected numbers, where they have any.
+    const versions = await foodCorrections.versionsFor(FoodItem, userId, foods.map(f => f._id));
 
     const result = foods.map(f => ({
       id: f._id.toString(),
       name: f.name,
       brand: f.brand || '',
-      nutrition: f.nutrition,
+      nutrition: (versions.get(f._id.toString()) || f).nutrition,
       serving: f.serving,
       source: f.source || 'local',
       isFavorite: true
@@ -291,6 +295,8 @@ router.get('/recent', async (req, res) => {
       _id: { $in: foodIds },
       is_deleted: false
     }).lean();
+    // This person's corrected numbers, where they have any.
+    const versions = await foodCorrections.versionsFor(FoodItem, userId, foods.map(f => f._id));
 
     // Get user's favorites for marking
     const settings = await UserSettings.findOne({ user_id: userId });
@@ -306,7 +312,7 @@ router.get('/recent', async (req, res) => {
           id: f._id.toString(),
           name: f.name,
           brand: f.brand || '',
-          nutrition: f.nutrition,
+          nutrition: (versions.get(f._id.toString()) || f).nutrition,
           serving: f.serving,
           source: f.source || 'local',
           lastUsed: r.lastUsed,

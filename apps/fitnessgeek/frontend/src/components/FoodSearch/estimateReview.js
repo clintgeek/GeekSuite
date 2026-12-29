@@ -47,8 +47,8 @@ async function checkOnce(row) {
 /** Re-read these just-logged rows (a describe's `logged`) if they were guesses. */
 export function watchEstimates(rows = []) {
   rows
-    // Only a fresh guess is checked by the server; a reused one never is.
-    .filter((row) => row?.logId && row.source === 'estimate')
+    // The server checks a fresh guess, and a reused one nobody has accepted.
+    .filter((row) => row?.logId && (row.source === 'estimate' || row.beingChecked))
     .forEach((row) => {
       const [first, last] = CHECK_AT_MS;
       setTimeout(async () => {

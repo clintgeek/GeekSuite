@@ -12,8 +12,8 @@ import { cal } from '../../utils/plainWords.js';
 export function useEntryFixes({ setLogCalories, describeMeal, undoLogs, onChanged }) {
   const { notify } = useToast();
 
-  const setCalories = useCallback(async (item, target) => {
-    const nutrition = await setLogCalories?.(item.logId, item.nutrition, item.servings, target);
+  const setCalories = useCallback(async (item, target, { remember = false } = {}) => {
+    const nutrition = await setLogCalories?.(item.logId, item.nutrition, item.servings, target, { remember });
     if (!nutrition) throw new Error('not updated');
     onChanged?.(item, {
       ...item,

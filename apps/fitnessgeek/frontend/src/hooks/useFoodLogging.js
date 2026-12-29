@@ -252,9 +252,12 @@ export const useFoodLogging = ({ date, onChanged }) => {
    * row was logged at. The macros move with the calories, for the same reason
    * `adjustLogCalories` scales them: a bigger plate has more of everything.
    *
+   * `remember` also makes it the number this food logs at next time; without
+   * it only this entry changes.
+   *
    * @returns {Promise<object|false>} the new per-serving nutrition, or false
    */
-  const setLogCalories = useCallback(async (logId, nutrition, servings, targetCalories) => {
+  const setLogCalories = useCallback(async (logId, nutrition, servings, targetCalories, { remember = false } = {}) => {
     const count = Number(servings) > 0 ? Number(servings) : 1;
     const target = Number(targetCalories);
     if (!logId || !Number.isFinite(target) || target < 0) return false;
@@ -275,6 +278,7 @@ export const useFoodLogging = ({ date, onChanged }) => {
       if (factor != null && typeof value === 'number' && value > 0) rest[key] = round1(value * factor);
     }
     if (Object.keys(rest).length > 0) patch.nutrition = { ...nutrition, ...rest };
+    if (remember) patch.remember = true;
     await fitnessGeekService.updateFoodLog(logId, patch);
     refreshLater();
     return {

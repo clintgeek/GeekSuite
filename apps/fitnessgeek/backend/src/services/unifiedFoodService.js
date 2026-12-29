@@ -31,6 +31,7 @@ import unitConversion from './unitConversion.js';
 import cacheService from './cacheService.js';
 import { createBreaker } from '../lib/breakers.js';
 import { foodCatalogVisibilityFilter } from '@geeksuite/schemas/fitnessgeek/foodItem';
+import foodCorrections from '@geeksuite/schemas/fitnessgeek/foodCorrections';
 import {
   parseFoodQuery,
   parseFragment,
@@ -172,6 +173,9 @@ function withDeadline(promise, ms, fallback, label) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+/** A person's corrected foods, when they have none or the lookup failed. */
+const NO_CORRECTIONS = Object.freeze({ versions: new Map(), byKey: new Map() });
+
 class UnifiedFoodService {
   constructor() {
     this.usdaApiKey = process.env.USDA_API_KEY;
@@ -205,9 +209,12 @@ class UnifiedFoodService {
       // ── A prefix, not a question: her own catalog only ───────────────
       if (this.isTooShortForDeepSearch(parsed.normalized)) {
         const [fragment] = parsed.fragments;
-        const local = await this.searchLocalDB(fragment.searchText, limit * 3, userId);
+        const [local, corrections] = await Promise.all([
+          this.searchLocalDB(fragment.searchText, limit * 3, userId),
+          this.getCorrections(userId)
+        ]);
         return this.withRequestedServings(
-          rankFoodResults(local, fragment, { personal, limit }),
+          rankFoodResults(this.withCorrections(local, corrections), fragment, { personal, limit }),
           fragment
         );
       }
@@ -317,8 +324,11 @@ class UnifiedFoodService {
       }
 
       const [fragment] = parsed.fragments;
-      const candidates = await this.searchLocalDB(fragment.searchText, limit * 3, userId);
-      const ranked = rankFoodResults(candidates, fragment, { personal, limit });
+      const [candidates, corrections] = await Promise.all([
+        this.searchLocalDB(fragment.searchText, limit * 3, userId),
+        this.getCorrections(userId)
+      ]);
+      const ranked = rankFoodResults(this.withCorrections(candidates, corrections), fragment, { personal, limit });
 
       return [...meals, ...asFood(this.withRequestedServings(ranked, fragment))];
 
@@ -349,13 +359,14 @@ class UnifiedFoodService {
       }
 
       const meals = await Meal.find(filter)
-        .populate({ path: 'food_items.food_item_id', select: 'nutrition' })
+        .populate({ path: 'food_items.food_item_id', select: 'nutrition corrected_from' })
         .sort({ updated_at: -1 })
         .limit(words.length > 0 ? SUGGEST_MEAL_LIMIT : 50)
         .lean();
       if (!meals?.length) return [];
+      const { versions } = await this.getCorrections(userId);
 
-      if (words.length > 0) return meals.map((meal) => this.toMealSuggestion(meal));
+      if (words.length > 0) return meals.map((meal) => this.toMealSuggestion(meal, versions));
 
       // The starting shelf: meals by when they were last LOGGED. A log row
       // written from a meal is captioned with its name, so that caption is
@@ -379,7 +390,7 @@ class UnifiedFoodService {
         .filter(({ rank }) => rank !== -1)
         .sort((a, b) => a.rank - b.rank)
         .slice(0, SUGGEST_MEAL_LIMIT)
-        .map(({ meal }) => ({ ...this.toMealSuggestion(meal), shelf: 'recent' }));
+        .map(({ meal }) => ({ ...this.toMealSuggestion(meal, versions), shelf: 'recent' }));
 
     } catch (error) {
       logger.warn({ err: error, userId }, 'Suggest meals failed');
@@ -392,13 +403,13 @@ class UnifiedFoodService {
    * meal — every component at its saved servings — in the same keys a food
    * row uses, so a row renders its calories the same way either kind.
    */
-  toMealSuggestion(meal) {
+  toMealSuggestion(meal, versions = NO_CORRECTIONS.versions) {
     const keys = ['calories_per_serving', 'protein_grams', 'carbs_grams', 'fat_grams', 'fiber_grams', 'sugar_grams', 'sodium_mg'];
     const totals = Object.fromEntries(keys.map((k) => [k, 0]));
     const items = meal.food_items || [];
     for (const item of items) {
-      const n = item?.food_item_id?.nutrition;
-      if (!n) continue;
+      if (!item?.food_item_id?.nutrition) continue;
+      const n = foodCorrections.mealItemNutrition(item, versions);
       const servings = Number(item.servings) > 0 ? Number(item.servings) : 1;
       for (const k of keys) totals[k] += (Number(n[k]) || 0) * servings;
     }
@@ -449,9 +460,52 @@ class UnifiedFoodService {
           ? 'favorite'
           : (personal.recent.has(String(id)) ? 'recent' : 'custom')
       });
-      if (out.length >= limit) break;
     }
-    return out;
+    return this.withCorrections(out, await this.getCorrections(userId)).slice(0, limit);
+  }
+
+  /**
+   * The foods this person has corrected (foodCorrections.js), indexed the ways
+   * a result can name one: its id, its upstream id, its barcode. Never throws;
+   * without it the catalog's own numbers show.
+   */
+  async getCorrections(userId) {
+    if (!userId) return NO_CORRECTIONS;
+    try {
+      const versions = await foodCorrections.versionsFor(FoodItem, userId);
+      if (versions.size === 0) return NO_CORRECTIONS;
+      const originals = await FoodItem.find({ _id: { $in: [...versions.keys()] } })
+        .select('source source_id barcode')
+        .lean();
+      const byKey = new Map();
+      for (const food of originals) {
+        const version = versions.get(String(food._id));
+        if (food.source_id) byKey.set(`${food.source}:${food.source_id}`, version);
+        if (food.barcode) byKey.set(`barcode:${food.barcode}`, version);
+      }
+      return { versions, byKey };
+    } catch (error) {
+      logger.warn({ err: error, userId }, 'Could not load corrected foods');
+      return NO_CORRECTIONS;
+    }
+  }
+
+  /**
+   * Put this person's corrected numbers on the results, and drop the private
+   * version's own row where the food it corrects is already listed.
+   */
+  withCorrections(rows, { versions, byKey }) {
+    if (versions.size === 0) return rows;
+    const shown = new Set();
+    const corrected = rows.map((row) => {
+      const version = versions.get(String(row.id))
+        || byKey.get(`${row.source}:${row.source_id}`)
+        || (row.barcode ? byKey.get(`barcode:${row.barcode}`) : null);
+      if (!version) return row;
+      shown.add(String(version._id));
+      return { ...row, nutrition: version.nutrition, serving: version.serving };
+    });
+    return corrected.filter((row) => !shown.has(String(row.id)));
   }
 
   /**
@@ -607,9 +661,11 @@ class UnifiedFoodService {
       withDeadline(this.searchLocalDB(searchText, fetchLimit, userId), FETCH_LEG_DEADLINE_MS, [], 'searchLocalDB'),
       withDeadline(fatSecretService.searchFoods(searchText, fetchLimit), FETCH_LEG_DEADLINE_MS, [], 'fatSecret'),
       withDeadline(foodApiService.searchFoods(searchText, fetchLimit), FETCH_LEG_DEADLINE_MS, [], 'foodApi'),
+      withDeadline(this.getCorrections(userId), FETCH_LEG_DEADLINE_MS, NO_CORRECTIONS, 'corrections'),
     ]);
 
-    const [local, fatsecret, external] = settled.map((r) =>
+    const corrections = settled.at(-1).value || NO_CORRECTIONS;
+    const [local, fatsecret, external] = settled.slice(0, 3).map((r) =>
       (r.status === 'fulfilled' && Array.isArray(r.value)) ? r.value : []
     );
 
@@ -620,7 +676,7 @@ class UnifiedFoodService {
       external: external.length
     }, 'Candidate fetch');
 
-    return this.deduplicateResults([...local, ...fatsecret, ...external], fetchLimit);
+    return this.deduplicateResults(this.withCorrections([...local, ...fatsecret, ...external], corrections), fetchLimit);
   }
 
   /**
@@ -665,12 +721,13 @@ class UnifiedFoodService {
     }
 
     if (localFood) {
-      return this.transformToStandardFormat(localFood, 'local');
+      return this.withCorrections([this.transformToStandardFormat(localFood, 'local')], await this.getCorrections(userId))[0];
     }
 
     // Step 2: Try OpenFoodFacts (best for barcodes). It answers null for a
     // product it does not have, and throws when it could not be asked.
-    return (await this.getOpenFoodFactsByBarcode(barcode)) || null;
+    const found = await this.getOpenFoodFactsByBarcode(barcode);
+    return found ? this.withCorrections([found], await this.getCorrections(userId))[0] : null;
   }
 
   // ============================================

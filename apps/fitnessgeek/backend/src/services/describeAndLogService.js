@@ -17,7 +17,8 @@
  *                  internally consistent instead of drifting every time a
  *                  model is asked to guess again. Most people rotate about
  *                  thirty meals, so within weeks this is the common path and
- *                  the AI becomes scaffolding.
+ *                  the AI becomes scaffolding. A number the AI made up and
+ *                  nobody has let stand is the exception: see `isAccepted`.
  *   2. CATALOG   — it names a brand. Published facts beat estimates whenever
  *                  they exist, so this runs the existing search and takes a
  *                  confident match.
@@ -48,6 +49,7 @@ import {
   servingsForAmount
 } from './foodQueryParser.js';
 import { matchSavedItem, matchSavedMealSpans } from './savedItemMatcher.js';
+import foodCorrections from '@geeksuite/schemas/fitnessgeek/foodCorrections';
 import { householdMemberIds, foodReadableFilter } from './householdAccess.js';
 
 /**
@@ -104,14 +106,57 @@ function estimateName(entry, modelName) {
   return key.charAt(0).toUpperCase() + key.slice(1);
 }
 
+/** "12 nachos", "0.5 bagel": a serving that is itself a count of something. */
+const COUNTED_SERVING = /^(\d+(?:\.\d+)?|\d+\/\d+)\s+(.+)$/;
+
+/**
+ * Is this an old estimate holding the TOTAL for an amount under a bare name?
+ * Until 2026-12 "twelve nachos" was filed as "Nachos", 1 x "12 nachos", so a
+ * plain "nachos" a week later logged twelve. Those rows are still there and
+ * claim to be `custom`; a food made by hand keeps its count in `serving.size`,
+ * and one whose number a person has since corrected is theirs.
+ */
+function isTotalForAnAmount(food) {
+  if (food.source !== 'custom' || food.corrected_from?.length || Number(food.serving?.size) !== 1) return false;
+  const [, count, of] = COUNTED_SERVING.exec(String(food.serving?.unit || '').trim()) || [];
+  if (!count || count === '1') return false;
+  const words = new Set([...tokenize(food.name), ...tokenize('piece slice item')]);
+  return tokenize(of).some((word) => words.has(word));
+}
+
+/**
+ * Has he taken this food's number as it is? Always, for a food whose numbers a
+ * person or a catalog gave. For one the AI made up: only when an entry of his
+ * still stands at that number, which covers one he logged and left alone and
+ * one the judge corrected (it moves the entry and the food together). If every
+ * entry was changed or deleted, nobody accepted it, and it is judged again.
+ */
+async function isAccepted(food, userId) {
+  if (food.source !== 'ai') return true;
+  try {
+    return Boolean(await FoodLog.exists({
+      user_id: userId,
+      food_item_id: food._id,
+      'nutrition.calories_per_serving': food.nutrition?.calories_per_serving
+    }));
+  } catch (error) {
+    logger.warn({ err: error, userId }, 'Could not check whether a number was accepted');
+    return false;
+  }
+}
+
 /**
  * Has he logged this dish before? Exact description first, then the same words
  * in a different order, so "nachos with beef and cheese" finds the plate he
  * described as "nachos with cheese and beef" last Tuesday.
+ *
+ * With no amount in the description, a row holding an amount's total is not
+ * the same dish and is passed over.
  */
-export async function findInHistory(userId, description) {
+export async function findInHistory(userId, description, { amountStated = false } = {}) {
   if (!userId || !description) return null;
   const normalized = normalizeQuery(description);
+  const usable = (food) => amountStated || !isTotalForAnAmount(food);
 
   try {
     const exact = await FoodItem.findOne({
@@ -119,7 +164,7 @@ export async function findInHistory(userId, description) {
       is_deleted: false,
       name: new RegExp(`^${normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i')
     }).lean();
-    if (exact) return { food: exact, match: 'exact' };
+    if (exact && usable(exact)) return { food: exact, match: 'exact' };
 
     const wanted = tokenKey(normalized);
     if (!wanted) return null;
@@ -129,13 +174,30 @@ export async function findInHistory(userId, description) {
       .limit(HISTORY_CANDIDATES)
       .lean();
 
-    const hit = candidates.find((food) => tokenKey(food.name) === wanted);
+    const hit = candidates.find((food) => tokenKey(food.name) === wanted && usable(food));
     return hit ? { food: hit, match: 'tokens' } : null;
 
   } catch (error) {
     logger.warn({ err: error, userId }, 'History lookup failed');
     return null;
   }
+}
+
+/**
+ * A saved meal whose foods carry the numbers it logs at, the same ones the
+ * meals screen shows. A number that isn't the food's own isn't its guess.
+ */
+function withLoggedNumbers(meal, versions) {
+  return {
+    ...meal,
+    food_items: (meal.food_items || []).map((item) => {
+      const food = item?.food_item_id;
+      if (!food?._id) return item;
+      const nutrition = foodCorrections.mealItemNutrition(item, versions);
+      const same = foodCorrections.perServing(nutrition) === foodCorrections.perServing(food.nutrition);
+      return { ...item, food_item_id: { ...food, nutrition, source: same ? food.source : 'custom' } };
+    })
+  };
 }
 
 /**
@@ -175,7 +237,9 @@ export async function loadSavedItems(userId) {
         .limit(HISTORY_CANDIDATES)
         .lean()
     ]);
-    return { meals: meals || [], foods: foods || [] };
+    const ids = (meals || []).flatMap((m) => (m.food_items || []).map((i) => i?.food_item_id?._id).filter(Boolean));
+    const versions = await foodCorrections.versionsFor(FoodItem, userId, ids);
+    return { meals: (meals || []).map((meal) => withLoggedNumbers(meal, versions)), foods: foods || [] };
   } catch (error) {
     logger.warn({ err: error, userId }, 'Saved meals/foods lookup failed');
     return none;
@@ -322,11 +386,12 @@ export async function resolveEntries(entries, { userId, saved } = {}) {
       continue;
     }
 
-    const history = await findInHistory(userId, entryKey(entry));
+    const history = await findInHistory(userId, entryKey(entry), { amountStated: hasStatedAmount(entry) });
     if (history) {
       resolved[i] = {
         entry,
         source: 'history',
+        needsReview: !(await isAccepted(history.food, userId)),
         // Matched on `entryKey`, which carries the quantity — so the stored
         // row IS the full amount already, exactly as the estimate that minted
         // it was. Multiplying by the quantity a second time is the same
@@ -416,20 +481,22 @@ export async function resolveEntries(entries, { userId, saved } = {}) {
  * Second-guess the estimates, after they are already logged.
  *
  * Runs detached from the request: Chef sees his food logged immediately and
- * this catches up behind him. Only entries that were ESTIMATED are reviewed —
- * a history hit is a number he already accepted and a catalog hit is published
- * fact, and spending a model call to doubt either would be worse than useless.
+ * this catches up behind him. Reviewed: entries that were ESTIMATED, and
+ * repeats of an estimate nobody has accepted (`isAccepted`). Any other history
+ * hit is a number he let stand and a catalog hit is published fact, and
+ * spending a model call to doubt either would be worse than useless.
  *
  * When the judge disagrees materially it REWRITES the entry rather than
  * flagging it, and says so in `notes`. A flag would be work handed back to
- * him; his whole requirement is not having to think about this.
+ * him; his whole requirement is not having to think about this. The food the
+ * estimate was filed as is corrected with it, so the next time starts there.
  *
  * @param {object[]} logged rows from `logDescription`
  * @param {{userId: string, date: any}} options
  * @returns {Promise<{reviewed: number, corrected: number}>}
  */
 export async function reviewLoggedEntries(logged, { userId, date } = {}) {
-  const estimates = (logged || []).filter((row) => row.source === 'estimate' && row.logId);
+  const estimates = (logged || []).filter((row) => (row.source === 'estimate' || row.beingChecked) && row.logId);
   if (estimates.length === 0) return { reviewed: 0, corrected: 0 };
 
   // What each row said when the judge was asked, taken BEFORE the judge is
@@ -502,6 +569,18 @@ export async function reviewLoggedEntries(logged, { userId, date } = {}) {
       log.notes = log.notes ? `${log.notes} · ${note}`.slice(0, 500) : note.slice(0, 500);
       await log.save();
       corrected += 1;
+
+      // Only while the food still says what was judged: a number a person has
+      // given it since is not the judge's to change.
+      await FoodItem.updateOne(
+        {
+          _id: log.food_item_id,
+          user_id: userId,
+          source: 'ai',
+          'nutrition.calories_per_serving': before.calories
+        },
+        { $set: { nutrition: foodCorrections.plainNutrition(log.nutrition) }, $push: { corrected_from: before.calories } }
+      );
 
       logger.info({
         logId: row.logId, name: row.name, was, now: verdict.betterCalories, why: verdict.why
@@ -776,6 +855,7 @@ export async function logDescription(text, { userId, date, hour, mealType, ...op
         nutrition,
         source: resolution.source,
         estimated: isEstimated(resolution),
+        ...(resolution.needsReview ? { beingChecked: true } : {}),
         flags: rails.flags,
         needsJudge: rails.severity === 'suspect',
         entryIndex: indexOf(resolution.entry)

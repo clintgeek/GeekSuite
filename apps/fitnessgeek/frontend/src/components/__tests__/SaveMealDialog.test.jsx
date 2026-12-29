@@ -2,7 +2,7 @@
  * SaveMealDialog used to send `food_item_payload` inside `MealItemInput` for
  * any log row it couldn't resolve a catalog `food_item_id` for. The gateway's
  * `MealItemInput` (`apps/basegeek/packages/api/src/graphql/fitnessgeek/typeDefs.js`)
- * declares only `food_item_id: ID!` / `servings: Float!` — no such field
+ * declares no such field, and none
  * exists to receive a payload, so graphql-js would reject the whole
  * `createFitnessMeal`/`updateFitnessMeal` call the moment that branch was
  * reached, taking every other item in the meal down with it.
@@ -111,5 +111,17 @@ describe('SaveMealDialog preview totals', () => {
     render(<SaveMealDialog open onClose={vi.fn()} onSave={vi.fn()} mealType="breakfast" logs={logs} />);
     expect(screen.getByText('220 cal')).toBeInTheDocument();
     expect(screen.getByText('Protein 15g')).toBeInTheDocument();
+  });
+
+  it('saves the numbers it previewed, so the meal logs them', () => {
+    const onSave = vi.fn();
+    const soup = { calories_per_serving: 300, protein_grams: 10, sodium_mg: null };
+    render(<SaveMealDialog open onClose={vi.fn()} onSave={onSave} mealType="lunch" logs={[
+      { food_item_id: { id: 'soup', name: 'Soup', nutrition: { calories_per_serving: 500 } }, servings: 2, nutrition: { __typename: 'NutritionData', ...soup } }
+    ]} />);
+    expect(screen.getByText('600 cal')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Meal Name/i), { target: { value: 'Soup night' } });
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    expect(onSave.mock.calls[0][0].food_items).toEqual([{ food_item_id: 'soup', servings: 2, nutrition: soup }]);
   });
 });

@@ -51,6 +51,8 @@ export const getSourceName = (source) => {
       return 'Open Food Facts';
     case 'custom':
       return 'My foods';
+    case 'ai':
+      return 'Estimate';
     case undefined:
     case null:
     case '':

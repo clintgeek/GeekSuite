@@ -5,6 +5,7 @@ import { useBackToClose } from './useBackToClose.js';
 import { errorMessage } from '../../utils/errorMessage.js';
 import { cal, fmt } from '../../utils/plainWords.js';
 import { entryCal } from '../FoodLog/estimateWords.js';
+import RememberNumber from '../FoodLog/RememberNumber.jsx';
 import { describeFailure } from './composerText.js';
 import { newIdempotencyKey } from './idempotency.js';
 import { portionChoices, displayName } from './entries.js';
@@ -45,6 +46,10 @@ export default function FixSheet({ item, onClose, fixes }) {
   const theme = useTheme();
   const open = Boolean(item);
   const [calories, setCaloriesText] = useState('');
+  // The number came from Smaller / Bigger, so it is about this plate only.
+  const [bySize, setBySize] = useState(false);
+  // null until she says; see `keep` below.
+  const [remember, setRemember] = useState(null);
   const [actually, setActually] = useState('');
   // 'size' (the calories) or 'instead' (say it again).
   const [mode, setMode] = useState('size');
@@ -55,6 +60,8 @@ export default function FixSheet({ item, onClose, fixes }) {
   useEffect(() => {
     if (!item) return;
     setCaloriesText(String(Math.round(Number(item.calories) || 0)));
+    setBySize(false);
+    setRemember(null);
     setActually('');
     setMode('size');
     setWorking(null);
@@ -72,6 +79,9 @@ export default function FixSheet({ item, onClose, fixes }) {
   const valid = Number.isFinite(typed) && typed >= 0 && typed <= 10000;
   const target = valid ? Math.round(typed) : null;
   const changed = valid && target !== logged;
+  // A number typed over an estimate usually means the estimate was wrong; a
+  // size means this one was bigger. Either way the box shows which was taken.
+  const keep = remember ?? (!bySize && Boolean(item.estimated));
   const canFixCalories = Boolean(fixes?.setCalories);
   const canRedescribe = Boolean(fixes?.redescribe);
 
@@ -92,7 +102,7 @@ export default function FixSheet({ item, onClose, fixes }) {
   const save = () => {
     if (!valid) return;
     if (!changed) { onClose?.(); return; }
-    run('calories', () => fixes.setCalories(item, target));
+    run('calories', () => fixes.setCalories(item, target, { remember: keep }));
   };
   const sayInstead = () => {
     const text = actually.trim();
@@ -166,7 +176,7 @@ export default function FixSheet({ item, onClose, fixes }) {
                     aria-label={size.label}
                     data-testid={`fix-size-${size.key}`}
                     disabled={Boolean(working) || !canFixCalories}
-                    onClick={() => { setCaloriesText(String(size.value)); setError(null); }}
+                    onClick={() => { setCaloriesText(String(size.value)); setBySize(true); setError(null); }}
                     sx={sizeButton(chosen)}
                   >
                     <Box component="span" sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -186,13 +196,15 @@ export default function FixSheet({ item, onClose, fixes }) {
               fullWidth
               label="Calories"
               value={calories}
-              onChange={(e) => { if (/^\d*[.,]?\d*$/.test(e.target.value.trim())) setCaloriesText(e.target.value.trim()); }}
+              onChange={(e) => { if (/^\d*[.,]?\d*$/.test(e.target.value.trim())) { setCaloriesText(e.target.value.trim()); setBySize(false); } }}
               error={calories !== '' && !valid}
               helperText={calories !== '' && !valid ? 'That looks too high. Check the number.' : 'Or type the number if you know it.'}
               inputProps={{ inputMode: 'decimal', autoComplete: 'off' }}
               disabled={Boolean(working) || !canFixCalories}
               sx={{ mt: 4, '& input': { fontSize: '1.125rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }}
             />
+
+            {changed && <RememberNumber checked={keep} onChange={setRemember} disabled={Boolean(working)} sx={{ mt: 2 }} />}
 
             <Button
               type="submit"

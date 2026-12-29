@@ -62,6 +62,17 @@ beforeEach(() => {
 });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.clearAllMocks(); });
 
+describe('a reused food', () => {
+  it('is read again only when the server says it is being checked', async () => {
+    await logRamen({ source: 'history' });
+    await wait(60000);
+    expect(getFoodLogEntry).not.toHaveBeenCalled();
+    await logRamen({ source: 'history', beingChecked: true });
+    await wait(13000);
+    expect(getFoodLogEntry).toHaveBeenCalledWith('r1');
+  });
+});
+
 describe('a guess on the strip', () => {
   it('reads "about", and a food that is not one does not', async () => {
     await logRamen();

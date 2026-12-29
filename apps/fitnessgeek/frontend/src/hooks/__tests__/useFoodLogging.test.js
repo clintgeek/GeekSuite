@@ -267,6 +267,12 @@ describe('fixing what was just logged', () => {
     expect(forgetRecentLogs).toHaveBeenCalled();
   });
 
+  it('asks for the number to be kept only when told to', async () => {
+    const { result } = mount();
+    await act(async () => { await result.current.setLogCalories('log-1', { calories_per_serving: 200 }, 1, 300, { remember: true }); });
+    expect(updateFoodLog).toHaveBeenCalledWith('log-1', { calories: 300, remember: true });
+  });
+
   it('fiber, sugar and sodium move with it, and unknown is sent as unknown', async () => {
     const { result } = mount();
     await act(async () => {

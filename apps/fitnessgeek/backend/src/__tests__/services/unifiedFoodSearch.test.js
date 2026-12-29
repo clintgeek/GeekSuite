@@ -282,3 +282,37 @@ describe('a typed weight or volume is converted to servings', () => {
     expect(results.map((r) => r.requestedQuantity)).toEqual([2, 2]);
   });
 });
+
+describe('foods this person has corrected', () => {
+  const N = (calories) => ({ calories_per_serving: calories });
+  const original = { _id: 'o1', name: 'Big Mac', source: 'usda', source_id: '77', nutrition: N(500), serving: { size: 1, unit: 'each' } };
+  const mine = { ...original, _id: 'v1', source: 'custom', source_id: undefined, version_of: 'o1', nutrition: N(400) };
+  const store = (local) => findMock.mockImplementation((filter) => {
+    if (filter?.version_of) return chain(filter.user_id === 'u1' ? [mine] : []);
+    if (filter?._id?.$in) return chain([original].filter((f) => filter._id.$in.includes(f._id)));
+    return chain(local);
+  });
+  const rows = (list) => list.map((r) => [r.id, r.nutrition.calories_per_serving]);
+
+  test('the original shows once, at their number; nobody else sees it', async () => {
+    store([mine, original]);
+    expect(rows(await unifiedFoodService.suggest('big mac', { userId: 'u1' }))).toEqual([['o1', 400]]);
+    expect(rows(await unifiedFoodService.search('big mac', { userId: 'u1' }))).toEqual([['o1', 400]]);
+    store([original]);
+    expect(rows(await unifiedFoodService.search('big mac', { userId: 'u2' }))).toEqual([['o1', 500]]);
+  });
+
+  test('the same food straight from its catalog shows their number too', async () => {
+    store([]);
+    foodApiSearch.mockImplementation(async () => [{ ...original, id: 'usda_77', nutrition: N(510) }]);
+    expect(rows(await unifiedFoodService.search('big mac', { userId: 'u1' }))).toEqual([['usda_77', 400]]);
+  });
+
+  test('a saved meal in the list comes to what logging it will write', () => {
+    const part = { food_item_id: original, servings: 2 };
+    const total = (item, versions) => unifiedFoodService.toMealSuggestion({ _id: 'm', food_items: [item] }, versions).nutrition.calories_per_serving;
+    expect(total(part)).toBe(1000);
+    expect(total(part, new Map([['o1', mine]]))).toBe(800);
+    expect(total({ ...part, nutrition: N(300) })).toBe(600);
+  });
+});

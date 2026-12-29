@@ -14,6 +14,14 @@ import PremiumDialog from '../primitives/PremiumDialog.jsx';
 import { thumbSaveProps } from '../BloodPressure/thumbSave.jsx';
 import { fmt, mealWord } from '../../utils/plainWords.js';
 
+/** The entry's own numbers, or null when it only has its food's. */
+const snapshotOf = (log) => (log.nutrition && Object.keys(log.nutrition).length > 0 ? log.nutrition : null);
+
+/** What the gateway takes: numbers and "not known", no Apollo `__typename`. */
+const asInput = (nutrition) => Object.fromEntries(
+  Object.entries(nutrition).filter(([key, value]) => key !== '__typename' && (value === null || typeof value === 'number'))
+);
+
 const SaveMealDialog = ({
   open,
   onClose,
@@ -63,7 +71,10 @@ const SaveMealDialog = ({
         .map(log => {
           const foodId = resolveFoodId(log);
           if (!foodId) return null;
-          return { food_item_id: foodId, servings: log.servings || 1 };
+          // The numbers go with it, so the meal logs what this dialog shows.
+          // The gateway keeps them only where they differ from the food's.
+          const nutrition = snapshotOf(log);
+          return { food_item_id: foodId, servings: log.servings || 1, ...(nutrition ? { nutrition: asInput(nutrition) } : {}) };
         })
         .filter(Boolean);
       if (food_items.length === 0) return;
@@ -91,10 +102,8 @@ const SaveMealDialog = ({
   // Food Log query never selects, so every preview said "0 cal".
   const mealTotals = logs.reduce(
     (totals, log) => {
-      const food_item = log.food_item || log.food_item_id;
       const { servings } = log;
-      const snapshot = log.nutrition && Object.keys(log.nutrition).length > 0 ? log.nutrition : null;
-      const nutrition = snapshot || food_item?.nutrition;
+      const nutrition = snapshotOf(log) || (log.food_item || log.food_item_id)?.nutrition;
 
       if (!nutrition) {
         return totals;

@@ -26,7 +26,7 @@ const getByBarcode = jest.fn(async () => null);
 const suggest = jest.fn(async () => []);
 jest.unstable_mockModule(mod('../../services/unifiedFoodService.js'), () => ({
   __esModule: true,
-  default: { search: jest.fn(async () => []), getByBarcode, suggest },
+  default: { search: jest.fn(async () => []), getByBarcode, suggest, getCorrections: async () => ({}), withCorrections: (rows) => rows },
 }));
 
 const find = jest.fn();
