@@ -970,8 +970,8 @@ scenes.push(
     };
   })(),
   // After a describe the sheet closes and the meal carries "Just added"; its
-  // Fix opens the Fix sheet for that entry.
-  composerScene('31a-composer-fix-sheet', {
+  // Change opens the entry editor.
+  composerScene('31a-composer-change-entry', {
     routes: { suggest: soupSuggest },
     fn: async (page, h, sheet) => {
       await typeInto(sheet, SOUP, h, 400);
@@ -981,7 +981,7 @@ scenes.push(
       const strip = await must(page.locator('[data-testid="meal-card-lunch"] [data-testid="just-added"]'), '"Just added" on lunch');
       await (await must(strip.getByRole('button', { name: 'Change Chicken soup, 1 bowl' }), 'Change')).click();
       await h.settle(700);
-      await must(page.locator('[data-testid="fix-sheet"]'), 'Change sheet');
+      await must(page.locator('[data-testid="entry-editor"]'), 'the entry editor');
     },
   }),
   // The sheet closes, and the meal carries "Just added" with what landed,
@@ -1132,8 +1132,9 @@ scenes.push(
 import * as composerWave from './scenes-composer.mjs';
 import * as pagesWave from './scenes-pages.mjs';
 import * as settingsWave from './scenes-settings.mjs';
+import { doctorScenes } from './scenes-doctor.mjs';
 
-const WAVES = [composerWave, pagesWave, settingsWave];
+const WAVES = [composerWave, pagesWave, settingsWave, { scenes: doctorScenes }];
 for (const w of WAVES) scenes.push(...(w.scenes || []));
 for (const w of WAVES) scenes.push(...(w.tail || []));
 

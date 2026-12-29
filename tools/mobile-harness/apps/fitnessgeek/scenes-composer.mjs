@@ -218,6 +218,23 @@ export const scenes = [
     },
   }),
 
+  // A saved meal, once added: "Amount" asks how much of it.
+  sheetScene('40m-saved-meal-how-much', {
+    meal: 'breakfast',
+    suggest: (q) => (/usual/i.test(q) ? [{ kind: 'meal', id: 'meal-usual', name: 'Usual breakfast', meal_type: 'breakfast', food_count: 3, nutrition: { calories_per_serving: 620 }, source: 'meal' }] : []),
+    fn: async (page, h, sheet) => {
+      await typeInto(sheet, 'usual', h, 1000);
+      await tapRow(sheet, h, /^Add Usual breakfast, 620 cal/, 'the saved meal row');
+      await (await must(sheet.getByRole('button', { name: 'Change the amount of Usual breakfast' }), 'Amount')).click();
+      await h.settle(600);
+      const ask = await must(page.getByTestId('meal-portion-sheet'), '"How much of it?"');
+      await must(ask.getByRole('button', { name: 'All of it', pressed: true }), '"All of it", chosen');
+      await (await must(ask.getByRole('button', { name: 'Half' }), 'Half')).click();
+      await must(ask.getByText('310 cal'), 'what half comes to');
+      await h.settle(500);
+    },
+  }),
+
   // ── 41  Again chips ───────────────────────────────────────────────────
   // Before any tap: a food last logged at 2 servings says "×2", and a long
   // catalog name is a chip that fits.
@@ -667,7 +684,7 @@ const startListening = async (page, h, sheet) => {
 };
 
 // The add sheet with starred foods: GET /api/foods/favorites answers two, and
-// the sheet offers them as a "Favorites" row of chips. (A page-scoped REST
+// the sheet offers them after the Again chips, in the one list. (A page-scoped REST
 // stub, dropped in teardown; the module cache lives for one page load.)
 const FAVORITES = [
   { id: 'fav-yogurt', name: 'Greek yogurt', brand: 'Fage', nutrition: { calories_per_serving: 190, protein_grams: 18, carbs_grams: 8, fat_grams: 10 } },
@@ -677,8 +694,9 @@ const FAVORITES = [
   const base = sheetScene('40z-add-sheet-favorites', {
     meal: 'lunch', suggest: soupSuggest, viewports: ['phone', 'desktop'],
     fn: async (page, h, sheet) => {
-      const chips = await must(sheet.locator('[data-testid="favorite-chips"]'), 'the Favorites chips');
-      await must(sheet.getByRole('heading', { name: 'Favorites' }), 'the "Favorites" heading');
+      const chips = await must(sheet.locator('[data-testid="again-chips"]'), 'the chips');
+      await must(sheet.getByRole('link', { name: /^See all/ }), '"See all"');
+      if (await sheet.getByText(/^(Your foods|Favorites|Had recently)$/).count()) throw new Error('a second idle list is back');
       await must(chips.getByRole('button', { name: /Greek yogurt/ }), 'the Greek yogurt chip');
       await must(chips.getByRole('button', { name: /Ribeye/ }), 'the Ribeye chip');
       await chips.scrollIntoViewIfNeeded();

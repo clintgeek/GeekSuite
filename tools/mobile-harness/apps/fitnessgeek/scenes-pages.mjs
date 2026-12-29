@@ -226,14 +226,16 @@ const todayScenes = [
     if ((await menu.getByRole('menuitem').count()) !== 2) throw new Error(`the menu has ${await menu.getByRole('menuitem').count()} items, wanted 2`);
   }, { dialog: true }),
 
-  // Edit a food, just opened: tap the Egg row. Total calories first, then
-  // Servings, Meal; "More options" closed (Day, Notes, per-serving inside); Remove and Save.
+  // Edit a food, just opened: tap the Egg row. Smaller / Bigger, servings,
+  // total calories, "It was something else"; "More options" closed (meal, day,
+  // notes, per-serving and Remove inside); Save.
   pageScene('50c-edit-entry', () => dayOps(logDay()), async (page, h) => {
     const dlg = await openEdit(page, h, 'Egg');
     const calories = await need(dlg.getByLabel('Calories', { exact: true }), 'the total calories field');
     if ((await calories.inputValue()) !== '156') throw new Error(`total calories reads "${await calories.inputValue()}", wanted 156 (2 × 78)`);
-    const first = await dlg.locator('input, [role="slider"], [role="combobox"]').first().getAttribute('id');
-    if (first !== (await calories.getAttribute('id'))) throw new Error('total calories is not the first field in the dialog');
+    await need(dlg.locator('[data-testid="edit-size-smaller"]'), 'Smaller');
+    await need(dlg.locator('[data-testid="edit-size-bigger"]'), 'Bigger');
+    await need(dlg.getByRole('button', { name: 'It was something else' }), '"It was something else"');
     // Servings is a − / + stepper around a number box now, not a slider.
     await absent(dlg.locator('[role="slider"]'), 'a servings slider');
     await need(dlg.getByRole('button', { name: 'Fewer servings' }), 'the "Fewer servings" (−) button');
@@ -246,15 +248,18 @@ const todayScenes = [
     await absent(dlg.getByLabel('Day', { exact: true }), 'Day before "More options" is opened');
     await absent(dlg.getByLabel('Notes (optional)'), 'Notes before "More options" is opened');
     await need(dlg.getByRole('button', { name: /^save/i }), 'Save');
-    // Delete lives here now (the rows have no trash), at the bottom, below the disclosure.
-    const remove = await need(dlg.getByRole('button', { name: 'Remove Egg' }), 'Remove');
-    const tb = await toggle.boundingBox();
-    const rb = await remove.boundingBox();
-    if (!tb || !rb || rb.y < tb.y + tb.height - 1) throw new Error('Remove is not below "More options"');
+    await absent(dlg.getByRole('button', { name: 'Remove Egg' }), 'Remove before "More options" is opened');
   }, { dialog: true }),
 
-  // …with "Per serving and nutrition" open: the per-serving inputs and the
-  // nutrition for the servings entered.
+  // "It was something else": say it again, or tap a food as you type.
+  pageScene('50m-edit-something-else', () => dayOps(logDay()), async (page, h) => {
+    const dlg = await openEdit(page, h, 'Egg');
+    await (await need(dlg.getByRole('button', { name: 'It was something else' }), '"It was something else"')).click();
+    await h.settle(500);
+    await need(dlg.getByRole('button', { name: 'Log this instead' }), '"Log this instead"');
+  }, { dialog: true }),
+
+  // …with "Per serving and nutrition" open: the per-serving inputs, and Remove.
   pageScene('50d-edit-entry-details', () => dayOps(logDay()), async (page, h) => {
     const dlg = await openEdit(page, h, 'Egg');
     const toggle = await need(detailToggle(dlg), 'the "More options" disclosure');
@@ -266,8 +271,7 @@ const todayScenes = [
     await need(detail.getByLabel('Notes (optional)'), 'Notes (optional)');
     const perServing = await need(detail.getByLabel(/^Calories \(per serving\)/), 'Calories (per serving)');
     if ((await perServing.inputValue()) !== '78') throw new Error(`per-serving calories reads "${await perServing.inputValue()}", wanted 78`);
-    await need(detail.getByText(/^Nutrition for 2 servings:/), 'the "Nutrition for 2 servings" line');
-    await need(detail.getByText('156 cal', { exact: true }), 'the total for 2 servings');
+    await need(detail.getByRole('button', { name: 'Remove Egg' }), 'Remove');
     await need(dlg.getByRole('button', { name: /^save/i }), 'Save');
     await toggle.scrollIntoViewIfNeeded();
     await h.settle(300);
@@ -277,6 +281,8 @@ const todayScenes = [
   // says what went, with Undo.
   pageScene('50k-remove-undo', () => dayOps(logDay()), async (page, h) => {
     const dlg = await openEdit(page, h, 'Greek yogurt');
+    await (await need(detailToggle(dlg), '"More options"')).click();
+    await h.settle(500);
     await (await need(dlg.getByRole('button', { name: 'Remove Greek yogurt' }), 'Remove')).click();
     await h.settle(900);
     if (await page.getByRole('dialog').count()) throw new Error('the edit dialog stayed open after Remove');
@@ -576,6 +582,15 @@ const libraryScenes = [
     await need(page.getByText('Usual breakfast').first(), 'a saved meal');
     await absent(page.getByRole('heading', { level: 1 }).filter({ hasText: /^(My meals|Saved foods)$/ }), 'a page title repeated under the top bar');
   }, { path: '/saved-foods' }),
+  pageScene('71m-log-half-a-meal', () => OPS, async (page, h) => {
+    await (await need(page.getByRole('button', { name: 'Log Usual breakfast' }), 'Log')).click();
+    await h.settle(600);
+    const dlg = await need(page.getByRole('dialog'), 'the log dialog');
+    await need(dlg.getByRole('button', { name: 'All of it', pressed: true }), '"All of it", chosen');
+    await (await need(dlg.getByRole('button', { name: 'Half' }), 'Half')).click();
+    await need(dlg.getByTestId('portion-total').filter({ hasText: /cal$/ }), 'what half comes to');
+    await h.settle(500);
+  }, { path: '/saved-foods', dialog: true }),
   pageScene('71a-saved-foods-foods', () => OPS, async (page, h) => {
     const before = await page.evaluate(() => window.history.length);
     await (await need(page.getByRole('tab', { name: 'Foods', exact: true }), 'the Foods tab')).click();
@@ -627,6 +642,8 @@ const homeReloadFailed = (name, build) => {
         state.armed = true;
         // Anything that changes the day reloads Today; a Remove is the simplest.
         const dlg = await openEdit(page, h, 'Greek yogurt');
+        await (await need(detailToggle(dlg), '"More options"')).click();
+        await h.settle(500);
         await (await need(dlg.getByRole('button', { name: 'Remove Greek yogurt' }), 'Remove in the edit dialog')).click();
         await h.settle(1500);
         try { await need(page.getByText(HOME_PROBLEM), 'the line after the failed reload'); } catch (e) {

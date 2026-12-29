@@ -268,6 +268,26 @@ const DETAILS = (r) => json(r, { success: true, data: { strengths: [{ rxcui: '31
 const medsOps = (meds) => ({ ...OPS, GetFitnessMedications: { fitnessMedications: meds } });
 const MEDS_REST = (rows = []) => ({ '**/api/meds/logs/by-date*': noLogs, '**/api/meds/search*': searchOf(rows), '**/api/meds/rxcui/*': DETAILS });
 
+// Schedules, against the real clock: "tomorrow" is a weekday that isn't today.
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const TOMORROW = (new Date().getDay() + 1) % 7;
+const INJECTION = { ...MEDS[0], id: 'm3', display_name: 'Ozempic', schedule_kind: 'some_days', schedule_days: [WEEKDAY_NAMES[TOMORROW].slice(0, 3).toLowerCase()], times_of_day: [] };
+const NEEDED = { ...MEDS[0], id: 'm4', display_name: 'Ibuprofen', med_type: 'otc', schedule_kind: 'as_needed', times_of_day: [] };
+const STOPPED = { ...MEDS[1], id: 'm5', display_name: 'Metformin', stopped_on: daysAgoIso(12) };
+const TWICE = { ...MEDS[1], id: 'm2', display_name: 'Metformin', times_of_day: ['morning', 'evening'] };
+const doseLog = (id, n, slot) => ({ _id: `${id}-${n}-${slot}`, medication_id: id, time_of_day: slot, taken: true, log_date: `${daysAgoIso(n)}T00:00:00.000Z`, created_at: at(n, slot === 'morning' ? 8 : 20, 5) });
+// 29 days before today: three with nothing, one with the morning only; today, the morning so far.
+const HISTORY_LOGS = Array.from({ length: 30 }, (_, n) => n).filter((n) => ![6, 13, 21].includes(n))
+  .flatMap((n) => [doseLog('m2', n, 'morning'), ...(n === 0 || n === 9 ? [] : [doseLog('m2', n, 'evening')])]);
+const WEEKLY_LOGS = [6, 13, 27].map((n) => doseLog('m3', n, 'morning'));
+const openHistory = async (page, h, name) => {
+  await (await must(page.getByRole('button', { name: `Edit ${name}` }), `the ${name} row`)).first().click();
+  await h.settle(800);
+  await (await must(page.getByRole('button', { name: 'See the last 30 days' }), 'See the last 30 days')).click();
+  await h.settle(900);
+  return must(page.getByRole('dialog').filter({ hasNot: page.locator('#simple-med-name') }), 'the history');
+};
+
 const openAdd = async (page, h) => {
   const add = page.getByRole('button', { name: /^add a medication$/i });
   await must(add, 'Add a medication');
@@ -470,6 +490,68 @@ const medications = [
       await scrollToSection(page, h, 'text=Yesterday’s doses', 220);
     },
   }),
+  // Nothing due today: a weekly injection on another day, one taken when
+  // needed (its own list), and one she has stopped, at the foot of the page.
+  stubbed('65a-meds-not-due', {
+    ops: medsOps([INJECTION, NEEDED, STOPPED]), rest: MEDS_REST(), path: '/medications',
+    async fn(page) {
+      const list = await must(page.locator('[data-testid="meds-checklist"]'), 'the dose ticks');
+      await must(list.getByText('Nothing due today.'), 'nothing due, in words');
+      await absent(list.getByRole('checkbox', { name: /ozempic/i }), 'a weekly injection on a day it is not due');
+      await must(list.getByRole('heading', { name: 'When you need it' }), 'the when-needed list');
+      await must(list.getByRole('checkbox', { name: 'Ibuprofen' }), 'the when-needed tick');
+    },
+  }),
+  stubbed('65b-meds-stopped', {
+    ops: medsOps([M1, INJECTION, NEEDED, STOPPED]), rest: MEDS_REST(), path: '/medications',
+    async fn(page, h) {
+      await must(page.getByText(`${WEEKDAY_NAMES[TOMORROW]}s`, { exact: true }), 'which day the injection is');
+      const stopped = await must(page.locator('[data-testid="meds-stopped"]'), 'the Stopped list');
+      await must(stopped.getByRole('button', { name: 'Start Metformin again' }), 'Start again');
+      await absent(page.getByRole('checkbox', { name: /metformin/i }), 'a stopped medication among the ticks');
+      await stopped.first().scrollIntoViewIfNeeded();
+      await h.settle(300);
+    },
+  }),
+  // The schedule question, on "Some days".
+  stubbed('65c-meds-some-days', {
+    ops: medsOps([M1, INJECTION]), rest: MEDS_REST(), path: '/medications', dialog: true,
+    async fn(page, h) {
+      await (await must(page.getByRole('button', { name: 'Edit Ozempic' }), 'the Ozempic row')).click();
+      await h.settle(800);
+      const dialog = await must(page.getByRole('dialog'), 'the edit dialog');
+      if ((await dialog.getByRole('button', { name: 'Some days' }).getAttribute('aria-pressed')) !== 'true') throw new Error('Some days is not chosen for a weekly medication');
+      if ((await dialog.getByRole('button', { name: WEEKDAY_NAMES[TOMORROW] }).getAttribute('aria-pressed')) !== 'true') throw new Error('its day is not chosen');
+    },
+  }),
+  // The last 30 days: most taken, a few not, one half-taken.
+  stubbed('65d-meds-history', {
+    ops: medsOps([TWICE]), path: '/medications', dialog: true,
+    rest: { ...MEDS_REST(), '**/api/meds/logs/range*': (r) => json(r, { success: true, data: HISTORY_LOGS }) },
+    async fn(page, h) {
+      const dialog = await openHistory(page, h, 'Metformin');
+      await must(dialog.getByText('Taken 25 of the 29 days it was due. Some of the doses on 1 other day.'), 'the summary');
+      if ((await dialog.locator('[data-testid="med-history-days"] > li').count()) !== 30) throw new Error('not 30 days');
+    },
+  }),
+  stubbed('65e-meds-history-weekly', {
+    ops: medsOps([INJECTION]), path: '/medications', dialog: true,
+    rest: { ...MEDS_REST(), '**/api/meds/logs/range*': (r) => json(r, { success: true, data: WEEKLY_LOGS }) },
+    async fn(page, h) {
+      const dialog = await openHistory(page, h, 'Ozempic');
+      await must(dialog.getByText('Not due', { exact: true }), 'the key for days it was not due');
+    },
+  }),
+  // A dose log that would not read: said, and no calendar of missed days.
+  stubbed('65f-meds-history-failed', {
+    ops: medsOps([TWICE]), path: '/medications', dialog: true,
+    rest: { ...MEDS_REST(), '**/api/meds/logs/range*': (r) => json(r, { success: false, error: { message: 'down' } }, 500) },
+    async fn(page, h) {
+      const dialog = await openHistory(page, h, 'Metformin');
+      await must(dialog.locator('[data-testid="med-history-failed"]'), 'couldn’t check');
+      await absent(dialog.locator('[data-testid="med-history-days"]'), 'a calendar from a failed read');
+    },
+  }),
 ];
 
 // ── Trends › Food (was Reports) ─────────────────────────────────────────────────────────────
@@ -507,28 +589,31 @@ const reports = [
       const first = await food.boundingBox();
       if (!first) throw new Error('the Food section is not drawn');
       await absent(page.locator('#body-recovery'), 'the 90-day watch section on Food');
-      await must(page.locator('[data-testid="report-days-logged"]'), 'days logged line');
+      const counted = await (await must(page.locator('[data-testid="report-days-logged"]'), 'days logged line')).innerText();
+      if (!/^Average of 4 logged days\. Today, and days with under 800 calories logged, don’t count\.$/.test(counted.trim())) throw new Error(`days logged line reads "${counted}"`);
+      await must(page.locator('[data-testid="report-estimates-note"]'), 'the line saying some numbers are estimates');
       await must(page.locator('[data-testid="meal-row"]').first(), 'meal rows');
       await absent(page.locator('[data-testid="ai-note-footer"]'), 'an AI note on Food');
       await assertDownloadAtFoot(page);
     },
   }),
-  // The day ribbon: first card whole, status words, and the plum edge on the two over days.
+  // The day ribbon: first card whole, today not graded, status words, and the dot on the one over day.
   stubbed('66a-reports-ribbon', {
     ops: OPS, path: '/trends?tab=food',
     async fn(page, h) {
       const cards = page.locator('[data-testid="day-card"]');
       if ((await cards.count()) < 5) throw new Error(`expected 5 day cards, got ${await cards.count()}`);
       const over = await page.locator('[data-testid="day-card"][data-over="true"]').count();
-      if (over !== 2) throw new Error(`expected 2 over days, got ${over}`);
+      if (over !== 1) throw new Error(`expected 1 over day, got ${over}`);
       // Each card says how its day sat against the target as a fact: "On
       // target", "165 over" or "300 under" (no "a bit over" bands).
       const statusOf = (loc) => loc.locator('[data-testid="day-status"]').allInnerTexts().then((t) => t.map((x) => x.trim()));
       const tags = await statusOf(page);
+      if (tags.shift() !== 'So far today') throw new Error('today is graded before it is over');
       if (!tags.every((t) => t === 'On target' || /^\d[\d,]* (over|under)$/.test(t))) throw new Error(`unexpected day statuses: ${tags.join('|')}`);
       if (!tags.includes('On target')) throw new Error(`no "On target" day in: ${tags.join('|')}`);
       const overTags = await statusOf(page.locator('[data-testid="day-card"][data-over="true"]'));
-      if (overTags.length !== 2 || !overTags.every((t) => /^\d[\d,]* over$/.test(t))) throw new Error(`the two over days should read "N over": ${overTags.join('|')}`);
+      if (overTags.length !== 1 || !/^\d[\d,]* over$/.test(overTags[0])) throw new Error(`the over day should read "N over": ${overTags.join('|')}`);
       const underTags = tags.filter((t) => /under$/.test(t));
       if (underTags.some((t) => !/^\d[\d,]* under$/.test(t))) throw new Error(`under days read ${underTags.join('|')}`);
       // The macros are three labelled numbers, never "P 165 · C 141".
@@ -539,6 +624,16 @@ const reports = [
       const box = await cards.first().boundingBox();
       const vw = page.viewportSize().width;
       if (!box || box.x < 0 || box.x + box.width > vw + 0.5) throw new Error(`first day card is cut off (x ${box && Math.round(box.x)}, w ${box && Math.round(box.width)}, view ${vw})`);
+    },
+  }),
+  // Days on target: counted against each day's own target, with the band in words.
+  stubbed('66b-reports-on-target', {
+    ops: OPS, path: '/trends?tab=food',
+    async fn(page, h) {
+      const row = (await (await must(page.locator('[data-testid="on-target-calories"]'), 'calories on target')).innerText()).replace(/\s+/g, ' ').trim();
+      if (row !== 'Calories 2 of 4 days') throw new Error(`calories on target reads "${row}"`);
+      await must(page.locator('[data-testid="on-target-band"]'), 'the band in words');
+      await scrollToSection(page, h, '[data-testid="meal-breakdown"]', 88);
     },
   }),
   // Nothing logged: ONE empty state, in the app's own words, instead of a card each saying so.
@@ -621,7 +716,7 @@ const openBpDialog = async (page, h) => {
 };
 
 const bloodPressure = [
-  // The BP page: the week's average in words, last reading, "1 of 14" in the healthy range.
+  // The BP page: the week's average and its count, last reading, the trend and what it compared.
   stubbed('67-bp-week', {
     ops: BP_OPS, path: '/blood-pressure', wait: 1800,
     async fn(page) {
@@ -632,8 +727,9 @@ const bloodPressure = [
       if (label !== 'Average, last 7 days') throw new Error(`bp-now-label reads "${label}"`);
       const last = await must(page.locator('[data-testid="bp-last-reading"]'), 'last reading');
       if (!/Last reading\s*118\/74 · normal · today 7:42\s?AM/.test((await last.innerText()).replace(/\s+/g, ' '))) throw new Error(`last reading: ${await last.innerText()}`);
-      const healthy = await must(page.locator('[data-testid="bp-healthy-range"]'), 'healthy range');
-      if (!/In the normal range 1 of 14 readings\s*·\s*last 30 days/.test((await healthy.innerText()).replace(/\s+/g, ' '))) throw new Error(`healthy range: ${await healthy.innerText()}`);
+      const count = (await (await must(page.locator('[data-testid="bp-now-count"]'), 'the reading count')).innerText()).trim();
+      if (count !== 'from 14 readings') throw new Error(`the count reads "${count}"`);
+      await must(page.locator('[data-testid="bp-trend-basis"]'), 'what the trend compared');
       for (const want of ['Average, last 30 days', 'Trend, last 30 days']) {
         await must(page.getByText(want, { exact: true }).first(), `the "${want}" row`);
       }

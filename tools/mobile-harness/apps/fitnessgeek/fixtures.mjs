@@ -108,6 +108,7 @@ const med = (id, name, times) => ({
   rxcui: null, ingredient_name: name, brand_name: null, form: 'tablet', route: 'oral', strength: null,
   dose_value: null, dose_unit: null, sig: null, times_of_day: times, suggested_indications: [],
   user_indications: [], supply_start_date: null, days_supply: null, notes: null,
+  schedule_kind: null, schedule_days: [], stopped_on: null, past_schedules: [], created_at: '2026-01-05T15:00:00.000Z',
 });
 export const MEDS = [
   med('m1', 'Lisinopril 10 mg', ['morning']),
@@ -414,6 +415,7 @@ export const OPS = {
   AddFoodLog: (vars) => ({ addFoodLog: { ...FOOD_LOGS[0], id: 'log-added', meal_type: vars.input?.meal_type || 'lunch', servings: vars.input?.servings ?? 1 } }),
   UpdateFoodLog: (vars) => ({ updateFoodLog: { ...FOOD_LOGS[0], id: vars.id, ...(vars.input?.servings != null ? { servings: vars.input.servings } : {}) } }),
   DeleteFoodLog: { deleteFoodLog: true },
+  LogMeal: { logMeal: [{ ...FOOD_LOGS[0], id: 'log-meal-1' }, { ...FOOD_LOGS[0], id: 'log-meal-2' }] },
   GetFitnessFood: { fitnessFood: FOODS[0] },
   GetFitnessMeals: { fitnessMeals: SAVED_MEALS },
   GetFitnessMedications: { fitnessMedications: MEDS },
@@ -442,22 +444,23 @@ export const OPS = {
   },
   GetGarminSleep: { garminSleep: null },
   GetGarminActivities: { garminActivities: [] },
-  // Reports (/reports). Five of seven days logged so the "averages cover N
-  // of 7 days" line shows; targets present so the day ribbon's compliance
-  // edges, macro fills and legend render (they never did before 2026-09-23).
+  // Reports (/reports). Five of seven days logged, today (n = 0) one breakfast
+  // in, so the averages have a day to leave out. The plan (DERIVED) says 2,300
+  // on every weekday: two days on target, one under, one over.
   GetFoodReportOverview: {
     fitnessFoodReportOverview: {
       range: { start: daysAgo(6).slice(0, 10), end: TODAY, days: 7 },
       totals: {},
-      averages: { calories: 1760, protein: 162, carbs: 148, fat: 71, fiber: 22, sugar: 34 },
+      averages: { calories: 1885, protein: 130, carbs: 120, fat: 58, fiber: 18, sugar: 28, sodium: 1700, net_carbs: 102 },
       daily: [6, 5, 3, 1, 0].map((n, i) => ({
         date: daysAgo(n).slice(0, 10),
-        calories: [1620, 1705, 1690, 1980, 1805][i],
-        protein: [150, 171, 158, 166, 165][i], carbs: [140, 150, 139, 170, 141][i],
-        fat: [66, 70, 69, 80, 70][i], fiber: [20, 24, 19, 25, 22][i], sugar: [30, 36, 29, 41, 34][i],
+        calories: [2250, 2290, 1840, 2640, 405][i],
+        protein: [150, 171, 138, 166, 25][i], carbs: [140, 150, 119, 170, 21][i],
+        fat: [76, 78, 59, 90, 10][i], fiber: [20, 24, 19, 25, 2][i], sugar: [30, 36, 29, 41, 4][i],
+        sodium: [2100, 1950, 1800, 2600, 210][i], net_carbs: [120, 126, 100, 145, 19][i], entries: [8, 9, 6, 10, 2][i],
       })),
       // Summed over the range, as the gateway sends them (the page divides
-      // by days logged): calories add up to the five days' 8,800, protein to 810.
+      // by days logged).
       meals: {
         breakfast: { calories: 2100, protein: 140, count: 5 }, lunch: { calories: 3050, protein: 290, count: 5 },
         dinner: { calories: 3100, protein: 330, count: 5 }, snack: { calories: 550, protein: 50, count: 3 },
@@ -466,8 +469,8 @@ export const OPS = {
         { name: 'Greek yogurt, plain', count: 5, calories: 650 },
         { name: 'Chicken breast, grilled', count: 4, calories: 1100 },
       ],
-      goalCompliance: { calories: { goal: 1691, daysWithin: 2, percentage: 40 } },
-      targets: { calories: 1691, protein: 178, carbs: 150, fat: 77, fiber: 25 },
+      goalCompliance: { calories: { goal: 2300, daysWithin: 2, percentage: 40 } },
+      targets: { calories: 2300, protein: 178, carbs: 150, fat: 77, fiber: 25 },
       days_logged: 5,
     },
   },
@@ -560,6 +563,7 @@ export async function routes(ctx, { base, scheme, viewport } = {}) {
   await ctx.route('**/api/influx/trends*', (r) => json(r, INFLUX_TRENDS));
   // The dose log (REST): today's doses, and a tick's write echoed back.
   await ctx.route('**/api/meds/logs/by-date*', (r) => json(r, { success: true, data: MED_LOGS }));
+  await ctx.route('**/api/meds/logs/range*', (r) => json(r, { success: true, data: [] }));
   await ctx.route(/\/api\/meds\/[^/]+\/logs$/, (r) => json(r, {
     success: true,
     data: { _id: 'ml-new', ...(r.request().postDataJSON?.() || {}), created_at: new Date().toISOString() },
