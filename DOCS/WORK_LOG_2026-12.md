@@ -3,6 +3,81 @@
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
 
+## 2026-12-29 — FitnessGeek: the review wave (apps/fitnessgeek/DOCS/REVIEW_2026-12.md)
+
+Chef asked for a hard critique (missing, improve, remove), then said to fix all of it. The board with
+every finding, its commit and what is still open is `apps/fitnessgeek/DOCS/REVIEW_2026-12.md`.
+Pushed in steps, gateway halves first. Nothing was tried on a real phone.
+
+- **Numbers that were wrong:** the BP trend read backwards; a removed plan kept its target; past days
+  used today's target; half a bagel logged a whole one and "6 oz" logged 6 servings; a barcode with no
+  calories logged 0; described meals added 0 sodium; a corrected estimate came back uncorrected; typed
+  weigh-ins had stopped reaching Garmin.
+- **Chef's decisions:** "Make up for a day I go over" dropped (it did nothing). "Change today's target"
+  changes one date (`nutrition_goal.day_overrides`). Health > Recovery removed, not repaired.
+- **Removed:** every SpO2 surface, Health > Recovery, Health > Meals, the Health tab (Trends is Food and
+  Activity), the second AI surface, `FixSheet`, the `/food-search` page.
+- **Added:** estimates marked as estimates (`FoodLog.estimated`); "Use this number next time too";
+  quick-add calories; part of a saved meal; medication schedules (some days, as needed), 30-day history
+  and "I've stopped taking this"; a summary for a doctor; spreadsheets of weight, BP readings and doses; a
+  prompt when weight has moved since the plan was made.
+- **Blood pressure and Trends say what they know:** an average needs readings on 3 days and shows its
+  count; a very high reading keeps its advice after saving; food averages skip today and thin days.
+- **Schema, all additive:** `nutrition_goal.day_overrides`, `FoodLog.estimated`, food `version_of` and
+  `corrected_from`, per-item numbers on a saved meal, medication `schedule_kind` / `schedule_days` /
+  `stopped_on` / `past_schedules` / `deleted_at`, `logMeal(portion)`.
+- **Estimator checked against the real model** after the first deploy (six dishes; half a bagel is half).
+- **Found on the way:** `RecipeBuilderDialog.test.jsx` takes 15 to 34 s under load against a 15 s
+  timeout. A harness run that crosses midnight fails 19 scenes and passes when rerun.
+- **Left for Chef:** 41 files verified dead and not deleted (below). Protein is graded on the calorie
+  band. The BP report and the doctor's summary overlap. A stray untracked `apps/fitnessgeek/2`.
+
+Verified dead, under `apps/fitnessgeek/` (about 14,500 lines; the removal was stopped by the harness's
+safety check and waits on Chef):
+
+- `frontend/src/services/aiService.js`
+- `frontend/src/services/matcherService.js`
+- `frontend/src/utils/quickAddProvenance.js`
+- `frontend/src/hooks/useSettings.js`
+- `frontend/src/components/BarcodeScanner/BarcodeScannerButton.jsx`
+- `frontend/src/components/BarcodeScanner/index.js`
+- `frontend/src/components/BloodPressure/index.js`
+- `frontend/src/components/FoodLog/index.js`
+- `frontend/src/components/Weight/index.js`
+- `frontend/README.md`
+- `backend/src/services/matchService.js`
+- `backend/src/services/openFoodFactsService.js`
+- `backend/src/services/foodServingMap.js`
+- `backend/src/routes/recipeRoutes.js`
+- `backend/src/config/database.ts`
+- `backend/src/config/logger.ts`
+- `backend/src/types/authSchemas.ts`
+- `backend/src/types/baseGeek.ts`
+- `backend/tsconfig.json`
+- `backend/test-ai-integration.js`
+- `backend/test-ai-settings.js`
+- `backend/test-cache.js`
+- `backend/test-calorieninjas.js`
+- `backend/test-classification.js`
+- `backend/test-fatsecret.js`
+- `backend/test-fitness-goals.js`
+- `backend/test-lookup-routing.js`
+- `backend/test-sanity-check.js`
+- `backend/test-server-token.js`
+- `backend/test-token.js`
+- `backend/test-token-verify.js`
+- `backend/decode-token.js`
+- `backend/TESTING_CACHE.md`
+- `package-lock.json`
+- `frontend/package-lock.json`
+- `backend/package-lock.json`
+- `frontend/bun.lock`
+- `backend/bun.lock`
+- `deploy.sh`
+- `setup-influxdb.sh`
+- `nginx-reverse-proxy-example.conf`
+
+
 ## 2026-12-28 — MailGeek: the daily-use wave (apps/mailgeek/DOCS/DAILY_USE_SPEC.md)
 
 Asked by Chef after a comparison with Gmail and Roundcube. One commit.

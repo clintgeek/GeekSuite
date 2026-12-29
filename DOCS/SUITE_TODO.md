@@ -181,14 +181,32 @@ with retries (today the caller is told and must retry).
     "I heard: '…'". Consider a confirm step if mishearings show up.
   - **Gateway "today" from server UTC** remains in `fitnessInsightsChat` and the Garmin and
     weight `new Date()` fallbacks.
-  - **An undone medication delete comes back under a new id**, so that day's ticks for it
-    are lost.
+  - ~~**An undone medication delete comes back under a new id**~~ — **fixed 2026-12-29**: Remove
+    sets `deleted_at` and Undo restores the same record and its ticks.
+- **Follow-ups from the FitnessGeek review wave (2026-12-29)**, see
+  `apps/fitnessgeek/DOCS/REVIEW_2026-12.md` (the board; this is only what is still wanted):
+  - **Delete the 41 dead files** (list in `WORK_LOG_2026-12.md`); waits on Chef's yes.
+  - **Unused dependencies, settings fields nothing reads, dead service methods**, the two orphans
+    the Health tab left (`InfluxDBSettings.jsx`, `useBodyRecoveryTrends.js`), and gateway fields the
+    app no longer selects (deprecate first, remove in a later deploy).
+  - **Retire the old REST write paths.** Access logs support it; do it last and carefully.
+  - **A whole logged meal as one thing** (remove or move it): needs an optional
+    `FoodLog.meal_log_id` set by `logMeal` and `writeSavedMeal`.
+  - **Medications:** tick a day older than yesterday; more than one as-needed tick a day; choose the
+    stop date; give history its own place (it sits inside the edit dialog).
+  - **Protein on "days on target"** uses the calorie band, so well over on protein is a miss.
+  - **Merge the BP report and the doctor's summary.**
+  - **Reports by-meal averages** include short days until the gateway sends per-meal totals by day.
+  - **Still UTC:** Trends intraday queries. **Still two stores:** "Your goal" in Settings and the
+    plan's goal. The AI coach reads a weight-goal collection nothing writes.
+  - **Tests:** `RecipeBuilderDialog.test.jsx` runs 15 to 34 s under load against a 15 s timeout; a
+    harness run that crosses midnight fails 19 scenes.
+  - **On a real phone, never tried:** all of it. First: the merged entry editor, the medication
+    schedule dialog, the doctor's summary PDF and the CSV downloads on iOS.
 - **Follow-ups from the FitnessGeek UX build (2026-10-17/18)**, see
   `apps/fitnessgeek/DOCS/ARCHIVE/UX_REVIEW_2026-10-17.md`:
-  - **SpO2 surfaces** (Activity, the Health dashboard sleep tab with its sleep-apnea alert, the
-    Settings toggle) still exist. That's against Chef's stance; it's his call.
-  - **Garmin pages merge** (Activity plus the Health dashboard into one page with Today / Last
-    night / Trends). Not done; only Chef uses them.
+  - ~~**SpO2 surfaces**~~ — **removed 2026-12-29** (`77f5e143`), with Health > Recovery and Health > Meals.
+  - ~~**Garmin pages merge**~~ — **done 2026-12-29** (`84658a28`): Health folded into Trends > Activity.
   - **"Change password"** was dropped from Settings because it was a dead control. Bringing it
     back needs a backend proxy that asks for the current password.
   - **BP donut tooltip close-on-scroll** is proven only by a unit test: the phone emulator's tap

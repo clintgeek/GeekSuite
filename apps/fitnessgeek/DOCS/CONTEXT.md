@@ -3,6 +3,30 @@
 How this app is actually built, run and deployed. Paths, ports and commands
 here override any reasonable-looking default.
 
+**2026-12-29 (the review wave):** the full account is `DOCS/REVIEW_2026-12.md`. What changes how
+you work on this app:
+
+- **Trends has two tabs, Food and Activity.** The Health tab, Recovery, Meals, every SpO2 surface, the
+  REST routes they used (`/influx/recovery*`, sleep analysis, intraday) and `/food-search` are gone.
+  `aiRecoveryService` and `sleepAnalysisService` no longer exist. `garminConnectService`,
+  `healthSourceService` and `influxService` still fetch SpO2; nothing may show it.
+- **One entry editor:** `EditLogDialog` (through `EntryEditor` / `useEntryEditor`). `FixSheet` is deleted.
+- **A food log entry has `estimated`** (true a guess, false a person set it, absent not known). Described
+  foods are stored `source: 'ai'`, not `'custom'`. A corrected shared food becomes a private version of it
+  (`version_of`); the catalog row is never rewritten.
+- **A day's target for one date** lives in `nutrition_goal.day_overrides`; `weekly_schedule` is the
+  recurring week and nothing else. Use `targetsForDate(derived, ymd)` from `@geeksuite/utils`.
+- **A removed plan is no plan:** `isPlanInForce` in `packages/utils/src/macros.js` is the one rule.
+- **Medications** have `schedule_kind` (absent means every day), `schedule_days`, `stopped_on`,
+  `past_schedules`, and `deleted_at` (Remove; purged a day later on the next list read). "Due today" is
+  `frontend/src/utils/medSchedule.js`, on the device's calendar day.
+- **REST the app still uses, added here:** `GET /logs/:id`, `POST /logs/:id/replace`, `/logs/restore`,
+  `/logs/numbers-now`, `/meds/logs/range`. The old REST write paths (weight, blood pressure, goals,
+  summary, meals, insights, ai, streaks) are unused and not yet removed.
+- **The estimator returns fiber, sugar and sodium**; a missing one is stored null, never 0.
+- **Shared gateway files were edited by two agents at once in this wave** and split by hand at commit
+  time. If you fan out again, give each agent its own files or its own worktree.
+
 **2026-10-16 (CalorieNinjas removed):** CalorieNinjas became API Ninjas, and the old
 `api.calorieninjas.com` rejected every key. The key itself still works at
 `api.api-ninjas.com`, but on the free tier `calories` and `protein_g` come back as
