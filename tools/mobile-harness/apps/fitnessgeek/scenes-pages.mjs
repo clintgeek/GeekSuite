@@ -1066,11 +1066,6 @@ async function influxRoutes(page, { sleep = SLEEP_ANALYSIS, intraday = INTRADAY 
   });
 }
 
-// The day's rows with the time each was written (created_at), as the gateway
-// sends them: breakfast at 7:10 and 7:15, lunch at 12:20. Meal impact times
-// meals by created_at; log_date is only the day.
-const timedDay = () => logDay().map((r, i) => ({ ...r, created_at: iso([7, 7, 12][i], [10, 15, 20][i]) }));
-
 // A Trends › Health scene: influx on, the REST answers up, the section's pill
 // tab clicked. `path` lets one scene arrive by the old /health address.
 const TREND_TABS = ['Food', 'Activity', 'Health'];
@@ -1079,7 +1074,7 @@ const healthScene = (name, tabName, check, { influxOn = true, answers, path = '/
   async setup(page, h) {
     await influxRoutes(page, answers);
     try {
-      await withOps(page, { ...OPS, ...(influxOn ? INFLUX_ON : {}), ...ledger(timedDay()), ...GARMIN_ON }, async () => {
+      await withOps(page, { ...OPS, ...(influxOn ? INFLUX_ON : {}), ...ledger(logDay()), ...GARMIN_ON }, async () => {
         await page.goto(h.base + path, { waitUntil: 'networkidle' });
         await h.settle(1500);
         landedOn(page, '/trends', { tab: 'health' });
@@ -1115,7 +1110,7 @@ async function assertTabsWhole(page, h) {
     return { label, clipped: el.scrollWidth > el.clientWidth + 1, x: r.x, right: r.right, h: r.height, selected: el.getAttribute('aria-selected') === 'true' };
   }));
   h.log(`tabs ${JSON.stringify(tabs.map((t) => [t.label, Math.round(t.x), Math.round(t.right)]))}`);
-  if (tabs.length !== 3) throw new Error(`expected 3 tabs (Overview, Sleep, Meals), saw ${tabs.length}`);
+  if (tabs.length !== 2) throw new Error(`expected 2 tabs (Overview, Sleep), saw ${tabs.length}`);
   const cut = tabs.filter((t) => t.clipped);
   if (cut.length) throw new Error(`tab labels cut: ${cut.map((t) => t.label).join(', ')}`);
   const sel = tabs.find((t) => t.selected);
@@ -1257,16 +1252,6 @@ const garminScenes = [
   healthScene('59b-health-sleep', 'Sleep', async (page) => {
     await need(page.getByText('Your sleep', { exact: true }), 'the sleep summary');
     await need(page.getByText('78/100'), 'the sleep score');
-  }),
-  // Meal impact: how her heart rate answered the day's meals.
-  healthScene('59c-health-meal-impact', 'Meals', async (page) => {
-    await need(healthTabs(page).getByRole('tab', { name: /meals/i, selected: true }), 'Meals selected');
-    // Cards name the food and its calories. They read fields the rows don't
-    // have, so every card said "Meal" and "0 cal" (d-fixes).
-    await need(page.getByText('Greek yogurt', { exact: true }).first(), 'the Greek yogurt card');
-    await need(page.getByText(/· 190 cal ·/).first(), 'its calories');
-    if (await page.getByText(/· 0 cal ·/).count()) throw new Error('a card says 0 cal');
-    if (await page.getByText('Meal', { exact: true }).count()) throw new Error('a card is called "Meal"');
   }),
   // Watch settings: not a tab any more. A button at the foot opens the
   // data-server switch and the baselines.

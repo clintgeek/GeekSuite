@@ -4,11 +4,11 @@
  * Nivo fills an area down to `areaBaselineValue`, which defaults to 0. The
  * heart-rate charts let the y axis start wherever the data did (about 50) and
  * passed no baseline, so the fill ran far below the plot and over the time
- * labels ("12 AM", "6 AM"). Both charts now give the axis and the fill the
+ * labels ("12 AM", "6 AM"). The chart now gives the axis and the fill the
  * same floor.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { chartFloor, toTimeSeries } from '../intradaySeries.js';
 
 process.env.TZ = 'America/Chicago';
@@ -23,11 +23,8 @@ vi.mock('@nivo/line', () => ({
 
 const getIntraday = vi.fn();
 vi.mock('../../services/influxService', () => ({ influxService: { getIntraday: (...a) => getIntraday(...a) } }));
-const logs = vi.fn();
-vi.mock('../../services/apiService', () => ({ apiService: { get: (...a) => logs(...a) } }));
 
 const { default: IntradayDashboard } = await import('../IntradayDashboard.jsx');
-const { default: MealImpactVisualization } = await import('../MealImpactVisualization.jsx');
 
 const DAY = '2026-10-16';
 const at = (i) => new Date(Date.UTC(2026, 9, 16, 16, 0) + i * 5 * 60000).toISOString();
@@ -48,7 +45,6 @@ const fillStopsAtTheAxis = (chart) => {
 beforeEach(() => {
   charts.length = 0;
   getIntraday.mockReset();
-  logs.mockReset();
   getIntraday.mockResolvedValue({ heartRate, stress, bodyBattery, breathing: [] });
 });
 
@@ -82,39 +78,5 @@ describe('Health › Overview: every chart', () => {
       fillStopsAtTheAxis(chart);
       expect(chart.yScale).toMatchObject({ min: 0, max: 100 });
     }
-  });
-});
-
-describe('Health › Meals: the chart', () => {
-  const row = {
-    id: 'l1', log_date: `${DAY}T00:00:00.000Z`, meal_type: 'lunch', servings: 1,
-    nutrition: { calories_per_serving: 95, protein_grams: 10 },
-    food_item_id: { id: 'f1', name: 'Greek yogurt' },
-    created_at: '2026-10-16T17:30:00.000Z',
-  };
-
-  it('fills down to its axis for heart rate and for the 0 to 100 measures', async () => {
-    logs.mockResolvedValue({ success: true, data: [row] });
-    render(<MealImpactVisualization date={DAY} />);
-    await screen.findByRole('img', { name: /^Heart rate through the day/ });
-    const hr = lastChart('Heart rate');
-    fillStopsAtTheAxis(hr);
-    expect(hr.yScale.min).toBe(50);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Stress' }));
-    await waitFor(() => expect(lastChart('Stress')).toBeTruthy());
-    fillStopsAtTheAxis(lastChart('Stress'));
-    expect(lastChart('Stress').yScale).toMatchObject({ min: 0, max: 100 });
-  });
-
-  it('each of the three readings has its one plain line of explanation', async () => {
-    logs.mockResolvedValue({ success: true, data: [row] });
-    render(<MealImpactVisualization date={DAY} />);
-    expect(await screen.findByText('How your body answered each meal')).toBeInTheDocument();
-    expect(screen.getByText(/^Beats a minute, as your watch read them\./)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Stress' }));
-    expect(await screen.findByText(/Lower is calmer\./)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Energy' }));
-    expect(await screen.findByText(/^Energy is Body Battery: /)).toBeInTheDocument();
   });
 });

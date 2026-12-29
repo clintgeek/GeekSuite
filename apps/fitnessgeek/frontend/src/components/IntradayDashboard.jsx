@@ -170,7 +170,7 @@ export default function IntradayDashboard({ date }) {
           setData(EMPTY_INTRADAY);
         } else {
           // The measurement-column → `value` rename lives in
-          // `intradaySeries.js`, shared with MealImpactVisualization.
+          // `intradaySeries.js`.
           setData(normalizeIntraday(response));
         }
       } catch (err) {

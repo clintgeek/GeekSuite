@@ -1,9 +1,8 @@
 /**
- * Shared shaping for the two Garmin/InfluxDB intraday panels
- * (`IntradayDashboard`, `MealImpactVisualization`).
+ * Shaping for the Garmin/InfluxDB intraday charts (`IntradayDashboard`).
  *
- * Both used to be chart.js charts declaring `scales.x.type: 'time'` — which
- * never worked: neither module registered chart.js's `TimeScale`, so the
+ * They used to be chart.js charts declaring `scales.x.type: 'time'` — which
+ * never worked: nothing registered chart.js's `TimeScale`, so the
  * detailed charts threw "time is not a registered scale" the moment they
  * rendered. Q52a replaced them with @nivo/line, whose time scale needs the x
  * values to arrive as real `Date` objects. That is all this module does:
@@ -58,7 +57,7 @@ export const toTimeSeries = (rows, id, color) => {
  *
  * Nivo fills an area down to `areaBaselineValue`, which defaults to 0. On a
  * measure whose axis does not start at 0 (heart rate, 50 to 140) the fill
- * therefore ran far below the plot, straight over the time labels. Both
+ * therefore ran far below the plot, straight over the time labels. The
  * charts pass this one number as the y scale's `min` AND as the baseline, so
  * the fill ends exactly on the axis.
  *
@@ -95,11 +94,8 @@ export const formatClockTime = (value, { withDate = false } = {}) => {
  * `GET /api/influx/intraday/:from/:to` returns the raw InfluxQL rows, so each
  * series carries the MEASUREMENT'S OWN column name — `HeartRate`,
  * `stressLevel`, `BodyBatteryLevel`, `BreathingRate` — not a uniform `value`
- * (backend/src/services/influxService.js). `IntradayDashboard` always mapped
- * those names across; `MealImpactVisualization` read `.value` straight off the
- * raw rows, so its chart drew nothing and every meal's impact computed as
- * "minimal" from two NaN averages. One shared normaliser, so the two panels
- * cannot disagree about the payload again.
+ * (backend/src/services/influxService.js). This maps
+ * those names across.
  *
  * `point.value` is still accepted as a fallback: it is what a caller that has
  * already normalised (or a fixture) hands over.
@@ -140,50 +136,4 @@ export const EMPTY_INTRADAY = Object.freeze({
   heartRate: [], stress: [], bodyBattery: [], breathing: [],
 });
 
-/** YYYY-MM-DD of an instant, on this device's calendar. */
-const localYmd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
-/**
- * The day's food-log rows as meals with a real time, for Meal impact.
- *
- * The GraphQL rows carry the food's name at `food_item_id.name`, calories per
- * serving at `nutrition.calories_per_serving` (times `servings`), and a
- * `log_date` that is the calendar day at UTC midnight — no time of day. This
- * read `entry.name` and `entry.calories`, which don't exist, so every card
- * said "Meal" and "0 cal", and took `log_date` as the time, so every meal sat
- * at midnight (d-fixes).
- *
- * The only real clock is `created_at`, when the row was written. That is
- * when she ate only if she logged it that day, so a row written on another
- * day (backfilled) is left out rather than given an invented time.
- *
- * @param {Array<object>} logs GetFoodLogs rows
- * @param {string} date the day shown, YYYY-MM-DD
- * @returns {{meals: Array<{name: string, time: string, calories: number, protein: number|null, mealType: string}>, untimed: number}}
- */
-export const mealsFromLogs = (logs, date) => {
-  const rows = Array.isArray(logs) ? logs : [];
-  const meals = [];
-  let untimed = 0;
-  for (const row of rows) {
-    const at = toDate(row?.created_at);
-    if (!at || (date && localYmd(at) !== date)) {
-      untimed += 1;
-      continue;
-    }
-    const servings = Number(row?.servings) || 1;
-    const n = row?.nutrition || {};
-    const protein = Number(n.protein_grams);
-    meals.push({
-      name: row?.food_item_id?.name || 'Food',
-      time: at.toISOString(),
-      calories: Math.round((Number(n.calories_per_serving) || 0) * servings),
-      protein: Number.isFinite(protein) ? Math.round(protein * servings) : null,
-      mealType: row?.meal_type || 'snack',
-    });
-  }
-  meals.sort((a, b) => a.time.localeCompare(b.time));
-  return { meals, untimed };
-};
-
-export default { toDate, toTimeSeries, chartFloor, formatClockTime, normalizeIntraday, EMPTY_INTRADAY, mealsFromLogs };
+export default { toDate, toTimeSeries, chartFloor, formatClockTime, normalizeIntraday, EMPTY_INTRADAY };
