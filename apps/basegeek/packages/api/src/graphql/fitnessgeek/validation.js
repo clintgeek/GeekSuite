@@ -112,3 +112,8 @@ export function historyQuery(userId, args = {}) {
   }
   return { filter, limit: limit || 0 };
 }
+
+/** `clientId` on the food-log writes: the same bound as `createTask`'s. */
+const clientIdArgsSchema = z.object({ clientId: z.string().trim().min(1).max(100).nullable().optional() });
+const validateClientIdArgs = validateInput(clientIdArgsSchema);
+export const validateClientId = (clientId) => validateClientIdArgs({ clientId }).clientId || null;

@@ -1005,7 +1005,14 @@ export const typeDefs = gql`
     addFitnessFood(input: FitnessFoodInput!): FitnessFood
     updateFitnessFood(id: ID!, input: FitnessFoodInput!): FitnessFood
     deleteFitnessFood(id: ID!): Boolean
-    addFoodLog(input: FoodLogInput!): FoodLog
+    """
+    'clientId' makes the write safe to send twice (contract C1): a second
+    addFoodLog, logMeal or copyFitnessMeal from the same person with the same
+    'clientId' writes nothing and returns what the first one made, as it stands
+    now. A UUID made on the phone, one per tap, at most 100 characters. Without
+    it, every call writes.
+    """
+    addFoodLog(input: FoodLogInput!, clientId: String): FoodLog
     updateFoodLog(id: ID!, input: FoodLogUpdateInput!): FoodLog
     deleteFoodLog(id: ID!): Boolean
     addFitnessMeal(input: FitnessMealInput!): FitnessMeal
@@ -1031,7 +1038,7 @@ export const typeDefs = gql`
     joinFitnessHousehold(household_id: String!, display_name: String!): Household
     updateFitnessHouseholdSettings(input: FitnessJSON!): Household
     leaveFitnessHousehold: Boolean
-    copyFitnessMeal(from_date: String!, to_date: String!, from_meal_type: String, to_meal_type: String, from_user_id: ID): [FoodLog]
+    copyFitnessMeal(from_date: String!, to_date: String!, from_meal_type: String, to_meal_type: String, from_user_id: ID, clientId: String): [FoodLog]
     fitnessInsightsChat(message: String!, history: [ChatMessageInput]): FitnessInsight
     updateGarminWeight(date: String, weightLbs: Float!, timezone: String): FitnessJSON
     refreshDailySummary(date: String): FitnessDailySummary
@@ -1039,6 +1046,6 @@ export const typeDefs = gql`
     'portion' scales every food in the meal: 0.5 is half of it. All of it when
     left out. Above 0, at most 20.
     """
-    logMeal(mealId: ID!, date: String!, mealType: String, portion: Float): [FoodLog]
+    logMeal(mealId: ID!, date: String!, mealType: String, portion: Float, clientId: String): [FoodLog]
   }
 `;

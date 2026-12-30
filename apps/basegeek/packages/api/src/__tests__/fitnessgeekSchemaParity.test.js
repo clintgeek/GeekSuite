@@ -490,6 +490,7 @@ const PAIRS = [
       'servings',
       'notes',
       'estimated',
+      'client_id',
       'nutrition.calories_per_serving',
       'nutrition.protein_grams',
       'nutrition.carbs_grams',
@@ -743,6 +744,7 @@ const describeIndexes = (schema) =>
           sparse: !!opts.sparse,
           expireAfterSeconds: opts.expireAfterSeconds,
           weights: opts.weights,
+          partial: opts.partialFilterExpression,
         },
       ])
     )

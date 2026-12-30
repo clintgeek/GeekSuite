@@ -37,7 +37,7 @@ import derivationModule from '@geeksuite/schemas/fitnessgeek/bodyCompositionDeri
 import { leanMassFor, loadBodyCompScans, toBodyCompPoint } from './bodyCompPoints.js';
 import medicationSchemaModule from '@geeksuite/schemas/fitnessgeek/medication';
 import { isCalendarDay, pastSchedulesAfterEdit, pastSchedulesAfterRestart, scheduleProblem } from './medicationSchedule.js';
-import { historyQuery, validateExperienceInput, validateFitnessMealsArgs, validateParseFoodEntryArgs } from './validation.js';
+import { historyQuery, validateClientId, validateExperienceInput, validateFitnessMealsArgs, validateParseFoodEntryArgs } from './validation.js';
 import { runAIFeature } from '../../services/aiFeatureRunner.js';
 import { runInsight, sanitizeChatHistory, CHAT_MAX_CALLS_PER_DAY } from './insightsAI.js';
 import {
@@ -61,6 +61,8 @@ const QUICK_ADD_MAX_CALLS_PER_DAY = 40;
 const {
   perServing, hasNumbers, plainNutrition, sameNutrition, currentNutrition, correctedFrom, versionsFor, mealItemNutrition,
 } = correctionsModule;
+
+const { clientRowId, clientRowsFilter, isRepeatedWrite } = foodLogModule;
 
 /** Escape every regex metacharacter so user input can only match literally. */
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -364,6 +366,40 @@ const purgeRemovedMedications = async (userId) => {
   } catch (err) {
     logger.error({ err }, 'could not purge removed medications');
   }
+};
+
+/**
+ * Write once, however many times it is sent (DOCS/OFFLINE_PLAN.md, contract
+ * C1). A phone with no signal keeps the write and sends it again until it hears
+ * back, so the same `clientId` arrives twice whenever an answer was lost.
+ *
+ * The rows of a write that already landed, as they stand now, or null when it
+ * has not (or carried no id). The day is added up again, because the first try
+ * may have died between writing the rows and doing that.
+ */
+const alreadyLogged = async (userId, filter) => {
+  const rows = await FoodLog.find({ user_id: userId, ...filter }).populate('food_item_id');
+  if (!rows.length) return null;
+  for (const day of new Set(rows.map((row) => utcDateString(row.log_date)))) {
+    await DailySummary.updateFromLogs(userId, day);
+  }
+  const place = (row) => Number(row.client_id.slice(row.client_id.lastIndexOf(':') + 1)) || 0;
+  return rows.sort((a, b) => place(a) - place(b));
+};
+
+/**
+ * Store the rows one action made. They go in as ONE ordered insert, so of two
+ * copies arriving together the second stops at its first row, on the unique
+ * index, having written nothing.
+ */
+const insertLogRows = (docs, clientId) => {
+  // Lists are ordered by created_at; a millisecond apart keeps the order.
+  const now = Date.now();
+  return FoodLog.insertMany(docs.map((doc, i) => ({
+    ...doc,
+    created_at: new Date(now + i),
+    ...(clientId ? { client_id: clientRowId(clientId, i) } : {}),
+  })));
 };
 
 /** The caller's version of `food` if they have corrected it, else `food`. */
@@ -1614,14 +1650,18 @@ export const resolvers = {
       return DailySummary.updateFromLogs(user.id, requireCalendarDate(date, 'refreshDailySummary'));
     },
 
-    logMeal: async (_, { mealId, date, mealType, portion }, { user }) => {
+    logMeal: async (_, { mealId, date, mealType, portion, clientId: rawClientId }, { user }) => {
       if (!user) throw new Error('Unauthorized');
+      const clientId = validateClientId(rawClientId);
+      // Before the meal is read: a repeat still answers after it was deleted.
+      const earlier = clientId && await alreadyLogged(user.id, clientRowsFilter(clientId));
+      if (earlier) return earlier;
       if (portion != null && !(portion > 0 && portion <= 20)) throw userError('How much of the meal must be more than 0 and at most 20.');
       const owned = await Meal.findOwned(mealId, user.id);
       if (!owned) throw new Error('Meal not found');
       const meal = await owned.populate('food_items.food_item_id');
 
-      const logs = [];
+      const docs = [];
       // Calendar date at UTC midnight, matching the read path. REST's
       // add-to-log used parseLocalDate() here and wrote LOCAL midnight, which
       // lands on the previous UTC day west of UTC; this is the fixed version.
@@ -1643,7 +1683,7 @@ export const resolvers = {
         if (!item.food_item_id) continue; // dangling/deleted catalog reference
         const food = versionOr(versions, item.food_item_id);
         const nutrition = mealItemNutrition(item, versions);
-        const log = new FoodLog({
+        docs.push({
           user_id: user.id,
           food_item_id: item.food_item_id._id,
           log_date: logDate,
@@ -1654,10 +1694,16 @@ export const resolvers = {
           notes: `Added from meal: ${meal.name}`,
           ...(isGuess(food, nutrition) ? { estimated: true } : {}),
         });
-        await log.save();
-        logs.push(log);
       }
 
+      let logs;
+      try {
+        logs = await insertLogRows(docs, clientId);
+      } catch (err) {
+        const raced = isRepeatedWrite(err) && await alreadyLogged(user.id, clientRowsFilter(clientId));
+        if (raced) return raced;
+        throw err;
+      }
       await DailySummary.updateFromLogs(user.id, logDate);
       return FoodLog.find({ _id: { $in: logs.map(l => l._id) }, user_id: user.id }).populate('food_item_id');
     },
@@ -1859,8 +1905,12 @@ export const resolvers = {
       const result = await FoodItem.findOneAndUpdate({ _id: id, user_id: user.id }, { is_deleted: true, updated_at: new Date() });
       return !!result;
     },
-    addFoodLog: async (_, { input }, { user }) => {
+    addFoodLog: async (_, { input, clientId: rawClientId }, { user }) => {
       if (!user) throw new Error('Unauthorized');
+      const clientId = validateClientId(rawClientId);
+      // Before the food is resolved, which can add one to the catalog.
+      const [earlier] = (clientId && await alreadyLogged(user.id, { client_id: clientId })) || [];
+      if (earlier) return earlier;
       // eslint-disable-next-line no-unused-vars
       const { food_item, food_item_id, log_date, ...rest } = input;
       const food = await resolveLogFoodItem(input, user.id);
@@ -1879,8 +1929,15 @@ export const resolvers = {
         log_date: logDate,
         nutrition,
         ...(isGuess(corrected || food, nutrition, food_item) ? { estimated: true } : {}),
+        ...(clientId ? { client_id: clientId } : {}),
       });
-      await log.save();
+      try {
+        await log.save();
+      } catch (err) {
+        const [raced] = (isRepeatedWrite(err) && await alreadyLogged(user.id, { client_id: clientId })) || [];
+        if (raced) return raced;
+        throw err;
+      }
       await DailySummary.updateFromLogs(user.id, logDate);
       return log.populate('food_item_id');
     },
@@ -2170,8 +2227,11 @@ export const resolvers = {
       return true;
     },
 
-    copyFitnessMeal: async (_, { from_date, to_date, from_meal_type, to_meal_type, from_user_id }, { user }) => {
+    copyFitnessMeal: async (_, { from_date, to_date, from_meal_type, to_meal_type, from_user_id, clientId: rawClientId }, { user }) => {
       if (!user) throw new Error('Unauthorized');
+      const clientId = validateClientId(rawClientId);
+      const earlier = clientId && await alreadyLogged(user.id, clientRowsFilter(clientId));
+      if (earlier) return earlier;
 
       let sourceUserId = user.id;
       if (from_user_id && from_user_id !== user.id) {
@@ -2203,7 +2263,7 @@ export const resolvers = {
 
       const foods = new Map(readable.map((f) => [String(f._id), f]));
       const versions = await versionsFor(FoodItem, user.id, foodIds);
-      const newLogs = [];
+      const docs = [];
       const targetDate = new Date(to_date);
 
       for (const sourceLog of sourceLogs) {
@@ -2213,7 +2273,7 @@ export const resolvers = {
         const nutrition = currentNutrition(food, sourceLog.nutrition);
         const corrected = nutrition !== sourceLog.nutrition && perServing(nutrition) !== perServing(sourceLog.nutrition);
         const estimated = corrected ? isGuess(food) || null : sourceLog.estimated;
-        const newLog = new FoodLog({
+        docs.push({
           user_id: user.id,
           food_item_id: sourceLog.food_item_id,
           log_date: targetDate,
@@ -2223,10 +2283,16 @@ export const resolvers = {
           nutrition: corrected ? nutrition : sourceLog.nutrition,
           ...(estimated != null ? { estimated } : {}),
         });
-        await newLog.save();
-        newLogs.push(newLog);
       }
 
+      let newLogs;
+      try {
+        newLogs = await insertLogRows(docs, clientId);
+      } catch (err) {
+        const raced = isRepeatedWrite(err) && await alreadyLogged(user.id, clientRowsFilter(clientId));
+        if (raced) return raced;
+        throw err;
+      }
       await DailySummary.updateFromLogs(user.id, to_date);
       return newLogs.map(l => l.populate('food_item_id'));
     },

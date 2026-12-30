@@ -370,6 +370,7 @@ const PAIRS = [
       'servings',
       'notes',
       'estimated',
+      'client_id',
       'nutrition.calories_per_serving',
       'nutrition.protein_grams',
       'nutrition.carbs_grams',
@@ -532,6 +533,7 @@ describe.each(PAIRS.map((p) => [p.name, p]))(
                 // would silently re-rank that writer's search and nothing
                 // else.
                 weights: opts.weights,
+                partial: opts.partialFilterExpression,
               },
             ])
           )

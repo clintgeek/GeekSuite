@@ -116,3 +116,24 @@ test('Undo will not log a food this person cannot read, nor write as anyone else
   await post('/restore', { log, remove: [id(4)] });
   expect(rows.find((r) => String(r._id) === id(7)).user_id).toBe('heather');
 });
+
+describe('Undo, sent twice at once', () => {
+  test('the second insert finding the row already back is not an error', async () => {
+    const { body } = await post(`/${id(2)}/replace`, { with: [id(4)] });
+    const insertOne = FoodLog.collection.insertOne;
+    const exists = jest.spyOn(FoodLog, 'exists').mockImplementation(async ({ user_id: user, $or }) => (
+      rows.some((r) => r.user_id === user && $or.some((f) => matches(r, f))) ? { _id: 1 } : null
+    ));
+    FoodLog.collection.insertOne = async (doc) => {
+      rows.push({ ...doc }); // the other copy, a moment earlier
+      throw Object.assign(new Error('E11000 duplicate key error'), { code: 11000 });
+    };
+    try {
+      expect((await post('/restore', { log: body.data.replaced, remove: [id(4)] })).status).toBe(200);
+      expect(inOrder()).toEqual([id(1), id(2), id(3)]);
+    } finally {
+      FoodLog.collection.insertOne = insertOne;
+      exists.mockRestore();
+    }
+  });
+});

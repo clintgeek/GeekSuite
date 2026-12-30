@@ -15,6 +15,10 @@
  *     ready, so it survives a restart mid-retry; otherwise in a small
  *     in-process map with the same expiry, oldest evicted first.
  *
+ * Past `ttlMs` this forgets. A describe outlives that by storing the key on
+ * the rows it writes (`replayDescription`), so a repeat days later is still
+ * answered from what is in the log.
+ *
  * A 5xx is NOT remembered. "Could not log that. Try again." has to mean it:
  * replaying the failure for ten minutes would turn every retry into the same
  * error. A 2xx or 4xx is the answer to that request and is replayed.
@@ -94,7 +98,8 @@ export function createIdempotencyStore({
             logger.warn({ err: error, scope }, 'Could not remember an idempotent response');
           });
         }
-        return { ...response, replayed: false };
+        // `fn` may itself have found the work done (rows carrying this key).
+        return { ...response, replayed: response.replayed === true };
       })();
       inFlight.set(id, attempt);
       attempt.finally(() => inFlight.delete(id)).catch(() => {});

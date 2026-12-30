@@ -171,6 +171,13 @@ function foodLogDefinition(mongoose) {
     estimated: {
       type: Boolean
     },
+    // The id the phone made for this write, so a write sent twice is stored
+    // once. Unique per user where present (the index below). A write that makes
+    // several rows adds its own suffix to each: see `clientRowId`. Absent on
+    // every row nobody gave one, which is every row before 2026-12-29.
+    client_id: {
+      type: String
+    },
     // Store nutrition information at the time of logging (in case food item changes later)
     nutrition: {
       calories_per_serving: {
@@ -295,9 +302,10 @@ function attachFoodLogVirtuals(schema) {
 /**
  * Build a fresh `FoodLog` schema — indexes and virtual included.
  *
- * Seven indexes: four path-level (`user_id`, `log_date`, `meal_type`,
- * `food_item_id`) and three compound. None is `unique`, none is sparse, none
- * is a TTL, so §4's `FoodItem` redeploy caveat does not apply to this pair.
+ * Eight indexes: four path-level (`user_id`, `log_date`, `meal_type`,
+ * `food_item_id`), three compound, and the unique `(user_id, client_id)`. The
+ * unique one is partial, so rows without a `client_id` are not in it and it
+ * builds over the existing collection as it is.
  *
  * Statics are deliberately NOT attached here — see the header.
  *
@@ -311,11 +319,31 @@ function createFoodLogSchema(mongoose) {
   schema.index({ user_id: 1, log_date: 1 });
   schema.index({ user_id: 1, meal_type: 1 });
   schema.index({ user_id: 1, food_item_id: 1 });
+  // One row per write the phone made, however many times it is sent. Partial
+  // with `$type`, not sparse: a sparse compound index still holds every row
+  // that has a `user_id`, and two rows without a `client_id` would collide.
+  schema.index(
+    { user_id: 1, client_id: 1 },
+    { unique: true, partialFilterExpression: { client_id: { $type: 'string' } } }
+  );
 
   attachFoodLogVirtuals(schema);
 
   return schema;
 }
+
+/** The `client_id` of row `n` of a write that makes several. */
+const clientRowId = (clientId, n) => `${clientId}:${n}`;
+
+/** The filter for every row of such a write, whoever's: add `user_id`. */
+const clientRowsFilter = (clientId) => ({
+  // `$type` says the partial index above covers this.
+  client_id: { $type: 'string', $regex: `^${String(clientId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:` }
+});
+
+/** Is this the unique `(user_id, client_id)` index refusing a second copy? */
+const isRepeatedWrite = (error) =>
+  error?.code === 11000 && /client_id/.test(JSON.stringify(error.keyPattern || '') + String(error.message || ''));
 
 /**
  * A part (or a multiple) of a food that was `servings` servings, as an entry
@@ -340,6 +368,9 @@ function portionOf(servings, nutrition, portion = 1) {
 
 module.exports = {
   MEAL_TYPES,
+  clientRowId,
+  clientRowsFilter,
+  isRepeatedWrite,
   portionOf,
   foodLogBounds,
   scaleLogNutrition,

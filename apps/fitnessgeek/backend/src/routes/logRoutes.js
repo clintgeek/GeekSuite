@@ -286,10 +286,12 @@ router.post('/describe', async (req, res) => {
     // C2: one key per Log-it press, reused on a retry of the same press. The
     // same user + key within ten minutes gets the first answer back and
     // nothing is written again — including when the retry lands while the
-    // first is still running. No header: exactly as before.
+    // first is still running. After the ten minutes (a phone that was out of
+    // signal overnight) the rows themselves are the memory: they carry the
+    // key, and the answer is rebuilt from them. No header: exactly as before.
     const key = usableKey(req.get('Idempotency-Key'));
     const outcome = key
-      ? await describeIdempotency.run(`describe:${userId}`, key, () => describeOnce(req))
+      ? await describeIdempotency.run(`describe:${userId}`, key, () => describeOnce(req, key))
       : await describeOnce(req);
 
     if (outcome.replayed) res.set('Idempotent-Replayed', 'true');
@@ -308,7 +310,7 @@ router.post('/describe', async (req, res) => {
 const DESCRIBE_MAX_CHARS = 2000;
 
 /** The describe itself, as `{status, body}` so a retry can be answered from memory. */
-async function describeOnce(req) {
+async function describeOnce(req, clientId = null) {
   const userId = req.user.id;
   // `mealType` is optional and additive: the meal card's "+ Add" already
   // knows which meal this is, and the hour is only a guess at it.
@@ -335,12 +337,15 @@ async function describeOnce(req) {
   if (Number.isNaN(logDate.getTime()) || rolledOver) return invalid('That date is not one I can read');
 
   const started = Date.now();
-  const result = await describeAndLogService.logDescription(text, {
+  const options = {
     userId,
     date: logDate,
     hour: Number.isFinite(Number(hour)) ? Number(hour) : undefined,
-    mealType: typeof mealType === 'string' ? mealType : undefined
-  });
+    mealType: typeof mealType === 'string' ? mealType : undefined,
+    ...(clientId ? { clientId } : {})
+  };
+  const earlier = clientId && await describeAndLogService.replayDescription(text, options);
+  const result = earlier || await describeAndLogService.logDescription(text, options);
 
   // Day words ("last night", "on monday") were taken out of the food text.
   // The date is still the one the client sent — it asks the person — and
@@ -374,6 +379,7 @@ async function describeOnce(req) {
 
   return {
     status: 200,
+    ...(earlier ? { replayed: true } : {}),
     body: {
       success: true,
       data: {

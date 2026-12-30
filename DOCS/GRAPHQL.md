@@ -206,7 +206,7 @@ the typeDefs. Only the module notes under the block are hand-maintained — put 
 | `addFitnessFood(input: FitnessFoodInput!)` | `FitnessFood` |
 | `updateFitnessFood(id: ID!, input: FitnessFoodInput!)` | `FitnessFood` |
 | `deleteFitnessFood(id: ID!)` | `Boolean` |
-| `addFoodLog(input: FoodLogInput!)` | `FoodLog` |
+| `addFoodLog(input: FoodLogInput!, clientId: String)` | `FoodLog` |
 | `updateFoodLog(id: ID!, input: FoodLogUpdateInput!)` | `FoodLog` |
 | `deleteFoodLog(id: ID!)` | `Boolean` |
 | `addFitnessMeal(input: FitnessMealInput!)` | `FitnessMeal` |
@@ -226,11 +226,11 @@ the typeDefs. Only the module notes under the block are hand-maintained — put 
 | `joinFitnessHousehold(household_id: String!, display_name: String!)` | `Household` |
 | `updateFitnessHouseholdSettings(input: FitnessJSON!)` | `Household` |
 | `leaveFitnessHousehold` | `Boolean` |
-| `copyFitnessMeal(from_date: String!, to_date: String!, from_meal_type: String, to_meal_type: String, from_user_id: ID)` | `[FoodLog]` |
+| `copyFitnessMeal(from_date: String!, to_date: String!, from_meal_type: String, to_meal_type: String, from_user_id: ID, clientId: String)` | `[FoodLog]` |
 | `fitnessInsightsChat(message: String!, history: [ChatMessageInput])` | `FitnessInsight` |
 | `updateGarminWeight(date: String, weightLbs: Float!, timezone: String)` | `FitnessJSON` |
 | `refreshDailySummary(date: String)` | `FitnessDailySummary` |
-| `logMeal(mealId: ID!, date: String!, mealType: String, portion: Float)` | `[FoodLog]` |
+| `logMeal(mealId: ID!, date: String!, mealType: String, portion: Float, clientId: String)` | `[FoodLog]` |
 
 ### flockgeek
 

@@ -728,9 +728,10 @@ async function ensureFoodItem(resolution, userId) {
  * Numbers are never re-estimated and no model is asked anything: this is his
  * food, as he saved it.
  */
-async function writeSavedMeal(resolution, { userId, date, entryIndex, entryIndexes = null }) {
+async function writeSavedMeal(resolution, { userId, date, entryIndex, entryIndexes = null, rowId = () => ({}) }) {
   const logged = [];
   const skipped = [];
+  let repeated = false;
   const mealName = resolution.savedMeal.name;
   const from = (name) => `${name || 'an item'} (from ${mealName})`;
   // Carried on every row, logged or skipped, so a span's later entries are
@@ -739,14 +740,14 @@ async function writeSavedMeal(resolution, { userId, date, entryIndex, entryIndex
 
   if (resolution.components.length === 0 && resolution.missing.length === 0) {
     skipped.push({ name: mealName, reason: 'saved-meal-empty', entryIndex, ...covers });
-    return { logged, skipped };
+    return { logged, skipped, repeated };
   }
 
   for (let i = 0; i < resolution.missing.length; i += 1) {
     skipped.push({ name: from(null), reason: 'missing-from-saved-meal', entryIndex, ...covers });
   }
 
-  for (const component of resolution.components) {
+  for (const [place, component] of resolution.components.entries()) {
     const rails = checkEntry({
       name: component.name,
       servings: component.servings,
@@ -773,6 +774,7 @@ async function writeSavedMeal(resolution, { userId, date, entryIndex, entryIndex
         servings: component.servings,
         notes: savedMealNote(mealName),
         ...(component.foodSource === 'ai' ? { estimated: true } : {}),
+        ...rowId(entryIndexes || [entryIndex], place),
         nutrition
       }).save();
 
@@ -794,12 +796,88 @@ async function writeSavedMeal(resolution, { userId, date, entryIndex, entryIndex
         ...covers
       });
     } catch (error) {
+      if (foodLogShared.isRepeatedWrite(error)) { repeated = true; continue; }
       logger.error({ err: error, name: component.name, meal: mealName }, 'Failed to write saved-meal component');
       skipped.push({ name: from(component.name), reason: 'write-failed', entryIndex, ...covers });
     }
   }
 
-  return { logged, skipped };
+  return { logged, skipped, repeated };
+}
+
+/**
+ * Which part of the description a row came from, kept in its `client_id`:
+ * `<key>:<entry>[+<entry>…]:<component>`. The key makes a repeat of the request
+ * findable for good; the rest is what lets the answer be rebuilt.
+ */
+const rowIdsFor = (clientId) => (entryIndexes, place = 0) => (
+  clientId ? { client_id: foodLogShared.clientRowId(clientId, `${entryIndexes.join('+')}:${place}`) } : {}
+);
+
+/** What the meal a row came from was called, from the caption it carries. */
+const mealNameOf = (row) => (row.notes?.startsWith(savedMealNote(''))
+  ? row.notes.slice(savedMealNote('').length).split(' · ')[0]
+  : null);
+
+/**
+ * The answer to a description that was already logged under this id, or null
+ * when none of it was. The route remembers an answer for ten minutes; this is
+ * for the phone that comes back into signal tomorrow. Nothing is written, no
+ * model is asked, and the background review is not run again.
+ *
+ * The rows are read as they stand, so anything changed since shows as changed.
+ * A described food with no row, never logged or removed since, is in
+ * `skipped`. Not stored, so not given back: why it was skipped, one food of a
+ * saved meal that could not be logged, the portion questions, the rails'
+ * flags, and where a number came from (`source` is 'saved-meal' or 'replayed').
+ */
+export async function replayDescription(text, { userId, hour, mealType, clientId } = {}) {
+  if (!clientId) return null;
+  const rows = await FoodLog.find({ user_id: userId, ...foodLogShared.clientRowsFilter(clientId) })
+    .populate('food_item_id')
+    .lean();
+  if (!rows.length) return null;
+
+  const parsed = parseMealDescription(text, { hour, mealType });
+  const logged = rows
+    .map((row) => {
+      const [entries, place] = row.client_id.slice(clientId.length + 1).split(':');
+      return { row, entryIndexes: entries.split('+').map(Number), place: Number(place) };
+    })
+    .sort((a, b) => a.entryIndexes[0] - b.entryIndexes[0] || a.place - b.place)
+    .map(({ row, entryIndexes }) => {
+      const food = row.food_item_id;
+      const mealName = mealNameOf(row);
+      const totals = foodLogShared.scaleLogNutrition(row.nutrition, null, row.servings);
+      return {
+        logId: String(row._id),
+        foodId: food?._id ? String(food._id) : null,
+        name: food?.name || 'that item',
+        servings: (!mealName && parsed.entries[entryIndexes[0]]?.servings) || row.servings,
+        loggedServings: row.servings,
+        mealType: row.meal_type,
+        calories: Math.round(totals.calories),
+        nutrition: row.nutrition,
+        source: mealName ? 'saved-meal' : 'replayed',
+        estimated: row.estimated === true,
+        ...(mealName ? { savedMeal: { id: null, name: mealName } } : {}),
+        flags: [],
+        needsJudge: false,
+        entryIndex: entryIndexes[0],
+        ...(entryIndexes.length > 1 ? { entryIndexes } : {})
+      };
+    });
+
+  const seen = new Set(logged.flatMap((row) => row.entryIndexes || [row.entryIndex]));
+  const skipped = parsed.entries
+    .map((entry, entryIndex) => ({ name: entryKey(entry) || 'that item', reason: 'not-in-log', entryIndex }))
+    .filter((row) => !seen.has(row.entryIndex));
+
+  // The first try may have died between writing the rows and this.
+  const days = new Map(rows.map((row) => [new Date(row.log_date).toISOString().slice(0, 10), row.log_date]));
+  for (const day of days.values()) await DailySummary.updateFromLogs(userId, day);
+
+  return { logged, skipped, logIds: logged.map((row) => row.logId), questions: [], parsed, requested: parsed.entries.length };
 }
 
 /**
@@ -830,10 +908,13 @@ export function usableRange(resolution, loggedCalories) {
  * The whole job: a sentence about food becomes rows in the log.
  *
  * @param {string} text
- * @param {{userId: string, date: string, hour?: number, mealType?: string}} options
+ * @param {{userId: string, date: string, hour?: number, mealType?: string, clientId?: string}} options
  *        `mealType` is the meal the person already chose, when they chose one.
+ *        `clientId` is the phone's id for this request; see `replayDescription`.
  */
-export async function logDescription(text, { userId, date, hour, mealType, ...options } = {}) {
+export async function logDescription(text, { userId, date, hour, mealType, clientId, ...options } = {}) {
+  const rowId = rowIdsFor(clientId);
+  let repeated = false;
   const parsed = parseMealDescription(text, { hour, mealType });
   if (parsed.entries.length === 0) {
     return { logged: [], skipped: [], logIds: [], questions: [], parsed, requested: 0 };
@@ -886,8 +967,10 @@ export async function logDescription(text, { userId, date, hour, mealType, ...op
         userId,
         date,
         entryIndex: indexOf(resolution.entry),
-        entryIndexes: resolution.consumes ? resolution.consumes.map(indexOf) : null
+        entryIndexes: resolution.consumes ? resolution.consumes.map(indexOf) : null,
+        rowId
       });
+      repeated = repeated || rows.repeated;
       logged.push(...rows.logged);
       skipped.push(...rows.skipped);
       logIds.push(...rows.logged.map((row) => row.logId));
@@ -928,6 +1011,7 @@ export async function logDescription(text, { userId, date, hour, mealType, ...op
         // a person gave.
         ...(isEstimated(resolution) ? { estimated: true } : {}),
         ...(resolution.source === 'stated' ? { estimated: false } : {}),
+        ...rowId([indexOf(resolution.entry)]),
         nutrition
       }).save();
 
@@ -970,9 +1054,17 @@ export async function logDescription(text, { userId, date, hour, mealType, ...op
       }
 
     } catch (error) {
+      if (foodLogShared.isRepeatedWrite(error)) { repeated = true; continue; }
       logger.error({ err: error, name: resolution.name }, 'Failed to write described log');
       skipped.push({ name: resolution.name, reason: 'write-failed', entryIndex: indexOf(resolution.entry) });
     }
+  }
+
+  // Another copy of this same request got there first. What is in the log is
+  // the answer, not this copy's half of it.
+  if (repeated) {
+    const first = await replayDescription(text, { userId, hour, mealType, clientId });
+    if (first) return first;
   }
 
   if (logIds.length > 0) {
@@ -1006,6 +1098,7 @@ export async function logDescription(text, { userId, date, hour, mealType, ...op
 
 export default {
   logDescription,
+  replayDescription,
   usableRange,
   resolveEntries,
   loadSavedItems,

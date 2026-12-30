@@ -20,7 +20,7 @@ const ROW_ID = /^[0-9a-f]{24}$/i;
 export const isRowId = (id) => typeof id === 'string' && ROW_ID.test(id);
 export const areRowIds = (ids) => Array.isArray(ids) && ids.length > 0 && ids.length <= 50 && ids.every(isRowId);
 
-const KEPT = ['_id', 'food_item_id', 'log_date', 'meal_type', 'servings', 'notes', 'estimated', 'nutrition', 'created_at'];
+const KEPT = ['_id', 'food_item_id', 'log_date', 'meal_type', 'servings', 'notes', 'estimated', 'nutrition', 'client_id', 'created_at'];
 const kept = (row) => Object.fromEntries(KEPT.filter((key) => row?.[key] !== undefined).map((key) => [key, row[key]]));
 
 const refreshDays = async (userId, dates) => {
@@ -69,7 +69,17 @@ export async function restoreLog(userId, log, removeIds) {
   if (!food) return false;
 
   if (!await FoodLog.findOne({ _id: log._id, user_id: userId }).lean()) {
-    await new FoodLog({ ...kept(log), user_id: userId }).save();
+    try {
+      await new FoodLog({ ...kept(log), user_id: userId }).save();
+    } catch (error) {
+      // Two copies of this Undo at once, or the write that first made the row
+      // was sent again and has already put it back. Either way it is there.
+      const back = error?.code === 11000 && await FoodLog.exists({
+        user_id: userId,
+        $or: [{ _id: log._id }, ...(typeof log.client_id === 'string' ? [{ client_id: log.client_id }] : [])]
+      });
+      if (!back) throw error;
+    }
   }
   const removed = await FoodLog.find({ _id: { $in: removeIds }, user_id: userId }).lean();
   await FoodLog.deleteMany({ _id: { $in: removeIds }, user_id: userId });

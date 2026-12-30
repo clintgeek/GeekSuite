@@ -23,7 +23,8 @@ let writes = 0;
 const logDescription = jest.fn();
 jest.unstable_mockModule(mod('../../services/describeAndLogService.js'), () => ({
   __esModule: true,
-  default: { logDescription }
+  // Nothing in the log under any key: that half is describeReplay.test.js.
+  default: { logDescription, replayDescription: async () => null }
 }));
 
 const { default: logRoutes } = await import('../../routes/logRoutes.js');
