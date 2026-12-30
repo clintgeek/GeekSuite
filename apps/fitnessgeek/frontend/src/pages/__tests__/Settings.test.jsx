@@ -72,7 +72,7 @@ vi.mock('@geeksuite/ui', async (importOriginal) => {
 const { settingsService } = await import('../../services/settingsService.js');
 const { userService } = await import('../../services/userService.js');
 const { ExperienceContext } = await import('../../contexts/ExperienceContext.jsx');
-const { default: Settings, goalFromPlan } = await import('../Settings.jsx');
+const { default: Settings, planGoalWords } = await import('../Settings.jsx');
 
 const WATCH_ON = { ...SETTINGS, garmin: { enabled: true, username: 'h@example.com' } };
 const withWatch = () => settingsService.getSettings.mockResolvedValue({ data: JSON.parse(JSON.stringify(WATCH_ON)) });
@@ -290,28 +290,10 @@ describe('Settings — About you (IA-2)', () => {
     expect(await within(screen.getByTestId('about-you')).findByRole('status')).toHaveTextContent('Saved');
   });
 
-  // Round three: "Just keep track" beside a saved calorie plan said nothing.
-  it('"Just keep track" over a saved plan says the plan stays, and how to remove it', async () => {
-    settingsService.getSettings.mockResolvedValue({ data: { ...SETTINGS, nutrition_goal: { enabled: true, daily_calorie_target: 1650, weight_change_rate: 1 } } });
-    mount({ goal: 'track' });
-    await screen.findByRole('checkbox', { name: /Use my Garmin watch/i });
-    expect(await screen.findByTestId('goal-plan-note')).toHaveTextContent(
-      'Your calorie plan stays as it is. Remove it from Calorie plan if you don’t want a target.',
-    );
-    expect(within(screen.getByTestId('settings-plans')).getByRole('link', { name: /Calorie plan/ })).toHaveTextContent('1,650 calories a day');
-  });
-
-  it('no such note for another goal, or with no plan; and a tracker with no plan is not asked to set a target', async () => {
-    settingsService.getSettings.mockResolvedValue({ data: { ...SETTINGS, nutrition_goal: { enabled: true, daily_calorie_target: 1650, weight_change_rate: 1 } } });
-    const first = mount({ goal: 'lose' });
-    await screen.findByRole('checkbox', { name: /Use my Garmin watch/i });
-    expect(screen.queryByTestId('goal-plan-note')).toBeNull();
-    first.view.unmount();
-
+  it('a tracker with no plan in force is not asked to set a target', async () => {
     settingsService.getSettings.mockResolvedValue({ data: { ...SETTINGS, nutrition_goal: { enabled: false, daily_calorie_target: 1650 } } });
     mount({ goal: 'track' });
     await screen.findByRole('checkbox', { name: /Use my Garmin watch/i });
-    expect(screen.queryByTestId('goal-plan-note')).toBeNull();
     const row = within(screen.getByTestId('settings-plans')).getByRole('link', { name: /Calorie plan/ });
     expect(row).toHaveTextContent('No daily target');
     expect(row.textContent).not.toMatch(/Set a daily calorie target|eat to/);
@@ -324,35 +306,32 @@ describe('Settings — About you (IA-2)', () => {
     expect(await within(screen.getByTestId('about-you')).findByRole('alert')).toHaveTextContent('Couldn’t save that. Try again.');
   });
 
-  // 2026-11-27 round two: three empty circles over a saved plan to lose weight.
-  it('with no answer saved, "Your goal" shows what the saved plan says, and writes nothing', async () => {
+  // 2026-12-29: "Your goal" and the plan's goal were stored apart and could disagree.
+  it('with a plan in force the goal is the plan’s, read only, with a way to the plan', async () => {
     settingsService.getSettings.mockResolvedValue({ data: { ...SETTINGS, nutrition_goal: { enabled: true, daily_calorie_target: 1650, weight_change_rate: 1, target_weight: 150 } } });
-    const v = mount({ goal: null });
-    const group = await screen.findByRole('radiogroup', { name: 'Your goal' });
-    await waitFor(() => expect(within(group).getByRole('radio', { name: 'Lose weight' })).toHaveAttribute('aria-checked', 'true'));
+    const v = mount({ goal: 'maintain' });
+    const planGoal = await screen.findByTestId('plan-goal');
+    expect(planGoal).toHaveTextContent('Lose weight, to 150 lb');
+    expect(within(planGoal).getByRole('link', { name: 'Change it in your plan' })).toHaveAttribute('href', '/calorie-wizard');
+    expect(screen.queryByRole('radiogroup', { name: 'Your goal' })).toBeNull();
     expect(v.update).not.toHaveBeenCalled();
     expect(settingsService.updateSettings).not.toHaveBeenCalled();
-    // Tapping the one shown is how it gets saved.
-    fireEvent.click(within(group).getByRole('radio', { name: 'Lose weight' }));
-    await waitFor(() => expect(v.update).toHaveBeenCalledWith({ goal: 'lose' }));
   });
 
-  it('a plan that holds weight shows "Keep my weight steady"; her own answer always wins; no plan shows nothing', async () => {
-    const hold = { enabled: true, daily_calorie_target: 2000, weight_change_rate: 0 };
-    expect(goalFromPlan(hold)).toBe('maintain');
-    expect(goalFromPlan({ ...hold, weight_change_rate: 1.5 })).toBe('lose');
-    expect(goalFromPlan({ ...hold, weight_change_rate: null, target_weight: 150 })).toBe('lose');
-    expect(goalFromPlan({ ...hold, weight_change_rate: null })).toBeNull();
-    expect(goalFromPlan({ ...hold, enabled: false })).toBeNull();
-    expect(goalFromPlan({ enabled: true, weight_change_rate: 1 })).toBeNull();
-    expect(goalFromPlan(null)).toBeNull();
-
-    settingsService.getSettings.mockResolvedValue({ data: { ...SETTINGS, nutrition_goal: hold } });
-    mount({ goal: 'track' });
-    const group = await screen.findByRole('radiogroup', { name: 'Your goal' });
+  it('a removed plan (enabled false) leaves the three choices and her own answer', async () => {
+    settingsService.getSettings.mockResolvedValue({ data: { ...SETTINGS, nutrition_goal: { enabled: false, daily_calorie_target: 1650, weight_change_rate: 1, target_weight: 150 } } });
+    mount({ goal: 'maintain' });
     await screen.findByRole('checkbox', { name: /Use my Garmin watch/i });
-    expect(within(group).getByRole('radio', { name: 'Just keep track' })).toHaveAttribute('aria-checked', 'true');
-    expect(within(group).getByRole('radio', { name: 'Keep my weight steady' })).toHaveAttribute('aria-checked', 'false');
+    const group = screen.getByRole('radiogroup', { name: 'Your goal' });
+    expect(within(group).getByRole('radio', { name: 'Keep my weight steady' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByTestId('plan-goal')).toBeNull();
+  });
+
+  it('says the plan’s goal from what the plan stores', () => {
+    expect(planGoalWords({ weight_change_rate: 0, target_weight: null })).toBe('Keep my weight steady');
+    expect(planGoalWords({ weight_change_rate: 1.5 })).toBe('Lose weight');
+    expect(planGoalWords({ weight_change_rate: null, goal_weight_lbs: 150 })).toBe('Lose weight, to 150 lb');
+    expect(planGoalWords({ weight_change_rate: null })).toBe('Set by your calorie plan');
   });
 
   it('age saves to the profile on its own, as it changes', async () => {

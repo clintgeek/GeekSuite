@@ -8,6 +8,7 @@ import {
   CircularProgress,
   Button,
   ButtonBase,
+  Link,
   FormControl,
   FormHelperText,
   InputLabel,
@@ -23,6 +24,7 @@ import { useTheme, alpha } from '@mui/material/styles';
 import { Link as RouterLink } from 'react-router-dom';
 import { GeekErrorState, useToast } from '@geeksuite/ui';
 import { useAuth } from '@geeksuite/auth';
+import { isPlanInForce } from '@geeksuite/utils';
 import { settingsService } from '../services/settingsService.js';
 import { userService } from '../services/userService.js';
 import logger from '../utils/logger.js';
@@ -74,10 +76,10 @@ import { fmt } from '../utils/plainWords.js';
  * A save that fails says so in a toast AND beside the field or switch, and
  * what was typed stays in the field: leaving it again retries.
  *
- * "Your goal" shows the goal the saved calorie plan implies when the person
- * never answered the question (`goalFromPlan`), so a person with a plan to
- * lose weight doesn't see three empty circles. Nothing is written until she
- * picks one.
+ * ONE GOAL (2026-12-29). With a calorie plan in force (`isPlanInForce`),
+ * "Your goal" is the plan's, read only, with a way to the plan: the answer
+ * stored apart from it could disagree. With no plan it is the three choices,
+ * saved as they are tapped. The stored answer is kept either way.
  */
 
 const COULDNT = 'Couldn’t save that. Try again.';
@@ -95,16 +97,13 @@ const SEXES = [
   { value: 'prefer-not-to-say', label: 'Rather not say' },
 ];
 
-/**
- * The goal a saved calorie plan implies: 'lose' | 'maintain' | null. Only an
- * enabled plan with a target counts; a plan that doesn't say either way
- * implies nothing.
- */
-export function goalFromPlan(ng) {
-  if (!ng || ng.enabled === false || !(Number(ng.daily_calorie_target) > 0)) return null;
-  const rate = ng.weight_change_rate;
-  if (rate != null && rate !== '' && Number.isFinite(Number(rate))) return Number(rate) > 0 ? 'lose' : 'maintain';
-  return Number(ng.target_weight) > 0 ? 'lose' : null;
+/** A calorie plan's goal in words, from what the plan stores. */
+export function planGoalWords(ng) {
+  const rate = ng?.weight_change_rate;
+  if (rate != null && rate !== '' && Number(rate) === 0) return 'Keep my weight steady';
+  const target = Number(ng?.target_weight) || Number(ng?.goal_weight_lbs);
+  if (target > 0) return `Lose weight, to ${fmt(target)} lb`;
+  return Number(rate) > 0 ? 'Lose weight' : 'Set by your calorie plan';
 }
 
 const plausibleAge = (v) => Number.isInteger(Number(v)) && Number(v) >= 13 && Number(v) <= 110;
@@ -207,12 +206,10 @@ function useFlushOnLeave(flush) {
 }
 
 /** "About you": the experience answers (their own store) and the profile. */
-function AboutYou({ profile, profileError, onRetryProfile, onProfileSaved, planGoal = null, hasPlan = false }) {
+function AboutYou({ profile, profileError, onRetryProfile, onProfileSaved, plan = null, planLoading = false }) {
   const { notify } = useToast();
   const { preferredName, goal, update } = useExperience();
   const note = useSaveNote();
-  // Her own answer; else what her saved plan says. Shown, never written.
-  const shownGoal = goal || planGoal;
   const [name, setName] = useState(preferredName || '');
   const [nameError, setNameError] = useState(false);
 
@@ -274,25 +271,35 @@ function AboutYou({ profile, profileError, onRetryProfile, onProfileSaved, planG
       />
 
       <Typography id="settings-goal-label" sx={{ fontWeight: 600, fontSize: '1rem', mb: 2 }}>Your goal</Typography>
-      <Box role="radiogroup" aria-labelledby="settings-goal-label" sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-        {GOALS.map((g) => (
-          <GoalChoice
-            key={g.id}
-            selected={shownGoal === g.id}
-            title={g.title}
-            // A goal shown from the plan isn't saved yet: tapping it saves it.
-            onClick={() => { if (goal !== g.id) saveExperience({ goal: g.id }, 'goal'); }}
-          />
-        ))}
-      </Box>
-      {/* "Just keep track" over a saved plan: say what happens to the plan,
-          rather than leave the two disagreeing in silence. */}
-      {shownGoal === 'track' && hasPlan && (
-        <Typography data-testid="goal-plan-note" sx={{ color: 'text.secondary', fontSize: '0.9375rem', mt: 3 }}>
-          Your calorie plan stays as it is. Remove it from Calorie plan if you don’t want a target.
-        </Typography>
+      {planLoading ? (
+        // Not yet known whether a plan sets the goal: no choices that might vanish.
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}><CircularProgress size={24} aria-label="Loading your goal" /></Box>
+      ) : plan ? (
+        <Box data-testid="plan-goal">
+          <Typography sx={{ fontSize: '1.0625rem' }}>{planGoalWords(plan)}</Typography>
+          <Link
+            component={RouterLink}
+            to="/calorie-wizard"
+            sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, fontWeight: 600 }}
+          >
+            Change it in your plan
+          </Link>
+        </Box>
+      ) : (
+        <>
+          <Box role="radiogroup" aria-labelledby="settings-goal-label" sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+            {GOALS.map((g) => (
+              <GoalChoice
+                key={g.id}
+                selected={goal === g.id}
+                title={g.title}
+                onClick={() => { if (goal !== g.id) saveExperience({ goal: g.id }, 'goal'); }}
+              />
+            ))}
+          </Box>
+          <SaveNote note={note} for="goal" sx={{ mt: 2 }} />
+        </>
       )}
-      <SaveNote note={note} for="goal" sx={{ mt: 2 }} />
       <Box sx={{ height: 24 }} />
 
       {profileError ? (
@@ -686,8 +693,8 @@ const Settings = () => {
         profileError={profileError}
         onRetryProfile={loadProfile}
         onProfileSaved={(patch) => setProfile((prev) => ({ ...prev, ...patch }))}
-        planGoal={goalFromPlan(settings?.nutrition_goal)}
-        hasPlan={savedTarget > 0}
+        plan={isPlanInForce(settings?.nutrition_goal) ? settings.nutrition_goal : null}
+        planLoading={loading}
       />
 
       {/* The calorie plan has no row in the navigation; this is one way to it. */}

@@ -101,8 +101,11 @@ const settingsScenes = [
       if (autosave !== 'Changes save as you make them.') throw new Error(`the autosave line reads "${autosave}"`);
       await must(page.locator('[data-testid="experience-settings"]'), 'How it looks');
       await must(page.locator('[data-testid="about-you"]'), 'About you');
-      // The fixture plan is a weight-loss plan.
-      if ((await page.getByRole('radio', { name: /^Lose weight/ }).getAttribute('aria-checked')) !== 'true') throw new Error('"Lose weight" is not the chosen goal');
+      // The fixture plan is a weight-loss plan in force: its goal, read only.
+      const planGoal = await must(page.locator('[data-testid="plan-goal"]'), 'the plan’s goal');
+      if (!/^Lose weight, to 195 lb/.test((await planGoal.innerText()).trim())) throw new Error(`the plan's goal reads "${await planGoal.innerText()}"`);
+      await must(planGoal.getByRole('link', { name: 'Change it in your plan' }), 'the way to change the goal');
+      await absent(page.getByRole('radiogroup', { name: 'Your goal' }), 'the editable goal beside a plan');
       const plans = await must(page.locator('[data-testid="settings-plans"]'), 'Plans and imports');
       await must(plans.getByRole('link', { name: /Calorie plan/ }), 'the way to the calorie plan');
       await must(page.locator('[data-testid="settings-devices"]').getByRole('link', { name: /Import a scan/ }), 'the way to Import a scan (under Connected devices)');
