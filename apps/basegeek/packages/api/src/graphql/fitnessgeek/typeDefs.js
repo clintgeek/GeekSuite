@@ -398,6 +398,12 @@ export const typeDefs = gql`
     known, which is every entry logged before this field existed.
     """
     estimated: Boolean
+    """
+    Shared by the rows one logging of a meal made (logMeal, copyFitnessMeal, a
+    described saved meal); what removeMealLog and moveMealLog take. null: logged
+    by itself, before this field existed, or since moved away from the rest.
+    """
+    meal_log_id: String
     created_at: Date
     updated_at: Date
   }
@@ -430,6 +436,8 @@ export const typeDefs = gql`
     servings: Float!
     notes: String
     nutrition: NutritionDataInput
+    "For Undo of removeMealLog: the removed row's own, so the meal is one thing again."
+    meal_log_id: String
   }
 
   """
@@ -1015,6 +1023,17 @@ export const typeDefs = gql`
     addFoodLog(input: FoodLogInput!, clientId: String): FoodLog
     updateFoodLog(id: ID!, input: FoodLogUpdateInput!): FoodLog
     deleteFoodLog(id: ID!): Boolean
+    """
+    Removes every row of one logged meal and returns them as they were, for
+    Undo. An id that matches nothing of the caller's removes nothing and
+    returns [], so it is safe to send twice.
+    """
+    removeMealLog(mealLogId: ID!): [FoodLog]
+    """
+    Moves every row of one logged meal to another day (YYYY-MM-DD), another
+    meal, or both, and returns them. At least one of the two. Safe to send twice.
+    """
+    moveMealLog(mealLogId: ID!, date: String, mealType: String): [FoodLog]
     addFitnessMeal(input: FitnessMealInput!): FitnessMeal
     updateFitnessMeal(id: ID!, input: FitnessMealInput!): FitnessMeal
     deleteFitnessMeal(id: ID!): Boolean

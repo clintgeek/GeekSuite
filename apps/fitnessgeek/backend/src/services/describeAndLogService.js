@@ -31,6 +31,7 @@
  * that survives is written immediately. Nothing blocks on a second opinion.
  */
 
+import { randomUUID } from 'node:crypto';
 import FoodItem from '../models/FoodItem.js';
 import FoodLog from '../models/FoodLog.js';
 import Meal from '../models/Meal.js';
@@ -732,6 +733,8 @@ async function writeSavedMeal(resolution, { userId, date, entryIndex, entryIndex
   const logged = [];
   const skipped = [];
   let repeated = false;
+  // What makes these rows one meal, as in the gateway's `logMeal`.
+  const mealLogId = randomUUID();
   const mealName = resolution.savedMeal.name;
   const from = (name) => `${name || 'an item'} (from ${mealName})`;
   // Carried on every row, logged or skipped, so a span's later entries are
@@ -775,6 +778,7 @@ async function writeSavedMeal(resolution, { userId, date, entryIndex, entryIndex
         notes: savedMealNote(mealName),
         ...(component.foodSource === 'ai' ? { estimated: true } : {}),
         ...rowId(entryIndexes || [entryIndex], place),
+        meal_log_id: mealLogId,
         nutrition
       }).save();
 
@@ -790,6 +794,7 @@ async function writeSavedMeal(resolution, { userId, date, entryIndex, entryIndex
         source: 'saved-meal',
         estimated: component.foodSource === 'ai',
         savedMeal: resolution.savedMeal,
+        mealLogId,
         flags: rails.flags,
         needsJudge: false,
         entryIndex,
@@ -861,6 +866,7 @@ export async function replayDescription(text, { userId, hour, mealType, clientId
         source: mealName ? 'saved-meal' : 'replayed',
         estimated: row.estimated === true,
         ...(mealName ? { savedMeal: { id: null, name: mealName } } : {}),
+        ...(row.meal_log_id ? { mealLogId: row.meal_log_id } : {}),
         flags: [],
         needsJudge: false,
         entryIndex: entryIndexes[0],

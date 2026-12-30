@@ -209,6 +209,8 @@ the typeDefs. Only the module notes under the block are hand-maintained — put 
 | `addFoodLog(input: FoodLogInput!, clientId: String)` | `FoodLog` |
 | `updateFoodLog(id: ID!, input: FoodLogUpdateInput!)` | `FoodLog` |
 | `deleteFoodLog(id: ID!)` | `Boolean` |
+| `removeMealLog(mealLogId: ID!)` | `[FoodLog]` |
+| `moveMealLog(mealLogId: ID!, date: String, mealType: String)` | `[FoodLog]` |
 | `addFitnessMeal(input: FitnessMealInput!)` | `FitnessMeal` |
 | `updateFitnessMeal(id: ID!, input: FitnessMealInput!)` | `FitnessMeal` |
 | `deleteFitnessMeal(id: ID!)` | `Boolean` |

@@ -20,7 +20,7 @@ const ROW_ID = /^[0-9a-f]{24}$/i;
 export const isRowId = (id) => typeof id === 'string' && ROW_ID.test(id);
 export const areRowIds = (ids) => Array.isArray(ids) && ids.length > 0 && ids.length <= 50 && ids.every(isRowId);
 
-const KEPT = ['_id', 'food_item_id', 'log_date', 'meal_type', 'servings', 'notes', 'estimated', 'nutrition', 'client_id', 'created_at'];
+const KEPT = ['_id', 'food_item_id', 'log_date', 'meal_type', 'servings', 'notes', 'estimated', 'nutrition', 'client_id', 'meal_log_id', 'created_at'];
 const kept = (row) => Object.fromEntries(KEPT.filter((key) => row?.[key] !== undefined).map((key) => [key, row[key]]));
 
 const refreshDays = async (userId, dates) => {

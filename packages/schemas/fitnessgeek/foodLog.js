@@ -178,6 +178,14 @@ function foodLogDefinition(mongoose) {
     client_id: {
       type: String
     },
+    // The rows one logging of a meal made share this, so that meal can be
+    // removed or moved in one go. Absent on a food logged by itself and on
+    // everything before 2026-12-29, which stays ungrouped. A row edited on to
+    // another day or meal leaves its group (the gateway's `updateFoodLog`).
+    meal_log_id: {
+      type: String,
+      maxlength: 100
+    },
     // Store nutrition information at the time of logging (in case food item changes later)
     nutrition: {
       calories_per_serving: {

@@ -151,6 +151,15 @@ describe('a description sent again after the memory of it has expired', () => {
     const again = await describeIt(key, { text: 'homemade quesadilla' });
     expect(rows).toHaveLength(2);
     expect(again.body.data.logIds).toEqual(first.body.data.logIds);
+    // One meal: the rows share an id, and a food described beside it doesn't.
+    const [mealLogId] = first.body.data.logged.map((r) => r.mealLogId);
+    expect(mealLogId).toBeTruthy();
+    expect(rows.map((r) => r.meal_log_id)).toEqual([mealLogId, mealLogId]);
+    expect(again.body.data.logged.map((r) => r.mealLogId)).toEqual([mealLogId, mealLogId]);
+    await describeIt(freshKey(), { text: 'homemade quesadilla, eggs' });
+    const later = rows.slice(2).map((r) => r.meal_log_id);
+    expect(later).toEqual([later[0], later[0], undefined]);
+    expect(later[0]).not.toBe(mealLogId);
     expect(again.body.data.logged.map((r) => r.savedMeal.name)).toEqual(['Homemade Quesadilla', 'Homemade Quesadilla']);
   });
 

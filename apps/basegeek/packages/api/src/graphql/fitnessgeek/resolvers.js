@@ -368,6 +368,14 @@ const purgeRemovedMedications = async (userId) => {
   }
 };
 
+/** The calendar days these rows are on, each once. */
+const daysOf = (rows) => new Set(rows.map((row) => utcDateString(row.log_date)));
+
+/** The caller's rows from one logging of a meal, in the meal's order. */
+const mealLogRows = async (mealLogId, userId) => (
+  mealLogId ? FoodLog.find({ user_id: userId, meal_log_id: String(mealLogId) }).sort({ created_at: 1 }).populate('food_item_id') : []
+);
+
 /**
  * Write once, however many times it is sent (DOCS/OFFLINE_PLAN.md, contract
  * C1). A phone with no signal keeps the write and sends it again until it hears
@@ -380,9 +388,7 @@ const purgeRemovedMedications = async (userId) => {
 const alreadyLogged = async (userId, filter) => {
   const rows = await FoodLog.find({ user_id: userId, ...filter }).populate('food_item_id');
   if (!rows.length) return null;
-  for (const day of new Set(rows.map((row) => utcDateString(row.log_date)))) {
-    await DailySummary.updateFromLogs(userId, day);
-  }
+  for (const day of daysOf(rows)) await DailySummary.updateFromLogs(userId, day);
   const place = (row) => Number(row.client_id.slice(row.client_id.lastIndexOf(':') + 1)) || 0;
   return rows.sort((a, b) => place(a) - place(b));
 };
@@ -1662,6 +1668,7 @@ export const resolvers = {
       const meal = await owned.populate('food_items.food_item_id');
 
       const docs = [];
+      const mealLogId = crypto.randomUUID();
       // Calendar date at UTC midnight, matching the read path. REST's
       // add-to-log used parseLocalDate() here and wrote LOCAL midnight, which
       // lands on the previous UTC day west of UTC; this is the fixed version.
@@ -1692,6 +1699,7 @@ export const resolvers = {
           // Provenance caption, byte-identical to REST's add-to-log —
           // FoodLogItem.jsx renders `notes` under the food name.
           notes: `Added from meal: ${meal.name}`,
+          meal_log_id: mealLogId,
           ...(isGuess(food, nutrition) ? { estimated: true } : {}),
         });
       }
@@ -1962,6 +1970,11 @@ export const resolvers = {
         if (input?.[key] != null) patch[key] = input[key];
       }
       if (newDay) patch.log_date = newDay;
+      // Moved by itself, it is no longer part of the meal it was logged with:
+      // removing Tuesday's dinner must not reach into Wednesday's lunch.
+      const movedAway = (newDay && utcDateString(newDay) !== utcDateString(before.log_date))
+        || (patch.meal_type && patch.meal_type !== before.meal_type);
+      if (before.meal_log_id && movedAway) patch.$unset = { meal_log_id: 1 };
 
       // What the entry said before this edit: its own snapshot, or its food's
       // when a snapshot was never written (all zeros, the schema default).
@@ -2015,6 +2028,31 @@ export const resolvers = {
       if (result.deletedCount !== 1) return false;
       await DailySummary.updateFromLogs(user.id, logDate);
       return true;
+    },
+    removeMealLog: async (_, { mealLogId }, { user }) => {
+      if (!user) throw new Error('Unauthorized');
+      const rows = await mealLogRows(mealLogId, user.id);
+      if (!rows.length) return [];
+      await FoodLog.deleteMany({ _id: { $in: rows.map((r) => r._id) }, user_id: user.id });
+      for (const day of daysOf(rows)) await DailySummary.updateFromLogs(user.id, day);
+      return rows;
+    },
+    moveMealLog: async (_, { mealLogId, date, mealType }, { user }) => {
+      if (!user) throw new Error('Unauthorized');
+      const patch = {};
+      if (date != null) patch.log_date = saneLogDate(date);
+      if (mealType != null) {
+        // updateMany doesn't check the schema's list.
+        if (!foodLogModule.MEAL_TYPES.includes(mealType)) throw userError('That meal isn’t one of the choices.');
+        patch.meal_type = mealType;
+      }
+      if (!Object.keys(patch).length) throw userError('Pick a day or a meal to move it to.');
+      const before = await mealLogRows(mealLogId, user.id);
+      if (!before.length) throw new Error('Food log not found');
+      await FoodLog.updateMany({ _id: { $in: before.map((r) => r._id) }, user_id: user.id }, { $set: patch });
+      const after = await mealLogRows(mealLogId, user.id);
+      for (const day of daysOf([...before, ...after])) await DailySummary.updateFromLogs(user.id, day);
+      return after;
     },
     addFitnessMeal: async (_, { input }, { user }) => {
       if (!user) throw new Error('Unauthorized');
@@ -2264,10 +2302,14 @@ export const resolvers = {
       const foods = new Map(readable.map((f) => [String(f._id), f]));
       const versions = await versionsFor(FoodItem, user.id, foodIds);
       const docs = [];
+      // One per meal the copy lands in: a whole day copied is still breakfast,
+      // lunch and dinner, and removing one of them must not take the others.
+      const mealLogIds = new Map();
       const targetDate = new Date(to_date);
 
       for (const sourceLog of sourceLogs) {
         const targetMealType = to_meal_type || sourceLog.meal_type;
+        if (!mealLogIds.has(targetMealType)) mealLogIds.set(targetMealType, crypto.randomUUID());
         // An entry that repeats a number since corrected copies the corrected one.
         const food = versionOr(versions, foods.get(String(sourceLog.food_item_id)));
         const nutrition = currentNutrition(food, sourceLog.nutrition);
@@ -2278,6 +2320,7 @@ export const resolvers = {
           food_item_id: sourceLog.food_item_id,
           log_date: targetDate,
           meal_type: targetMealType,
+          meal_log_id: mealLogIds.get(targetMealType),
           servings: sourceLog.servings,
           notes: sourceLog.notes ? `(Copied) ${ sourceLog.notes }` : '',
           nutrition: corrected ? nutrition : sourceLog.nutrition,

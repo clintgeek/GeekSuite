@@ -371,6 +371,7 @@ const PAIRS = [
       'notes',
       'estimated',
       'client_id',
+      'meal_log_id',
       'nutrition.calories_per_serving',
       'nutrition.protein_grams',
       'nutrition.carbs_grams',
