@@ -69,8 +69,8 @@ describe('the doctor’s summary', () => {
     open();
     await screen.findByTestId('doctor-summary');
     expect(lines()).toMatchObject({
-      'Lisinopril 10 mg': 'Every day, morning',
-      'Metformin 500 mg': 'Every day, morning and evening',
+      'Lisinopril 10 mg': 'Morning',
+      'Metformin 500 mg': 'Morning and evening',
       Semaglutide: 'Mondays',
       'Amlodipine 5 mg': 'Stopped Oct 1, 2026',
     });

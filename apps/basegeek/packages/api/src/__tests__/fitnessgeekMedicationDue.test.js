@@ -1,10 +1,10 @@
 /**
  * The reminders' "is it due, is it ticked?" (medicationDue.js) against the
- * app's own (frontend utils/checkIns.js), over the same cases. They are two
+ * app's own (frontend utils/medSchedule.js), over the same cases. They are two
  * copies of one rule; this fails when they part.
  */
 import { dueSlots, slotOutstanding } from '../graphql/fitnessgeek/medicationDue.js';
-import { medsChecklist } from '../../../../../fitnessgeek/frontend/src/utils/checkIns.js';
+import { medSlotsOn } from '../../../../../fitnessgeek/frontend/src/utils/medSchedule.js';
 
 const MON = '2026-12-28';
 const DAYS = ['2026-12-25', '2026-12-26', '2026-12-27', MON, '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01'];
@@ -37,7 +37,7 @@ const tick = (id, slot, taken = true, at = '08:00') =>
 
 test.each(MEDS.map((m) => [m._id, m]))('%s: due in the same slots as the app shows', (_id, m) => {
   for (const day of DAYS) {
-    const shown = medsChecklist([m], [], day).items.filter((i) => !i.asNeeded).map((i) => i.slot);
+    const shown = medSlotsOn([m], [], day).map((row) => row.slot);
     expect([day, dueSlots(m, day)]).toEqual([day, shown]);
   }
 });
@@ -50,9 +50,9 @@ test.each([
   ['unticked, then ticked, read back out of order', [tick('daily, twice', 'bedtime', true, '09:05'), tick('daily, twice', 'bedtime', false, '09:00')]],
   ['a tick on one only taken when needed', [tick('when needed', 'morning')]],
 ])('%s: outstanding in the same slots as the app shows', (_name, logs) => {
-  const items = medsChecklist(MEDS, logs, MON).items.filter((i) => !i.asNeeded);
+  const rows = medSlotsOn(MEDS, logs, MON);
   for (const slot of SLOTS) {
-    expect([slot, slotOutstanding(MEDS, logs, slot, MON)]).toEqual([slot, items.some((i) => i.slot === slot && !i.taken)]);
+    expect([slot, slotOutstanding(MEDS, logs, slot, MON)]).toEqual([slot, rows.some((row) => row.slot === slot && !row.checked)]);
   }
 });
 

@@ -1,19 +1,18 @@
 /**
- * When a medication is due, and what its dose log says about past days.
+ * When a medication is taken, in words, and what there is to tick on a day.
  *
  * Every day here is the device's own calendar day, 'YYYY-MM-DD'. A weekday is
  * read from the day's parts at local noon, never from `new Date('YYYY-MM-DD')`,
  * which is UTC midnight: the evening before, in the US.
  *
  * Stored fields (packages/schemas/fitnessgeek/medication.js):
+ *   times_of_day    some of 'morning' | 'afternoon' | 'evening' | 'bedtime'
  *   schedule_kind   null or 'daily' | 'some_days' | 'as_needed'
  *   schedule_days   for some_days: ['mon', …]
  *   stopped_on      the first day it was no longer taken, or null
- *   past_schedules  what the schedule was before each change, oldest first,
- *                   so a change today does not rewrite last month
+ *   past_schedules  what the schedule was before each change, oldest first
  */
-import { localDateString, localDateStringDaysAgo, utcDateString } from '@geeksuite/utils';
-import { MED_TIME_OF_DAY_LABELS } from './medSlots.js';
+import { localDateStringDaysAgo } from '@geeksuite/utils';
 
 /** Sunday first, as JavaScript's getDay() and a US calendar count. */
 export const WEEKDAYS = Object.freeze([
@@ -26,7 +25,16 @@ export const WEEKDAYS = Object.freeze([
   { value: 'sat', short: 'Sat', name: 'Saturday' },
 ]);
 
-export const HISTORY_DAYS = 30;
+/**
+ * The four times of day, in order, and the meal each one's tick sits with on
+ * Today. Bedtime has no meal: its tick comes after the last one.
+ */
+export const MED_SLOTS = Object.freeze([
+  { slot: 'morning', label: 'Morning', meal: 'breakfast' },
+  { slot: 'afternoon', label: 'Afternoon', meal: 'lunch' },
+  { slot: 'evening', label: 'Evening', meal: 'dinner' },
+  { slot: 'bedtime', label: 'Bedtime', meal: null },
+]);
 
 const localNoon = (day) => {
   const [y, m, d] = day.split('-').map(Number);
@@ -35,10 +43,6 @@ const localNoon = (day) => {
 
 /** 0 (Sunday) to 6 for a calendar day. */
 export const weekdayIndex = (day) => localNoon(day).getDay();
-
-/** The `count` days ending at `day`, oldest first. */
-export const daysUpTo = (day, count) =>
-  Array.from({ length: count }, (_, i) => localDateStringDaysAgo(count - 1 - i, localNoon(day)));
 
 export const medIdOf = (med) => String(med?.id || med?._id || '');
 export const medName = (med) => med?.display_name || med?.brand_name || med?.ingredient_name || 'Medication';
@@ -52,7 +56,7 @@ export function scheduleOn(med, day) {
   return { kind: med.schedule_kind || 'daily', days: med.schedule_days || [], times: med.times_of_day || [] };
 }
 
-/** Is there a dose to take on `day` under this schedule? */
+/** Is there a dose to take on `day` under this schedule? Never for "only when needed". */
 export function isDueOn(schedule, day) {
   if (schedule.kind === 'some_days') return schedule.days.includes(WEEKDAYS[weekdayIndex(day)].value);
   return schedule.kind === 'daily';
@@ -70,114 +74,68 @@ export function latestTicks(logs, keyOf) {
 }
 
 const list = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
+const capital = (words) => words.charAt(0).toUpperCase() + words.slice(1);
 
-/** "Every day, morning and evening", "Mondays", "Mon, Wed, Thu and Fri", "When needed". */
+/** "Morning and bedtime", "Mondays, morning", "Every day", "Only when needed". */
 export function scheduleWords(med) {
-  if (med.schedule_kind === 'as_needed') return 'When needed';
-  const times = Object.keys(MED_TIME_OF_DAY_LABELS)
-    .filter((slot) => (med.times_of_day || []).includes(slot))
-    .map((slot) => MED_TIME_OF_DAY_LABELS[slot].toLowerCase());
-  let days = 'Every day';
+  if (med.schedule_kind === 'as_needed') return 'Only when needed';
+  const times = list(MED_SLOTS.filter(({ slot }) => (med.times_of_day || []).includes(slot)).map(({ label }) => label.toLowerCase()));
   if (med.schedule_kind === 'some_days') {
     const picked = WEEKDAYS.filter((d) => (med.schedule_days || []).includes(d.value));
-    days = list(picked.map((d) => (picked.length > 3 ? d.short : `${d.name}s`)));
+    const days = list(picked.map((d) => (picked.length > 3 ? d.short : `${d.name}s`)));
+    return times ? `${days}, ${times}` : days;
   }
-  return times.length ? `${days}, ${list(times)}` : days;
+  return times ? capital(times) : 'Every day';
 }
 
-/** The day it was added, or '' when that is not known. */
-const addedOn = (med) => localDateString(med.created_at);
-
-const dayKey = (log) => `${logMedId(log)}|${utcDateString(log.log_date)}`;
+/**
+ * Ticks are written for today and yesterday only. Any other day shows no
+ * medication row at all.
+ */
+export const canTickOn = (day, today) =>
+  Boolean(day) && (day === today || day === localDateStringDaysAgo(1, localNoon(today)));
 
 /**
- * The last `count` days of one medication, oldest first:
- *   { day, state, due, taken, total }
- * state:
- *   taken    every dose that day was ticked (or a tick on a day it wasn't due)
- *   some     some of the day's doses were
- *   missed   due, and nothing ticked
- *   waiting  today, not all ticked yet: neither taken nor missed
- *   not_due  not one of its days, only when needed, or stopped
- *   before   before it was added
- * `due` is whether the day counts in "Taken 26 of 30 days it was due".
+ * What there is to tick on `day`, one entry for each time of day that has a
+ * medication due, in order:
+ *   { slot, label, meal, names, meds: [{ medId, name, taken }], checked }
+ *
+ * "Only when needed", stopped, and not-one-of-its-days medications are left
+ * out, and a time of day with nothing due is not in the list at all.
+ *
+ * A medication with no time of day set (every one saved before times were
+ * asked for) goes with the morning ones: its ticks were always stored under
+ * 'morning', because a dose log must name a time.
+ *
+ * `checked` is true only when every one of them is ticked. Status is the
+ * NEWEST log for that medication and time: a tick writes `taken: true`, an
+ * untick writes `taken: false`.
  */
-export function doseHistory(med, logs, today, count = HISTORY_DAYS) {
-  const mine = (Array.isArray(logs) ? logs : []).filter((log) => logMedId(log) === medIdOf(med));
-  const latest = latestTicks(mine, (log) => `${dayKey(log)}|${log.time_of_day}`);
-  const ticks = new Map();
-  for (const log of latest.values()) {
-    if (log.taken !== false) ticks.set(utcDateString(log.log_date), (ticks.get(utcDateString(log.log_date)) || 0) + 1);
-  }
-  const added = addedOn(med);
-  return daysUpTo(today, count).map((day) => {
+export function medSlotsOn(meds = [], logs = [], day) {
+  const latest = latestTicks(logs, (log) => `${logMedId(log)}|${log.time_of_day}`);
+  const due = new Map(MED_SLOTS.map(({ slot }) => [slot, []]));
+  for (const med of Array.isArray(meds) ? meds : []) {
+    const medId = medIdOf(med);
+    if (!medId) continue;
     const schedule = scheduleOn(med, day);
-    const isDue = isDueOn(schedule, day);
-    const total = isDue ? Math.max(1, schedule.times.length) : 0;
-    // Any slot counts: moving a pill from morning to evening doesn't undo it.
-    const ticked = ticks.get(day) || 0;
-    const before = Boolean(added) && day < added;
-    const done = ticked > 0 && ticked >= total;
-    let state = 'missed';
-    if (done) state = 'taken';
-    else if (before) state = 'before';
-    else if (!isDue) state = 'not_due';
-    else if (day === today) state = 'waiting';
-    else if (ticked > 0) state = 'some';
-    return { day, state, due: isDue && !before && state !== 'waiting', taken: Math.min(ticked, total || ticked), total };
-  });
-}
-
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-
-/** One line for a history: "Taken 26 of the 30 days it was due." */
-export function historySummary(history) {
-  const due = history.filter((d) => d.due);
-  const taken = due.filter((d) => d.state === 'taken').length;
-  const some = due.filter((d) => d.state === 'some').length;
-  const extra = history.filter((d) => d.state === 'taken' && d.total === 0).length;
-  if (!due.length) {
-    if (extra) return `Taken on ${plural(extra, 'day')} in the last ${history.length}.`;
-    return `Nothing ticked in the last ${history.length} days, and nothing was due.`;
-  }
-  const parts = [due.length === 1
-    ? `It was due on 1 day, and ${taken ? 'was taken' : 'wasn’t ticked as taken'}.`
-    : `Taken ${taken} of the ${due.length} days it was due.`];
-  if (some) parts.push(`Some of the doses on ${plural(some, 'other day')}.`);
-  if (extra) parts.push(`Also taken on ${plural(extra, 'day')} it wasn’t due.`);
-  return parts.join(' ');
-}
-
-/**
- * Every dose of `meds` over the last `count` days, for the CSV: one row for
- * each dose that was due, and one for each tick that wasn't.
- * { day, med, slot, due, taken: 'yes' | 'no' | 'not yet', tickedAt }
- */
-export function doseRows(meds, logs, today, count) {
-  const latest = latestTicks(logs, (log) => `${dayKey(log)}|${log.time_of_day}`);
-  const rows = [];
-  for (const day of daysUpTo(today, count)) {
-    for (const med of meds) {
-      const schedule = scheduleOn(med, day);
-      const added = addedOn(med);
-      const isDue = isDueOn(schedule, day) && !(added && day < added);
-      const dueSlots = !isDue ? [] : schedule.times.length ? schedule.times : ['morning'];
-      const timed = isDue && schedule.times.length > 0;
-      for (const slot of Object.keys(MED_TIME_OF_DAY_LABELS)) {
-        const log = latest.get(`${medIdOf(med)}|${day}|${slot}`);
-        const ticked = Boolean(log) && log.taken !== false;
-        const due = dueSlots.includes(slot);
-        if (!due && !ticked) continue;
-        rows.push({
-          day,
-          med,
-          slot: timed ? MED_TIME_OF_DAY_LABELS[slot] : '',
-          due,
-          taken: ticked ? 'yes' : day === today ? 'not yet' : 'no',
-          tickedAt: ticked ? log.created_at || null : null,
-        });
-      }
+    if (!isDueOn(schedule, day)) continue;
+    const slots = schedule.times.filter((slot) => due.has(slot));
+    for (const slot of slots.length ? slots : ['morning']) {
+      const log = latest.get(`${medId}|${slot}`);
+      due.get(slot).push({ medId, name: medName(med), taken: Boolean(log) && log.taken !== false });
     }
   }
-  return rows;
+  return MED_SLOTS
+    .map(({ slot, label, meal }) => {
+      const inSlot = due.get(slot).sort((a, b) => a.name.localeCompare(b.name));
+      return {
+        slot,
+        label: `${label} medication`,
+        meal,
+        names: inSlot.map((m) => m.name).join(', '),
+        meds: inSlot,
+        checked: inSlot.length > 0 && inSlot.every((m) => m.taken),
+      };
+    })
+    .filter((row) => row.meds.length > 0);
 }

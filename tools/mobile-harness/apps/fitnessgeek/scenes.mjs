@@ -923,17 +923,19 @@ export const scenes = [
 
 scenes.push(
   {
-    // Today, scrolled to the check-ins: the pills and "Did you take your
-    // meds?" (today only, for anyone with medications — one of three taken).
+    // Today with the shared fixture: two morning medications, one of them
+    // already ticked (older data). The one morning row reads unticked, and
+    // the evening one sits on Dinner. No pill, no card of its own.
     name: '19a-today-meds',
     goto: '/dashboard',
     wait: 1800,
     async setup(page, h) {
-      await must(page.locator('[data-testid="today-strip-meds"]'), 'meds check-in on the strip');
-      const list = await must(page.locator('[data-testid="meds-checklist"]'), 'meds checklist');
-      const doses = MEDS.reduce((n, m) => n + Math.max(1, m.times_of_day.length), 0);
-      if ((await list.getByRole('checkbox').count()) !== doses) throw new Error(`expected ${doses} dose ticks, saw ${await list.getByRole('checkbox').count()}`);
-      await scrollToSection(page, h, '[data-testid="meds-checklist"]', 96);
+      const morning = await must(page.locator('[data-testid="meal-card-breakfast"]').getByRole('checkbox', { name: `Morning medication: ${MEDS.map((m) => m.display_name).join(', ')}` }), 'the morning row on Breakfast');
+      if ((await morning.getAttribute('aria-checked')) !== 'false') throw new Error('a half-ticked morning reads as ticked');
+      await must(page.locator('[data-testid="meal-card-dinner"]').getByRole('checkbox', { name: `Evening medication: ${MEDS[1].display_name}` }), 'the evening row on Dinner');
+      if (await page.locator('[data-testid="today-strip-meds"]').count()) throw new Error('the Meds pill is back on the strip');
+      if (await page.locator('[data-testid="meds-checklist"]').count()) throw new Error('the medication checklist card is back');
+      await scrollToSection(page, h, '[data-testid="meal-cards"]', 96);
     },
   },
   {

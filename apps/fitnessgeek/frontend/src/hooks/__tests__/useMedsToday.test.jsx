@@ -1,122 +1,212 @@
 /**
- * "Did you take your meds?" — a tick writes a dose log, an untick writes a
- * `taken: false` one, and the checklist and its count follow
- * (DOCS/SIMPLE_AND_FULL_PLAN.md item 6).
+ * One tick per time of day, on the meal card (2026-12-29). Ticking "Morning
+ * medication" writes a dose log for every medication due that morning,
+ * together; unticking writes `taken: false` for each. If any write fails the
+ * row is unticked, says so, and the day is read again: never half a tick.
+ *
+ * Through the hook and the real meal cards, with the service mocked.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render as rtlRender, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render as rtlRender, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-
-const render = (ui) => rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
 
 vi.mock('../../services/medsService.js', () => {
   const medsService = { list: vi.fn(), getLogsByDate: vi.fn(), log: vi.fn() };
   return { medsService, default: medsService };
 });
+const TODAY = '2026-09-27'; // a Sunday
+vi.mock('../useToday.js', () => ({ useToday: () => TODAY, default: () => TODAY }));
+
 const { medsService } = await import('../../services/medsService.js');
 const { useMedsToday } = await import('../useMedsToday.js');
-const { default: MedsChecklist } = await import('../../components/Home/MedsChecklist.jsx');
+const { default: MealCards } = await import('../../components/Home/MealCards.jsx');
 
-const { MEDS_CHANGED_EVENT } = await import('../useMedsToday.js');
-const { todayStrip } = await import('../../utils/checkIns.js');
-
-function Harness() {
-  const meds = useMedsToday('2026-09-27');
-  return <MedsChecklist items={meds.items} taken={meds.taken} total={meds.total} onToggle={meds.toggle} saving={meds.saving} error={meds.error} unknown={meds.ticksUnknown} ticksError={meds.ticksError} onRetry={meds.reload} />;
+function Harness({ date }) {
+  const meds = useMedsToday(date);
+  return <MealCards logs={[]} date={date || TODAY} meds={meds} />;
 }
+const render = (date) => rtlRender(<MemoryRouter><Harness date={date} /></MemoryRouter>);
+
+const LISINOPRIL = { id: 'm1', display_name: 'Lisinopril', times_of_day: ['morning'] };
+const METFORMIN = { id: 'm2', display_name: 'Metformin', times_of_day: ['morning', 'evening'] };
+const tick = (id, slot, taken = true) => ({ medication_id: id, time_of_day: slot, taken, created_at: `${TODAY}T13:00:00Z` });
+const morning = () => screen.findByRole('checkbox', { name: 'Morning medication: Lisinopril, Metformin' });
+const tap = (el) => act(async () => { fireEvent.click(el); });
+const deferred = () => { let resolve; let reject; const promise = new Promise((res, rej) => { resolve = res; reject = rej; }); return { promise, resolve, reject }; };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  medsService.list.mockResolvedValue([{ id: 'm1', display_name: 'Lisinopril', times_of_day: ['morning'] }, { id: 'm2', display_name: 'Metformin', times_of_day: ['evening'] }]);
+  medsService.list.mockResolvedValue([LISINOPRIL, METFORMIN]);
   medsService.getLogsByDate.mockResolvedValue([]);
   medsService.log.mockResolvedValue({ _id: 'new' });
 });
 
-describe('the meds checklist', () => {
-  it('ticking a dose writes { date, time_of_day, taken: true } and counts it', async () => {
-    render(<Harness />);
-    const lisinopril = await screen.findByRole('checkbox', { name: 'Lisinopril, morning' });
-    expect(lisinopril).toHaveAttribute('aria-checked', 'false');
-    expect(screen.getByText('0 of 2')).toBeInTheDocument();
-
-    await act(async () => { fireEvent.click(lisinopril); });
-    expect(medsService.log).toHaveBeenCalledWith('m1', { date: '2026-09-27', time_of_day: 'morning', taken: true });
-    expect(screen.getByRole('checkbox', { name: 'Lisinopril, morning, taken' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByText('1 of 2')).toBeInTheDocument();
+describe('where the rows are', () => {
+  it('morning is on Breakfast and evening on Dinner, with the names under the label; Lunch has none', async () => {
+    render();
+    const box = await morning();
+    expect(within(screen.getByTestId('meal-card-breakfast')).getByRole('checkbox')).toBe(box);
+    expect(box).toHaveTextContent('Morning medicationLisinopril, Metformin');
+    expect(within(screen.getByTestId('meal-card-dinner')).getByRole('checkbox', { name: 'Evening medication: Metformin' })).toBeInTheDocument();
+    expect(within(screen.getByTestId('meal-card-lunch')).queryByRole('checkbox')).toBeNull();
+    expect(within(screen.getByTestId('meal-card-snack')).queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByTestId('meds-after-meals')).toBeNull();
   });
 
-  it('unticking writes taken: false — the latest answer is the answer', async () => {
-    medsService.getLogsByDate.mockResolvedValue([{ medication_id: 'm2', time_of_day: 'evening', taken: true, created_at: '2026-09-27T01:00:00Z' }]);
-    render(<Harness />);
-    const metformin = await screen.findByRole('checkbox', { name: 'Metformin, evening, taken' });
-    await act(async () => { fireEvent.click(metformin); });
-    expect(medsService.log).toHaveBeenCalledWith('m2', { date: '2026-09-27', time_of_day: 'evening', taken: false });
-    expect(screen.getByRole('checkbox', { name: 'Metformin, evening' })).toHaveAttribute('aria-checked', 'false');
+  it('bedtime is one row after the last meal', async () => {
+    medsService.list.mockResolvedValue([{ id: 'm3', display_name: 'Melatonin', times_of_day: ['bedtime'] }]);
+    render();
+    const box = await screen.findByRole('checkbox', { name: 'Bedtime medication: Melatonin' });
+    expect(screen.getByTestId('meds-after-meals')).toContainElement(box);
+    expect(screen.getByTestId('meal-card-snack').compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const meal of ['breakfast', 'lunch', 'dinner', 'snack']) expect(within(screen.getByTestId(`meal-card-${meal}`)).queryByRole('checkbox')).toBeNull();
   });
 
-  it('a second tap while the first is still saving writes nothing more', async () => {
-    let finish;
-    medsService.log.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
-    render(<Harness />);
-    const lisinopril = await screen.findByRole('checkbox', { name: 'Lisinopril, morning' });
-    await act(async () => { fireEvent.click(lisinopril); });
-    // The tick is on screen at once; the write has not answered yet.
-    const ticked = screen.getByRole('checkbox', { name: 'Lisinopril, morning, taken' });
-    await act(async () => { fireEvent.click(ticked); });
-    expect(medsService.log).toHaveBeenCalledTimes(1);
-    await act(async () => { finish({ _id: 'new' }); });
-    expect(screen.getByRole('checkbox', { name: 'Lisinopril, morning, taken' })).toHaveAttribute('aria-checked', 'true');
-    // Once it has answered, the dose can be unticked again.
-    medsService.log.mockResolvedValue({ _id: 'newer' });
-    await act(async () => { fireEvent.click(screen.getByRole('checkbox', { name: 'Lisinopril, morning, taken' })); });
-    expect(medsService.log).toHaveBeenCalledTimes(2);
-    expect(medsService.log).toHaveBeenLastCalledWith('m1', { date: '2026-09-27', time_of_day: 'morning', taken: false });
+  it('a meal with only a medication row still reads as empty for food', async () => {
+    render();
+    await morning();
+    expect(screen.getByTestId('meal-total-breakfast')).toHaveTextContent('Nothing yet');
   });
 
-  it('a failed save is taken back and said plainly', async () => {
-    medsService.log.mockRejectedValue(new Error('offline'));
-    render(<Harness />);
-    const lisinopril = await screen.findByRole('checkbox', { name: 'Lisinopril, morning' });
-    await act(async () => { fireEvent.click(lisinopril); });
-    await waitFor(() => expect(screen.getByText('Couldn’t save Lisinopril. Try again.')).toBeInTheDocument());
-    expect(screen.getByRole('checkbox', { name: 'Lisinopril, morning' })).toHaveAttribute('aria-checked', 'false');
+  it('nothing due, only-when-needed, and not-today draw nothing at all', async () => {
+    medsService.list.mockResolvedValue([
+      { id: 'n', display_name: 'Ibuprofen', times_of_day: [], schedule_kind: 'as_needed' },
+      { id: 'w', display_name: 'Ozempic', times_of_day: ['morning'], schedule_kind: 'some_days', schedule_days: ['mon'] },
+      { id: 's', display_name: 'Amlodipine', times_of_day: ['morning'], stopped_on: '2026-09-01' },
+    ]);
+    render();
+    await waitFor(() => expect(medsService.getLogsByDate).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByText(/medication/i)).toBeNull();
   });
 });
 
-// SUITE_REVIEW_2026-11 FitnessGeek #3: a failed dose-log read used to set the
-// logs to [] — the checklist then said "0 of 2" with empty boxes, and she
-// could take a dose a second time.
-describe('a failed dose-log read is unknown, never "nothing taken"', () => {
-  it('with no good read for the day: no count, no boxes, a retry that recovers', async () => {
-    medsService.getLogsByDate.mockRejectedValueOnce(new Error('offline'));
-    render(<Harness />);
-    expect(await screen.findByTestId('meds-ticks-unknown')).toBeInTheDocument();
-    expect(screen.queryByText('0 of 2')).not.toBeInTheDocument();
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-
-    medsService.getLogsByDate.mockResolvedValueOnce([{ medication_id: 'm1', time_of_day: 'morning', taken: true, created_at: '2026-09-27T12:00:00Z' }]);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
-    expect(await screen.findByText('1 of 2')).toBeInTheDocument();
-    expect(screen.queryByTestId('meds-ticks-unknown')).not.toBeInTheDocument();
+describe('ticking', () => {
+  it('one tap ticks every medication due in that time of day, for the shown day', async () => {
+    render();
+    const box = await morning();
+    expect(box).toHaveAttribute('aria-checked', 'false');
+    await act(async () => { fireEvent.click(box); });
+    expect(medsService.log).toHaveBeenCalledTimes(2);
+    expect(medsService.log).toHaveBeenCalledWith('m1', { date: TODAY, time_of_day: 'morning', taken: true });
+    expect(medsService.log).toHaveBeenCalledWith('m2', { date: TODAY, time_of_day: 'morning', taken: true });
+    expect(await morning()).toHaveAttribute('aria-checked', 'true');
+    // The evening one is its own tick.
+    expect(screen.getByRole('checkbox', { name: 'Evening medication: Metformin' })).toHaveAttribute('aria-checked', 'false');
   });
 
-  it('a failed reload on the same day keeps the ticks already read and says so', async () => {
-    medsService.getLogsByDate.mockResolvedValueOnce([{ medication_id: 'm1', time_of_day: 'morning', taken: true, created_at: '2026-09-27T12:00:00Z' }]);
-    render(<Harness />);
-    expect(await screen.findByText('1 of 2')).toBeInTheDocument();
-
-    medsService.getLogsByDate.mockRejectedValueOnce(new Error('offline'));
-    await act(async () => { window.dispatchEvent(new Event(MEDS_CHANGED_EVENT)); });
-    await waitFor(() => expect(screen.getByText(/Couldn’t refresh your ticks/)).toBeInTheDocument());
-    expect(screen.getByText('1 of 2')).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Lisinopril, morning, taken' })).toHaveAttribute('aria-checked', 'true');
+  it('shows the tick at once, before the writes answer, and ignores a second tap until they do', async () => {
+    const writes = [deferred(), deferred()];
+    medsService.log.mockImplementationOnce(() => writes[0].promise).mockImplementationOnce(() => writes[1].promise);
+    render();
+    await tap(await morning());
+    expect(await morning()).toHaveAttribute('aria-checked', 'true');
+    await tap(await morning());
+    expect(medsService.log).toHaveBeenCalledTimes(2);
+    await act(async () => { writes[0].resolve({ _id: 'a' }); writes[1].resolve({ _id: 'b' }); });
+    expect(await morning()).toHaveAttribute('aria-checked', 'true');
   });
 
-  it('the Today strip says "Meds ?" for unknown ticks, not "0 of 2"', () => {
-    const items = todayStrip({ weights: [], bloodPressures: [], meds: { taken: 0, total: 2, unknown: true }, today: '2026-09-27' });
-    const meds = items.find((i) => i.id === 'meds');
-    expect(meds.value).toBe('?');
-    expect(meds.done).toBe(false);
-    expect(meds.spoken).not.toMatch(/0 of 2/);
+  it('unticking unticks them all', async () => {
+    medsService.getLogsByDate.mockResolvedValue([tick('m1', 'morning'), tick('m2', 'morning')]);
+    render();
+    const box = await morning();
+    expect(box).toHaveAttribute('aria-checked', 'true');
+    await act(async () => { fireEvent.click(box); });
+    expect(medsService.log).toHaveBeenCalledWith('m1', { date: TODAY, time_of_day: 'morning', taken: false });
+    expect(medsService.log).toHaveBeenCalledWith('m2', { date: TODAY, time_of_day: 'morning', taken: false });
+    expect(await morning()).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('some already ticked (older data) shows unticked, and a tap ticks the rest', async () => {
+    medsService.getLogsByDate.mockResolvedValue([tick('m1', 'morning')]);
+    render();
+    const box = await morning();
+    expect(box).toHaveAttribute('aria-checked', 'false');
+    await act(async () => { fireEvent.click(box); });
+    expect(medsService.log).toHaveBeenCalledTimes(1);
+    expect(medsService.log).toHaveBeenCalledWith('m2', { date: TODAY, time_of_day: 'morning', taken: true });
+    expect(await morning()).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('if one of the writes fails: unticked, a plain error, and the day read again', async () => {
+    medsService.log.mockImplementation((id) => (id === 'm2' ? Promise.reject(new Error('Request failed with status code 502')) : Promise.resolve({ _id: 'ok' })));
+    render();
+    await morning();
+    expect(medsService.getLogsByDate).toHaveBeenCalledTimes(1);
+    // What the server now holds: one of the two.
+    medsService.getLogsByDate.mockResolvedValue([tick('m1', 'morning')]);
+    await tap(await morning());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t save your morning medication. Try again.');
+    expect(screen.queryByText(/502/)).toBeNull();
+    await waitFor(() => expect(medsService.getLogsByDate).toHaveBeenCalledTimes(2));
+    expect(await morning()).toHaveAttribute('aria-checked', 'false');
+    // Trying again writes only the one that did not save, and clears the error.
+    medsService.log.mockReset().mockResolvedValue({ _id: 'ok' });
+    await tap(await morning());
+    expect(medsService.log).toHaveBeenCalledTimes(1);
+    expect(medsService.log).toHaveBeenCalledWith('m2', { date: TODAY, time_of_day: 'morning', taken: true });
+    expect(await morning()).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('the error sits under its own row, not the other one', async () => {
+    medsService.log.mockRejectedValue(new Error('offline'));
+    render();
+    await tap(await morning());
+    await screen.findByTestId('med-slot-error-morning');
+    expect(screen.queryByTestId('med-slot-error-evening')).toBeNull();
+  });
+});
+
+describe('which days', () => {
+  it('yesterday can be ticked, and is written for yesterday', async () => {
+    render('2026-09-26');
+    await tap(await morning());
+    expect(medsService.getLogsByDate).toHaveBeenCalledWith('2026-09-26');
+    expect(medsService.log).toHaveBeenCalledWith('m1', { date: '2026-09-26', time_of_day: 'morning', taken: true });
+  });
+
+  it('an older day, and tomorrow, show no medication row and read nothing', async () => {
+    for (const day of ['2026-09-25', '2026-09-28']) {
+      const { unmount } = render(day);
+      await act(async () => {});
+      expect(screen.getByTestId('meal-card-breakfast')).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox')).toBeNull();
+      expect(screen.queryByText(/medication/i)).toBeNull();
+      unmount();
+    }
+    expect(medsService.list).not.toHaveBeenCalled();
+    expect(medsService.getLogsByDate).not.toHaveBeenCalled();
+  });
+});
+
+// SUITE_REVIEW_2026-11 FitnessGeek #3: a failed dose-log read must never look
+// like "nothing taken": she could take a dose a second time.
+describe('ticks that could not be read', () => {
+  it('no box: the row says it couldn’t check, and a tap reads again', async () => {
+    medsService.getLogsByDate.mockRejectedValueOnce(new Error('offline'));
+    render();
+    const row = await screen.findByTestId('med-slot-morning');
+    expect(row).toHaveTextContent('Couldn’t check if this is ticked. Tap to try again.');
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    medsService.getLogsByDate.mockResolvedValueOnce([tick('m1', 'morning'), tick('m2', 'morning')]);
+    await act(async () => { fireEvent.click(row); });
+    expect(await morning()).toHaveAttribute('aria-checked', 'true');
+    expect(medsService.log).not.toHaveBeenCalled();
+  });
+
+  it('a failed re-read on the same day keeps the ticks already read', async () => {
+    medsService.getLogsByDate.mockResolvedValueOnce([tick('m1', 'morning'), tick('m2', 'morning')]);
+    medsService.log.mockRejectedValue(new Error('offline'));
+    render();
+    expect(await morning()).toHaveAttribute('aria-checked', 'true');
+    medsService.getLogsByDate.mockRejectedValueOnce(new Error('offline'));
+    await tap(await morning());
+    await screen.findByRole('alert');
+    await waitFor(() => expect(medsService.getLogsByDate).toHaveBeenCalledTimes(2));
+    // The untick did not save, so it is still ticked.
+    expect(await morning()).toHaveAttribute('aria-checked', 'true');
   });
 });

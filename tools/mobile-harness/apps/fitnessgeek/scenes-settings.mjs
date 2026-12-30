@@ -258,11 +258,12 @@ const quickTarget = [
 ];
 
 // ── Medications ─────────────────────────────────────────────────────────
-// One page: today's ticks, one "Add a medication" button, one dialog (the
-// name with live suggestions, when it is taken, and "More details" holding
-// Strength, Type and what it is for). The inline "Find a medication" search
-// and the inline editor are gone.
-const M1 = { ...MEDS[0], id: 'm1', display_name: 'Lisinopril', times_of_day: ['morning'] };
+// A list (2026-12-29): the name, the strength and when it is taken, in words,
+// with "Stopped" under it and nothing to tick. One "Add a medication" button,
+// one short dialog: the name with live suggestions, the strength, when it is
+// taken, "Not every day" and "More". The ticks are on Today: one for each
+// time of day, on the meal card it goes with.
+const M1 = { ...MEDS[0], id: 'm1', display_name: 'Lisinopril', strength: '10 MG', times_of_day: ['morning'] };
 const M2 = { ...MEDS[1], id: 'm2', display_name: 'Vitamin D', med_type: 'supplement', times_of_day: [] };
 const LISIN = [{ rxcui: '29046', name: 'Lisinopril' }, { rxcui: '314076', name: 'Lisinopril 10 MG Oral Tablet' }];
 const noLogs = (r) => json(r, { success: true, data: [] });
@@ -276,20 +277,8 @@ const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', '
 const TOMORROW = (new Date().getDay() + 1) % 7;
 const INJECTION = { ...MEDS[0], id: 'm3', display_name: 'Ozempic', schedule_kind: 'some_days', schedule_days: [WEEKDAY_NAMES[TOMORROW].slice(0, 3).toLowerCase()], times_of_day: [] };
 const NEEDED = { ...MEDS[0], id: 'm4', display_name: 'Ibuprofen', med_type: 'otc', schedule_kind: 'as_needed', times_of_day: [] };
-const STOPPED = { ...MEDS[1], id: 'm5', display_name: 'Metformin', stopped_on: daysAgoIso(12) };
-const TWICE = { ...MEDS[1], id: 'm2', display_name: 'Metformin', times_of_day: ['morning', 'evening'] };
-const doseLog = (id, n, slot) => ({ _id: `${id}-${n}-${slot}`, medication_id: id, time_of_day: slot, taken: true, log_date: `${daysAgoIso(n)}T00:00:00.000Z`, created_at: at(n, slot === 'morning' ? 8 : 20, 5) });
-// 29 days before today: three with nothing, one with the morning only; today, the morning so far.
-const HISTORY_LOGS = Array.from({ length: 30 }, (_, n) => n).filter((n) => ![6, 13, 21].includes(n))
-  .flatMap((n) => [doseLog('m2', n, 'morning'), ...(n === 0 || n === 9 ? [] : [doseLog('m2', n, 'evening')])]);
-const WEEKLY_LOGS = [6, 13, 27].map((n) => doseLog('m3', n, 'morning'));
-const openHistory = async (page, h, name) => {
-  await (await must(page.getByRole('button', { name: `Edit ${name}` }), `the ${name} row`)).first().click();
-  await h.settle(800);
-  await (await must(page.getByRole('button', { name: 'See the last 30 days' }), 'See the last 30 days')).click();
-  await h.settle(900);
-  return must(page.getByRole('dialog').filter({ hasNot: page.locator('#simple-med-name') }), 'the history');
-};
+const STOPPED = { ...MEDS[1], id: 'm5', display_name: 'Amlodipine', stopped_on: daysAgoIso(12) };
+const TWICE = { ...MEDS[1], id: 'm2', display_name: 'Metformin', strength: '500 MG', times_of_day: ['morning', 'bedtime'] };
 
 const openAdd = async (page, h) => {
   const add = page.getByRole('button', { name: /^add a medication$/i });
@@ -301,11 +290,30 @@ const openAdd = async (page, h) => {
   await must(dialog.getByRole('heading', { name: 'Add a medication' }), 'the dialog title');
   return dialog;
 };
-const moreDetails = (dialog) => dialog.locator('button[aria-controls="med-more-details"]');
+const more = (dialog) => dialog.locator('button[aria-controls="med-more-details"]');
+const notEveryDay = (dialog) => dialog.locator('button[aria-controls="med-which-days"]');
+const closed = async (button, what) => {
+  if ((await (await must(button, what)).getAttribute('aria-expanded')) !== 'false') throw new Error(`${what} should start closed`);
+};
 const noInlineForms = async (page) => {
   await absent(page.getByLabel('Medication name (brand or generic)'), 'the inline "Find a medication" search box');
   await absent(page.getByRole('button', { name: /^search$/i }), 'the inline Search button');
   await absent(page.locator('main').getByLabel('Display name'), 'the inline medication editor');
+};
+// The tracker that was removed: nothing of it on the list page.
+const noTracker = async (page) => {
+  await absent(page.getByRole('checkbox'), 'a tick on the list page');
+  await absent(page.getByText(/doses/i), 'the "doses" checklist');
+  await absent(page.getByRole('button', { name: 'Yesterday', exact: true }), 'the Today / Yesterday switch');
+  await absent(page.getByRole('button', { name: /dose history/i }), 'the dose-history spreadsheet');
+};
+const rowText = async (page, name) => (await (await must(page.getByRole('button', { name: `Edit ${name}`, exact: true }), `the ${name} row`)).first().innerText()).replace(/\s*\n\s*/g, ' | ').trim();
+const slotRow = (page, slot) => page.locator(`[data-testid="med-slot-${slot}"]`);
+const noMedRows = async (page) => {
+  await absent(page.locator('[data-testid^="med-slot-"]'), 'a medication row with nothing due');
+  await absent(page.locator('[data-testid="track-meds"]'), '"Track your meds"');
+  await absent(page.locator('[data-testid="today-strip-meds"]'), 'the Meds pill');
+  await absent(page.locator('[data-testid="meds-checklist"]'), 'the medication checklist card');
 };
 
 const medications = [
@@ -318,25 +326,36 @@ const medications = [
       await must(add, 'Add a medication');
       if ((await add.count()) !== 1) throw new Error(`${await add.count()} "Add a medication" buttons; there is one`);
       await noInlineForms(page);
+      await absent(page.getByText(/tick/i), 'talk of ticking on the list page');
       // Nothing to export yet.
       await absent(page.getByRole('button', { name: 'Download PDF' }), 'export buttons with no list');
     },
   }),
-  // With medications: today's doses to tick, the one Add, the list by time of
-  // day, and the export buttons for everybody.
+  // The list: each medication once, with its strength and when in words, the
+  // printable list under it, and what was stopped last. Nothing to tick.
   stubbed('63d-meds-list', {
-    ops: medsOps([M1, M2]), rest: MEDS_REST(), path: '/medications',
+    ops: medsOps([M1, TWICE, INJECTION, NEEDED, M2, STOPPED].map((m) => (m === M2 ? { ...M2, id: 'm6' } : m))), rest: MEDS_REST(), path: '/medications',
     async fn(page) {
-      await must(page.getByText('Today’s doses'), 'today’s doses');
-      await must(page.locator('[data-testid="meds-checklist"]'), 'the dose ticks');
       const add = page.getByRole('button', { name: /^add a medication$/i });
       if ((await add.count()) !== 1) throw new Error(`${await add.count()} "Add a medication" buttons; there is one`);
-      await must(page.getByRole('heading', { name: 'Your medications, by time of day' }), 'the list');
+      await must(page.getByRole('heading', { name: 'What you take' }), 'the list');
+      const want = {
+        Lisinopril: 'Lisinopril 10 mg | Morning',
+        Metformin: 'Metformin 500 mg | Morning and bedtime',
+        Ozempic: `Ozempic | ${WEEKDAY_NAMES[TOMORROW]}s`,
+        Ibuprofen: 'Ibuprofen | Only when needed',
+        'Vitamin D': 'Vitamin D | Every day',
+      };
+      for (const [name, text] of Object.entries(want)) {
+        const said = await rowText(page, name);
+        if (said !== text) throw new Error(`the ${name} row reads "${said}", wanted "${text}"`);
+      }
+      if ((await page.locator('[data-testid="med-row"]').count()) !== 5) throw new Error(`${await page.locator('[data-testid="med-row"]').count()} rows; each medication is listed once`);
+      const stopped = await must(page.locator('[data-testid="meds-stopped"]'), 'the Stopped list');
+      await must(stopped.getByText('Amlodipine'), 'the stopped medication');
       for (const name of ['Download PDF', 'Copy text']) await must(page.getByRole('button', { name, exact: true }), `export: ${name}`);
-      await absent(page.getByRole('button', { name: 'Download .txt' }), 'a third export (.txt)');
-      // A row is one button (overnight 2026-11-29); no bin on the list.
-      await must(page.getByRole('button', { name: 'Edit Lisinopril' }), 'the Lisinopril row');
       await absent(page.getByRole('button', { name: 'Remove Lisinopril' }), 'a bin on the list row');
+      await noTracker(page);
       await noInlineForms(page);
     },
   }),
@@ -348,6 +367,7 @@ const medications = [
       await (await must(page.getByRole('button', { name: 'Edit Lisinopril' }), 'the Lisinopril row')).click();
       await h.settle(800);
       const dialog = await must(page.getByRole('dialog'), 'the edit dialog');
+      await absent(dialog.getByRole('button', { name: /30 days/ }), 'the 30-day history');
       const remove = await must(dialog.getByRole('button', { name: 'Remove Lisinopril' }), 'Remove in the dialog');
       await remove.first().scrollIntoViewIfNeeded();
       await h.settle(300);
@@ -365,9 +385,35 @@ const medications = [
       // Names are tidied for display: "Lisinopril 10 MG Oral Tablet" -> "Lisinopril 10 mg tablet".
       await must(dialog.getByText('Lisinopril 10 mg tablet', { exact: true }), 'second suggestion, tidied');
       await absent(dialog.getByText('Lisinopril 10 MG Oral Tablet'), 'the raw RxNorm name');
-      const more = await must(moreDetails(dialog), '"More details"');
-      if ((await more.getAttribute('aria-expanded')) !== 'false') throw new Error('"More details" should start closed');
-      await absent(dialog.locator('#med-more-details'), 'Strength / Type / what it’s for, before "More details" is opened');
+      await closed(more(dialog), '"More"');
+      await absent(dialog.locator('#med-more-details'), 'Type / what it’s for, before "More" is opened');
+    },
+  }),
+  // The short add dialog as it opens: the name, the strength, when (four
+  // times of day and "Only when I need it"), then two closed disclosures.
+  stubbed('63e-meds-add-short', {
+    ops: medsOps([M1]), rest: MEDS_REST([]), path: '/medications', dialog: true,
+    async fn(page, h) {
+      const dialog = await openAdd(page, h);
+      await must(dialog.locator('#simple-med-name'), 'the name');
+      await must(dialog.locator('#med-strength'), 'the strength');
+      for (const name of ['Morning', 'Afternoon', 'Evening', 'Bedtime', 'Only when I need it']) {
+        const t = await must(dialog.getByRole('button', { name, exact: true }), `the ${name} choice`);
+        if ((await t.getAttribute('aria-pressed')) !== 'false') throw new Error(`${name} starts chosen`);
+      }
+      await absent(dialog.getByText('How often do you take it?'), 'the old "How often" question');
+      await absent(dialog.getByRole('button', { name: 'Midday', exact: true }), '"Midday"');
+      await closed(notEveryDay(dialog), '"Not every day"');
+      await closed(more(dialog), '"More"');
+      await absent(dialog.getByRole('button', { name: 'Monday', exact: true }), 'the weekday picker before "Not every day" is opened');
+      await absent(dialog.locator('#type-label'), 'Type before "More" is opened');
+      if (h.width < 600) {
+        // Everything it asks, and Save, on one phone screen: nothing to scroll to.
+        const save = await must(dialog.locator('[data-testid="thumb-save"]'), 'Save in the footer');
+        const foot = await save.boundingBox();
+        const last = await more(dialog).boundingBox();
+        if (!foot || !last || last.y + last.height > foot.y) throw new Error(`"More" (${JSON.stringify(last)}) is under the Save footer (${JSON.stringify(foot)}): the short dialog does not fit one screen`);
+      }
     },
   }),
   // "Vitamin D" typed (RxNorm knows nothing, and that is fine: a typed name
@@ -380,16 +426,14 @@ const medications = [
       await h.settle(700);
       await absent(dialog.getByRole('list', { name: 'Suggestions' }), 'suggestions for a name RxNorm does not know');
       await absent(dialog.getByText(/nothing found/i), 'a "Nothing found" dead end');
-      // No "Once a day" button: with no time chosen the hint says what that means.
-      await absent(dialog.getByRole('button', { name: 'Once a day', exact: true }), 'a "Once a day" button');
       const hint = dialog.locator('[data-testid="med-when-hint"]');
-      if ((await (await must(hint, 'the when-hint')).first().innerText()).trim() !== 'No set time? Leave these off and it’s once a day.') throw new Error(`the hint reads "${await hint.first().innerText()}"`);
+      if ((await (await must(hint, 'the when-hint')).first().innerText()).trim() !== 'No time picked: it goes with the morning ones.') throw new Error(`the hint reads "${await hint.first().innerText()}"`);
       for (const slot of ['Morning', 'Bedtime']) {
         const t = dialog.getByRole('button', { name: slot, exact: true });
         await (await must(t, `${slot} toggle`)).click();
         if ((await t.getAttribute('aria-pressed')) !== 'true') throw new Error(`${slot} did not select`);
       }
-      if ((await hint.first().innerText()).trim() !== 'You’ll tick it 2 times a day.') throw new Error(`with two times chosen the hint reads "${await hint.first().innerText()}"`);
+      await absent(hint, 'the no-time hint once a time is picked');
       const save = dialog.getByRole('button', { name: /^save$/i });
       await must(save, 'Save');
       if (await save.isDisabled()) throw new Error('Save is off for a typed name');
@@ -407,17 +451,18 @@ const medications = [
       await save.scrollIntoViewIfNeeded();
     },
   }),
-  // Today with no medications: the quiet "Track your meds" way in.
-  stubbed('63c-home-track-meds', {
+  // Today with no medications: nothing about them at all. No "Track your
+  // meds", no pill, no empty row.
+  stubbed('63c-home-no-meds', {
     ops: medsOps([]), rest: MEDS_REST(), path: '/dashboard',
     async fn(page, h) {
-      await must(page.locator('[data-testid="track-meds"]'), 'Track your meds');
-      await absent(page.locator('[data-testid="meds-checklist"]'), 'a meds checklist with no medications');
-      await scrollToSection(page, h, '[data-testid="track-meds"]', 360);
+      await must(page.locator('[data-testid="meal-cards"]'), 'the meals');
+      await noMedRows(page);
+      await scrollToSection(page, h, '[data-testid="meal-cards"]', 96);
     },
   }),
-  // The add dialog with "More details" open, after picking "Lisinopril 10 MG
-  // Oral Tablet": Strength, Type, and the suggested "hypertension".
+  // The add dialog with "More" opened, after picking "Lisinopril 10 MG Oral
+  // Tablet": the strength it offers, then Type and the suggested "hypertension".
   stubbed('64-meds-add-details', {
     ops: medsOps([M1, M2]), rest: MEDS_REST(LISIN), path: '/medications', dialog: true,
     async fn(page, h) {
@@ -428,16 +473,15 @@ const medications = [
       await h.settle(900);
       const name = await dialog.locator('#simple-med-name').inputValue();
       if (name !== 'Lisinopril 10 mg tablet') throw new Error(`picking a suggestion left the name as "${name}", wanted the tidied "Lisinopril 10 mg tablet"`);
-      const more = await must(moreDetails(dialog), '"More details"');
-      // A pick that comes with strengths or a suggested use opens the details
-      // itself, so the strength is not saved unseen.
-      if ((await more.getAttribute('aria-expanded')) !== 'true') throw new Error('"More details" did not open for a pick that has strengths');
-      const details = await must(dialog.locator('#med-more-details'), 'the details');
-      await must(details.locator('#strength-label'), 'Strength');
+      // A pick does not open "More" and saves no use unseen.
+      await closed(more(dialog), '"More" after a pick');
+      await more(dialog).click();
+      await h.settle(500);
+      const details = await must(dialog.locator('#med-more-details'), 'what "More" holds');
       await must(details.locator('#type-label'), 'Type');
-      await must(details.getByRole('button', { name: 'hypertension' }).first(), 'suggested "hypertension"');
+      const use = await must(details.getByRole('button', { name: 'hypertension' }).first(), 'suggested "hypertension"');
       await must(details.getByLabel('Add what it’s for'), 'what it’s for');
-      await more.scrollIntoViewIfNeeded();
+      await use.scrollIntoViewIfNeeded();
       await h.settle(300);
     },
   }),
@@ -454,8 +498,8 @@ const medications = [
       if (await dialog.getByRole('button', { name: /^save$/i }).isDisabled()) throw new Error('Save is off while the lookup is down');
     },
   }),
-  // Edit goes through the same dialog: "Edit medication", the name and its
-  // times filled in, the same "More details".
+  // Edit goes through the same dialog: "Edit medication", the name, the
+  // strength and its times filled in, the same closed "More".
   stubbed('64c-meds-edit', {
     ops: medsOps([M1, M2]), rest: MEDS_REST(), path: '/medications', dialog: true,
     async fn(page, h) {
@@ -464,95 +508,93 @@ const medications = [
       const dialog = await must(page.getByRole('dialog'), 'the edit dialog');
       await must(dialog.getByRole('heading', { name: 'Edit medication' }), 'the dialog title');
       if ((await dialog.locator('#simple-med-name').inputValue()) !== 'Lisinopril') throw new Error('the name did not carry into the dialog');
+      if ((await dialog.locator('#med-strength').inputValue()) !== '10 mg') throw new Error(`the strength reads "${await dialog.locator('#med-strength').inputValue()}"`);
       if ((await dialog.getByRole('button', { name: 'Morning', exact: true }).getAttribute('aria-pressed')) !== 'true') throw new Error('Morning is not selected for a morning medication');
-      await must(moreDetails(dialog), '"More details"');
+      await closed(more(dialog), '"More"');
       await absent(page.locator('main').getByLabel('Display name'), 'the inline medication editor');
     },
   }),
-  // Yesterday's checklist: tap Yesterday, see "Yesterday's doses" with the one dose already ticked.
-  stubbed('65-meds-yesterday', {
-    ops: medsOps([M1, M2]), path: '/medications',
-    rest: {
-      '**/api/meds/logs/by-date*': (r) => {
-        const date = new URL(r.request().url()).searchParams.get('date');
-        const y = daysAgoIso(1);
-        const rows = date === y
-          ? [{ _id: 'ml-y', medication_id: 'm2', time_of_day: 'morning', taken: true, log_date: `${y}T00:00:00.000Z`, created_at: at(1, 9, 5) }]
-          : [];
-        return json(r, { success: true, data: rows });
-      },
-    },
-    async fn(page, h) {
-      await must(page.getByText('Today’s doses'), 'today heading');
-      await (await must(page.getByRole('button', { name: 'Yesterday', exact: true }), 'Yesterday')).click();
-      await h.settle(900);
-      await must(page.getByText('Yesterday’s doses'), 'yesterday heading');
-      await must(page.getByText(/^Showing yesterday/), 'which day it is showing');
-      const ticked = page.getByRole('checkbox', { name: /vitamin d.*taken/i });
-      await must(ticked, 'Vitamin D ticked for yesterday');
-      await scrollToSection(page, h, 'text=Yesterday’s doses', 220);
-    },
-  }),
-  // Nothing due today: a weekly injection on another day, one taken when
-  // needed (its own list), and one she has stopped, at the foot of the page.
-  stubbed('65a-meds-not-due', {
-    ops: medsOps([INJECTION, NEEDED, STOPPED]), rest: MEDS_REST(), path: '/medications',
-    async fn(page) {
-      const list = await must(page.locator('[data-testid="meds-checklist"]'), 'the dose ticks');
-      await must(list.getByText('Nothing due today.'), 'nothing due, in words');
-      await absent(list.getByRole('checkbox', { name: /ozempic/i }), 'a weekly injection on a day it is not due');
-      await must(list.getByRole('heading', { name: 'When you need it' }), 'the when-needed list');
-      await must(list.getByRole('checkbox', { name: 'Ibuprofen' }), 'the when-needed tick');
-    },
-  }),
+  // What she no longer takes, at the foot of the list, with Start again.
   stubbed('65b-meds-stopped', {
     ops: medsOps([M1, INJECTION, NEEDED, STOPPED]), rest: MEDS_REST(), path: '/medications',
     async fn(page, h) {
       await must(page.getByText(`${WEEKDAY_NAMES[TOMORROW]}s`, { exact: true }), 'which day the injection is');
       const stopped = await must(page.locator('[data-testid="meds-stopped"]'), 'the Stopped list');
-      await must(stopped.getByRole('button', { name: 'Start Metformin again' }), 'Start again');
-      await absent(page.getByRole('checkbox', { name: /metformin/i }), 'a stopped medication among the ticks');
+      await must(stopped.getByRole('button', { name: 'Start Amlodipine again' }), 'Start again');
+      await absent(page.locator('[data-testid="meds-current"]').getByText('Amlodipine'), 'a stopped medication among the current ones');
       await stopped.first().scrollIntoViewIfNeeded();
       await h.settle(300);
     },
   }),
-  // The schedule question, on "Some days".
+  // One taken on some days: "Not every day" is already open, on its day.
   stubbed('65c-meds-some-days', {
     ops: medsOps([M1, INJECTION]), rest: MEDS_REST(), path: '/medications', dialog: true,
     async fn(page, h) {
       await (await must(page.getByRole('button', { name: 'Edit Ozempic' }), 'the Ozempic row')).click();
       await h.settle(800);
       const dialog = await must(page.getByRole('dialog'), 'the edit dialog');
-      if ((await dialog.getByRole('button', { name: 'Some days' }).getAttribute('aria-pressed')) !== 'true') throw new Error('Some days is not chosen for a weekly medication');
-      if ((await dialog.getByRole('button', { name: WEEKDAY_NAMES[TOMORROW] }).getAttribute('aria-pressed')) !== 'true') throw new Error('its day is not chosen');
+      if ((await (await must(notEveryDay(dialog), '"Not every day"')).getAttribute('aria-expanded')) !== 'true') throw new Error('"Not every day" is closed for a weekly medication');
+      const day = await must(dialog.getByRole('button', { name: WEEKDAY_NAMES[TOMORROW], exact: true }), 'its weekday');
+      if ((await day.getAttribute('aria-pressed')) !== 'true') throw new Error('its day is not chosen');
+      await day.scrollIntoViewIfNeeded();
+      await h.settle(300);
     },
   }),
-  // The last 30 days: most taken, a few not, one half-taken.
-  stubbed('65d-meds-history', {
-    ops: medsOps([TWICE]), path: '/medications', dialog: true,
-    rest: { ...MEDS_REST(), '**/api/meds/logs/range*': (r) => json(r, { success: true, data: HISTORY_LOGS }) },
+
+  // ── Today: one tick per time of day, on the meal it goes with ──
+  // Morning on Breakfast (two medications, one row), bedtime after the last
+  // meal, nothing on Lunch or Dinner. Unticked, and Breakfast still says
+  // "Nothing yet" for food.
+  stubbed('65d-today-meds-unticked', {
+    ops: { ...medsOps([M1, TWICE, NEEDED, INJECTION]), GetFoodLogs: { foodLogs: [] } }, rest: MEDS_REST(), path: '/dashboard',
     async fn(page, h) {
-      const dialog = await openHistory(page, h, 'Metformin');
-      await must(dialog.getByText('Taken 25 of the 29 days it was due. Some of the doses on 1 other day.'), 'the summary');
-      if ((await dialog.locator('[data-testid="med-history-days"] > li').count()) !== 30) throw new Error('not 30 days');
+      const breakfast = await must(page.locator('[data-testid="meal-card-breakfast"]'), 'the Breakfast card');
+      const row = await must(breakfast.getByRole('checkbox', { name: 'Morning medication: Lisinopril, Metformin' }), 'the morning row on Breakfast');
+      if ((await row.getAttribute('aria-checked')) !== 'false') throw new Error('the morning row starts ticked');
+      const said = (await row.innerText()).replace(/\s*\n\s*/g, ' | ').trim();
+      if (said !== 'Morning medication | Lisinopril, Metformin') throw new Error(`the row reads "${said}"`);
+      await must(page.locator('[data-testid="meds-after-meals"]').getByRole('checkbox', { name: 'Bedtime medication: Metformin' }), 'the bedtime row after the meals');
+      for (const meal of ['lunch', 'dinner', 'snack']) await absent(page.locator(`[data-testid="meal-card-${meal}"]`).getByRole('checkbox'), `a medication row on ${meal}`);
+      if ((await page.getByRole('checkbox').count()) !== 2) throw new Error(`${await page.getByRole('checkbox').count()} ticks; two times of day have something due`);
+      // Only-when-needed and not-today are never asked about.
+      await absent(page.getByText(/Ibuprofen|Ozempic/), 'a medication that is not due today');
+      const total = (await page.locator('[data-testid="meal-total-breakfast"]').innerText()).trim();
+      if (total !== 'Nothing yet') throw new Error(`Breakfast with only a medication row reads "${total}"`);
+      await absent(page.locator('[data-testid="today-strip-meds"]'), 'the Meds pill');
+      await absent(page.locator('[data-testid="meds-checklist"]'), 'the medication checklist card');
+      await scrollToSection(page, h, '[data-testid="meal-cards"]', 96);
     },
   }),
-  stubbed('65e-meds-history-weekly', {
-    ops: medsOps([INJECTION]), path: '/medications', dialog: true,
-    rest: { ...MEDS_REST(), '**/api/meds/logs/range*': (r) => json(r, { success: true, data: WEEKLY_LOGS }) },
+  // One tap: ticked, both written, and the bedtime row is still its own.
+  stubbed('65e-today-meds-ticked', {
+    ops: { ...medsOps([M1, TWICE, NEEDED, INJECTION]), GetFoodLogs: { foodLogs: [] } }, rest: MEDS_REST(), path: '/dashboard',
     async fn(page, h) {
-      const dialog = await openHistory(page, h, 'Ozempic');
-      await must(dialog.getByText('Not due', { exact: true }), 'the key for days it was not due');
+      const writes = [];
+      const seen = (req) => { if (req.method() === 'POST' && /\/api\/meds\/[^/]+\/logs$/.test(new URL(req.url()).pathname)) writes.push(new URL(req.url()).pathname.split('/').at(-2)); };
+      page.on('request', seen);
+      try {
+        const row = await must(slotRow(page, 'morning'), 'the morning row');
+        await scrollToSection(page, h, '[data-testid="meal-cards"]', 96);
+        await row.click();
+        await h.settle(900);
+      } finally {
+        page.off('request', seen);
+      }
+      if (writes.sort().join(',') !== 'm1,m2') throw new Error(`one tap wrote for "${writes.join(',')}", wanted both m1 and m2`);
+      if ((await slotRow(page, 'morning').getAttribute('aria-checked')) !== 'true') throw new Error('the morning row is not ticked after a tap');
+      if ((await slotRow(page, 'bedtime').getAttribute('aria-checked')) !== 'false') throw new Error('ticking the morning ticked bedtime too');
+      await absent(page.locator('[data-testid^="med-slot-error-"]'), 'an error under the row');
     },
   }),
-  // A dose log that would not read: said, and no calendar of missed days.
-  stubbed('65f-meds-history-failed', {
-    ops: medsOps([TWICE]), path: '/medications', dialog: true,
-    rest: { ...MEDS_REST(), '**/api/meds/logs/range*': (r) => json(r, { success: false, error: { message: 'down' } }, 500) },
+  // Nothing due today (a weekly injection on another day, one taken when
+  // needed, one stopped): Today says nothing about medication.
+  stubbed('65a-today-meds-not-due', {
+    ops: medsOps([INJECTION, NEEDED, STOPPED]), rest: MEDS_REST(), path: '/dashboard',
     async fn(page, h) {
-      const dialog = await openHistory(page, h, 'Metformin');
-      await must(dialog.locator('[data-testid="med-history-failed"]'), 'couldn’t check');
-      await absent(dialog.locator('[data-testid="med-history-days"]'), 'a calendar from a failed read');
+      await must(page.locator('[data-testid="meal-cards"]'), 'the meals');
+      await noMedRows(page);
+      await absent(page.getByText(/Ibuprofen|Ozempic|Amlodipine/), 'a medication that is not due today');
+      await scrollToSection(page, h, '[data-testid="meal-cards"]', 96);
     },
   }),
 ];

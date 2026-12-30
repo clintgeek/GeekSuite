@@ -5,7 +5,8 @@
  *   - `?date=…&meal=…` opens that day and brings that meal into view;
  *     `/food-log?…` redirects here with its query; `?add=` opens the sheet;
  *   - another day reads that day's food, says so in words that never say
- *     "today", and drops today's check-ins and meds;
+ *     "today", and drops today's check-ins; the medication tick stays for
+ *     yesterday and goes on any older day;
  *   - "today" follows the clock (a PWA resumed next morning, B3), but a day
  *     chosen on purpose stays;
  *   - a slow answer for a day no longer on screen is dropped (B19);
@@ -85,6 +86,7 @@ vi.mock('../../components/FoodSearch', () => ({
 }));
 
 const { fitnessGeekService } = await import('../../services/fitnessGeekService.js');
+const { medsService } = await import('../../services/medsService.js');
 const { goalsService } = await import('../../services/goalsService.js');
 const { settingsService } = await import('../../services/settingsService.js');
 const { default: Today } = await import('../Today.jsx');
@@ -201,16 +203,31 @@ describe('another day', () => {
     expect(screen.getByTestId('home-hero').textContent).not.toMatch(/today/i);
   });
 
-  it('drops what is about today only: the check-ins and the meds; the numbers and notes stay', async () => {
+  it('drops what is about today only: the check-ins; the numbers and notes stay', async () => {
     renderPage();
-    expect(await screen.findByTestId('meds-checklist')).toBeInTheDocument();
-    expect(screen.getByTestId('today-strip')).toBeInTheDocument();
+    expect(await screen.findByTestId('today-strip')).toBeInTheDocument();
     await clickNav('Previous day');
     await screen.findByText('Leftover pizza');
-    expect(screen.queryByTestId('meds-checklist')).toBeNull();
     expect(screen.queryByTestId('today-strip')).toBeNull();
     expect(screen.getByTestId('your-numbers')).toBeInTheDocument();
     expect(screen.getByTestId('insights')).toBeInTheDocument();
+  });
+
+  it('the medication tick is on today and yesterday, written for the day on screen, and on no older day', async () => {
+    renderPage();
+    expect(await screen.findByRole('checkbox', { name: 'Morning medication: Lisinopril' })).toBeInTheDocument();
+    await clickNav('Previous day');
+    await screen.findByText('Leftover pizza');
+    const box = await screen.findByRole('checkbox', { name: 'Morning medication: Lisinopril' });
+    expect(medsService.getLogsByDate).toHaveBeenLastCalledWith(YESTERDAY);
+    await act(async () => { fireEvent.click(box); });
+    expect(medsService.log).toHaveBeenCalledWith('m1', { date: YESTERDAY, time_of_day: 'morning', taken: true });
+    const reads = medsService.getLogsByDate.mock.calls.length;
+    await clickNav('Previous day');
+    await waitFor(() => expect(screen.queryByText('Leftover pizza')).toBeNull());
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/medication/i);
+    expect(medsService.getLogsByDate.mock.calls.length).toBe(reads);
   });
 
   it('the target editor names the day on screen, and the activity line is for today only', async () => {
@@ -501,15 +518,14 @@ describe('from md up: two columns, and the add box on the page', () => {
     expect(screen.queryByTestId('what-did-you-eat')).toBeNull();
   });
 
-  it('left: what is left, then the meals. Right: the box, check-ins, meds, numbers, notes', async () => {
+  it('left: what is left, then the meals. Right: the box, check-ins, numbers, notes', async () => {
     renderPage();
-    const meds = await screen.findByTestId('meds-checklist');
+    await screen.findByTestId('today-strip');
     const order = [
       screen.getByTestId('home-hero'),
       screen.getByTestId('meal-cards'),
       screen.getByTestId('inline-add'),
       screen.getByTestId('today-strip'),
-      meds,
       screen.getByTestId('your-numbers'),
       screen.getByTestId('insights'),
     ];

@@ -6,7 +6,7 @@
  *     on the device (and working when storage throws);
  *   - "What did you eat?", the page's one filled button, on this hour's meal;
  *   - a meal's "Add" opens the add sheet already set to that meal;
- *   - today's check-ins, the meds checklist, the numbers and the AI's notes,
+ *   - today's check-ins, the medication ticks on the meals, the numbers and the AI's notes,
  *     in that order on a phone;
  *   - the three-step first run for a person whose `needsFirstRun` is true.
  *
@@ -295,51 +295,67 @@ describe('the add sheet keeps her words when closed (L18)', () => {
 });
 
 describe('today\'s check-ins', () => {
-  it('reads Weighed ✓ · Blood pressure + · Meds 1 of 3', async () => {
+  it('reads Weighed ✓ · Blood pressure +, with no medication pill or count', async () => {
     renderHome(experience());
     const strip = await screen.findByTestId('today-strip');
     expect(within(strip).getByTestId('today-strip-weight')).toHaveAttribute('data-done', 'true');
     expect(within(strip).getByTestId('today-strip-bp')).toHaveTextContent('Blood pressure+');
     expect(within(strip).getByTestId('today-strip-bp')).toHaveAttribute('href', '/blood-pressure?add=1');
-    expect(await within(strip).findByTestId('today-strip-meds')).toHaveTextContent('Meds1 of 3');
+    await screen.findByRole('checkbox', { name: /Morning medication/ });
+    expect(screen.queryByTestId('today-strip-meds')).toBeNull();
+    expect(strip.textContent).not.toMatch(/med/i);
+  });
+});
+
+describe('medication is one tick on the meal it goes with', () => {
+  it('morning on Breakfast (some already ticked reads unticked), evening on Dinner, and no card of its own', async () => {
+    renderHome(experience());
+    const morning = await within(await screen.findByTestId('meal-card-breakfast')).findByRole('checkbox', { name: 'Morning medication: Lisinopril, Metformin' });
+    // The fixture has Lisinopril ticked and Metformin not.
+    expect(morning).toHaveAttribute('aria-checked', 'false');
+    expect(within(screen.getByTestId('meal-card-dinner')).getByRole('checkbox', { name: 'Evening medication: Metformin' })).toBeInTheDocument();
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    expect(screen.queryByTestId('meds-checklist')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Did you take your meds?' })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/\d of \d/);
   });
 
-  it('"Meds" brings the ticks on this page into view instead of leaving it', async () => {
-    const scrolled = [];
-    const original = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = function record() { scrolled.push(this); };
-    try {
-      renderHome(experience());
-      const pill = await screen.findByTestId('today-strip-meds');
-      expect(pill).not.toHaveAttribute('href');
-      fireEvent.click(pill);
-      expect(scrolled).toHaveLength(1);
-      expect(within(scrolled[0]).getByTestId('meds-checklist')).toBeInTheDocument();
-    } finally {
-      Element.prototype.scrollIntoView = original;
-    }
+  it('one tap writes the rest of the morning ones for today', async () => {
+    medsService.log.mockClear();
+    renderHome(experience());
+    const morning = await screen.findByRole('checkbox', { name: /Morning medication/ });
+    await act(async () => { fireEvent.click(morning); });
+    expect(medsService.log).toHaveBeenCalledTimes(1);
+    expect(medsService.log).toHaveBeenCalledWith('m2', { date: TODAY, time_of_day: 'morning', taken: true });
+    expect(await screen.findByRole('checkbox', { name: /Morning medication/ })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('does not count as food: the meal still says "Nothing yet" and no meal is "logged" by it', async () => {
+    fitnessGeekService.getLogsForDate.mockResolvedValueOnce([]);
+    renderHome(experience());
+    await screen.findByRole('checkbox', { name: /Morning medication/ });
+    expect(screen.getByTestId('meal-total-breakfast')).toHaveTextContent('Nothing yet');
+    expect(screen.getByTestId('home-hero').textContent).not.toMatch(/meals? logged/);
   });
 });
 
 describe('one page for everybody', () => {
-  it('has the greeting, the meds checklist, the numbers and the AI\'s notes — nothing waits on a mode', async () => {
+  it('has the greeting, the numbers and the AI\'s notes — nothing waits on a mode', async () => {
     renderHome(experience({ displayName: 'Heather' }));
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(/^Good (morning|afternoon|evening), Heather$/);
-    expect(await screen.findByRole('heading', { name: 'Did you take your meds?' })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Your numbers' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Your numbers' })).toBeInTheDocument();
     expect(screen.getByTestId('insights')).toBeInTheDocument();
   });
 
-  it('a phone reads top to bottom: what is left, the button, the check-ins, the meals, the meds, the numbers, the notes', async () => {
+  it('a phone reads top to bottom: what is left, the button, the check-ins, the meals, the numbers, the notes', async () => {
     renderHome(experience());
-    const meds = await screen.findByTestId('meds-checklist');
+    await screen.findByTestId('meal-cards');
     const order = [
       screen.getByTestId('day-header'),
       screen.getByTestId('home-hero'),
       screen.getByTestId('what-did-you-eat'),
       screen.getByTestId('today-strip'),
       screen.getByTestId('meal-cards'),
-      meds,
       screen.getByTestId('your-numbers'),
       screen.getByTestId('insights'),
     ];
@@ -350,7 +366,7 @@ describe('one page for everybody', () => {
 
   it('says neither "Simple" nor "Full" anywhere', async () => {
     renderHome(experience());
-    await screen.findByTestId('meds-checklist');
+    await screen.findByRole('checkbox', { name: /Morning medication/ });
     await openDetails();
     expect(document.body.textContent).not.toMatch(/\bSimple\b|\bFull\b/);
   });
@@ -426,43 +442,33 @@ describe('the first-run goal is used (review Phase 2.14)', () => {
   });
 });
 
-describe('with no medications', () => {
+describe('with nothing due', () => {
   // A weekly injection on a day it isn't due, and a painkiller for when it's needed.
   const otherDay = () => ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][(new Date(`${todayValue}T12:00:00`).getDay() + 1) % 7];
   const weekly = () => ({ id: 'w', display_name: 'Ozempic', times_of_day: [], schedule_kind: 'some_days', schedule_days: [otherDay()] });
-
-  it('a weekly injection not due today: no "Track your meds", no pill, no tick to miss', async () => {
-    medsService.list.mockResolvedValueOnce([weekly()]);
-    medsService.getLogsByDate.mockResolvedValueOnce([]);
-    renderHome(experience());
+  const settled = async () => {
     await waitFor(() => expect(medsService.list).toHaveBeenCalled());
     await screen.findByTestId('today-strip-weight');
-    expect(screen.queryByTestId('track-meds')).toBeNull();
-    expect(screen.queryByTestId('today-strip-meds')).toBeNull();
-    expect(screen.queryByRole('checkbox', { name: /Ozempic/ })).toBeNull();
-  });
+    await act(async () => {});
+  };
 
-  it('one taken only when needed can be ticked from Today, and is not in the count', async () => {
+  it('a weekly injection on another day, and one taken only when needed: no row, no prompt', async () => {
     medsService.list.mockResolvedValueOnce([weekly(), { id: 'n', display_name: 'Ibuprofen', times_of_day: [], schedule_kind: 'as_needed' }]);
     medsService.getLogsByDate.mockResolvedValueOnce([]);
-    medsService.log.mockClear();
     renderHome(experience());
-    const box = await screen.findByRole('checkbox', { name: 'Ibuprofen' });
-    expect(screen.getByTestId('meds-nothing-due')).toBeInTheDocument();
-    fireEvent.click(box);
-    await waitFor(() => expect(medsService.log).toHaveBeenCalledWith('n', { date: todayValue, time_of_day: 'morning', taken: true }));
-    expect(await screen.findByRole('checkbox', { name: 'Ibuprofen, taken' })).toBeInTheDocument();
-    expect(screen.queryByTestId('today-strip-meds')).toBeNull();
+    await settled();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Ozempic|Ibuprofen|medication|meds/i);
   });
 
-  it('offers a quiet "Track your meds" to /medications, and no checklist', async () => {
+  it('no medications at all: nothing about them, and no "Track your meds"', async () => {
     medsService.list.mockResolvedValueOnce([]);
     medsService.getLogsByDate.mockResolvedValueOnce([]);
     renderHome(experience());
-    const link = await screen.findByTestId('track-meds');
-    expect(link).toHaveAttribute('href', '/medications');
-    expect(screen.queryByRole('heading', { name: 'Did you take your meds?' })).toBeNull();
-    expect(screen.queryByTestId('today-strip-meds')).toBeNull();
+    await settled();
+    expect(screen.queryByTestId('track-meds')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/medication|meds/i);
   });
 });
 

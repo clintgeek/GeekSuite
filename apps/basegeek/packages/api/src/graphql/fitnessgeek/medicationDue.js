@@ -2,7 +2,7 @@
  * "Is there anything to take in this slot, and has it been ticked?" The read
  * side of a medication's schedule, for the reminders. Pure.
  *
- * The rule is the app's (frontend utils/medSchedule.js and checkIns.js), which
+ * The rule is the app's (frontend utils/medSchedule.js), which
  * can't be imported from here. `fitnessgeekMedicationDue.test.js` runs both
  * over the same cases and fails when they disagree: change them together.
  *

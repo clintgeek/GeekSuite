@@ -1,138 +1,120 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { medsService } from '../services/medsService.js';
-import { medsChecklist } from '../utils/checkIns.js';
-import { errorMessage } from '../utils/errorMessage.js';
+import { canTickOn, medSlotsOn } from '../utils/medSchedule.js';
 import { useToday } from './useToday.js';
 
 /**
- * Today's doses: "Did you take your meds?" (SIMPLE_AND_FULL_PLAN.md item 6).
+ * The medication ticks for one day on Today: one for each time of day that
+ * has something due (`medSlotsOn`), each ticking every medication in it.
  *
- * The dose log has existed on the backend all along (`POST /meds/:id/logs`,
- * `GET /meds/logs/by-date`) with no UI calling it, so "did I take my pills?"
- * was unanswerable (the 2026-09-20 accuracy sweep). This is that UI's data.
+ * `toggleSlot('morning')` writes one dose log per medication, together
+ * (`POST /meds/:id/logs`; a tick is `taken: true`, an untick `taken: false`,
+ * and the latest answer is the answer). The row shows the new state at once.
+ * If any of the writes fails, the row goes back to unticked with a plain
+ * error, and the day's ticks are read again, so what is on screen is what is
+ * saved and never half of it.
  *
- * A tick writes `taken: true`; an untick writes `taken: false`. The latest
- * answer for a dose is the answer — see `medsChecklist`.
+ * Ticks are written for today and yesterday only (`canTickOn`). On any other
+ * day there are no rows and nothing is read.
  *
- * With no `date`, the hook follows `useToday()`, so a PWA resumed the next
- * morning ticks today's dose, not yesterday's (REVIEW_2026-10 B3).
- *
- * Any screen that adds, edits or removes a medication calls
- * `announceMedsChanged()`; every mounted checklist reloads (B15). Before, a
- * deleted med stayed in Home's checklist and 404'd on tick.
+ * `unknown`: the day's ticks could not be read. An empty box would say "not
+ * taken" and invite a second dose, so callers show "couldn't check" instead.
  */
-export const MEDS_CHANGED_EVENT = 'fg:meds-changed';
-
-export function announceMedsChanged() {
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event(MEDS_CHANGED_EVENT));
-}
-
 const asArray = (value) => (Array.isArray(value) ? value : Array.isArray(value?.data) ? value.data : []);
 
 export function useMedsToday(dateArg) {
   const today = useToday();
   const date = dateArg || today;
+  const tickable = canTickOn(date, today);
   const [meds, setMeds] = useState([]);
   const [logs, setLogs] = useState([]);
-  // The day the held dose logs were READ for (null: no good read yet). A
-  // failed dose-log read is not "nothing taken": with no good read for this
-  // day the ticks are unknown, never "0 of 3" — she could take a dose twice
-  // (SUITE_REVIEW_2026-11 FitnessGeek #3).
+  // The day the held dose logs were READ for (null: no good read yet).
   const [logsFor, setLogsFor] = useState(null);
   const logsForRef = useRef(null);
-  const [ticksError, setTicksError] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(null);
   const [saving, setSaving] = useState(null);
+  // { slot, message }: the row it belongs under.
   const [error, setError] = useState(null);
   const [version, setVersion] = useState(0);
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
 
   useEffect(() => {
-    window.addEventListener(MEDS_CHANGED_EVENT, reload);
-    return () => window.removeEventListener(MEDS_CHANGED_EVENT, reload);
-  }, [reload]);
-
-  useEffect(() => {
+    if (!tickable) {
+      setLoading(false);
+      return undefined;
+    }
     let cancelled = false;
     setLoading(true);
     Promise.allSettled([medsService.list(), medsService.getLogsByDate(date)]).then(([m, l]) => {
       if (cancelled) return;
-      // A failed list read keeps what was there and says so, rather than
-      // looking like "no medicines".
-      if (m.status === 'fulfilled') {
-        setMeds(asArray(m.value));
-        setLoadError(null);
-      } else {
-        setLoadError(errorMessage(m.reason, 'Couldn’t load your meds. Try again.'));
-      }
+      // A failed list read keeps what was there.
+      if (m.status === 'fulfilled') setMeds(asArray(m.value));
       if (l.status === 'fulfilled') {
         setLogs(asArray(l.value));
         logsForRef.current = date;
         setLogsFor(date);
-        setTicksError(null);
-      } else {
-        // Same day: keep the ticks last read and say the refresh failed.
-        // Another day (or never read): drop them — they are unknown.
-        if (logsForRef.current !== date) {
-          setLogs([]);
-          logsForRef.current = null;
-          setLogsFor(null);
-        }
-        setTicksError(errorMessage(l.reason, 'Couldn’t check which doses are ticked. Try again.'));
+      } else if (logsForRef.current !== date) {
+        // Another day's ticks (or none) are not this day's: unknown.
+        setLogs([]);
+        logsForRef.current = null;
+        setLogsFor(null);
       }
       setLoading(false);
     });
     return () => { cancelled = true; };
-  }, [date, version]);
+  }, [date, tickable, version]);
 
-  const checklist = useMemo(() => medsChecklist(meds, logs, date), [meds, logs, date]);
-  // She takes something, even if nothing is due on this day.
-  const hasMeds = meds.some((m) => !m.stopped_on);
+  // A day moved to has no error from the day before it.
+  useEffect(() => { setError(null); }, [date]);
 
-  // Doses with a write on its way. A second tap on the same dose before the
-  // first has answered is ignored: it used to send the opposite answer at
-  // once, and whichever of the two reached the server last became the truth,
-  // which need not be the one on screen.
+  const unknown = tickable && !loading && logsFor !== date;
+  const slots = useMemo(
+    () => (tickable && (logsFor === date || unknown) ? medSlotsOn(meds, logsFor === date ? logs : [], date) : []),
+    [tickable, meds, logs, logsFor, unknown, date],
+  );
+  const slotsRef = useRef(slots);
+  slotsRef.current = slots;
+
+  // Rows with writes on their way: a second tap before they answer is ignored.
   const inFlight = useRef(new Set());
 
-  const toggle = useCallback(async (item) => {
-    if (!item) return false;
-    if (inFlight.current.has(item.key)) return false;
-    inFlight.current.add(item.key);
-    const taken = !item.taken;
-    const optimistic = {
-      medication_id: item.medId,
-      time_of_day: item.slot,
-      taken,
-      // Sorts after everything already loaded, so it is "the latest answer".
-      created_at: new Date().toISOString(),
-      _optimistic: true,
-    };
-    setLogs((prev) => [...prev, optimistic]);
-    setSaving(item.key);
+  const toggleSlot = useCallback(async (slot) => {
+    const row = slotsRef.current.find((s) => s.slot === slot);
+    if (!row || inFlight.current.has(slot)) return false;
+    inFlight.current.add(slot);
+    const taken = !row.checked;
+    // Some may be ticked already (older data): only the rest are written.
+    const targets = row.meds.filter((m) => m.taken !== taken);
+    // Sorts after everything already loaded, so it is "the latest answer".
+    const stamp = new Date().toISOString();
+    const optimistic = targets.map((m) => ({ medication_id: m.medId, time_of_day: slot, taken, created_at: stamp, _optimistic: true }));
+    setLogs((prev) => [...prev, ...optimistic]);
+    setSaving(slot);
     setError(null);
     try {
-      const saved = await medsService.log(item.medId, { date, time_of_day: item.slot, taken });
-      setLogs((prev) => prev.map((log) => (log === optimistic ? { ...optimistic, ...(saved || {}), _optimistic: false } : log)));
+      const results = await Promise.allSettled(
+        targets.map((m) => medsService.log(m.medId, { date, time_of_day: slot, taken })),
+      );
+      if (results.some((r) => r.status === 'rejected')) {
+        // All of it comes off the screen, then the truth is read again.
+        setLogs((prev) => prev.filter((log) => !optimistic.includes(log)));
+        setError({ slot, message: `Couldn’t save your ${row.label.toLowerCase()}. Try again.` });
+        reload();
+        return false;
+      }
+      setLogs((prev) => prev.map((log) => {
+        const i = optimistic.indexOf(log);
+        return i < 0 ? log : { ...log, ...(results[i].value || {}), _optimistic: false };
+      }));
       return true;
-    } catch (err) {
-      setLogs((prev) => prev.filter((log) => log !== optimistic));
-      setError(errorMessage(err, `Couldn’t save ${item.name}. Try again.`));
-      return false;
     } finally {
-      inFlight.current.delete(item.key);
-      // Another dose may still be saving; only clear this one's mark.
-      setSaving((current) => (current === item.key ? null : current));
+      inFlight.current.delete(slot);
+      setSaving((current) => (current === slot ? null : current));
     }
-  }, [date]);
+  }, [date, reload]);
 
-  // Unknown = no good dose-log read for THIS day. Callers show "couldn't
-  // check" with a retry, never the count.
-  const ticksUnknown = !loading && logsFor !== date;
-
-  return { ...checklist, hasMeds, date, loading, loadError, ticksUnknown, ticksError, saving, error, toggle, reload };
+  return { slots, date, loading, unknown, saving, error, toggleSlot, reload };
 }
 
 export default useMedsToday;

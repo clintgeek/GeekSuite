@@ -72,7 +72,7 @@ export const doctorScenes = [
   scene('73-doctor-summary', summaryOps, '/blood-pressure', async (page, h) => {
     await (await must(page.getByRole('link', { name: 'Summary for your doctor' }), '"Summary for your doctor"')).click();
     const text = await words(page, 'doctor-summary', 'the summary');
-    for (const want of [/Average 1\d\d\/\d\d, from 25 readings/, /Very high \(crisis\): over 180, or over 120 1 reading/, /Lisinopril 10 mg Every day, morning/, /Semaglutide Mondays/, /Amlodipine 5 mg Stopped Nov 2, 2026/, /Start, .* lb End, .* lb/]) {
+    for (const want of [/Average 1\d\d\/\d\d, from 25 readings/, /Very high \(crisis\): over 180, or over 120 1 reading/, /Lisinopril 10 mg Morning/, /Semaglutide Mondays/, /Amlodipine 5 mg Stopped Nov 2, 2026/, /Start, .* lb End, .* lb/]) {
       if (!want.test(text)) throw new Error(`the summary does not say ${want}: ${text.slice(0, 900)}`);
     }
     await h.settle(600);

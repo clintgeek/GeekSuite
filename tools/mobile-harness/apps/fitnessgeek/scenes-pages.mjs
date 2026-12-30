@@ -414,7 +414,8 @@ const todayScenes = [
 
   // Another day, reached with Previous: the header says "Yesterday" over its
   // date, "Today" brings it back, the card is "Calories for this day" in the
-  // past tense, and the check-ins and meds (today's business) are gone.
+  // past tense, and the check-ins (today's business) are gone. Yesterday's
+  // medication can still be ticked, on its meal.
   pageScene('50j-today-previous-day', () => dayOps([
     ...logDay(YEST),
     row('Ribeye, grilled', 'dinner', 1, 465, { day: YEST, macros: [39, 0, 35] }),
@@ -443,7 +444,7 @@ const todayScenes = [
     await need(page.getByRole('heading', { name: 'Meals', exact: true }), 'the meals heading without "Today’s"');
     await need(page.getByRole('button', { name: /^Edit Ribeye, grilled, 465 cal$/ }), 'yesterday’s dinner');
     await absent(page.locator('[data-testid="today-strip"]'), 'today’s check-in pills on another day');
-    await absent(page.locator('[data-testid="meds-checklist"]'), 'today’s meds on another day');
+    await need(page.locator('[data-testid="meal-card-breakfast"] [data-testid="med-slot-morning"]'), 'yesterday’s morning medication, still tickable');
     await need(page.locator('[data-testid="your-numbers"]'), 'Your numbers (the newest readings, whichever day)');
   }, { wait: 1800 }),
 
@@ -952,7 +953,7 @@ const firstRunScenes = [
   }, { viewports: ['phone'] }),
 
   // A brand-new account's Today: no target, no logs, no weights, no meds.
-  // Four meals that say "Nothing yet", and a quiet way in to medications.
+  // Four meals that say "Nothing yet", and nothing about medications.
   pageScene('57f-today-empty', () => newAccount(), async (page) => {
     try { await need(page.locator('#todays-meals'), 'the meals heading'); } catch (e) {
       throw new Error(`${e.message} :: ${(await page.locator('body').innerText()).slice(0, 500).replace(/\n/g, ' | ')}`);
@@ -961,7 +962,8 @@ const firstRunScenes = [
     await need(page.getByRole('heading', { name: 'Eaten today' }), 'the "Eaten today" heading (no target)');
     const empties = await page.getByText('Nothing yet', { exact: true }).count();
     if (empties !== 4) throw new Error(`expected four "Nothing yet" meals, saw ${empties}`);
-    await need(page.locator('[data-testid="track-meds"]'), 'Track your meds');
+    await absent(page.locator('[data-testid="track-meds"]'), '"Track your meds"');
+    await absent(page.locator('[data-testid^="med-slot-"]'), 'a medication row with no medications');
   }, { wait: 1800 }),
 ];
 

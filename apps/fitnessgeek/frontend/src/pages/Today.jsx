@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Button, Typography, useMediaQuery } from '@mui/material';
 import { Add as AddIcon, People as PeopleIcon } from '@mui/icons-material';
 import { useTheme } from '@mui/material/styles';
-import { Link as RouterLink, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import { useToast } from '@geeksuite/ui';
 
 import AIInsightsCard from '../components/Dashboard/AIInsightsCard.jsx';
@@ -15,7 +15,6 @@ import WhatIsLeft from '../components/Home/WhatIsLeft.jsx';
 import DayDetails from '../components/Home/DayDetails.jsx';
 import MealCards from '../components/Home/MealCards.jsx';
 import TodayStrip from '../components/Home/TodayStrip.jsx';
-import MedsChecklist from '../components/Home/MedsChecklist.jsx';
 import YourNumbers from '../components/Home/YourNumbers.jsx';
 import FirstRun from '../components/Home/FirstRun.jsx';
 import { currentAverage } from '../components/Weight/weightTrend.js';
@@ -58,14 +57,18 @@ import { MEAL_ORDER } from '../theme/theme.jsx';
  * On a phone, top to bottom: the day (and on today a greeting); what is
  * left, as a ring and a sentence, with the macros and the rest behind "Macros
  * and details"; "What did you eat?", the page's one filled button; today's
- * check-ins; the meals, one card; "Did you take your meds?"; your numbers;
- * the AI's notes. From md up it is two columns — what is left and the meals
- * on the left; the add box itself (no button needed), the check-ins, meds,
- * numbers and notes on the right.
+ * check-ins; the meals, one card; your numbers; the AI's notes. From md up
+ * it is two columns — what is left and the meals on the left; the add box
+ * itself (no button needed), the check-ins, numbers and notes on the right.
+ *
+ * Medications are one tick per time of day, on the meal it goes with
+ * (MealCards, useMedsToday): today and yesterday only, and nothing at all
+ * for a time of day with none due.
  *
  * "Today" comes from useToday(): an installed PWA resumed in the morning is
- * on the new day — greeting, date, meals and meds — not the one it was opened
- * on. A day gone to on purpose (backfilling last night's dinner) stays.
+ * on the new day — greeting, date, meals and medication ticks — not the one
+ * it was opened on. A day gone to on purpose (backfilling last night's
+ * dinner) stays.
  *
  * A failed read is not an empty day (review L1): see useDayData. The line in
  * place of the sentence says so, with Try again; the meals say "—", never
@@ -157,7 +160,6 @@ const Today = () => {
   const [copyPrefill, setCopyPrefill] = useState(null);
   const [householdOpen, setHouseholdOpen] = useState(false);
   const [retrying, setRetrying] = useState(false);
-  const medsRef = useRef(null);
 
   const dayData = useDayData({
     day: selectedDate,
@@ -166,7 +168,7 @@ const Today = () => {
   });
   const { data, logs, known, loadProblem, checkIns, reload, reloadFood } = dayData;
   const plan = usePlan();
-  const meds = useMedsToday(today);
+  const meds = useMedsToday(selectedDate);
 
   const { logItems, undoLogs, describeMeal, adjustLogCalories, updateLog, setLogCalories, createFood } = useFoodLogging({ date: selectedDate, onChanged: reloadFood });
   // A describe closes the sheet and leaves a "Just added" strip on the meal
@@ -234,8 +236,6 @@ const Today = () => {
   const strip = todayStrip({
     weights: checkIns.weights,
     bloodPressures: checkIns.bloodPressures,
-    // Unknown ticks are "Meds ?", never "0 of 3" (review 2026-11 #3).
-    meds: meds.loading ? null : { taken: meds.taken, total: meds.total, unknown: meds.ticksUnknown },
     today,
   });
 
@@ -447,11 +447,7 @@ const Today = () => {
   );
 
   const checkInLinks = isToday && strip.length > 0 && (
-    <TodayStrip
-      items={strip}
-      // The ticks are on this page; "Meds" brings them into view.
-      onMedsClick={meds.items.length > 0 ? () => medsRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }) : undefined}
-    />
+    <TodayStrip items={strip} />
   );
 
   const mealsSection = (
@@ -472,6 +468,7 @@ const Today = () => {
         date={selectedDate}
         justAdded={justAdded}
         unknown={!known.logs}
+        meds={meds}
       />
       <Button
         variant="text"
@@ -483,40 +480,6 @@ const Today = () => {
         What your household ate
       </Button>
     </Box>
-  );
-
-  const medsSection = isToday && (
-    <>
-      {/* No medications yet: a quiet way in. */}
-      {!meds.loading && !meds.loadError && !meds.hasMeds && (
-        <Box>
-          <Button
-            component={RouterLink}
-            to="/medications"
-            variant="text"
-            data-testid="track-meds"
-            sx={{ minHeight: 48, fontWeight: 600, textTransform: 'none', fontSize: '1.0625rem' }}
-          >
-            Track your meds
-          </Button>
-        </Box>
-      )}
-      {meds.items.length > 0 && (
-        <Surface ref={medsRef} sx={{ scrollMarginTop: 88 }}>
-          <MedsChecklist
-            items={meds.items}
-            taken={meds.taken}
-            total={meds.total}
-            onToggle={meds.toggle}
-            saving={meds.saving}
-            error={meds.error}
-            unknown={meds.ticksUnknown}
-            ticksError={meds.ticksError}
-            onRetry={meds.reload}
-          />
-        </Surface>
-      )}
-    </>
   );
 
   const numbers = <YourNumbers stats={data.stats} checkIns={checkIns} today={today} titleSx={sectionTitleSx} />;
@@ -535,7 +498,6 @@ const Today = () => {
           <Box sx={column}>
             {inlineComposer}
             {checkInLinks}
-            {medsSection}
             {numbers}
             <AIInsightsCard />
           </Box>
@@ -547,7 +509,6 @@ const Today = () => {
           {planNote}
           {checkInLinks}
           {mealsSection}
-          {medsSection}
           {numbers}
           <AIInsightsCard />
         </Box>

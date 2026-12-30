@@ -12,6 +12,7 @@ import { Surface } from '../primitives';
 import FoodLogItem from '../FoodLog/FoodLogItem.jsx';
 import { caloriesOf } from '../FoodLog/amount.js';
 import { logsByMeal } from './mealGroups.js';
+import MedSlotRow from './MedSlotRow.jsx';
 
 const MEAL_ICON = { breakfast: EggAltIcon, lunch: LunchDiningIcon, dinner: DinnerDiningIcon, snack: CookieIcon };
 
@@ -29,8 +30,12 @@ const MEAL_ICON = { breakfast: EggAltIcon, lunch: LunchDiningIcon, dinner: Dinne
  * Each meal has a small picture in its own colour (an egg, a sandwich, a
  * dinner plate, a cookie) on a pale round of the same colour. Decoration:
  * the meal's name is always beside it.
+ *
+ * `medRow` is the tick for that time of day's medication, when there is one
+ * (see MealCards). It is not food: a meal with only that row still says
+ * "Nothing yet".
  */
-function MealCard({ mealType, logs = [], onAdd, onEdit, onCopy, onSaveMeal, justAdded = null, unknown = false }) {
+function MealCard({ mealType, logs = [], onAdd, onEdit, onCopy, onSaveMeal, justAdded = null, unknown = false, medRow = null }) {
   const theme = useTheme();
   const [menuAt, setMenuAt] = useState(null);
   const colour = mealColors(mealType, theme.palette.mode);
@@ -138,6 +143,8 @@ function MealCard({ mealType, logs = [], onAdd, onEdit, onCopy, onSaveMeal, just
           ))}
         </Box>
       )}
+
+      {medRow}
     </Box>
   );
 }
@@ -148,9 +155,28 @@ function MealCard({ mealType, logs = [], onAdd, onEdit, onCopy, onSaveMeal, just
  * Undo until the next action. `unknown` (review L1): the day couldn't be
  * read and there is nothing from before to show, so no meal claims "Nothing
  * yet".
+ *
+ * `meds` is useMedsToday()'s value. Each time of day with a medication due
+ * gets one tick: morning on Breakfast, afternoon on Lunch, evening on Dinner,
+ * and bedtime as a row of its own after the last meal. A time of day with
+ * nothing due draws nothing.
  */
-export default function MealCards({ logs = [], onAdd, onEdit, onCopy, onSaveMeal, date, justAdded = null, unknown = false }) {
+export default function MealCards({ logs = [], onAdd, onEdit, onCopy, onSaveMeal, date, justAdded = null, unknown = false, meds = null }) {
   const groups = logsByMeal(logs);
+  const medRowFor = (match) => {
+    const row = (meds?.slots || []).find(match);
+    return row ? (
+      <MedSlotRow
+        row={row}
+        onToggle={meds.toggleSlot}
+        saving={meds.saving === row.slot}
+        error={meds.error?.slot === row.slot ? meds.error.message : null}
+        unknown={meds.unknown}
+        onRetry={meds.reload}
+      />
+    ) : null;
+  };
+  const afterMeals = medRowFor((row) => !row.meal);
   return (
     <Surface data-testid="meal-cards" padded={false} sx={{ py: 1 }}>
       {MEAL_ORDER.map((mealType) => (
@@ -164,8 +190,14 @@ export default function MealCards({ logs = [], onAdd, onEdit, onCopy, onSaveMeal
           onSaveMeal={onSaveMeal}
           justAdded={justAdded?.renderFor?.(mealType, date) || null}
           unknown={unknown}
+          medRow={medRowFor((row) => row.meal === mealType)}
         />
       ))}
+      {afterMeals && (
+        <Box data-testid="meds-after-meals" sx={{ px: { xs: 4, sm: 5 }, py: 1, borderTop: (t) => `1px solid ${t.palette.divider}` }}>
+          {afterMeals}
+        </Box>
+      )}
     </Surface>
   );
 }

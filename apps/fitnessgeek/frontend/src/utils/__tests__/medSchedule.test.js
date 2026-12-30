@@ -1,165 +1,157 @@
 /**
- * When a medication is due, and what its dose log says about past days
- * (REVIEW_2026-12 B5). Pinned at 9pm in Chicago, where UTC is already on
- * tomorrow: the hour this app has picked the wrong weekday before.
+ * When a medication is due, which tick it belongs to on Today, and how its
+ * schedule reads. Run in Chicago, late on a Monday evening, which is already
+ * Tuesday in UTC.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { localDateString } from '@geeksuite/utils';
-import { medsChecklist, todayStrip } from '../checkIns.js';
-import { doseHistory, doseRows, historySummary, scheduleWords } from '../medSchedule.js';
-import { doseHistoryCsv, exportText } from '../medExport.js';
+import { canTickOn, isDueOn, medSlotsOn, scheduleOn, scheduleWords } from '../medSchedule.js';
+import { currentMeds, exportText, stoppedMeds, strengthWords } from '../medExport.js';
 
 process.env.TZ = 'America/Chicago';
 
-// Monday 28 December 2026, 9pm in Chicago; 03:00 on Tuesday in UTC.
-const MONDAY_9PM = new Date('2026-12-29T03:00:00.000Z');
 const MONDAY = '2026-12-28';
+const TUESDAY = '2026-12-29';
+const SUNDAY = '2026-12-27';
+const med = (over = {}) => ({ id: 'm1', display_name: 'Lisinopril', times_of_day: ['morning'], created_at: '2026-01-01T12:00:00.000Z', ...over });
+const tick = (id, slot, taken = true, at = '2026-12-28T14:00:00.000Z') => ({ medication_id: id, time_of_day: slot, taken, created_at: at });
+const shape = (rows) => rows.map((r) => `${r.slot}:${r.names}:${r.checked}`);
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(MONDAY_9PM);
+  // Monday 28 December 2026, 21:30 in Chicago; Tuesday 03:30 in UTC.
+  vi.setSystemTime(new Date('2026-12-29T03:30:00.000Z'));
 });
 afterEach(() => vi.useRealTimers());
 
-const WEEKLY = { id: 'w', display_name: 'Ozempic', times_of_day: [], schedule_kind: 'some_days', schedule_days: ['mon'] };
-const NEEDED = { id: 'n', display_name: 'Ibuprofen', times_of_day: [], schedule_kind: 'as_needed', schedule_days: [] };
-const DAILY = { id: 'd', display_name: 'Lisinopril', times_of_day: ['morning'] };
-const OLD = '2026-01-01T18:00:00.000Z';
-const tick = (id, day, { slot = 'morning', taken = true, at = `${day}T14:00:00.000Z` } = {}) =>
-  ({ medication_id: id, log_date: `${day}T00:00:00.000Z`, time_of_day: slot, taken, created_at: at });
-const names = (list) => list.items.map((i) => i.name);
-
 describe('what is due', () => {
-  it('the clock really is on Monday evening here and Tuesday in UTC', () => {
-    expect(localDateString()).toBe(MONDAY);
-    expect(new Date().toISOString().slice(0, 10)).toBe('2026-12-29');
-  });
-
   it('a weekly medication is due on its weekday, on the device’s calendar, and on no other day', () => {
-    expect(names(medsChecklist([WEEKLY], [], localDateString()))).toEqual(['Ozempic']);
-    for (const day of ['2026-12-27', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03']) {
-      expect(names(medsChecklist([WEEKLY], [], day))).toEqual([]);
-    }
-    expect(names(medsChecklist([WEEKLY], [], '2027-01-04'))).toEqual(['Ozempic']);
-  });
-
-  it('its times of day still make one dose each on a due day', () => {
-    const med = { ...WEEKLY, times_of_day: ['morning', 'evening'] };
-    expect(medsChecklist([med], [], MONDAY).total).toBe(2);
-    expect(medsChecklist([med], [], '2026-12-29').total).toBe(0);
-  });
-
-  it('one taken when needed can be ticked, is never counted, and never blocks "all taken"', () => {
-    const untouched = medsChecklist([DAILY, NEEDED], [tick('d', MONDAY)], MONDAY);
-    expect(untouched.items.find((i) => i.asNeeded)).toMatchObject({ name: 'Ibuprofen', taken: false });
-    expect(untouched).toMatchObject({ taken: 1, total: 1 });
-    expect(todayStrip({ meds: untouched, today: MONDAY }).find((i) => i.id === 'meds').value).toBe('✓');
-    const taken = medsChecklist([DAILY, NEEDED], [tick('n', MONDAY)], MONDAY);
-    expect(taken.items.find((i) => i.asNeeded).taken).toBe(true);
-    expect(taken).toMatchObject({ taken: 0, total: 1 });
+    const weekly = med({ schedule_kind: 'some_days', schedule_days: ['mon'] });
+    expect(isDueOn(scheduleOn(weekly, MONDAY), MONDAY)).toBe(true);
+    expect(isDueOn(scheduleOn(weekly, TUESDAY), TUESDAY)).toBe(false);
+    expect(medSlotsOn([weekly], [], MONDAY)).toHaveLength(1);
+    expect(medSlotsOn([weekly], [], TUESDAY)).toEqual([]);
   });
 
   it('a medication saved before schedules existed is due every day, null or absent', () => {
-    for (const med of [DAILY, { ...DAILY, schedule_kind: null, schedule_days: [], stopped_on: null, past_schedules: [] }]) {
-      for (const day of ['2026-12-27', MONDAY, '2026-12-29']) {
-        expect(medsChecklist([med], [], day)).toMatchObject({ total: 1, items: [{ key: 'd|morning', slotLabel: 'Morning', taken: false }] });
-      }
+    for (const kind of [undefined, null, 'daily']) {
+      expect(medSlotsOn([med({ schedule_kind: kind })], [], SUNDAY)).toHaveLength(1);
     }
   });
 
   it('a stopped one leaves on the stop day; the day before still has it', () => {
-    const med = { ...DAILY, stopped_on: MONDAY };
-    expect(names(medsChecklist([med], [], MONDAY))).toEqual([]);
-    expect(names(medsChecklist([med], [], '2026-12-27'))).toEqual(['Lisinopril']);
+    const stopped = med({ stopped_on: MONDAY });
+    expect(medSlotsOn([stopped], [], MONDAY)).toEqual([]);
+    expect(medSlotsOn([stopped], [], SUNDAY)).toHaveLength(1);
+  });
+
+  it('yesterday is asked about under yesterday’s schedule, not today’s', () => {
+    const moved = med({ times_of_day: ['evening'], past_schedules: [{ until: MONDAY, kind: 'daily', days: [], times: ['morning'] }] });
+    expect(shape(medSlotsOn([moved], [], SUNDAY))).toEqual(['morning:Lisinopril:false']);
+    expect(shape(medSlotsOn([moved], [], MONDAY))).toEqual(['evening:Lisinopril:false']);
   });
 });
 
-describe('history', () => {
-  const states = (h) => Object.fromEntries(h.map((d) => [d.day, d.state]));
+describe('one tick per time of day', () => {
+  const lisinopril = med();
+  const metformin = med({ id: 'm2', display_name: 'Metformin', times_of_day: ['morning', 'evening'] });
+  const melatonin = med({ id: 'm3', display_name: 'Melatonin', times_of_day: ['bedtime'] });
 
-  it('days that were not due are neither taken nor missed', () => {
-    const med = { ...WEEKLY, created_at: OLD };
-    const h = doseHistory(med, [tick('w', '2026-12-21'), tick('w', '2026-12-14')], MONDAY);
-    expect(h).toHaveLength(30);
-    expect(h[0].day).toBe('2026-11-29');
-    // Mondays: Nov 30, Dec 7, 14, 21, and today, which isn't over.
-    expect(h.filter((d) => d.due).map((d) => d.day)).toEqual(['2026-11-30', '2026-12-07', '2026-12-14', '2026-12-21']);
-    expect(states(h)).toMatchObject({ '2026-12-07': 'missed', '2026-12-14': 'taken', '2026-12-22': 'not_due', [MONDAY]: 'waiting' });
-    expect(historySummary(h)).toBe('Taken 2 of the 4 days it was due.');
+  it('groups what is due by time of day, in the day’s order, each with its meal and its names', () => {
+    const rows = medSlotsOn([melatonin, metformin, lisinopril], [], MONDAY);
+    expect(rows.map((r) => [r.slot, r.label, r.meal, r.names])).toEqual([
+      ['morning', 'Morning medication', 'breakfast', 'Lisinopril, Metformin'],
+      ['evening', 'Evening medication', 'dinner', 'Metformin'],
+      ['bedtime', 'Bedtime medication', null, 'Melatonin'],
+    ]);
+    expect(rows[0].meds.map((m) => m.medId)).toEqual(['m1', 'm2']);
   });
 
-  it('days before it was added are blank, by the device’s day, not UTC’s', () => {
-    // Added at 9pm on Dec 20 in Chicago, which is Dec 21 in UTC.
-    const med = { ...DAILY, created_at: '2026-12-21T03:00:00.000Z' };
-    const h = doseHistory(med, [tick('d', '2026-12-20', { at: '2026-12-21T03:01:00.000Z' })], MONDAY);
-    expect(states(h)).toMatchObject({ '2026-12-19': 'before', '2026-12-20': 'taken', '2026-12-21': 'missed' });
-    expect(h.filter((d) => d.due)).toHaveLength(8);
-    expect(historySummary(h)).toBe('Taken 1 of the 8 days it was due.');
+  it('a time of day with nothing due is not in the list at all', () => {
+    expect(medSlotsOn([lisinopril], [], MONDAY).map((r) => r.slot)).toEqual(['morning']);
+    expect(medSlotsOn([], [], MONDAY)).toEqual([]);
   });
 
-  it('a tick taken back is not taken, and part of a day is said as part', () => {
-    const med = { ...DAILY, times_of_day: ['morning', 'evening'], created_at: '2026-12-25T18:00:00.000Z' };
-    const h = doseHistory(med, [
-      tick('d', '2026-12-25'), tick('d', '2026-12-25', { slot: 'evening' }),
-      tick('d', '2026-12-26'),
-      tick('d', '2026-12-27', { taken: false, at: '2026-12-27T15:00:00.000Z' }), tick('d', '2026-12-27'),
-    ], MONDAY);
-    expect(states(h)).toMatchObject({ '2026-12-25': 'taken', '2026-12-26': 'some', '2026-12-27': 'missed' });
-    expect(historySummary(h)).toBe('Taken 1 of the 3 days it was due. Some of the doses on 1 other day.');
+  it('afternoon goes with lunch', () => {
+    expect(medSlotsOn([med({ times_of_day: ['afternoon'] })], [], MONDAY)[0]).toMatchObject({ label: 'Afternoon medication', meal: 'lunch' });
   });
 
-  it('a schedule changed today does not rewrite the days before it', () => {
-    const med = { ...DAILY, created_at: OLD, past_schedules: [{ until: MONDAY, kind: 'some_days', days: ['mon'], times: [] }] };
-    expect(doseHistory(med, [], MONDAY).filter((d) => d.state === 'missed')).toHaveLength(4);
+  it('one taken only when needed is never asked about', () => {
+    const ibuprofen = med({ id: 'n', display_name: 'Ibuprofen', schedule_kind: 'as_needed', times_of_day: [] });
+    expect(medSlotsOn([ibuprofen], [], MONDAY)).toEqual([]);
+    expect(shape(medSlotsOn([lisinopril, ibuprofen], [], MONDAY))).toEqual(['morning:Lisinopril:false']);
+    // Even one saved with a time by an older build.
+    expect(medSlotsOn([{ ...ibuprofen, times_of_day: ['morning'] }], [tick('n', 'morning')], MONDAY)).toEqual([]);
   });
 
-  it('days between a stop and a start again are not missed', () => {
-    const med = {
-      ...DAILY,
-      created_at: OLD,
-      past_schedules: [
-        { until: '2026-12-01', kind: 'daily', days: [], times: ['morning'] },
-        { until: '2026-12-27', kind: 'stopped', days: [], times: [] },
-      ],
-    };
-    expect(doseHistory(med, [], MONDAY).filter((d) => d.state === 'missed').map((d) => d.day)).toEqual(['2026-11-29', '2026-11-30', '2026-12-27']);
+  it('one that is not due on the day is not in its row', () => {
+    const weekly = med({ id: 'w', display_name: 'Ozempic', schedule_kind: 'some_days', schedule_days: ['tue'] });
+    expect(shape(medSlotsOn([lisinopril, weekly], [], MONDAY))).toEqual(['morning:Lisinopril:false']);
+    expect(shape(medSlotsOn([lisinopril, weekly], [], TUESDAY))).toEqual(['morning:Lisinopril, Ozempic:false']);
   });
 
-  it('one taken when needed says how many days, with nothing missed', () => {
-    const h = doseHistory({ ...NEEDED, created_at: OLD }, [tick('n', '2026-12-10'), tick('n', '2026-12-20')], MONDAY);
-    expect(h.some((d) => d.state === 'missed')).toBe(false);
-    expect(historySummary(h)).toBe('Taken on 2 days in the last 30.');
+  it('one with no time of day goes with the morning ones, where its ticks were always stored', () => {
+    const vitamin = med({ id: 'v', display_name: 'Vitamin D', times_of_day: [] });
+    expect(shape(medSlotsOn([vitamin], [tick('v', 'morning')], MONDAY))).toEqual(['morning:Vitamin D:true']);
+  });
+
+  it('is ticked only when every one in it is: some of them (older data) reads as not ticked', () => {
+    expect(shape(medSlotsOn([lisinopril, metformin], [tick('m1', 'morning')], MONDAY))[0]).toBe('morning:Lisinopril, Metformin:false');
+    const both = [tick('m1', 'morning'), tick('m2', 'morning')];
+    expect(shape(medSlotsOn([lisinopril, metformin], both, MONDAY))).toEqual(['morning:Lisinopril, Metformin:true', 'evening:Metformin:false']);
+  });
+
+  it('a tick taken back is not ticked: the newest answer is the answer', () => {
+    const logs = [tick('m1', 'morning', true, '2026-12-28T14:00:00.000Z'), tick('m1', 'morning', false, '2026-12-28T15:00:00.000Z')];
+    expect(medSlotsOn([lisinopril], logs, MONDAY)[0].checked).toBe(false);
+    expect(medSlotsOn([lisinopril], [...logs].reverse(), MONDAY)[0].checked).toBe(false);
+  });
+
+  it('reads a populated medication_id as well as a bare one', () => {
+    expect(medSlotsOn([lisinopril], [{ ...tick('x', 'morning'), medication_id: { _id: 'm1' } }], MONDAY)[0].checked).toBe(true);
+  });
+});
+
+describe('which days can be ticked', () => {
+  it('today and yesterday, on the device’s calendar, and no other day', () => {
+    expect(canTickOn(MONDAY, MONDAY)).toBe(true);
+    expect(canTickOn(SUNDAY, MONDAY)).toBe(true);
+    expect(canTickOn('2026-12-26', MONDAY)).toBe(false);
+    expect(canTickOn(TUESDAY, MONDAY)).toBe(false);
+    // Across a month and a year.
+    expect(canTickOn('2026-12-31', '2027-01-01')).toBe(true);
+    expect(canTickOn('2026-12-30', '2027-01-01')).toBe(false);
   });
 });
 
 describe('in words, and on paper', () => {
   it('says the schedule plainly', () => {
-    expect(scheduleWords(DAILY)).toBe('Every day, morning');
-    expect(scheduleWords({ ...DAILY, times_of_day: ['evening', 'morning'] })).toBe('Every day, morning and evening');
-    expect(scheduleWords(WEEKLY)).toBe('Mondays');
-    expect(scheduleWords({ ...WEEKLY, schedule_days: ['fri', 'mon', 'wed'] })).toBe('Mondays, Wednesdays and Fridays');
-    expect(scheduleWords(NEEDED)).toBe('When needed');
+    expect(scheduleWords(med({ times_of_day: ['bedtime', 'morning'] }))).toBe('Morning and bedtime');
+    expect(scheduleWords(med({ times_of_day: ['morning', 'afternoon', 'evening'] }))).toBe('Morning, afternoon and evening');
+    expect(scheduleWords(med({ times_of_day: [] }))).toBe('Every day');
+    expect(scheduleWords(med({ schedule_kind: 'some_days', schedule_days: ['mon'] }))).toBe('Mondays, morning');
+    expect(scheduleWords(med({ schedule_kind: 'some_days', schedule_days: ['mon'], times_of_day: [] }))).toBe('Mondays');
+    expect(scheduleWords(med({ schedule_kind: 'some_days', schedule_days: ['fri', 'mon', 'wed', 'thu'], times_of_day: [] }))).toBe('Mon, Wed, Thu and Fri');
+    expect(scheduleWords(med({ schedule_kind: 'as_needed', times_of_day: [] }))).toBe('Only when needed');
   });
 
-  it('the text lists each schedule, and what was stopped apart, with its date', () => {
-    const text = exportText([DAILY, WEEKLY, NEEDED, { ...DAILY, id: 's', display_name: 'Metformin', strength: '500 MG', stopped_on: '2026-12-03' }]);
-    expect(text).toContain('MORNING\n- Lisinopril [RX] | Every day, morning');
-    expect(text).toContain('- Ozempic [RX] | Mondays');
-    expect(text).toContain('- Ibuprofen [RX] | When needed');
+  it('leaves the strength out when the name already says it', () => {
+    expect(strengthWords(med({ strength: '10 MG' }))).toBe('10 mg');
+    expect(strengthWords(med({ display_name: 'Lisinopril 10 mg', strength: '10 MG' }))).toBe('');
+    expect(strengthWords(med())).toBe('');
+  });
+
+  it('lists what is taken now once each, prescriptions first, and what was stopped apart', () => {
+    const meds = [
+      med({ id: 'v', display_name: 'Vitamin D', med_type: 'supplement', times_of_day: [] }),
+      med({ id: 'm2', display_name: 'Metformin', strength: '500 MG', times_of_day: ['morning', 'evening'], stopped_on: '2026-12-03' }),
+      med({ times_of_day: ['morning', 'bedtime'] }),
+    ];
+    expect(currentMeds(meds).map((m) => m.display_name)).toEqual(['Lisinopril', 'Vitamin D']);
+    expect(stoppedMeds(meds).map((m) => m.display_name)).toEqual(['Metformin']);
+    const text = exportText(meds);
+    expect(text.split('STOPPED')[0]).toContain('- Lisinopril [RX] | Morning and bedtime');
+    expect(text.match(/- Lisinopril/g)).toHaveLength(1);
     expect(text.split('STOPPED')[1]).toContain('- Metformin 500 mg [RX] | Stopped Dec 3, 2026');
     expect(text.split('STOPPED')[0]).not.toContain('Metformin');
-  });
-
-  it('the spreadsheet has a row per dose, and no row for a day that was not due', () => {
-    const med = { ...WEEKLY, display_name: 'Ozempic, pen', strength: '1 MG', created_at: OLD };
-    const logs = [tick('w', '2026-12-21', { at: '2026-12-22T03:05:00.000Z' }), tick('w', '2026-12-23')];
-    expect(doseHistoryCsv([med], logs, MONDAY, 10).split('\r\n')).toEqual([
-      'Date,Medication,Strength,When,Due,Taken,Time ticked',
-      '2026-12-21,"Ozempic, pen",1 mg,,yes,yes,2026-12-21 9:05 PM',
-      '2026-12-23,"Ozempic, pen",1 mg,,no,yes,2026-12-23 8:00 AM',
-      '2026-12-28,"Ozempic, pen",1 mg,,yes,not yet,',
-    ]);
-    // Never a row for before it was added.
-    expect(doseRows([{ ...DAILY, created_at: '2026-12-27T18:00:00.000Z' }], [], MONDAY, 10).map((r) => r.day)).toEqual(['2026-12-27', MONDAY]);
   });
 });

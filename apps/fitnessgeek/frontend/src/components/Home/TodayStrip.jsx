@@ -5,7 +5,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { tonalColors } from '../../theme/theme.jsx';
 
 /**
- * "Weighed ✓ · BP — · Meds 2 of 3" (today's check-ins, ONE_APP_PLAN.md §1.4), drawn
+ * "Weighed ✓ · Blood pressure +" (today's check-ins, ONE_APP_PLAN.md §1.4), drawn
  * as a row of rounded pills.
  *
  * Each check-in is a link to the place you do it, so the strip is navigation
@@ -13,7 +13,7 @@ import { tonalColors } from '../../theme/theme.jsx';
  * a tinted blue pill (something to press), never red — missing a weigh-in is not an
  * error. The items come from `todayStrip()` (utils/checkIns.js).
  */
-export default function TodayStrip({ items = [], onMedsClick, sx }) {
+export default function TodayStrip({ items = [], sx }) {
   const theme = useTheme();
   const tonal = tonalColors(theme);
   if (items.length === 0) return null;
@@ -26,13 +26,11 @@ export default function TodayStrip({ items = [], onMedsClick, sx }) {
       sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, ...sx }}
     >
       {items.map((item) => {
-        const linkProps = item.id === 'meds' && onMedsClick
-          ? { onClick: onMedsClick }
-          : { component: RouterLink, to: item.to };
         return (
           <ButtonBase
             key={item.id}
-            {...linkProps}
+            component={RouterLink}
+            to={item.to}
             aria-label={item.spoken}
             data-testid={`today-strip-${item.id}`}
             data-done={item.done ? 'true' : 'false'}
