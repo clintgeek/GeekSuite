@@ -41,6 +41,7 @@ import { startOAuthRefreshJob, stopOAuthRefreshJob } from './services/oauthRefre
 import { startAICatalogJob, stopAICatalogJob } from './services/aiCatalogJob.js';
 import { startBackdropJob, stopBackdropJob } from './services/backdropJob.js';
 import reminderService from './graphql/todogeek/services/reminderService.js';
+import fitnessReminderService from './graphql/fitnessgeek/reminderService.js';
 import { startNoteIndexer, stopNoteIndexer } from './graphql/notegeek/indexer.js';
 import { startCatalogIndexer, stopCatalogIndexer } from './graphql/catalog/catalogIndexer.js';
 import { ApolloServer } from '@apollo/server';
@@ -594,6 +595,14 @@ try {
   logger.error({ err }, '[TodoReminders] failed to start');
 }
 
+// FitnessGeek's meal and medication reminders: the same keys and the same
+// sweep, its own devices and settings.
+try {
+  fitnessReminderService.start();
+} catch (err) {
+  logger.error({ err }, '[FitnessReminders] failed to start');
+}
+
 // Fallback route for SPA (MUST be after all API and static routes)
 //
 // Paths with a file extension (e.g. a stale hashed /assets/*.css requested by
@@ -738,6 +747,11 @@ installShutdownHooks(logger, server, {
       reminderService.stop()
     } catch (err) {
       logger.error({ err }, 'Error stopping TodoGeek reminder scheduler')
+    }
+    try {
+      fitnessReminderService.stop()
+    } catch (err) {
+      logger.error({ err }, 'Error stopping FitnessGeek reminder scheduler')
     }
     try {
       await mongoose.disconnect()

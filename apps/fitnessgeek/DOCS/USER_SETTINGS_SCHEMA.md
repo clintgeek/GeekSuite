@@ -545,6 +545,7 @@ declares the path — identical on both sides as of 2026-09-05.
 | `nutrition_goal.timeline_weeks` | Number | — | ✅ | ✅ |
 | `nutrition_goal.weekly_schedule` | Array | — | ✅ | ✅ |
 | `nutrition_goal.weight_change_rate` | Number | — | ✅ | ✅ |
+| `reminders.meals.{breakfast,lunch,dinner}.{on,at}`, `reminders.meds.{morning,afternoon,evening,bedtime}.{on,at}` | Boolean, String `HH:MM` | `on` default `false`; written only by `setFitnessReminders`; never read `notifications.*` as consent | ✅ | ✅ |
 | `theme` | String | enum: `light` \| `dark` \| `auto`, default `"light"` | ✅ | ✅ |
 | `units.height` | String | enum: `ft` \| `cm`, default `"ft"` | ✅ | ✅ |
 | `units.weight` | String | enum: `lbs` \| `kg`, default `"lbs"` | ✅ | ✅ |

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import userSettingsModule from '@geeksuite/schemas/fitnessgeek/userSettings';
 import { validateInput } from '../shared/validation.js';
 
 /**
@@ -117,3 +118,33 @@ export function historyQuery(userId, args = {}) {
 const clientIdArgsSchema = z.object({ clientId: z.string().trim().min(1).max(100).nullable().optional() });
 const validateClientIdArgs = validateInput(clientIdArgsSchema);
 export const validateClientId = (clientId) => validateClientIdArgs({ clientId }).clientId || null;
+
+/** A device asking for reminders. Its zone is what its reminders are timed by. */
+const isTimeZone = (zone) => {
+  try {
+    return Boolean(new Intl.DateTimeFormat('en-US', { timeZone: zone }));
+  } catch {
+    return false;
+  }
+};
+const pushKey = z.string().trim().min(1).max(300);
+export const validatePushSubscription = validateInput(z.object({
+  // This server posts to it, so nothing but a push service's https address.
+  endpoint: z.string().trim().max(2000).url().startsWith('https://'),
+  keys: z.object({ p256dh: pushKey, auth: pushKey }),
+  userAgent: z.string().trim().max(500).nullable().optional(),
+  timeZone: z.string().trim().min(1).max(100).refine(isTimeZone, 'Not a time zone'),
+}));
+
+const { REMINDER_DEFAULT_TIMES, REMINDER_TIME } = userSettingsModule;
+const reminder = z.object({
+  on: z.boolean().nullable().optional(),
+  at: z.string().regex(REMINDER_TIME, 'Use a time like 08:30').nullable().optional(),
+}).strict().nullable().optional();
+const reminderGroup = (times) => z.object(
+  Object.fromEntries(Object.keys(times).map((name) => [name, reminder]))
+).strict().nullable().optional();
+export const validateReminders = validateInput(z.object({
+  meals: reminderGroup(REMINDER_DEFAULT_TIMES.meals),
+  meds: reminderGroup(REMINDER_DEFAULT_TIMES.meds),
+}).strict());

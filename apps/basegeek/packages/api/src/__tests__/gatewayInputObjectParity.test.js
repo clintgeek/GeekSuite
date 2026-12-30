@@ -251,6 +251,33 @@ const FIXTURES = {
       },
     },
   },
+  'Mutation.saveFitnessPushSubscription': {
+    // The browser's subscription.toJSON() plus the device's own zone.
+    source: `
+      mutation SaveFitnessPush($endpoint: String!, $keys: FitnessPushKeysInput!, $userAgent: String, $timeZone: String!) {
+        saveFitnessPushSubscription(endpoint: $endpoint, keys: $keys, userAgent: $userAgent, timeZone: $timeZone) { id }
+      }
+    `,
+    variables: {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/abc123',
+      keys: { p256dh: 'BEl62iUYgUivxIkv69yViEuiBIa40HI', auth: '8Q6Zz1qN9tOa' },
+      userAgent: 'Mozilla/5.0',
+      timeZone: 'America/Chicago',
+    },
+  },
+  'Mutation.setFitnessReminders': {
+    source: `
+      mutation SetFitnessReminders($input: FitnessRemindersInput!) {
+        setFitnessReminders(input: $input) { __typename }
+      }
+    `,
+    variables: {
+      input: {
+        meals: { breakfast: { on: true, at: '08:30' }, lunch: { on: false }, dinner: { at: '18:00' } },
+        meds: { morning: { on: true, at: '08:00' }, afternoon: { on: false }, evening: { on: false }, bedtime: { on: true, at: '22:00' } },
+      },
+    },
+  },
   'Mutation.addBloodPressure': {
     // apps/fitnessgeek/frontend/src/services/bpService.js createBPLog()
     //
@@ -824,8 +851,9 @@ describe('every input-object-taking root field is enumerated and accounted for',
   // type and document (DOCS/THINGGEEK_PLAN.md "The Attic").
   // 50 from 2026-10-10: newsgeek's newsCreateSource / newsUpdateSource (NewsSourceInput).
   // 51 from 2026-10-10 (later): newsgeek's newsSetPrefs (NewsPrefsInput), the "Free to read" switch.
-  test('the count matches the audit: 51 root fields take an input-object argument', () => {
-    expect(inputObjectRootFields()).toHaveLength(51);
+  // 53 from 2026-12-29: fitnessgeek's saveFitnessPushSubscription (FitnessPushKeysInput) and setFitnessReminders.
+  test('the count matches the audit: 53 root fields take an input-object argument', () => {
+    expect(inputObjectRootFields()).toHaveLength(53);
   });
 
   test('FIXTURES and NO_FRONTEND_CALLER never claim the same field', () => {

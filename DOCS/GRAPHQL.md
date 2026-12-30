@@ -189,6 +189,8 @@ the typeDefs. Only the module notes under the block are hand-maintained — put 
 | `fitnessInsightsCoaching(date: String)` | `FitnessInsight` |
 | `fitnessInsightsContext(days: Int)` | `FitnessJSON` |
 | `parseFoodEntry(text: String!, date: String)` | `ParsedFoodEntry!` |
+| `fitnessPushSubscriptions` | `[FitnessPushSubscription!]!` |
+| `fitnessReminders` | `FitnessReminders!` |
 | `garminStatus` | `GarminStatus` |
 | `garminDaily(date: String)` | `GarminDaily` |
 | `garminSleep(date: String)` | `GarminSleepData` |
@@ -211,6 +213,9 @@ the typeDefs. Only the module notes under the block are hand-maintained — put 
 | `deleteFoodLog(id: ID!)` | `Boolean` |
 | `removeMealLog(mealLogId: ID!)` | `[FoodLog]` |
 | `moveMealLog(mealLogId: ID!, date: String, mealType: String)` | `[FoodLog]` |
+| `saveFitnessPushSubscription(endpoint: String!, keys: FitnessPushKeysInput!, userAgent: String, timeZone: String!)` | `FitnessPushSubscription` |
+| `removeFitnessPushSubscription(endpoint: String!)` | `Boolean` |
+| `setFitnessReminders(input: FitnessRemindersInput!)` | `FitnessReminders` |
 | `addFitnessMeal(input: FitnessMealInput!)` | `FitnessMeal` |
 | `updateFitnessMeal(id: ID!, input: FitnessMealInput!)` | `FitnessMeal` |
 | `deleteFitnessMeal(id: ID!)` | `Boolean` |

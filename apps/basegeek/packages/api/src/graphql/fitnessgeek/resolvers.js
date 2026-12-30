@@ -37,7 +37,8 @@ import derivationModule from '@geeksuite/schemas/fitnessgeek/bodyCompositionDeri
 import { leanMassFor, loadBodyCompScans, toBodyCompPoint } from './bodyCompPoints.js';
 import medicationSchemaModule from '@geeksuite/schemas/fitnessgeek/medication';
 import { isCalendarDay, pastSchedulesAfterEdit, pastSchedulesAfterRestart, scheduleProblem } from './medicationSchedule.js';
-import { historyQuery, validateClientId, validateExperienceInput, validateFitnessMealsArgs, validateParseFoodEntryArgs } from './validation.js';
+import { historyQuery, validateClientId, validateExperienceInput, validateFitnessMealsArgs, validateParseFoodEntryArgs, validatePushSubscription, validateReminders } from './validation.js';
+import reminderService, { reminderPrefs } from './reminderService.js';
 import { runAIFeature } from '../../services/aiFeatureRunner.js';
 import { runInsight, sanitizeChatHistory, CHAT_MAX_CALLS_PER_DAY } from './insightsAI.js';
 import {
@@ -1545,6 +1546,15 @@ export const resolvers = {
       return { fragments, provenance };
     },
 
+    fitnessPushSubscriptions: async (_, __, { user }) => {
+      if (!user) throw new Error('Unauthorized');
+      return reminderService.listSubscriptions(user.id);
+    },
+    fitnessReminders: async (_, __, { user }) => {
+      if (!user) throw new Error('Unauthorized');
+      return reminderPrefs((await UserSettings.findOne({ user_id: user.id }).lean())?.reminders);
+    },
+
     garminStatus: async (_, __, { user }) => {
       if (!user) throw new Error('Unauthorized');
       const settings = await UserSettings.getOrCreate(user.id);
@@ -2054,6 +2064,27 @@ export const resolvers = {
       for (const day of daysOf([...before, ...after])) await DailySummary.updateFromLogs(user.id, day);
       return after;
     },
+    saveFitnessPushSubscription: async (_, args, { user }) => {
+      if (!user) throw new Error('Unauthorized');
+      return reminderService.saveSubscription(validatePushSubscription(args), user.id);
+    },
+    removeFitnessPushSubscription: async (_, { endpoint }, { user }) => {
+      if (!user) throw new Error('Unauthorized');
+      return reminderService.removeSubscription(endpoint, user.id);
+    },
+    setFitnessReminders: async (_, { input }, { user }) => {
+      if (!user) throw new Error('Unauthorized');
+      // One path per value sent, so two switches flipped at once both hold.
+      const set = {};
+      for (const [group, slots] of Object.entries(validateReminders(input))) {
+        for (const [name, change] of Object.entries(slots || {})) {
+          for (const [key, value] of Object.entries(change || {})) {
+            if (value != null) set[`reminders.${group}.${name}.${key}`] = value;
+          }
+        }
+      }
+      return reminderPrefs((await UserSettings.updateSettings(user.id, set)).toObject().reminders);
+    },
     addFitnessMeal: async (_, { input }, { user }) => {
       if (!user) throw new Error('Unauthorized');
       await assertAccessibleFoodItems(input?.food_items, user.id);
@@ -2361,6 +2392,7 @@ export const resolvers = {
     serving_unit: (i) => i.serving?.unit ?? null,
   },
   FoodLog: { id: (l) => l._id.toString() },
+  FitnessPushSubscription: { id: (s) => s._id.toString() },
   FitnessMeal: { id: (m) => m._id.toString() },
   FitnessMedication: { id: (m) => m._id.toString() },
   BloodPressure: { id: (b) => b._id.toString() },

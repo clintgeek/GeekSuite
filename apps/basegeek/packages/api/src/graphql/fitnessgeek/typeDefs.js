@@ -219,6 +219,69 @@ export const typeDefs = gql`
 
   scalar FitnessJSON
 
+  "One reminder. 'at' is 'HH:MM', 24-hour, on the person's own clock."
+  type FitnessReminder {
+    on: Boolean!
+    at: String!
+  }
+
+  type FitnessMealReminders {
+    breakfast: FitnessReminder!
+    lunch: FitnessReminder!
+    dinner: FitnessReminder!
+  }
+
+  "By the medication's time of day. One with no time set counts as morning."
+  type FitnessMedReminders {
+    morning: FitnessReminder!
+    afternoon: FitnessReminder!
+    evening: FitnessReminder!
+    bedtime: FitnessReminder!
+  }
+
+  type FitnessReminders {
+    meals: FitnessMealReminders!
+    meds: FitnessMedReminders!
+  }
+
+  input FitnessReminderInput {
+    on: Boolean
+    at: String
+  }
+
+  input FitnessMealRemindersInput {
+    breakfast: FitnessReminderInput
+    lunch: FitnessReminderInput
+    dinner: FitnessReminderInput
+  }
+
+  input FitnessMedRemindersInput {
+    morning: FitnessReminderInput
+    afternoon: FitnessReminderInput
+    evening: FitnessReminderInput
+    bedtime: FitnessReminderInput
+  }
+
+  "Only what is sent changes."
+  input FitnessRemindersInput {
+    meals: FitnessMealRemindersInput
+    meds: FitnessMedRemindersInput
+  }
+
+  "A device that gets this person's FitnessGeek reminders."
+  type FitnessPushSubscription {
+    id: ID!
+    endpoint: String!
+    userAgent: String
+    timeZone: String!
+    createdAt: Date
+  }
+
+  input FitnessPushKeysInput {
+    p256dh: String!
+    auth: String!
+  }
+
   type FitnessWeight {
     id: ID!
     userId: String!
@@ -998,6 +1061,11 @@ export const typeDefs = gql`
     """
     parseFoodEntry(text: String!, date: String): ParsedFoodEntry!
 
+    "The caller's devices, the one saved last first. The key to subscribe with is 'pushVapidKey'."
+    fitnessPushSubscriptions: [FitnessPushSubscription!]!
+    "Every reminder, off and at its default time until the person changes it."
+    fitnessReminders: FitnessReminders!
+
     garminStatus: GarminStatus
     garminDaily(date: String): GarminDaily
     garminSleep(date: String): GarminSleepData
@@ -1034,6 +1102,15 @@ export const typeDefs = gql`
     meal, or both, and returns them. At least one of the two. Safe to send twice.
     """
     moveMealLog(mealLogId: ID!, date: String, mealType: String): [FoodLog]
+    """
+    Saves this device, or updates it: send it again whenever the app opens, so
+    'timeZone' (IANA, as in Intl's resolvedOptions().timeZone) follows the
+    phone. Reminders are timed by the device saved last and go to all of them.
+    """
+    saveFitnessPushSubscription(endpoint: String!, keys: FitnessPushKeysInput!, userAgent: String, timeZone: String!): FitnessPushSubscription
+    "true when it was there to remove."
+    removeFitnessPushSubscription(endpoint: String!): Boolean
+    setFitnessReminders(input: FitnessRemindersInput!): FitnessReminders
     addFitnessMeal(input: FitnessMealInput!): FitnessMeal
     updateFitnessMeal(id: ID!, input: FitnessMealInput!): FitnessMeal
     deleteFitnessMeal(id: ID!): Boolean

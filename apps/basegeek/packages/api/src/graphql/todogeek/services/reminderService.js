@@ -1,6 +1,7 @@
 import Task from '../models/Task.js';
 import PushSubscription from '../models/PushSubscription.js';
 import logger from '../../../lib/logger.js';
+import { isPushConfigured, loadWebPush, sendPush, vapidPublicKey } from '../../shared/webPush.js';
 import rrulePkg from 'rrule';
 // A cycle (taskService imports effectiveHasDueTime from here), safe because
 // both sides only use the other's hoisted functions at call time.
@@ -101,12 +102,12 @@ class ReminderService {
   // ── VAPID / transport ──────────────────────────────────────────────────────
 
   vapidPublicKey() {
-    return process.env.VAPID_PUBLIC_KEY || null;
+    return vapidPublicKey();
   }
 
   /** True when both halves of the VAPID key pair are present. */
   isConfigured() {
-    return Boolean(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
+    return isPushConfigured();
   }
 
   /** Tests hand in a stub with `sendNotification`; production gets `web-push`. */
@@ -117,13 +118,7 @@ class ReminderService {
 
   async getTransport() {
     if (this.transportReady) return this.transport;
-    const webpush = (await import('web-push')).default;
-    webpush.setVapidDetails(
-      process.env.VAPID_SUBJECT || 'mailto:admin@clintgeek.com',
-      process.env.VAPID_PUBLIC_KEY,
-      process.env.VAPID_PRIVATE_KEY
-    );
-    this.transport = webpush;
+    this.transport = await loadWebPush();
     this.transportReady = true;
     return this.transport;
   }
@@ -213,34 +208,10 @@ class ReminderService {
     };
   }
 
-  /**
-   * Push one payload to one subscription.
-   *
-   * A 404 or 410 from the push service means the endpoint is permanently gone
-   * (browser uninstalled, permission revoked, subscription rotated) — the row
-   * is deleted rather than retried. Every other failure is logged and left
-   * alone, because it may well be transient.
-   */
+  /** Push one payload to one subscription: 'sent', 'pruned' or 'failed' (sendPush). */
   async pushTo(subscription, payload) {
     const transport = await this.getTransport();
-    try {
-      await transport.sendNotification(
-        {
-          endpoint: subscription.endpoint,
-          keys: { p256dh: subscription.keys.p256dh, auth: subscription.keys.auth },
-        },
-        JSON.stringify(payload)
-      );
-      return 'sent';
-    } catch (err) {
-      const status = err?.statusCode ?? err?.status;
-      if (status === 404 || status === 410) {
-        await this.subscriptionModel.deleteOne({ endpoint: subscription.endpoint });
-        return 'pruned';
-      }
-      logger.warn({ err, endpoint: subscription.endpoint }, '[TodoReminders] push failed');
-      return 'failed';
-    }
+    return sendPush({ transport, model: this.subscriptionModel, subscription, payload, label: 'TodoReminders' });
   }
 
   // ── The sweep ──────────────────────────────────────────────────────────────

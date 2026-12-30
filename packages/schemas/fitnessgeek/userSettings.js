@@ -51,6 +51,20 @@
  * arrangement as `@geeksuite/user`.
  */
 
+/** The reminders there are, and when each goes out until its time is changed. */
+const REMINDER_DEFAULT_TIMES = Object.freeze({
+  meals: Object.freeze({ breakfast: '08:30', lunch: '12:30', dinner: '19:00' }),
+  meds: Object.freeze({ morning: '08:00', afternoon: '13:00', evening: '19:00', bedtime: '22:00' })
+});
+
+/** 'HH:MM', 24-hour, on the person's own clock. */
+const REMINDER_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const reminderFields = (times) => Object.fromEntries(Object.entries(times).map(([name, at]) => [name, {
+  on: { type: Boolean, default: false },
+  at: { type: String, match: REMINDER_TIME, default: at }
+}]));
+
 /**
  * The field definitions, as a plain object literal.
  *
@@ -237,6 +251,13 @@ function userSettingsDefinition(mongoose) {
         type: Boolean,
         default: true
       }
+    },
+    // The pushes this person asked for, each with its own time. Every one is
+    // off until they turn it on. NOT `notifications` above: those default to
+    // true and nobody chose them, so they are never read as a yes.
+    reminders: {
+      meals: reminderFields(REMINDER_DEFAULT_TIMES.meals),
+      meds: reminderFields(REMINDER_DEFAULT_TIMES.meds)
     },
     // Nutrition / calorie goal from Calorie Wizard
     nutrition_goal: {
@@ -654,6 +675,8 @@ function createUserSettingsSchema(mongoose) {
 }
 
 module.exports = {
+  REMINDER_DEFAULT_TIMES,
+  REMINDER_TIME,
   userSettingsDefinition,
   userSettingsOptions,
   createUserSettingsSchema,
