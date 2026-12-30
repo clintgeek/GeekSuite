@@ -15,7 +15,15 @@ export const FULL_DAY_CALORIES = 800;
 
 /** The band for "on target", as shares of the day's own target. */
 export const ON_TARGET = Object.freeze({ low: 0.85, high: 1.05 });
-export const ON_TARGET_WORDS = 'On target is from 15% under to 5% over that day’s own target.';
+export const ON_TARGET_WORDS = 'On target is from 15% under to 5% over that day’s own target. For protein, more is fine: anything from 15% under counts.';
+/** The same, when the days' own targets couldn't be read. */
+export const ON_TARGET_AVERAGE_WORDS = 'Couldn’t load each day’s own target, so these use your plan’s average day, from 15% under to 5% over. For protein, anything from 15% under counts.';
+
+/** Days on target: the band, except that going over on protein is not a miss. */
+export function isOnTarget(metric, amount, target) {
+  if (metric === 'protein') return amount / target >= ON_TARGET.low;
+  return dayStatus(amount, target)?.label === 'On target';
+}
 
 const commas = (n) => Math.round(Number(n) || 0).toLocaleString('en-US');
 
@@ -69,7 +77,7 @@ export function targetLookup(derived, flat) {
 /** `[{ metric, hit, of }]` for every metric with a target on some counted day. */
 export function daysOnTarget(days, targetFor) {
   return [...Object.keys(PLAN_KEYS), 'fiber'].flatMap((metric) => {
-    const graded = days.map((d) => dayStatus(Number(d[metric]) || 0, targetFor(d.date, metric))).filter(Boolean);
-    return graded.length ? [{ metric, hit: graded.filter((s) => s.label === 'On target').length, of: graded.length }] : [];
+    const graded = days.map((d) => [Number(d[metric]) || 0, targetFor(d.date, metric)]).filter(([, target]) => target);
+    return graded.length ? [{ metric, hit: graded.filter(([amount, target]) => isOnTarget(metric, amount, target)).length, of: graded.length }] : [];
   });
 }

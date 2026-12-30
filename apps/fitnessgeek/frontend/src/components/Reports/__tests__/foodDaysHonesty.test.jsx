@@ -96,6 +96,20 @@ describe('days on target', () => {
     expect(screen.getByTestId('on-target-band')).toHaveTextContent('On target is from 15% under to 5% over that day’s own target.');
   });
 
+  it('going well over on protein is not a missed day; going well over on calories is', async () => {
+    reportsService.getOverview.mockImplementation(async () => ({
+      data: report([
+        day('2026-10-13', 2000, { protein: 260 }), // 1,500 target: calories over; protein 173%
+        day('2026-10-15', 1500, { protein: 128 }), // protein 85.3%: on target
+        day('2026-10-16', 2400, { protein: 127 }), // protein 84.7%: under
+      ], {}),
+    }));
+    open();
+    expect(await screen.findByTestId('on-target-protein')).toHaveTextContent('2 of 3 days');
+    expect(screen.getByTestId('on-target-calories')).toHaveTextContent('2 of 3 days');
+    expect(screen.getByTestId('on-target-band')).toHaveTextContent('For protein, more is fine: anything from 15% under counts.');
+  });
+
   it('a target changed for one date is used on that date', async () => {
     goalsService.getDerivedMacros.mockResolvedValue({ data: { ...PLAN, day_overrides: [{ ...slot(3000, 4), date: '2026-10-16' }] } });
     open();
