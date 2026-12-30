@@ -701,6 +701,10 @@ const reports = [
   stubbed('66d-activity-90-days-header', {
     ops: OPS, path: '/trends?tab=activity', wait: 2000,
     async fn(page, h) {
+      // The cards sit behind "More activity trends", which is remembered for
+      // the session: open it here, since CI may walk this scene first.
+      const more = await must(page.locator('[data-testid="more-activity-trends"]'), '"More activity trends"');
+      if ((await more.first().getAttribute('aria-expanded')) !== 'true') await more.first().click();
       await must(page.locator('[data-testid="trend-restingHR"]'), 'resting HR card');
       // The header names the week the cards compare with. It said "Sep 11–17"
       // above cards that each said "vs Sep 16–22" (d-fixes): the cards that
