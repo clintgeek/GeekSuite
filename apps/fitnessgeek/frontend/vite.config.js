@@ -79,11 +79,10 @@ export default defineConfig({
     themePreboot(),
     VitePWA({
       injectRegister: false,
-      // 'prompt', not 'autoUpdate' (2026-09-27): autoUpdate reloads the page
-      // the moment a new worker takes control, and every push to main
-      // redeploys, so a reload could land mid-way through typing a food.
-      // PWAUpdatePrompt now applies an update only while the app is hidden.
-      registerType: 'prompt',
+      // As in the rest of the suite (2026-12-29): the new build takes over as
+      // soon as it has downloaded and the page reloads into it, with
+      // GeekUpdateIndicator saying "Updating…" meanwhile.
+      registerType: 'autoUpdate',
       // Single source of truth is public/manifest.json (linked in index.html).
       // An inline manifest here would make VitePWA emit its own
       // manifest.webmanifest + <link rel="manifest">, producing two
@@ -93,14 +92,10 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         // registerType 'autoUpdate' with injectRegister:false does NOT turn
         // these on (vite-plugin-pwa only does so for injectRegister 'auto'),
-        // and registerSW()'s auto mode never sends SKIP_WAITING or calls
-        // onNeedRefresh — so a new deploy's SW waited until every tab closed,
-        // and PWAUpdatePrompt's snackbar could never appear.
+        // and registerSW()'s auto mode never sends SKIP_WAITING — so without
+        // them a new deploy's SW waited until every tab was closed.
         clientsClaim: true,
-        // The new worker WAITS; PWAUpdatePrompt sends SKIP_WAITING (via
-        // updateSW) when the page is hidden, so the swap and reload happen
-        // out of sight.
-        skipWaiting: false,
+        skipWaiting: true,
         // `wasm` is the barcode decoder (zxing-cpp, ~0.9 MB, emitted from
         // components/BarcodeScanner/wasmDecoder.js). It is listed here so the
         // worker PRECACHES it: the scanner is used in shops, where the signal

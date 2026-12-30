@@ -2,7 +2,7 @@ import React, { useMemo, lazy, Suspense } from 'react';
 import { ThemeProvider as MuiThemeProvider } from '@mui/material/styles';
 import { CssBaseline, Box, CircularProgress } from '@mui/material';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { FocusModeProvider } from '@geeksuite/ui';
+import { FocusModeProvider, GeekUpdateIndicator } from '@geeksuite/ui';
 import { createAppTheme } from './theme/theme';
 
 // Import components that are needed immediately
@@ -10,7 +10,6 @@ import Layout from './components/Layout/ModernLayout.jsx';
 import RedirectWithQuery from './components/Layout/RedirectWithQuery.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import OfflineIndicator from './components/OfflineIndicator/OfflineIndicator.jsx';
-import PWAUpdatePrompt from './components/PWAUpdatePrompt.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 
 // Lazy load pages for code splitting
@@ -136,7 +135,8 @@ function AppContent() {
       <CssBaseline />
       <FocusModeProvider storageKey="fitnessgeek.focusMode">
         <OfflineIndicator />
-        <PWAUpdatePrompt />
+        {/* PWA_STANDARD rule 9: "Updating…" during the post-deploy reload. */}
+        <GeekUpdateIndicator />
         <AuthProvider appName="fitnessgeek">
           <AuthListener />
           <SettingsProvider>
