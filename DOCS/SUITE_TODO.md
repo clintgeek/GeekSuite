@@ -185,7 +185,6 @@ with retries (today the caller is told and must retry).
     sets `deleted_at` and Undo restores the same record and its ticks.
 - **Follow-ups from the FitnessGeek review wave (2026-12-29)**, see
   `apps/fitnessgeek/DOCS/REVIEW_2026-12.md` (the board; this is only what is still wanted):
-  - **Delete the 41 dead files** (list in `WORK_LOG_2026-12.md`); waits on Chef's yes.
   - **Unused dependencies, settings fields nothing reads, dead service methods**, the two orphans
     the Health tab left (`InfluxDBSettings.jsx`, `useBodyRecoveryTrends.js`), and gateway fields the
     app no longer selects (deprecate first, remove in a later deploy).

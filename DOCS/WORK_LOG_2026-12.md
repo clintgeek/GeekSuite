@@ -29,11 +29,12 @@ Pushed in steps, gateway halves first. Nothing was tried on a real phone.
 - **Estimator checked against the real model** after the first deploy (six dishes; half a bagel is half).
 - **Found on the way:** `RecipeBuilderDialog.test.jsx` takes 15 to 34 s under load against a 15 s
   timeout. A harness run that crosses midnight fails 19 scenes and passes when rerun.
-- **Left for Chef:** 41 files verified dead and not deleted (below). Protein is graded on the calorie
-  band. The BP report and the doctor's summary overlap. A stray untracked `apps/fitnessgeek/2`.
+- **Left for Chef:** protein is graded on the calorie band. The BP report and the doctor's summary overlap.
+- **Dead files:** 41 deleted in `d4dc63fa` on Chef's yes (about 14,500 lines), listed below.
+- **Push order:** the last eleven commits were reordered before pushing so both gateway halves went
+  first; scene expectations had been committed last, which made the original intermediate commits red.
 
-Verified dead, under `apps/fitnessgeek/` (about 14,500 lines; the removal was stopped by the harness's
-safety check and waits on Chef):
+Deleted from `apps/fitnessgeek/`:
 
 - `frontend/src/services/aiService.js`
 - `frontend/src/services/matcherService.js`
