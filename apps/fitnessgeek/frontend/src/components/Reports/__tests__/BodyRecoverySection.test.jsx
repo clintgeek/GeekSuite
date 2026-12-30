@@ -20,7 +20,7 @@ const influx = { getTrends: vi.fn() };
 vi.mock('../../../services/influxService.js', () => ({ influxService: influx }));
 vi.mock('../../../utils/logger.js', () => ({ default: { error: vi.fn(), debug: vi.fn() } }));
 
-const { default: BodyRecoverySection } = await import('../BodyRecoverySection.jsx');
+const { default: BodyRecoverySection, MORE_TRENDS_KEY } = await import('../BodyRecoverySection.jsx');
 
 const END = '2026-09-23';
 const ymd = (ago) => {
@@ -55,6 +55,8 @@ const TRENDS = {
 
 beforeEach(() => {
   influx.getTrends.mockReset().mockResolvedValue(TRENDS);
+  // The section's cards are behind "More activity trends"; these read them open.
+  window.sessionStorage.setItem(MORE_TRENDS_KEY, '1');
 });
 
 const renderSection = () => render(<BodyRecoverySection />);
@@ -169,5 +171,34 @@ describe('Your last 90 days', () => {
     renderSection();
     const card = await screen.findByTestId('trend-restingHR');
     expect(await within(card).findByTestId('spark')).toHaveAttribute('data-segments', '2');
+  });
+});
+
+describe('"More activity trends"', () => {
+  const button = () => screen.findByRole('button', { name: 'More activity trends' });
+
+  it('is closed until asked for, and nothing of the 90 days is drawn', async () => {
+    window.sessionStorage.clear();
+    renderSection();
+    expect(await button()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Your last 90 days')).toBeNull();
+    expect(screen.queryByTestId('trend-restingHR')).toBeNull();
+    fireEvent.click(await button());
+    expect(screen.getByText('Your last 90 days')).toBeInTheDocument();
+    expect(screen.getByTestId('trend-restingHR')).toBeInTheDocument();
+  });
+
+  it('stays as it was left for this session, and no longer', async () => {
+    window.sessionStorage.clear();
+    const first = renderSection();
+    fireEvent.click(await button());
+    first.unmount();
+    const second = renderSection();
+    expect(await button()).toHaveAttribute('aria-expanded', 'true');
+    second.unmount();
+    expect(window.localStorage.getItem(MORE_TRENDS_KEY)).toBeNull();
+    window.sessionStorage.clear(); // the next session
+    renderSection();
+    expect(await button()).toHaveAttribute('aria-expanded', 'false');
   });
 });

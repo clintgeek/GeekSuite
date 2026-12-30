@@ -151,7 +151,7 @@ const Activity = ({ embedded = false }) => {
   // Which of the three reads failed. A failed read is said in words; it is
   // never drawn as "no steps" or "no recent activities".
   const [failed, setFailed] = useState(NO_FAILURES);
-  // "Refresh" at the foot of the page asks again without blanking it.
+  // "Refresh" at the top of the tab asks again without blanking it.
   const [refreshing, setRefreshing] = useState(false);
   const alive = useRef(true);
 
@@ -290,7 +290,28 @@ const Activity = ({ embedded = false }) => {
 
   return (
     <Shell embedded={embedded}>
-      {header}
+      {/* The tab's top row: its heading (standalone) or when the day was last
+          fetched, and a way to fetch again. Garmin syncs through the day. It
+          also gives a keyboard somewhere to land, so the shell's scrolling
+          <main> can be scrolled (axe scrollable-region-focusable). */}
+      <Box data-testid="activity-top" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
+        <Box sx={{ minWidth: 0 }}>
+          {header}
+          {dailyData?.fetchedAt && (
+            <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>
+              {`Updated ${whenWords(dailyData.fetchedAt)}`}
+            </Typography>
+          )}
+        </Box>
+        <Button
+          onClick={() => loadData({ quiet: true })}
+          disabled={refreshing}
+          data-testid="activity-refresh"
+          sx={{ minHeight: 44, minWidth: 44, flexShrink: 0, textTransform: 'none', fontWeight: 700 }}
+        >
+          {refreshing ? 'Refreshing…' : 'Refresh'}
+        </Button>
+      </Box>
 
       {failedNames.length > 0 && (
         <Box
@@ -409,27 +430,6 @@ const Activity = ({ embedded = false }) => {
           </LabelPanel>
         </Box>
       )}
-
-      {/* When the day above was last fetched, and a way to fetch again. Garmin syncs
-          through the day, and the only way to see a walk that just synced
-          was to leave and come back. It is also the page's one control: the
-          shell's scrolling <main> held nothing that could take focus, so a
-          keyboard couldn't scroll it (axe scrollable-region-focusable). */}
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
-        {dailyData?.fetchedAt && (
-          <Typography variant="caption" color="text.secondary">
-            {`Updated ${whenWords(dailyData.fetchedAt)}`}
-          </Typography>
-        )}
-        <Button
-          onClick={() => loadData({ quiet: true })}
-          disabled={refreshing}
-          data-testid="activity-refresh"
-          sx={{ minHeight: 44, textTransform: 'none', fontWeight: 700 }}
-        >
-          {refreshing ? 'Refreshing…' : 'Refresh'}
-        </Button>
-      </Box>
 
       {/* The longer view: its own 90 days, its own loading and failure. */}
       <BodyRecoverySection />

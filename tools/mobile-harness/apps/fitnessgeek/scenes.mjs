@@ -163,6 +163,14 @@ const closeScanner = async (page, h) => {
 };
 
 
+// "More activity trends" is remembered for the session, so an earlier scene
+// may have left it open: click only when it is shut.
+const openMoreTrends = async (page) => {
+  const more = page.locator('[data-testid="more-activity-trends"]');
+  await must(more, '"More activity trends"');
+  if ((await more.first().getAttribute('aria-expanded')) !== 'true') await more.first().click();
+};
+
 export const scenes = [
   {
     // Today, from the top: the day and a greeting, what is left (ring and
@@ -478,6 +486,7 @@ export const scenes = [
     goto: '/trends?tab=activity',
     wait: 2000,
     async setup(page, h) {
+      await openMoreTrends(page);
       await must(page.locator('[data-testid="trend-restingHR"]'), 'resting HR trend card');
       await scrollToSection(page, h, 'section[aria-label="Heart and sleep"]', 88);
     },
@@ -487,6 +496,7 @@ export const scenes = [
     goto: '/trends?tab=activity',
     wait: 2000,
     async setup(page, h) {
+      await openMoreTrends(page);
       await must(page.locator('[data-testid="trend-intensity"]'), 'intensity minutes card');
       await scrollToSection(page, h, '#body-recovery', 88);
     },

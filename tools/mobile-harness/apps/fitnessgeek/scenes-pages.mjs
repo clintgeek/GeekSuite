@@ -1140,6 +1140,8 @@ const garminScenes = [
     if (nights !== 1) throw new Error(`expected one night of sleep, saw ${nights}`);
     await need(page.getByText(/3\.18 mi/), 'the run in miles');
     await absent(page.getByText(/\d km\b/), 'kilometres');
+    const more = await need(page.getByRole('button', { name: 'More activity trends' }), '"More activity trends"');
+    if ((await more.first().getAttribute('aria-expanded')) !== 'true') await more.first().click();
     await need(page.getByRole('heading', { name: 'Your last 90 days' }), 'the 90-day view');
   }, { path: '/health', wait: 1800 }),
 
@@ -1149,6 +1151,8 @@ const garminScenes = [
     landedOn(page, '/trends', { tab: 'activity' });
     await need(page.getByText('Today so far'), 'Today so far');
     await need(page.getByText('Morning Run').first(), 'a recent workout');
+    await need(page.getByRole('button', { name: 'Refresh' }), 'Refresh at the top');
+    await need(page.locator('[data-testid="more-activity-trends"]'), '"More activity trends"');
   }, { path: '/activity', wait: 1800 }),
 
   // Activity before Garmin is connected: the empty state and its way in.
