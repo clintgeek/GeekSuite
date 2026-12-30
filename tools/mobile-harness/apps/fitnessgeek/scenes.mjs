@@ -162,6 +162,86 @@ const closeScanner = async (page, h) => {
   await h.esc(400);
 };
 
+// ── A barcode that finds nothing, and the label photographed instead ──────
+const LABEL_RE = /\/api\/foods\/label$/;
+const FROM_LABEL_RE = /\/api\/foods\/from-label$/;
+const LABEL_CODE = '049000028904';
+// The calories are misread: 730 for 230.
+const LABEL_READ = {
+  status: 'read',
+  food: {
+    name: 'Oat & Honey Granola',
+    brand: 'Mill Lane',
+    serving: { description: '2/3 cup', amount: 55, unit: 'g' },
+    servings_per_container: 8,
+    nutrition: { calories_per_serving: 730, protein_grams: 3, carbs_grams: 37, fat_grams: 8, fiber_grams: null, sugar_grams: 12, saturated_fat_grams: 1, sodium_mg: 160 },
+  },
+  warnings: [{ code: 'CALORIES_MISMATCH', message: 'The calories don’t quite match the protein, carbs and fat. Check the numbers against the label.' }],
+};
+// Its weight, fiber and sodium couldn't be read either.
+const LABEL_PART_UNREAD = {
+  ...LABEL_READ,
+  food: {
+    ...LABEL_READ.food,
+    serving: { description: '2/3 cup', amount: null, unit: null },
+    nutrition: { ...LABEL_READ.food.nutrition, sodium_mg: null },
+  },
+};
+/** A camera-sized photo, as busy as a real one, made in the page: 3000×4000. */
+const bigPhoto = async (page) => Buffer.from(await page.evaluate(async () => {
+  const canvas = document.createElement('canvas');
+  canvas.width = 3000;
+  canvas.height = 4000;
+  const g = canvas.getContext('2d');
+  const noise = g.createImageData(3000, 500);
+  for (let i = 0; i < noise.data.length; i += 1) noise.data[i] = i % 4 === 3 ? 255 : (Math.random() * 256) | 0;
+  for (let y = 0; y < 4000; y += 500) g.putImageData(noise, 0, y);
+  const blob = await new Promise((resolve) => { canvas.toBlob(resolve, 'image/jpeg', 0.9); });
+  const url = await new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.readAsDataURL(blob); });
+  return url.split(',')[1];
+}), 'base64');
+/**
+ * Type a barcode nothing knows, then hand `label` (a response body, or a
+ * function of the route) to the photo. `fn(page, h, dialog)` checks the screen.
+ */
+const labelScene = (name, { label, save, fn }) => ({
+  name,
+  viewports: ['phone'],
+  goto: '/dashboard',
+  wait: 1600,
+  async setup(page, h) {
+    try {
+      await page.route('**/api/foods*', (r) => json(r, { success: true, data: [] }));
+      if (label) await page.route(LABEL_RE, (r) => (typeof label === 'function' ? label(r) : json(r, { success: true, data: label })));
+      if (save) await page.route(FROM_LABEL_RE, save);
+      const scanner = await openScanner(page, h);
+      const box = scanner.getByPlaceholder('8–14 digits');
+      await box.waitFor({ timeout: 10000 });
+      await box.fill(LABEL_CODE);
+      await scanner.getByRole('button', { name: 'Look up barcode' }).click();
+      await scanner.getByRole('button', { name: 'Photograph the nutrition label' }).waitFor({ timeout: 8000 });
+      await h.settle(400);
+      if (label) {
+        const photo = await bigPhoto(page);
+        await page.locator('[data-testid="scanner-label-input"]').setInputFiles({ name: 'label.jpg', mimeType: 'image/jpeg', buffer: photo });
+      }
+      await fn(page, h, label ? page.getByRole('dialog', { name: 'Nutrition label' }) : scanner);
+    } catch (err) {
+      await dropLabel(page);
+      throw err;
+    }
+  },
+  async teardown(page, h) {
+    await dropLabel(page);
+    await closeScanner(page, h);
+  },
+});
+const dropLabel = async (page) => {
+  await page.unroute('**/api/foods*').catch(() => {});
+  await page.unroute(LABEL_RE).catch(() => {});
+  await page.unroute(FROM_LABEL_RE).catch(() => {});
+};
+
 
 // "More activity trends" is remembered for the session, so an earlier scene
 // may have left it open: click only when it is shut.
@@ -343,7 +423,7 @@ export const scenes = [
       // leaves behind is the answer.
       await dialog.getByText(/I couldn’t find that barcode/).waitFor({ timeout: 15000 });
       if (!asked.includes('4006381333931')) throw new Error(`the scanner looked up ${JSON.stringify(asked)}, not the barcode in the picture`);
-      await must(dialog.getByRole('button', { name: 'Start camera' }), '"Start camera", to try another');
+      await must(dialog.getByRole('button', { name: 'Scan another' }), '"Scan another"');
       // The decoder is the app's own file: a .wasm was fetched, and from here.
       const wasm = await page.evaluate(() => performance.getEntriesByType('resource').map((e) => e.name).filter((n) => /\.wasm($|\?)/.test(n) || /jsdelivr|unpkg/.test(n)));
       const origin = new URL(page.url()).origin;
@@ -368,6 +448,81 @@ export const scenes = [
     }),
     teardown: closeScanner,
   },
+  // The barcode is in no database: its label is the way on.
+  labelScene('03e-scanner-not-found', {
+    fn: async (page, h, scanner) => {
+      await must(scanner.getByText('I couldn’t find that barcode'), 'the answer');
+      await must(scanner.getByText(LABEL_CODE), 'the code that was scanned');
+      if (await scanner.getByText(/can’t use the camera here/).count()) throw new Error('the camera note is still up, about a barcode already typed');
+      await must(scanner.getByRole('button', { name: 'Scan another' }), '"Scan another"');
+      await must(scanner.getByRole('button', { name: 'Type the food' }), '"Type the food"');
+    },
+  }),
+  // Reading it. The photo that went out is the REAL shrinker's work on a
+  // 12-megapixel picture: a JPEG, under nginx's 1 MB.
+  (() => {
+    let sent = null;
+    return labelScene('03f-label-reading', {
+      label: (r) => { sent = r.request().postDataBuffer(); },
+      fn: async (page, h, dialog) => {
+        await dialog.getByText('Reading the label…').waitFor({ timeout: 8000 });
+        await must(dialog.getByRole('button', { name: 'Cancel' }), 'Cancel');
+        for (let i = 0; i < 60 && !sent; i += 1) await h.settle(250);
+        if (!sent) throw new Error('the label photo was never sent');
+        if (sent.length > 950 * 1000) throw new Error(`the label photo went out at ${sent.length} bytes`);
+        if (!sent.includes(Buffer.from([0xff, 0xd8, 0xff]))) throw new Error('the label photo is not a JPEG');
+        console.log(`  [label] sent ${sent.length} bytes`);
+        sent = null;
+      },
+    });
+  })(),
+  // What it read, to check: one number missing, one that can't be right.
+  labelScene('03g-label-check', {
+    label: LABEL_PART_UNREAD,
+    fn: async (page, h, dialog) => {
+      await dialog.getByTestId('label-form').waitFor({ timeout: 20000 });
+      await must(dialog.getByText('Couldn’t read this. The label says 2/3 cup'), 'the mark on the unread number');
+      if (await dialog.getByLabel('One serving is').inputValue()) throw new Error('an unread number is not empty');
+      await must(dialog.getByText(/The calories don’t quite match/), 'the note about the calories');
+      await h.settle(500);
+    },
+  }),
+  // The foot of the same form, "More" open.
+  labelScene('03h-label-check-more', {
+    label: LABEL_PART_UNREAD,
+    fn: async (page, h, dialog) => {
+      await dialog.getByRole('button', { name: 'More' }).click({ timeout: 20000 });
+      await h.settle(500);
+      await dialog.getByLabel('How many servings did you have?').fill('1.5');
+      await (await must(dialog.getByRole('button', { name: 'Take the photo again' }), '"Take the photo again"')).scrollIntoViewIfNeeded();
+      await h.settle(400);
+    },
+  }),
+  labelScene('03i-label-unreadable', {
+    label: { status: 'unreadable', food: null, warnings: [], message: 'I couldn’t read a nutrition label in that photo. Get close, hold it flat, and keep the light off the pack.' },
+    fn: async (page, h, dialog) => {
+      await dialog.getByTestId('label-problem').waitFor({ timeout: 20000 });
+      await must(dialog.getByRole('button', { name: 'Try again' }), '"Try again"');
+      await must(dialog.getByRole('button', { name: 'Type it instead' }), '"Type it instead"');
+      await h.settle(300);
+    },
+  }),
+  // Somebody saved this barcode in the meantime.
+  labelScene('03j-label-barcode-taken', {
+    label: LABEL_READ,
+    save: (r) => json(r, {
+      success: false,
+      error: { code: 'BARCODE_TAKEN', message: 'This barcode is already saved as Granola Bites. Use that, or save yours without the barcode.' },
+      data: { food: { id: '64b000000000000000000001', name: 'Granola Bites' } },
+    }, 409),
+    fn: async (page, h, dialog) => {
+      await dialog.getByRole('button', { name: 'Add it' }).click({ timeout: 20000 });
+      const use = dialog.getByRole('button', { name: 'Use Granola Bites' });
+      await use.waitFor({ timeout: 8000 });
+      await dialog.getByRole('button', { name: 'Take the photo again' }).scrollIntoViewIfNeeded();
+      await h.settle(400);
+    },
+  }),
   {
     // A converted form dialog, full-screen below sm: Copy from another day,
     // out of a meal's "more" menu (it was a link under the Food log's meals).

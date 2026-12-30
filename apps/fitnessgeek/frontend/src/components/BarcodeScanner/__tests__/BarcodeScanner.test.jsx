@@ -100,7 +100,7 @@ describe('BarcodeScanner (camera-less environment)', () => {
     await user.click(await screen.findByRole('button', { name: /look up barcode/i }));
 
     expect(
-      await screen.findByText(/I couldn’t find that barcode\. Try typing the food instead\./)
+      await screen.findByText('I couldn’t find that barcode')
     ).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
   });

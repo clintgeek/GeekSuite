@@ -7,8 +7,9 @@
  * databases". So a read is only believed when it is a GS1 product number with
  * a correct check digit. Everything else is dropped and the camera keeps going.
  *
- * Typed numbers do NOT come through here. A person who typed eleven digits
- * meant them; the manual path keeps its looser 8–14 digit rule.
+ * Typed numbers are not held to this. A person who typed eleven digits meant
+ * them; the manual path keeps its looser 8–14 digit rule, and only borrows the
+ * spelling (a leading zero dropped) when what they typed is a real code.
  */
 
 /** GS1 mod-10: is the last digit the check digit of the ones before it? */

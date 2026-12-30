@@ -20,6 +20,7 @@ import {
 } from '@mui/icons-material';
 import { fitnessGeekService } from '../../services/fitnessGeekService';
 import PremiumDialog from '../primitives/PremiumDialog.jsx';
+import LabelFlow from '../FoodLog/LabelFlow.jsx';
 import { errorMessage } from '../../utils/errorMessage.js';
 import { normalizeProductCode } from './productCode.js';
 import { openRearCamera, prepareTrack, stopStream, guideRegion } from './camera.js';
@@ -90,11 +91,19 @@ const BarcodeScanner = ({ open, onClose, onBarcodeScanned }) => {
   // A found product with no calories, waiting for the person to type them.
   const [needsCalories, setNeedsCalories] = useState(null);
   const [calories, setCalories] = useState('');
+  // The code last looked up, and whether it found nothing at all. A lookup that
+  // FAILED is an `error` instead: the product may well be there, so asking for
+  // a photo of its label would be wasted work.
+  const [scannedCode, setScannedCode] = useState(null);
+  const [notFound, setNotFound] = useState(false);
+  // The photo of the nutrition label, once taken: { file, id }.
+  const [labelPhoto, setLabelPhoto] = useState(null);
 
   const videoRef = useRef(null);
   const boxRef = useRef(null);
   const guideRef = useRef(null);
   const photoInputRef = useRef(null);
+  const labelInputRef = useRef(null);
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
   const trackRef = useRef(null);
@@ -155,20 +164,25 @@ const BarcodeScanner = ({ open, onClose, onBarcodeScanned }) => {
     setScanHistory(newHistory.slice(0, 5));
   };
 
-  const logFood = async (food) => {
+  /** Log it, and close on success. `how` is the label form's servings and "exact". */
+  const addAndClose = async (food, ...how) => {
     let logged = false;
     try {
-      logged = await onBarcodeScanned(food);
+      logged = await onBarcodeScanned(food, ...how);
     } catch {
       logged = false;
     }
-
     if (logged) {
       setNeedsCalories(null);
+      setNotFound(false);
+      setLabelPhoto(null);
       onClose();
-    } else {
-      setError('Couldn’t add that. Try again.');
     }
+    return Boolean(logged);
+  };
+
+  const logFood = async (food) => {
+    if (!(await addAndClose(food))) setError('Couldn’t add that. Try again.');
   };
 
   const typedCalories = /^\d+$/.test(calories.trim()) ? Number(calories.trim()) : null;
@@ -204,11 +218,13 @@ const BarcodeScanner = ({ open, onClose, onBarcodeScanned }) => {
 
     setIsLoading(true);
     setError(null);
+    setNotFound(false);
+    setScannedCode(barcode);
 
     try {
       const food = await fitnessGeekService.getFoodByBarcode(barcode);
       if (!food) {
-        setError('I couldn’t find that barcode. Try typing the food instead.');
+        setNotFound(true);
         return;
       }
 
@@ -376,6 +392,8 @@ const BarcodeScanner = ({ open, onClose, onBarcodeScanned }) => {
     setCameraError(null);
     setManualBarcode('');
     setNeedsCalories(null);
+    setNotFound(false);
+    setLabelPhoto(null);
     showPhase('off');
     if (hasCameraApi()) setMode('camera');
   }, [open]);
@@ -461,8 +479,28 @@ const BarcodeScanner = ({ open, onClose, onBarcodeScanned }) => {
   };
 
   const handleManualSubmit = () => {
-    if (!manualBarcode.trim()) return;
-    handleBarcodeDetected(manualBarcode.trim());
+    const typed = manualBarcode.trim();
+    if (!typed) return;
+    // 0 049000028904 typed off the pack is the 12 digits a camera reads. A food
+    // saved under one spelling has to be found by the other.
+    handleBarcodeDetected(normalizeProductCode(typed) || typed);
+  };
+
+  /** The label, not the barcode: its own input, so the two can't be mixed up. */
+  const openLabelCamera = () => labelInputRef.current?.click();
+
+  const handleLabelChosen = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setError(null);
+    setLabelPhoto({ file, id: Date.now() });
+  };
+
+  const scanAnother = () => {
+    setNotFound(false);
+    setManualBarcode('');
+    if (mode === 'camera') startScanner();
   };
 
   const handleHistoryClick = (barcode) => {
@@ -477,6 +515,8 @@ const BarcodeScanner = ({ open, onClose, onBarcodeScanned }) => {
     setCameraError(null);
     setManualBarcode('');
     setNeedsCalories(null);
+    setNotFound(false);
+    setLabelPhoto(null);
     onClose();
   };
 
@@ -757,6 +797,16 @@ const BarcodeScanner = ({ open, onClose, onBarcodeScanned }) => {
         <Button type="submit" variant="contained" fullWidth disabled={!caloriesValid || isLoading} sx={{ minHeight: 48 }}>
           {isLoading ? 'Adding…' : 'Add it'}
         </Button>
+        <Button
+          variant="outlined"
+          onClick={openLabelCamera}
+          disabled={isLoading}
+          startIcon={<CameraIcon />}
+          fullWidth
+          sx={{ minHeight: 48 }}
+        >
+          Photograph the nutrition label
+        </Button>
         <Button onClick={handleClose} disabled={isLoading} fullWidth sx={{ minHeight: TAP }}>
           Don’t add it
         </Button>
@@ -764,16 +814,57 @@ const BarcodeScanner = ({ open, onClose, onBarcodeScanned }) => {
     );
   };
 
+  // The barcode is in no database. The pack is in her hand, so its label is
+  // the quickest true answer, and saving it makes the next scan work.
+  const renderNotFound = () => (
+    <Box data-testid="scanner-not-found" sx={{ p: 4, display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <Box role="status">
+        <Typography sx={{ fontWeight: 700, fontSize: '1.125rem' }}>I couldn’t find that barcode</Typography>
+        <Typography sx={{ mt: 1, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>{scannedCode}</Typography>
+        <Typography sx={{ mt: 3 }}>
+          Take a photo of the nutrition label and I’ll read the numbers. Next time, the barcode will work.
+        </Typography>
+      </Box>
+      <Button variant="contained" onClick={openLabelCamera} startIcon={<CameraIcon />} fullWidth sx={{ minHeight: 48 }}>
+        Photograph the nutrition label
+      </Button>
+      {otherWays('Or', [
+        { label: 'Scan another', onClick: scanAnother },
+        // The search box is right behind this dialog.
+        { label: 'Type the food', onClick: handleClose },
+      ])}
+    </Box>
+  );
+
+  const renderBody = () => {
+    if (labelPhoto) {
+      return (
+        <LabelFlow
+          key={labelPhoto.id}
+          photo={labelPhoto.file}
+          barcode={scannedCode}
+          hint={needsCalories}
+          onLog={addAndClose}
+          onRetake={openLabelCamera}
+          onCancel={() => setLabelPhoto(null)}
+        />
+      );
+    }
+    if (needsCalories) return renderCaloriesPrompt();
+    if (notFound) return renderNotFound();
+    return mode === 'camera' ? renderCameraScanner() : renderManualEntry();
+  };
+
   return (
     <PremiumDialog
       open={open}
       onClose={handleClose}
-      title="Scan a barcode"
+      title={labelPhoto ? 'Nutrition label' : 'Scan a barcode'}
       maxWidth="sm"
       contentSx={{ px: 0, py: 0 }}
       secondaryAction={<Button onClick={handleClose}>Cancel</Button>}
     >
-        {cameraError && (
+        {cameraError && !labelPhoto && !needsCalories && !notFound && (
           <Alert severity="warning" sx={{ m: 4, mb: 0 }}>{cameraError}</Alert>
         )}
 
@@ -781,9 +872,7 @@ const BarcodeScanner = ({ open, onClose, onBarcodeScanned }) => {
           <Alert severity="error" sx={{ m: 4, mb: 0 }}>{error}</Alert>
         )}
 
-        {needsCalories
-          ? renderCaloriesPrompt()
-          : mode === 'camera' ? renderCameraScanner() : renderManualEntry()}
+        {renderBody()}
 
         {/* The phone's own camera app. It focuses properly where the live
             view cannot, and it needs no camera permission from the browser. */}
@@ -794,6 +883,16 @@ const BarcodeScanner = ({ open, onClose, onBarcodeScanned }) => {
           capture="environment"
           onChange={handlePhotoChosen}
           data-testid="scanner-photo-input"
+          hidden
+        />
+        {/* A photo of the NUTRITION LABEL, to be read as numbers. */}
+        <input
+          ref={labelInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={handleLabelChosen}
+          data-testid="scanner-label-input"
           hidden
         />
     </PremiumDialog>

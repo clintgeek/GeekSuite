@@ -263,11 +263,14 @@ describe('reading a barcode from the camera', () => {
 
     setup({ onClose });
 
-    expect(await screen.findByText(/I couldn’t find that barcode\. Try typing the food instead\./)).toBeInTheDocument();
+    expect(await screen.findByText('I couldn’t find that barcode')).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
     // The camera was let go for the lookup; one tap brings it back.
     expect(liveStreams()).toHaveLength(0);
-    expect(await screen.findByRole('button', { name: 'Start camera' })).toBeInTheDocument();
+    nativeReads = [];
+    fireEvent.click(await screen.findByRole('button', { name: 'Scan another' }));
+    await scanning();
+    expect(liveStreams()).toHaveLength(1);
   });
 });
 

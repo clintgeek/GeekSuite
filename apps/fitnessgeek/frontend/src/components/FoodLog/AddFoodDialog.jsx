@@ -7,6 +7,8 @@ import { sheetTitle } from '../FoodSearch/composerText.js';
 import BarcodeScanner from '../BarcodeScanner/BarcodeScanner.jsx';
 import PremiumDialog from '../primitives/PremiumDialog.jsx';
 import { useToday } from '../../hooks/useToday.js';
+import { markLabelLogged } from '../../services/labelService.js';
+import logger from '../../utils/logger.js';
 import { addedMessage, mealWord } from '../../utils/plainWords.js';
 
 /**
@@ -122,15 +124,20 @@ const AddFoodDialog = ({
       <BarcodeScanner
         open={Boolean(showBarcodeScanner)}
         onClose={() => onShowBarcodeScanner?.(false)}
-        onBarcodeScanned={async (food) => {
+        onBarcodeScanned={async (food, { servings = 1, exact = false } = {}) => {
           // A scanned product is never a guess (DOCS/THE_DESCRIBE_AND_LOG_PLAN.md
           // §2) — the only thing that can fail from here is the write itself.
           // Report the real outcome back so the scanner only closes on a
           // genuine success, never on "we found the product" alone.
           try {
-            const result = await onLogItems?.([{ ...food, servings: 1 }], mealType);
+            const result = await onLogItems?.([{ ...food, servings }], mealType);
             if ((result?.ok ?? 0) > 0) {
               offerUndo(addedMessage(mealType, food.name), result?.logIds || []);
+              // Read off its label: not an estimate, and the entry should say
+              // so. It is logged either way, so a failure here is only noted.
+              if (exact && result?.logIds?.length) {
+                markLabelLogged(food.id, result.logIds).catch((err) => logger.warn('Could not mark a label entry:', err?.message));
+              }
               // The whole sheet is done, not just the scanner on top of it —
               // a definitive barcode scan has nothing left to pick.
               onClose?.();
