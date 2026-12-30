@@ -8,6 +8,9 @@ import UserSettings from '../models/UserSettings.js';
 import logger from '../config/logger.js';
 import unifiedFoodService from '../services/unifiedFoodService.js';
 import recipeParseService, { MAX_RECIPE_TEXT } from '../services/recipeParseService.js';
+import {
+  labelPhotoMiddleware, handleLabelPhotoError, readFoodLabel, saveLabelFood, markLabelLogged
+} from '../controllers/foodLabelController.js';
 import { foodItemDedupeFilters, foodCatalogVisibilityFilter } from '@geeksuite/schemas/fitnessgeek/foodItem';
 
 // Apply authentication to all routes
@@ -265,6 +268,12 @@ router.post('/recipe/parse', async (req, res) => {
     });
   }
 });
+
+// A photographed nutrition label (foodLabelController.js): read it, which saves
+// nothing; save what the person confirmed; mark the entry as not an estimate.
+router.post('/label', labelPhotoMiddleware, readFoodLabel, handleLabelPhotoError);
+router.post('/from-label', saveLabelFood);
+router.post('/from-label/:id/logged', markLabelLogged);
 
 // GET /api/foods/recent - Get user's recently logged foods
 router.get('/recent', async (req, res) => {
