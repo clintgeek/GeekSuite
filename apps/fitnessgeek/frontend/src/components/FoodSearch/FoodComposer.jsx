@@ -24,7 +24,7 @@ import { useToday } from '../../hooks/useToday.js';
 import { addedMessage, cal, mealLabel, mealWord } from '../../utils/plainWords.js';
 import { errorMessage } from '../../utils/errorMessage.js';
 import { useUndoToast, runUndo } from './undoToast.jsx';
-import { newIdempotencyKey } from './idempotency.js';
+import { describeKey, describeAnswered } from './describeAttempts.js';
 import {
   isSentence,
   detectDayWords,
@@ -36,6 +36,7 @@ import {
   OFFLINE_COMPOSER_MESSAGE,
   OFFLINE_UNSAVED_MESSAGE,
   STILL_WORKING_MESSAGE,
+  CANCELLED_MESSAGE,
   MIC_BLOCKED_MESSAGE,
 } from './composerText.js';
 
@@ -63,7 +64,9 @@ import {
  *             anything is written (Phase 3.17).
  *   thinking  the box is read-only, Log it says "Working it out…" with a
  *             spinner, and every other way to write is off. After 8 s:
- *             "Still working — this one's taking a moment."
+ *             "Still working — this one's taking a moment." Cancel is beside
+ *             Log it, and the request gives up by itself after 30 s
+ *             (foodService.describe).
  *   result    A clean describe closes (Chef: "the one-tap … should close to
  *             show it completed") and hands the entries to `onJustAdded`,
  *             which puts a "Just added" strip on that meal's card.
@@ -73,7 +76,8 @@ import {
  *             Change, Undo all and Done.
  *   error     plain words, with her text still in the box: no signal (Log it
  *             is off until it's back), "That didn't go through. Tap Log it to
- *             try again." (the same Idempotency-Key on that retry, C2), "I
+ *             try again." (the same Idempotency-Key on that retry, C2, also
+ *             after Cancel or closing the sheet: describeAttempts.js), "I
  *             couldn't find a food in that…", and "Logged the soup. I couldn't
  *             work out 'crackers'. [Pick crackers]".
  *
@@ -232,8 +236,8 @@ const FoodComposer = ({
   const inputRef = useRef(null);
   const seededRef = useRef(null);
   const inFlight = useRef(false);
-  // The describe press being retried keeps its Idempotency-Key (C2).
-  const describeAttempt = useRef(null);
+  // Aborts the describe in flight (Cancel).
+  const describeAbort = useRef(null);
 
   const sentence = isSentence(query);
   const typed = query.trim();
@@ -609,21 +613,20 @@ const FoodComposer = ({
     setQuestion(null);
     setResult(null);
 
-    // Pressing Log it again on the same words after a failure is a retry of
-    // that press, and keeps its key — the first try may have written on the
-    // server after this end gave up on it (C2). New words, new press.
-    if (describeAttempt.current?.text !== text || describeAttempt.current?.day !== onDay) {
-      describeAttempt.current = { text, day: onDay, key: newIdempotencyKey() };
-    }
-    const idempotencyKey = describeAttempt.current.key;
+    // Pressing Log it again on the same words after a failure or a Cancel is
+    // a retry of that press, and keeps its key — the first try may have
+    // written on the server after this end gave up on it (C2).
+    const idempotencyKey = describeKey(text, onDay);
+    const controller = new AbortController();
+    describeAbort.current = controller;
 
     setThinking(true);
     try {
       // The meal the person picked (a meal card's "+ Add", or the chips)
       // rides along, so "two eggs" from Lunch's sheet lands in lunch.
-      const response = await onDescribe(text, { mealType, idempotencyKey, date: onDay });
+      const response = await onDescribe(text, { mealType, idempotencyKey, date: onDay, signal: controller.signal });
       // It answered: whatever comes next is a new press.
-      describeAttempt.current = null;
+      describeAnswered(text, onDay);
       const logged = response?.logged || [];
       const skipped = response?.skipped || [];
       const logIds = response?.logIds || [];
@@ -707,7 +710,7 @@ const FoodComposer = ({
     } catch (err) {
       // A 422 is a real answer ("no food in that"), not a fault. Everything
       // else keeps the words and says to tap again.
-      setFailure(describeFailure(err));
+      setFailure(controller.signal.aborted ? { kind: 'retry', message: CANCELLED_MESSAGE } : describeFailure(err));
     } finally {
       setThinking(false);
       endWrite();
@@ -1086,6 +1089,7 @@ const FoodComposer = ({
         micDisabled={micOff}
         listening={speech.listening}
         thinking={thinking}
+        onCancel={() => describeAbort.current?.abort()}
         canLog={Boolean(typed) && Boolean(onDescribe) && !offline && !busy && !dayAsk}
         onBarcodeClick={onBarcodeClick}
         barcodeDisabled={busy}

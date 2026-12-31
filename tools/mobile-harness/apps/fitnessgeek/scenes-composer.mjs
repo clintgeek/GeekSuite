@@ -622,6 +622,47 @@ export const scenes = [
     },
   }),
 
+  // A describe that never answers: Cancel beside Log it while it works.
+  sheetScene('48g-describe-waiting-cancel', {
+    meal: 'lunch', suggest: soupSuggest, describe: () => {},
+    fn: async (page, h, sheet) => {
+      await typeInto(sheet, SOUP, h, 400);
+      await sheet.getByTestId('log-it').click();
+      await h.settle(600);
+      await must(sheet.getByText('Working it out…'), '"Working it out…"');
+      const cancel = await must(sheet.getByRole('button', { name: 'Cancel', exact: true }), 'Cancel');
+      const box = await cancel.boundingBox();
+      if (box.height < 44 || box.x + box.width > page.viewportSize().width) throw new Error(`Cancel is ${JSON.stringify(box)}`);
+    },
+  }),
+  // Cancelled: the words are kept and the line says what to do.
+  sheetScene('48h-describe-cancelled', {
+    meal: 'lunch', suggest: soupSuggest, describe: () => {},
+    fn: async (page, h, sheet) => {
+      await typeInto(sheet, SOUP, h, 400);
+      await sheet.getByTestId('log-it').click();
+      await (await must(sheet.getByRole('button', { name: 'Cancel', exact: true }), 'Cancel')).click();
+      await h.settle(600);
+      await must(sheet.getByText('Cancelled, so that didn’t go through. Tap Log it to try again. It won’t be added twice.'), 'the cancelled line');
+      if ((await sheet.getByLabel('Tell me what you ate').inputValue()) !== SOUP) throw new Error('her words should still be in the box');
+    },
+  }),
+  // Timed out. The 30 s deadline is shortened in this page only, for the press.
+  sheetScene('48i-describe-timed-out', {
+    meal: 'lunch', suggest: soupSuggest, describe: () => {},
+    fn: async (page, h, sheet) => {
+      await typeInto(sheet, SOUP, h, 400);
+      await page.evaluate(() => {
+        const real = window.setTimeout;
+        window.setTimeout = (fn, ms, ...rest) => real(fn, ms === 30000 ? 800 : ms, ...rest);
+      });
+      await sheet.getByTestId('log-it').click();
+      await h.settle(1600);
+      await must(sheet.getByText('That took too long and didn’t go through. Tap Log it to try again. It won’t be added twice.'), 'the timed-out line');
+      if ((await sheet.getByLabel('Tell me what you ate').inputValue()) !== SOUP) throw new Error('her words should still be in the box');
+    },
+  }),
+
   // ── 49  The serving sheet, larger text, phone stability ───────────────
   // Servings (the default) for a food that also has ounces.
   sheetScene('49-serving-sheet-servings', {

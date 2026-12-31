@@ -162,6 +162,15 @@ describe('describeMeal', () => {
     expect(out.skipped[0].name).toBe('Beef flautas');
   });
 
+  it('hands Cancel\'s signal to the request', async () => {
+    describeApi.mockResolvedValue({ logged: [], skipped: [], logIds: [] });
+    const { result } = mount();
+    const { signal } = new AbortController();
+    await act(async () => { await result.current.describeMeal('toast', { signal }); });
+
+    expect(describeApi).toHaveBeenCalledWith('toast', expect.objectContaining({ signal }));
+  });
+
   it('sends the local hour, because the server runs UTC', async () => {
     describeApi.mockResolvedValue({ logged: [], skipped: [], logIds: [] });
     const { result } = mount();

@@ -21,6 +21,9 @@ import { slashFocusProps } from '@geeksuite/ui';
  * under the box, so it sits just above the phone keyboard, and a big mic
  * beside it rather than a glyph inside the box.
  *
+ * WHILE IT WORKS, CANCEL is beside Log it, in the same row, so nothing moves
+ * up or down when it comes and goes.
+ *
  * A pencil, not a magnifier: this is where you say what you ate, not where
  * you search (REVIEW_2026-10 Phase 1.2).
  *
@@ -82,6 +85,8 @@ const ComposerBox = ({
   onMicClick,
   listening = false,
   thinking = false,
+  // Offered only while thinking.
+  onCancel,
   canLog = true,
   micDisabled = false,
   onBarcodeClick,
@@ -242,34 +247,46 @@ const ComposerBox = ({
           the box), 12px above the button. */}
       {mealPicker && <Box sx={{ mt: 1.5 }}>{mealPicker}</Box>}
 
-      <Button
-        variant="contained"
-        size="large"
-        onClick={() => { if (!thinking && canLog) onSubmit?.(); }}
-        disabled={!canLog && !thinking}
-        aria-disabled={thinking || undefined}
-        aria-busy={thinking || undefined}
-        data-testid="log-it"
-        startIcon={thinking
-          // A thicker stroke in the button's own label colour: the thin
-          // default vanished into the fill (visual review A3).
-          ? <CircularProgress size={20} thickness={5} aria-hidden sx={{ color: theme.palette.primary.contrastText }} />
-          : undefined}
-        sx={{
-          mt: 3,
-          // Full width on a phone; from md it is its own size, never a bar.
-          width: { xs: '100%', md: 'auto' },
-          minWidth: { md: 160 },
-          px: 4,
-          minHeight: 52,
-          fontSize: '1.0625rem',
-          fontWeight: 700,
-          boxShadow: 'none',
-          ...(thinking ? { pointerEvents: 'none' } : {}),
-        }}
-      >
-        {thinking ? 'Working it out…' : 'Log it'}
-      </Button>
+      <Box sx={{ display: 'flex', gap: 2, mt: 3 }}>
+        <Button
+          variant="contained"
+          size="large"
+          onClick={() => { if (!thinking && canLog) onSubmit?.(); }}
+          disabled={!canLog && !thinking}
+          aria-disabled={thinking || undefined}
+          aria-busy={thinking || undefined}
+          data-testid="log-it"
+          startIcon={thinking
+            // A thicker stroke in the button's own label colour: the thin
+            // default vanished into the fill (visual review A3).
+            ? <CircularProgress size={20} thickness={5} aria-hidden sx={{ color: theme.palette.primary.contrastText }} />
+            : undefined}
+          sx={{
+            // Full width on a phone; from md it is its own size, never a bar.
+            flex: { xs: 1, md: 'none' },
+            minWidth: { md: 160 },
+            px: 4,
+            minHeight: 52,
+            fontSize: '1.0625rem',
+            fontWeight: 700,
+            boxShadow: 'none',
+            ...(thinking ? { pointerEvents: 'none' } : {}),
+          }}
+        >
+          {thinking ? 'Working it out…' : 'Log it'}
+        </Button>
+        {thinking && onCancel && (
+          <Button
+            variant="outlined"
+            size="large"
+            onClick={onCancel}
+            data-testid="cancel-describe"
+            sx={{ minHeight: 52, flexShrink: 0, fontSize: '1rem', fontWeight: 700, borderWidth: 2, '@media (hover: hover)': { '&:hover': { borderWidth: 2 } } }}
+          >
+            Cancel
+          </Button>
+        )}
+      </Box>
 
       {/* Always rendered, always at least one line tall: see the note above. */}
       <Typography

@@ -165,7 +165,7 @@ export const useFoodLogging = ({ date, onChanged }) => {
    * out here can still finish on the server; sending the same key again on
    * the retry gets that first answer back instead of a second copy.
    */
-  const describeMeal = useCallback(async (text, { mealType, idempotencyKey, date: onDay } = {}) => {
+  const describeMeal = useCallback(async (text, { mealType, idempotencyKey, date: onDay, signal } = {}) => {
     const result = await foodService.describe(text, {
       // `onDay` is the day the person confirmed when the text named one
       // ("last night" → yesterday). Otherwise the day on screen.
@@ -174,7 +174,8 @@ export const useFoodLogging = ({ date, onChanged }) => {
       hour: new Date().getHours(),
       // …and when the person already picked the meal, it doesn't have to.
       mealType,
-      idempotencyKey: idempotencyKey || newIdempotencyKey()
+      idempotencyKey: idempotencyKey || newIdempotencyKey(),
+      signal
     });
 
     const logged = result?.logged || [];

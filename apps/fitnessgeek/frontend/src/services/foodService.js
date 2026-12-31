@@ -8,6 +8,40 @@
 import { apiService } from './apiService.js';
 import { restClient as restApi } from './restClient.js';
 
+/**
+ * How long a describe may take before we stop waiting. The backend gives the
+ * estimate 20 s (plus 5 s of socket headroom); this is that with room for a
+ * slow phone connection, and the same 30 s every REST call here gets.
+ */
+export const DESCRIBE_TIMEOUT_MS = 30000;
+
+const namedError = (name, message) => Object.assign(new Error(message), { name });
+
+/**
+ * Settle `send(signal)` by the deadline, or when the caller's `signal` says
+ * stop. A race of its own, not only the XHR timeout: the auth layer can hold
+ * a request (waiting on a token refresh) before that timer ever starts.
+ */
+function withDeadline(send, ms, signal) {
+  if (signal?.aborted) return Promise.reject(namedError('CanceledError', 'canceled'));
+  const controller = new AbortController();
+  let timer;
+  let cancel;
+  return new Promise((resolve, reject) => {
+    const stop = (err) => {
+      reject(err);
+      controller.abort();
+    };
+    timer = setTimeout(() => stop(namedError('TimeoutError', 'The request timed out')), ms);
+    cancel = () => stop(namedError('CanceledError', 'canceled'));
+    signal?.addEventListener('abort', cancel);
+    send(controller.signal).then(resolve, reject);
+  }).finally(() => {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
+  });
+}
+
 export const foodService = {
   /**
    * Search for foods - calls fitnessgeek REST API directly for AI + external API search
@@ -54,11 +88,15 @@ export const foodService = {
    * and writes nothing new, so retrying a press that timed out here cannot
    * log the meal twice.
    *
+   * Always ends: a TimeoutError after DESCRIBE_TIMEOUT_MS, a CanceledError
+   * when `signal` aborts. Neither means the server stopped, so retry with the
+   * same key.
+   *
    * @param {string} text
    * @param {{date: string, hour?: number, mealType?: string, idempotencyKey?: string, signal?: AbortSignal}} options
    */
   describe: async (text, { date, hour, mealType, idempotencyKey, signal } = {}) => {
-    const response = await restApi.post(
+    const response = await withDeadline((stop) => restApi.post(
       '/logs/describe',
       {
         text,
@@ -67,10 +105,11 @@ export const foodService = {
         ...(mealType ? { mealType } : {})
       },
       {
-        signal,
+        signal: stop,
+        timeout: DESCRIBE_TIMEOUT_MS,
         ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {})
       }
-    );
+    ), DESCRIBE_TIMEOUT_MS, signal);
     return response.data?.data || null;
   },
 

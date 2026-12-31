@@ -173,11 +173,14 @@ export const RETRY_MESSAGE = 'That didn’t go through. Tap Log it to try again.
 // window, blocked storage) the line says what will actually work.
 export const OFFLINE_COMPOSER_MESSAGE = 'No signal — I can’t log this yet. Your words are saved here.';
 export const OFFLINE_UNSAVED_MESSAGE = 'No signal — I can’t log this yet. Keep this open and tap Log it when you’re back.';
+// Cancel and the deadline: her words are still in the box, and the retry goes
+// out under the same key, so a late success is not doubled.
+export const CANCELLED_MESSAGE = 'Cancelled, so that didn’t go through. Tap Log it to try again. It won’t be added twice.';
+export const TOOK_TOO_LONG_MESSAGE = 'That took too long and didn’t go through. Tap Log it to try again. It won’t be added twice.';
 export const STILL_WORKING_MESSAGE = 'Still working — this one’s taking a moment.';
 
 const SHORT_REASON = {
   [RESTARTING_MESSAGE]: 'FitnessGeek is restarting.',
-  [TIMEOUT_MESSAGE]: 'That took too long.',
   [OFFLINE_MESSAGE]: 'No signal.',
 };
 
@@ -197,6 +200,7 @@ export function describeFailure(err) {
   if (statusOf(err) === 422 || code === 'NOTHING_TO_LOG') return { kind: 'nothing', message: NOTHING_TO_LOG_MESSAGE };
   const transport = transportMessage(err);
   if (transport === SIGNED_OUT_MESSAGE) return { kind: 'signed-out', message: SIGNED_OUT_MESSAGE };
+  if (transport === TIMEOUT_MESSAGE) return { kind: 'retry', message: TOOK_TOO_LONG_MESSAGE };
   if (transport) return { kind: 'retry', message: `${SHORT_REASON[transport] || ''} ${RETRY_MESSAGE}`.trim() };
   const status = statusOf(err);
   if (status && status >= 400 && status < 500) {

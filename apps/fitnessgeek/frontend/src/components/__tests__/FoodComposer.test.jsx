@@ -43,6 +43,7 @@ vi.mock('@geeksuite/auth', async (importOriginal) => ({ ...(await importOriginal
 const { default: FoodComposer } = await import('../FoodSearch/FoodComposer.jsx');
 const { publishReview } = await import('../FoodSearch/estimateReview.js');
 const { forgetDrafts } = await import('../FoodSearch/composerDraft.js');
+const { forgetDescribeAttempts } = await import('../FoodSearch/describeAttempts.js');
 
 const food = (name, overrides = {}) => ({
   id: name.toLowerCase().replace(/\s+/g, '-'),
@@ -78,6 +79,7 @@ beforeEach(() => {
   recent.meals = [];
   household = [];
   forgetDrafts();
+  forgetDescribeAttempts();
 });
 
 afterEach(() => {
@@ -731,6 +733,67 @@ describe('thinking (Phase 1.3)', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(8100); });
     expect(screen.getByText("Still working — this one’s taking a moment.")).toBeInTheDocument();
     await act(async () => { finish({ logged: [], skipped: [], logIds: [] }); });
+  });
+});
+
+describe('a describe can be cancelled, and never hangs', () => {
+  /** Answers only when its signal says stop, as the service does. */
+  const hanging = () => vi.fn((text, { signal }) => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(Object.assign(new Error('canceled'), { name: 'CanceledError' })));
+  }));
+  const CANCELLED = 'Cancelled, so that didn’t go through. Tap Log it to try again. It won’t be added twice.';
+
+  it('Cancel is there only while waiting; it keeps the words and says so', async () => {
+    const onDescribe = hanging();
+    renderBox({ onDescribe });
+    type('two eggs');
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    logIt();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText(CANCELLED)).toBeInTheDocument();
+    expect(theBox()).toHaveValue('two eggs');
+    expect(theBox()).not.toHaveAttribute('readonly');
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(screen.getByTestId('log-it')).toBeEnabled();
+  });
+
+  it('a retry keeps the key, even after the sheet was closed and opened again', async () => {
+    const onDescribe = hanging();
+    const first = renderBox({ onDescribe, mode: 'dialog' });
+    type('two eggs');
+    logIt();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await screen.findByText(CANCELLED);
+    first.unmount();
+
+    renderBox({ onDescribe, mode: 'dialog' });
+    expect(theBox()).toHaveValue('two eggs');
+    logIt();
+    await waitFor(() => expect(onDescribe).toHaveBeenCalledTimes(2));
+    expect(onDescribe.mock.calls[1][1].idempotencyKey).toBe(onDescribe.mock.calls[0][1].idempotencyKey);
+  });
+
+  it('other words in between do not lose the first key; an answer spends it', async () => {
+    const answered = { logged: [], skipped: [], logIds: [] };
+    const onDescribe = vi.fn()
+      .mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'TimeoutError' }))
+      .mockResolvedValue(answered);
+    renderBox({ onDescribe });
+    const press = async (words, n) => {
+      type(words);
+      logIt();
+      await waitFor(() => expect(onDescribe).toHaveBeenCalledTimes(n));
+      await waitFor(() => expect(screen.queryByText('Working it out…')).toBeNull());
+    };
+    await press('two eggs', 1);
+    expect(screen.getByText('That took too long and didn’t go through. Tap Log it to try again. It won’t be added twice.')).toBeInTheDocument();
+    await press('some toast', 2);
+    await press('two eggs', 3);
+    await press('two eggs', 4);
+    const keys = onDescribe.mock.calls.map((c) => c[1].idempotencyKey);
+    expect(keys[2]).toBe(keys[0]);
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(keys[3]).not.toBe(keys[0]);
   });
 });
 
