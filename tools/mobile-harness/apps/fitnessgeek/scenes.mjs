@@ -344,7 +344,8 @@ export const scenes = [
       const strip = await must(page.locator('[data-testid="today-details"] [data-testid="macro-strip"]'), 'the macro rows');
       // 87.5 g carbs less 14.4 g fiber in the fixtures' summary, against a 20 g limit.
       await must(strip.getByText(/Net carbs\s*73 g\s*of 20/), 'the net-carb line "Net carbs 73 g of 20"');
-      await must(strip.getByText(/^Over your limit$/i), 'net carbs over, in words');
+      await must(strip.getByText(/^Past your limit$/i), 'net carbs past the limit, in words');
+      await absent(strip.getByText(/^365%$/), 'a percent over 100');
       await absent(strip.getByText('Carbs', { exact: true }), 'a plain Carbs row in keto');
       const rows = (await strip.innerText()).replace(/\s+/g, ' ');
       if (!(rows.indexOf('Fat') < rows.indexOf('Protein') && rows.indexOf('Protein') < rows.indexOf('Net carbs'))) throw new Error(`keto order is wrong: ${rows.slice(0, 160)}`);

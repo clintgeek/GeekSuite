@@ -9,21 +9,25 @@ import { macroColors } from '../../theme/theme.jsx';
  * The day's budget rows, behind Today's "Macros and details": for each of
  * calories, protein, carbs and fat, a
  * line of words — **Protein** 113 g of 156 ……… 72% — over a thin bar in that
- * macro's own colour. Over target says so in words, in a tag ("Fat 99 g of 78
- * [21 over] 127%"), so no colour carries "over" alone (review D-14). Protein
- * / carbs / fat, or fat / protein / net carbs in keto.
+ * macro's own colour. Past the target nothing is added: no "over" tag, no
+ * percent above 100, a full bar in the same colour. "99 g of 78" says it.
+ * Protein / carbs / fat, or fat / protein / net carbs in keto.
  *
  * `calories` ({ current, goal }) adds the "Eaten 1,680 cal" row first, in the
  * app's blue. `head` adds the "% of daily target" column heading.
  */
 const fmt = (n) => Math.round(Number(n) || 0).toLocaleString('en-US');
-const percentOf = (cur, goal) => (goal > 0 ? `${Math.round((cur / goal) * 100)}%` : '—');
+// Nothing to say past 100: the amount beside it already does.
+const percentOf = (cur, goal) => {
+  if (!(goal > 0)) return '—';
+  const pct = Math.round((cur / goal) * 100);
+  return pct > 100 ? null : `${pct}%`;
+};
 const barValue = (cur, goal) => (goal > 0 ? Math.min(100, (cur / goal) * 100) : 0);
 
 function BudgetRow({ label, current = 0, goal = 0, unit = 'g', note, testid, color }) {
   const cur = Math.round(current);
   const tgt = Math.round(goal);
-  const over = tgt > 0 && cur > tgt ? cur - tgt : 0;
   return (
     <Box>
       <FactRow
@@ -37,8 +41,6 @@ function BudgetRow({ label, current = 0, goal = 0, unit = 'g', note, testid, col
             {note && <span data-testid={testid}>{tgt > 0 ? ' · ' : ''}{note}</span>}
           </>
         ) : null}
-        tag={over > 0 ? `${fmt(over)} over` : null}
-        tagTone="warning"
         percent={percentOf(cur, tgt)}
       />
       <LabelBar

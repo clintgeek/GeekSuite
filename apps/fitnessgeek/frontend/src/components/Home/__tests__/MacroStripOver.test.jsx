@@ -1,7 +1,7 @@
 /**
- * Review D-14: an over-target macro says so in words — "Fat 99 g of 78
- * [21 OVER] 127%" — so no colour carries "over" on its own. The Label draws
- * the macros as "% of daily target" rows, not coloured bars.
+ * A macro past its number is not told off: "Fat 99 g of 78" is the whole of
+ * it. No "over" tag, no percent above 100, the bar simply full in the colour
+ * it always has.
  */
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
@@ -18,20 +18,21 @@ const renderStrip = (props) => render(
 // The row whose bold name is `name` (FactRow: <b>name</b> amount of … percent).
 const rowOf = (name) => screen.getByText(name, { selector: 'b' }).closest('div');
 
-describe('MacroStrip over target', () => {
-  it('says how far over, in words, with the percent of target', () => {
-    renderStrip();
+describe('MacroStrip past a target', () => {
+  it('says the grams and the target, and nothing more', () => {
+    renderStrip({ calories: { current: 2500, goal: 2340 } });
     const fat = rowOf('Fat');
-    expect(fat).toHaveTextContent('Fat 99 g of 78');
-    expect(fat).toHaveTextContent('21 over');
-    expect(fat).toHaveTextContent(/127%$/);
+    expect(fat.textContent).toBe('Fat 99 g of 78');
+    expect(rowOf('Eaten').textContent).toBe('Eaten 2,500 cal');
+    expect(document.body.textContent).not.toMatch(/over|127|107/i);
+    // The bar still names the real numbers for a screen reader.
+    expect(screen.getByRole('img', { name: 'Fat: 99 of 78 g' })).toBeInTheDocument();
   });
 
-  it('under target says nothing extra', () => {
+  it('under target keeps its percent', () => {
     renderStrip();
     const protein = rowOf('Protein');
     expect(protein).toHaveTextContent('Protein 96 g of 156');
-    expect(protein).not.toHaveTextContent(/over/);
     expect(protein).toHaveTextContent(/62%$/);
   });
 });
@@ -50,5 +51,10 @@ describe('MacroStrip rows', () => {
     const names = screen.getAllByText(/^(Protein|Carbs|Fat|Net carbs)$/, { selector: 'b' }).map((b) => b.textContent);
     expect(names).toEqual(['Fat', 'Protein', 'Net carbs']);
     expect(rowOf('Net carbs')).toHaveTextContent(/Net carbs 16 g of 20.*Close to your limit.*80%$/);
+  });
+
+  it('keto: past the cap says "Past your limit", with no percent over 100', () => {
+    renderStrip({ mode: 'keto', netCarbsConsumed: 73, netCarbLimit: 20 });
+    expect(rowOf('Net carbs').textContent).toBe('Net carbs 73 g of 20Past your limit');
   });
 });

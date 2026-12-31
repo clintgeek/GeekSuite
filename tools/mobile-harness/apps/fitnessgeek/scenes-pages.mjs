@@ -683,8 +683,8 @@ const homeScenes = [
     await scrollToSection(page, h, '#todays-meals', 88);
   }),
 
-  // Today, fat over target, with "Macros and details" open: the Fat row reads
-  // "Fat 99 g of 78" with a "21 over" tag and 127%, and the Eaten row says 72%.
+  // Today, fat past its number, with "Macros and details" open: the Fat row
+  // reads "Fat 99 g of 78" and no more, and the Eaten row still says 72%.
   pageScene('52e-home-fat-over', () => ({
     ...OPS,
     ...ledger(logDay(), 2340, { fat_grams: 99, calories: 1685 }),
@@ -693,8 +693,8 @@ const homeScenes = [
     await setDetails(page, h, true);
     const strip = page.locator('[data-testid="today-details"] [data-testid="macro-strip"]');
     await need(strip.getByText(/Fat\s*99 g\s*of 78/), 'the Fat row "Fat 99 g of 78"');
-    await need(strip.getByText(/^21 over$/i), 'the "21 over" tag');
-    await need(strip.getByText('127%', { exact: true }), 'Fat at 127%');
+    await absent(strip.getByText(/\bover\b/i), 'an "over" tag');
+    await absent(strip.getByText('127%', { exact: true }), 'a percent over 100');
     await need(strip.getByText('72%', { exact: true }).first(), 'Eaten at 72%');
     await scrollToSection(page, h, '[data-testid="home-hero"]', 88);
   }),
