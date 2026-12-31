@@ -80,7 +80,7 @@ describe('Weight page — Garmin', () => {
     garmin(false);
     await weighIn('217.9');
     await waitFor(() => expect(getSettings.mock.calls.length).toBeGreaterThan(1));
-    await waitFor(() => expect(notify).toHaveBeenCalledWith('Weight saved', { tone: 'success' }));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('Saved. Thanks for checking in.', { tone: 'success' }));
     expect(pushWeightToGarmin).not.toHaveBeenCalled();
     expect(notify.mock.calls.filter(([m]) => /garmin/i.test(m))).toEqual([]);
   });
@@ -90,7 +90,7 @@ describe('Weight page — Garmin', () => {
     pushWeightToGarmin.mockRejectedValue(new Error('Garmin down'));
     const field = await weighIn('217.9');
     await waitFor(() => expect(notify).toHaveBeenCalledWith('Saved here, but it didn’t reach Garmin.', { tone: 'info' }));
-    expect(notify).toHaveBeenCalledWith('Weight saved', { tone: 'success' });
+    expect(notify).toHaveBeenCalledWith('Saved. Thanks for checking in.', { tone: 'success' });
     expect(notify.mock.calls.some(([, o]) => o?.tone === 'error')).toBe(false);
     expect(field).toHaveValue(null);
     expect(screen.queryByRole('alert')).toBeNull();

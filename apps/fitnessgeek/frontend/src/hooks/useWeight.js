@@ -158,7 +158,7 @@ export const useWeight = () => {
       if (response.success && response.data) {
         // Reload weight data to get the updated list
         await loadWeightData({ silent: true });
-        setAutoCloseMessage('Weight saved', setSuccess);
+        setAutoCloseMessage('Saved. Thanks for checking in.', setSuccess);
         return true;
       }
       // The form that called this shows the failure inline; no second toast.
@@ -189,7 +189,7 @@ export const useWeight = () => {
     // Show the saved row at once, then refresh behind it.
     setWeightLogs((prev) => prev.map((l) => (l.id === logId ? { ...l, ...response.data } : l)));
     await loadWeightData({ silent: true });
-    setAutoCloseMessage('Weight saved', setSuccess);
+    setAutoCloseMessage('Saved. Thanks for checking in.', setSuccess);
     return true;
   };
 
