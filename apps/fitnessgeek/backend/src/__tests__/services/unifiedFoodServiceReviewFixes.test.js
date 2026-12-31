@@ -44,9 +44,11 @@ jest.unstable_mockModule(mod('../../models/Meal.js'), () => ({
   __esModule: true,
   default: { find: mealFind }
 }));
+const mySettings = jest.fn(() => chain(null));
+const members = jest.fn(() => chain([]));
 jest.unstable_mockModule(mod('../../models/UserSettings.js'), () => ({
   __esModule: true,
-  default: { findOne: jest.fn(() => chain(null)) }
+  default: { findOne: mySettings, find: members }
 }));
 jest.unstable_mockModule(mod('../../services/foodApiService.js'), () => ({
   __esModule: true,
@@ -97,6 +99,8 @@ beforeEach(() => {
   mealFind.mockImplementation(() => chain([]));
   logFind.mockReset();
   logFind.mockImplementation(() => chain([]));
+  mySettings.mockImplementation(() => chain(null));
+  members.mockImplementation(() => chain([]));
 });
 
 describe('a two-letter prefix', () => {
@@ -291,5 +295,20 @@ describe('suggest', () => {
     mealFind.mockImplementation(() => { throw new Error('mongo hiccup'); });
     const rows = await service.suggest('quesa', { userId: 'u1', includeMeals: true });
     expect(rows.map((r) => r.name)).toEqual(['Quesadilla']);
+  });
+});
+
+describe('suggest with a household', () => {
+  const taco = (id, user_id) => ({ _id: id, user_id, name: 'Taco night', meal_type: 'dinner', food_items: [] });
+  beforeEach(() => {
+    mySettings.mockImplementation(() => chain({ household: { household_id: 'h' } }));
+    members.mockImplementation(() => chain([{ user_id: 'u2', household: { display_name: 'Chef' } }]));
+    mealFind.mockImplementation((filter) => chain(filter.user_id === 'u1' ? [taco('mine', 'u1')] : [taco('theirs', 'u2')]));
+  });
+
+  test('offers her own first, then a shared one marked with whose it is', async () => {
+    const rows = await service.suggest('taco', { userId: 'u1', includeMeals: true });
+    expect(rows.map((r) => [r.id, r.shared_by ?? null])).toEqual([['mine', null], ['theirs', 'Chef']]);
+    expect(mealFind.mock.calls[1][0].user_id).toEqual({ $in: ['u2'] });
   });
 });

@@ -54,7 +54,7 @@ import {
 import { matchSavedItem, matchSavedMealSpans } from './savedItemMatcher.js';
 import foodCorrections from '@geeksuite/schemas/fitnessgeek/foodCorrections';
 import foodLogShared from '@geeksuite/schemas/fitnessgeek/foodLog';
-import { householdMemberIds, foodReadableFilter } from './householdAccess.js';
+import { householdMemberIds, mealSharers, foodReadableFilter } from './householdAccess.js';
 
 /**
  * How wide the model's own calorie range must be before it is worth asking
@@ -233,9 +233,9 @@ export async function loadSavedItems(userId) {
     // same rule as any logged food (C4): global, his own, or his household's.
     // A component owned by anyone else populates to null and is skipped by
     // name as missing, never logged.
-    const members = await householdMemberIds(userId);
+    const [members, sharers] = await Promise.all([householdMemberIds(userId), mealSharers(userId)]);
     const [meals, foods] = await Promise.all([
-      Meal.find({ user_id: userId, is_deleted: false })
+      Meal.find({ user_id: { $in: [userId, ...sharers.keys()] }, is_deleted: false })
         .populate({ path: 'food_items.food_item_id', match: foodReadableFilter(userId, members) })
         .sort({ updated_at: -1 })
         .lean(),
@@ -250,7 +250,10 @@ export async function loadSavedItems(userId) {
     ]);
     const ids = (meals || []).flatMap((m) => (m.food_items || []).map((i) => i?.food_item_id?._id).filter(Boolean));
     const versions = await foodCorrections.versionsFor(FoodItem, userId, ids);
-    return { meals: (meals || []).map((meal) => withLoggedNumbers(meal, versions)), foods: foods || [] };
+    // The matcher takes the first that fits: the person's own before anybody's.
+    const theirs = (meal) => (sharers.has(String(meal.user_id)) ? 1 : 0);
+    const ordered = [...(meals || [])].sort((a, b) => theirs(a) - theirs(b));
+    return { meals: ordered.map((meal) => withLoggedNumbers(meal, versions)), foods: foods || [] };
   } catch (error) {
     logger.warn({ err: error, userId }, 'Saved meals/foods lookup failed');
     return none;

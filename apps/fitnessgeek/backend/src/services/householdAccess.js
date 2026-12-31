@@ -41,6 +41,36 @@ export async function householdMemberIds(userId) {
 }
 
 /**
+ * Whose saved meals this person may see and log: the other members of their
+ * household whose "Share my saved meals" is on (on unless it is false), as
+ * Map(user id -> display name). The gateway's `mealSharers`; the two must
+ * agree. Empty with no household, or when the lookup fails.
+ *
+ * @param {string} userId
+ * @returns {Promise<Map<string, string>>}
+ */
+export async function mealSharers(userId) {
+  if (!userId) return new Map();
+  try {
+    const mine = await UserSettings.findOne({ user_id: userId }).select('household').lean();
+    const householdId = mine?.household?.household_id;
+    if (!householdId) return new Map();
+
+    const members = await UserSettings.find({
+      'household.household_id': householdId,
+      'household.share_meals': { $ne: false },
+      user_id: { $ne: userId }
+    }).select('user_id household.display_name').lean();
+    return new Map((members || [])
+      .filter((m) => m.user_id)
+      .map((m) => [String(m.user_id), m.household?.display_name || 'Household Member']));
+  } catch (error) {
+    logger.warn({ err: error, userId }, 'Household lookup failed — own meals only');
+    return new Map();
+  }
+}
+
+/**
  * A Mongo filter for the food items this person may read: global rows (both
  * "no owner" shapes), their own, and their household's.
  *
@@ -55,4 +85,4 @@ export function foodReadableFilter(userId, memberIds = []) {
   return { $or: clauses };
 }
 
-export default { householdMemberIds, foodReadableFilter };
+export default { householdMemberIds, mealSharers, foodReadableFilter };

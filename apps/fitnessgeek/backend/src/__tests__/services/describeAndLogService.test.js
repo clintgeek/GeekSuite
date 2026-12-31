@@ -46,6 +46,7 @@ FakeFoodLog.findOne = jest.fn(async ({ _id }) => savedLogs.find((l) => l._id ===
 jest.unstable_mockModule(mod('../../services/householdAccess.js'), () => ({
   __esModule: true,
   householdMemberIds: async () => [],
+  mealSharers: async () => new Map(),
   foodReadableFilter: () => ({}),
   default: {}
 }));

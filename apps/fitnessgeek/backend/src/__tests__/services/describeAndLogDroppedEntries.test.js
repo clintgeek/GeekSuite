@@ -26,6 +26,7 @@ const mod = (p) => new URL(p, import.meta.url).pathname;
 jest.unstable_mockModule(mod('../../services/householdAccess.js'), () => ({
   __esModule: true,
   householdMemberIds: async () => [],
+  mealSharers: async () => new Map(),
   foodReadableFilter: () => ({}),
   default: {}
 }));

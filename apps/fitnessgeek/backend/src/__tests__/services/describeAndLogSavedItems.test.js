@@ -18,6 +18,7 @@ import { describe, test, expect, beforeEach, jest } from '@jest/globals';
 const mod = (p) => new URL(p, import.meta.url).pathname;
 
 const populateCalls = [];
+const sharers = [];
 const chain = (value) => {
   const self = {
     sort: () => self,
@@ -50,6 +51,7 @@ class FakeFoodLog {
 jest.unstable_mockModule(mod('../../services/householdAccess.js'), () => ({
   __esModule: true,
   householdMemberIds: async (userId) => (userId === 'u1' ? ['u-household'] : []),
+  mealSharers: async () => new Map(sharers),
   foodReadableFilter: (userId, members) => ({ readableBy: [userId, ...members] }),
   default: {}
 }));
@@ -130,6 +132,7 @@ const everyEntryAccountedFor = (result) => {
 beforeEach(() => {
   savedLogs.length = 0;
   populateCalls.length = 0;
+  sharers.length = 0;
   findOne.mockReset().mockImplementation(() => chain(null));
   find.mockReset().mockImplementation(() => chain([]));
   create.mockClear();
@@ -144,6 +147,34 @@ describe('whose food a saved meal may log (C4)', () => {
       path: 'food_items.food_item_id',
       match: { readableBy: ['u1', 'u-household'] }
     });
+  });
+});
+
+describe('a meal somebody in the household shares', () => {
+  const theirs = () => ({ ...quesadillaMeal(), _id: 'meal-theirs', user_id: 'u-household' });
+  const hers = () => ({ ...quesadillaMeal(), _id: 'meal-hers', user_id: 'u1' });
+
+  test('is looked for only among the people who share', async () => {
+    await run('homemade quesadilla');
+    expect(mealFind).toHaveBeenLastCalledWith({ user_id: { $in: ['u1'] }, is_deleted: false });
+    sharers.push(['u-household', 'Chef']);
+    await run('homemade quesadilla');
+    expect(mealFind).toHaveBeenLastCalledWith({ user_id: { $in: ['u1', 'u-household'] }, is_deleted: false });
+  });
+
+  test('logs as her own rows', async () => {
+    sharers.push(['u-household', 'Chef']);
+    mealFind.mockImplementation(() => chain([theirs()]));
+    const result = await run('homemade quesadilla');
+    expect(result.logged.map((row) => row.savedMeal.id)).toEqual(['meal-theirs', 'meal-theirs', 'meal-theirs']);
+    expect(savedLogs.map((log) => log.user_id)).toEqual(['u1', 'u1', 'u1']);
+  });
+
+  test('loses to her own of the same name, however recently theirs was saved', async () => {
+    sharers.push(['u-household', 'Chef']);
+    mealFind.mockImplementation(() => chain([theirs(), hers()]));
+    const result = await run('homemade quesadilla');
+    expect(result.logged[0].savedMeal.id).toBe('meal-hers');
   });
 });
 

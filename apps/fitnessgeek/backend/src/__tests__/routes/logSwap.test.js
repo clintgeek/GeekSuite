@@ -23,7 +23,7 @@ jest.unstable_mockModule(mod('../../models/DailySummary.js'), () => ({ __esModul
 jest.unstable_mockModule(mod('../../models/UserSettings.js'), () => ({ __esModule: true, default: {} }));
 jest.unstable_mockModule(mod('../../models/FoodItem.js'), () => ({ __esModule: true, default: { findOne: foodFindOne } }));
 jest.unstable_mockModule(mod('../../services/householdAccess.js'), () => ({
-  __esModule: true, householdMemberIds: async () => [], foodReadableFilter: (userId) => ({ owner: userId })
+  __esModule: true, householdMemberIds: async () => [], mealSharers: async () => new Map(), foodReadableFilter: (userId) => ({ owner: userId })
 }));
 jest.unstable_mockModule(mod('../../services/describeAndLogService.js'), () => ({ __esModule: true, default: {} }));
 

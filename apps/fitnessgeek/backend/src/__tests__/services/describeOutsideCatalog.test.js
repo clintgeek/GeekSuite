@@ -27,7 +27,7 @@ const findOrCreate = jest.fn();
 const create = jest.fn(async (doc) => ({ ...doc, _id: OWN }));
 const search = jest.fn();
 const mock = (path, value) => jest.unstable_mockModule(mod(path), () => ({ __esModule: true, ...value }));
-mock('../../services/householdAccess.js', { householdMemberIds: async () => [], foodReadableFilter: () => ({}) });
+mock('../../services/householdAccess.js', { householdMemberIds: async () => [], mealSharers: async () => new Map(), foodReadableFilter: () => ({}) });
 mock('../../models/FoodItem.js', { default: { findOne: () => chain(null), find: () => chain([]), findOrCreate, create } });
 mock('../../models/FoodLog.js', { default: FoodLog });
 mock('../../models/Meal.js', { default: { find: () => chain([]) } });

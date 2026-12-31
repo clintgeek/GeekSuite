@@ -50,7 +50,7 @@ const estimateDishes = jest.fn();
 const judgeEntries = jest.fn();
 
 const mock = (path, value) => jest.unstable_mockModule(mod(path), () => ({ __esModule: true, ...value }));
-mock('../../services/householdAccess.js', { householdMemberIds: async () => [], foodReadableFilter: () => ({}) });
+mock('../../services/householdAccess.js', { householdMemberIds: async () => [], mealSharers: async () => new Map(), foodReadableFilter: () => ({}) });
 mock('../../models/FoodItem.js', { default: FoodItem });
 mock('../../models/FoodLog.js', { default: FoodLog });
 mock('../../models/Meal.js', { default: { find: () => chain(meals) } });

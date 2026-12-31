@@ -290,7 +290,7 @@ router.get('/household', async (req, res) => {
         user_id: m.user_id,
         display_name: m.household?.display_name || 'Household Member',
         shares_food_logs: m.household?.share_food_logs || false,
-        shares_meals: m.household?.share_meals || false
+        shares_meals: m.household?.share_meals !== false
       }));
     }
 

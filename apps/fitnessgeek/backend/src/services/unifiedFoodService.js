@@ -22,6 +22,7 @@ import logger from '../config/logger.js';
 import FoodItem from '../models/FoodItem.js';
 import FoodLog from '../models/FoodLog.js';
 import Meal from '../models/Meal.js';
+import { mealSharers } from './householdAccess.js';
 import UserSettings from '../models/UserSettings.js';
 import aiFoodService from './aiFoodService.js';
 import fatSecretService from './fatSecretService.js';
@@ -375,15 +376,26 @@ class UnifiedFoodService {
         }));
       }
 
-      const meals = await Meal.find(filter)
+      const find = (owner) => Meal.find({ ...filter, user_id: owner })
         .populate({ path: 'food_items.food_item_id', select: 'nutrition corrected_from' })
         .sort({ updated_at: -1 })
         .limit(words.length > 0 ? SUGGEST_MEAL_LIMIT : 50)
         .lean();
-      if (!meals?.length) return [];
+      // Their own first, then what the household shares (householdAccess).
+      const sharers = await mealSharers(userId);
+      const [own, shared] = await Promise.all([
+        find(userId),
+        sharers.size ? find({ $in: [...sharers.keys()] }) : []
+      ]);
+      const meals = [...(own || []), ...(shared || [])];
+      if (!meals.length) return [];
+      const suggestion = (meal, versions) => {
+        const sharedBy = sharers.get(String(meal.user_id));
+        return { ...this.toMealSuggestion(meal, versions), ...(sharedBy ? { shared_by: sharedBy } : {}) };
+      };
       const { versions } = await this.getCorrections(userId);
 
-      if (words.length > 0) return meals.map((meal) => this.toMealSuggestion(meal, versions));
+      if (words.length > 0) return meals.slice(0, SUGGEST_MEAL_LIMIT).map((meal) => suggestion(meal, versions));
 
       // The starting shelf: meals by when they were last LOGGED. A log row
       // written from a meal is captioned with its name, so that caption is
@@ -407,7 +419,7 @@ class UnifiedFoodService {
         .filter(({ rank }) => rank !== -1)
         .sort((a, b) => a.rank - b.rank)
         .slice(0, SUGGEST_MEAL_LIMIT)
-        .map(({ meal }) => ({ ...this.toMealSuggestion(meal, versions), shelf: 'recent' }));
+        .map(({ meal }) => ({ ...suggestion(meal, versions), shelf: 'recent' }));
 
     } catch (error) {
       logger.warn({ err: error, userId }, 'Suggest meals failed');
