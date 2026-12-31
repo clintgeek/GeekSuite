@@ -661,7 +661,7 @@ export const scenes = [
       });
       await sheet.getByTestId('log-it').click();
       await h.settle(1600);
-      await must(page.getByText(/^Kept for .+ I’ll work out the calories/), 'the "kept" line');
+      await must(page.getByText(/^Saved for .+ I’ll fill in the calories/), 'the "saved" line');
       if (await page.getByText(/took too long/i).count()) throw new Error('the old "took too long" line is still shown');
     },
   }),

@@ -105,7 +105,7 @@ const logWords = async (page, h, words) => {
   const sheet = await openSheet(page, h);
   await typeInto(sheet, words, h, 400);
   await sheet.getByTestId('log-it').click();
-  await page.getByText(/^Kept for lunch\./).waitFor({ timeout: 8000 });
+  await page.getByText(/^Saved for lunch\./).waitFor({ timeout: 8000 });
   await h.settle(500);
 };
 /** A chip off the list saved on the phone. */

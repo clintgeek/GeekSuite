@@ -811,7 +811,7 @@ describe('no signal: it is kept, not refused', () => {
     expect(screen.getByTestId('log-it')).toBeEnabled();
     logIt();
 
-    expect(await screen.findByText('Kept for lunch. I’ll work out the calories when you’re back online.')).toBeInTheDocument();
+    expect(await screen.findByText('Saved for lunch. I’ll fill in the calories in a little while.')).toBeInTheDocument();
     expect(theBox()).toHaveValue('');
     expect(onClose).toHaveBeenCalledWith({ mealType: 'lunch' });
     // Not "I couldn't find a food in that".
