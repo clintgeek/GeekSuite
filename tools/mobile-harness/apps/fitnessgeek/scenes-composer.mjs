@@ -240,7 +240,7 @@ export const scenes = [
   sheetScene('40n-saved-meal-chip-part', {
     meal: 'breakfast',
     fn: async (page, h, sheet) => {
-      await (await must(sheet.getByRole('button', { name: 'Log part of Usual breakfast' }), '"Part" beside the meal chip')).click();
+      await (await must(sheet.getByRole('button', { name: 'Log part of Usual breakfast' }), '"Some of it" beside the meal chip')).click();
       await h.settle(600);
       const ask = await must(page.getByTestId('meal-portion-sheet'), '"How much of it?"');
       await must(ask.getByText('Tap an amount to log it.'), 'what a tap does');
@@ -258,7 +258,7 @@ export const scenes = [
         },
       },
       fn: async (page, h, sheet) => {
-        await (await must(sheet.getByRole('button', { name: 'Log part of Usual breakfast' }), '"Part"')).click();
+        await (await must(sheet.getByRole('button', { name: 'Log part of Usual breakfast' }), '"Some of it"')).click();
         await h.settle(600);
         await (await must(page.getByTestId('meal-portion-sheet').getByRole('button', { name: 'Half' }), 'Half')).click();
         await h.settle(1200);
@@ -349,10 +349,14 @@ export const scenes = [
     meal: 'breakfast',
     ops: { GetFitnessMeals: { fitnessMeals: [{ ...SAVED_MEALS[0], name: 'Weekday overnight oats with Greek yogurt, blueberries and honey' }] } },
     fn: async (page, h, sheet) => {
-      const part = await must(sheet.getByRole('button', { name: /^Log part of Weekday overnight oats .* honey$/ }), '"Part" beside the long meal');
+      const part = await must(sheet.getByRole('button', { name: /^Log part of Weekday overnight oats .* honey$/ }), '"Some of it" beside the long meal');
       const box = await part.boundingBox();
       const vp = page.viewportSize();
-      if (box.width < 44 || box.height < 44 || box.x + box.width > vp.width) throw new Error(`"Part" is ${JSON.stringify(box)}`);
+      if (box.width < 44 || box.height < 44 || box.x + box.width > vp.width) throw new Error(`"Some of it" is ${JSON.stringify(box)}`);
+      // The long name gives way, not the button: one line, beside the chip.
+      if ((await part.innerText()).trim() !== 'Some of it' || box.height > 48) throw new Error(`"Some of it" wrapped: ${box.height}px high`);
+      const chip = await sheet.getByRole('button', { name: /^Add Weekday overnight oats/ }).boundingBox();
+      if (Math.abs((chip.y + chip.height / 2) - (box.y + box.height / 2)) > 2) throw new Error('"Some of it" is not on the chip’s line');
       await showChips(sheet, h);
     },
   }),

@@ -47,7 +47,7 @@ import { TWO_LINES } from './clamp.js';
  * A LONG NAME IS CUT, NEVER ITS AMOUNT. A chip is one line: the name ends in
  * an ellipsis (whole in `title` and the chip's label) and "×2" or "Added"
  * stays. A food chip takes half the row at most, so a few long catalog names
- * don't push everything else off a phone; a meal (with "Part") or an added
+ * don't push everything else off a phone; a meal (with "Some of it") or an added
  * chip (with "Make it 2") may have the whole row.
  *
  * ONE LIST. There were three: "Had recently", "Favorites", and a folded "Your
@@ -195,9 +195,9 @@ export default function QuickPicks({
             disabled={busy}
             onClick={() => onPart(key, chip.item)}
             aria-label={`Log part of ${label}`}
-            sx={{ minHeight: 44, minWidth: 44, borderWidth: 1.5, borderRadius: 999, fontWeight: 700, fontSize: '0.875rem', px: 1.5, flexShrink: 0, '@media (hover: hover)': { '&:hover': { borderWidth: 1.5 } } }}
+            sx={{ minHeight: 44, minWidth: 44, borderWidth: 1.5, borderRadius: 999, fontWeight: 700, fontSize: '0.875rem', px: 1.5, flexShrink: 0, whiteSpace: 'nowrap', '@media (hover: hover)': { '&:hover': { borderWidth: 1.5 } } }}
           >
-            Part
+            Some of it
           </Button>
         )}
         {done && isMeal && onPortion && (

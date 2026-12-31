@@ -419,6 +419,7 @@ describe('part of a saved meal, from its chip', () => {
 
   it('Part, then Half, logs half and nothing else: two taps in the sheet', async () => {
     const onLogItems = open();
+    expect(screen.getByRole('button', { name: 'Log part of Usual breakfast' })).toHaveTextContent('Some of it');
     fireEvent.click(screen.getByRole('button', { name: 'Log part of Usual breakfast' }));
     const sheet = within(await screen.findByTestId('meal-portion-sheet'));
     expect(sheet.queryByRole('button', { pressed: true })).toBeNull();
