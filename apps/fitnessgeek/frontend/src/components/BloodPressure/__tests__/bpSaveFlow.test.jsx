@@ -208,7 +208,7 @@ describe('AddBPDialog — a duplicate minute', () => {
     type(screen.getByLabelText(/diastolic/i), '82');
     fireEvent.click(screen.getByRole('button', { name: /^save$/i, hidden: true }));
 
-    expect(await screen.findByText(/restarting/i)).toBeInTheDocument();
+    expect(await screen.findByText(/taking a moment/i)).toBeInTheDocument();
     expect(screen.queryByText(/status code/i)).toBeNull();
     expect(screen.queryByRole('button', { name: /^save as /i, hidden: true })).toBeNull();
     expect(screen.queryByTestId('bp-duplicate')).toBeNull();

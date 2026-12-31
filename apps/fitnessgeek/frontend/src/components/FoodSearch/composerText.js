@@ -183,7 +183,7 @@ export const TOOK_TOO_LONG_MESSAGE = 'That took too long and didn’t go through
 export const STILL_WORKING_MESSAGE = 'Still working — this one’s taking a moment.';
 
 const SHORT_REASON = {
-  [RESTARTING_MESSAGE]: 'FitnessGeek is restarting.',
+  [RESTARTING_MESSAGE]: 'FitnessGeek is taking a moment.',
   [OFFLINE_MESSAGE]: 'No signal.',
 };
 

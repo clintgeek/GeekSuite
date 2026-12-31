@@ -585,6 +585,7 @@ const libraryScenes = [
     const failed = await need(page.locator('[data-testid="my-meals-failed"]'), 'the "couldn’t load your meals" card');
     await need(failed.getByRole('button', { name: 'Try again' }), 'its Try again button');
     await absent(page.getByText('No meals saved yet'), '"No meals saved yet" after a failed read');
+    await absent(page.locator('[data-geek-toast]').filter({ hasText: /./ }), 'a toast saying it a second time');
   }, { path: '/saved-foods?tab=meals' }),
 
   // Meals, nothing saved yet.

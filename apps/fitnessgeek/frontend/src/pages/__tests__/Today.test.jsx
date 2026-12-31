@@ -431,7 +431,7 @@ describe('first run', () => {
       await act(async () => { fireEvent.click(next); });
     }
     expect(completeFirstRun).toHaveBeenCalled();
-    expect(notify).toHaveBeenCalledWith('FitnessGeek is restarting. Try again in a moment.', { tone: 'error' });
+    expect(notify).toHaveBeenCalledWith('FitnessGeek is taking a moment. Try again shortly.', { tone: 'error' });
   });
 });
 

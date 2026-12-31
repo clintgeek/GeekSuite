@@ -118,7 +118,7 @@ describe('WeightLogList', () => {
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: /^save$/i }));
     const alert = await within(dialog).findByRole('alert');
-    expect(alert).toHaveTextContent(/restarting/i);
+    expect(alert).toHaveTextContent(/taking a moment/i);
     expect(alert).not.toHaveTextContent(/status code/i);
   });
 

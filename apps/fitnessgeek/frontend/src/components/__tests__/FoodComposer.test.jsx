@@ -1135,13 +1135,13 @@ const deferred = () => {
 };
 
 describe('B6: errors in plain words', () => {
-  it('a 502 from the food databases says the app is restarting, not the status code', async () => {
+  it('a 502 from the food databases says the app is taking a moment, not the status code', async () => {
     search.mockRejectedValue(axiosError(502));
     renderBox();
     type('pancakes');
     await vi.advanceTimersByTimeAsync(600);
 
-    expect(await screen.findByText(/FitnessGeek is restarting/i)).toBeInTheDocument();
+    expect(await screen.findByText(/FitnessGeek is taking a moment/i)).toBeInTheDocument();
     expect(screen.queryByText(/status code/i)).toBeNull();
   });
 
@@ -1151,7 +1151,7 @@ describe('B6: errors in plain words', () => {
     type('two eggs');
     logIt();
 
-    expect(await screen.findByText("FitnessGeek is restarting. That didn’t go through. Tap Log it to try again.")).toBeInTheDocument();
+    expect(await screen.findByText("FitnessGeek is taking a moment. That didn’t go through. Tap Log it to try again.")).toBeInTheDocument();
     expect(screen.queryByText(/status code/i)).toBeNull();
   });
 

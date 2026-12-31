@@ -243,7 +243,7 @@ describe('Settings — saves as it changes (IA-3)', () => {
     settingsService.getSettings.mockRejectedValueOnce(Object.assign(new Error('Request failed with status code 502'), { response: { status: 502 } }));
     mount();
     expect(await screen.findByText('Couldn’t load settings')).toBeInTheDocument();
-    expect(screen.getByText('FitnessGeek is restarting. Try again in a moment.')).toBeInTheDocument();
+    expect(screen.getByText('FitnessGeek is taking a moment. Try again shortly.')).toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: /Garmin/i })).toBeNull();
     expect(document.body.textContent).not.toMatch(/status code/);
     // How it looks and About you have their own reads, and still work.

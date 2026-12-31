@@ -19,7 +19,7 @@ import { answeredByAPage } from '../offline/unreachable.js';
 // Only for what is not kept and sent later (food is: offline/foodQueue.js), so
 // it says why nothing happened.
 export const OFFLINE_MESSAGE = 'No signal right now, and this needs a connection. Try again when you’re back online.';
-export const RESTARTING_MESSAGE = 'FitnessGeek is restarting. Try again in a moment.';
+export const RESTARTING_MESSAGE = 'FitnessGeek is taking a moment. Try again shortly.';
 export const TIMEOUT_MESSAGE = 'That took too long. Try again.';
 export const SIGNED_OUT_MESSAGE = 'You’re signed out. Sign in again.';
 

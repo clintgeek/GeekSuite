@@ -41,10 +41,10 @@ describe('scan uploads and an expired sign-in', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it('a 502 during a restart reads as a restart', async () => {
+  it('a 502 during a restart reads as "taking a moment"', async () => {
     fetch.mockResolvedValue(res(502, null));
     const err = await uploadBodyCompFile(file).catch((e) => e);
-    expect(errorMessage(err, 'x')).toBe('FitnessGeek is restarting. Try again in a moment.');
+    expect(errorMessage(err, 'x')).toBe('FitnessGeek is taking a moment. Try again shortly.');
     expect(refreshSession).not.toHaveBeenCalled();
   });
 });

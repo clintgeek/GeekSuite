@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Box,
   TextField,
@@ -80,6 +80,9 @@ const MyMeals = ({ embedded = false }) => {
   const [loading, setLoading] = useState(true);
   // A failed read is its own state, never "No meals saved yet".
   const [loadFailed, setLoadFailed] = useState(false);
+  // What the list holds now, for `loadMeals` to read after it has waited.
+  const mealsOnScreen = useRef(meals);
+  mealsOnScreen.current = meals;
   const [query, setQuery] = useState('');
   const [editingMeal, setEditingMeal] = useState(null);
   const [editOpen, setEditOpen] = useState(false);
@@ -117,9 +120,10 @@ const MyMeals = ({ embedded = false }) => {
       setLoadFailed(false);
     } catch (e) {
       // After a save or a delete the list on screen is still right enough to
-      // keep; with nothing on screen, the page itself says the read failed.
+      // keep, so a toast says the re-read failed; with nothing on screen the
+      // page itself says so, and once is enough.
       setLoadFailed(true);
-      notify(errorMessage(e, 'Couldn’t load your meals. Try again.'), { tone: 'error' });
+      if (mealsOnScreen.current.length) notify(errorMessage(e, 'Couldn’t load your meals. Try again.'), { tone: 'error' });
     } finally {
       setLoading(false);
     }

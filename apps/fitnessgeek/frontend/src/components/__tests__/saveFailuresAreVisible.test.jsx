@@ -75,7 +75,7 @@ describe('QuickAddWeight keeps the dialog open when the save fails', () => {
     await user.click(screen.getAllByRole('button', { name: /^log$/i })[0]);
 
     await waitFor(() =>
-      expect(screen.getByText(/restarting/i)).toBeInTheDocument()
+      expect(screen.getByText(/taking a moment/i)).toBeInTheDocument()
     );
     expect(screen.queryByText(/status code/i)).toBeNull();
   });

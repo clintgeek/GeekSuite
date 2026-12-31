@@ -92,7 +92,7 @@ describe('My Meals: Log this', () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Log Taco night' }));
     fireEvent.click(screen.getByRole('button', { name: 'Log it' }));
-    expect(await screen.findByText(/FitnessGeek is restarting/i)).toBeInTheDocument();
+    expect(await screen.findByText(/FitnessGeek is taking a moment/i)).toBeInTheDocument();
   });
 });
 

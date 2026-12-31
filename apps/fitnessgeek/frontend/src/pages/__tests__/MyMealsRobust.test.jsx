@@ -59,11 +59,23 @@ describe('My meals: the states of the read', () => {
     renderPage();
     expect(await screen.findByText('Couldn’t load your meals')).toBeInTheDocument();
     expect(screen.queryByText('No meals saved yet')).toBeNull();
+    // Said once, by the page; no toast on top of it.
+    expect(screen.queryByText('Couldn’t load your meals. Try again.')).toBeNull();
 
     getMeals.mockResolvedValue([{ id: 'm1', name: 'Taco night', food_items: [] }]);
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Taco night')).toBeInTheDocument();
     expect(screen.queryByText('Couldn’t load your meals')).toBeNull();
+  });
+
+  it('a failed re-read with the list still on screen is said in a toast', async () => {
+    getMeals.mockResolvedValueOnce([{ id: 'm1', name: 'Taco night', food_items: [] }, { id: 'm2', name: 'Soup night', food_items: [] }]);
+    getMeals.mockRejectedValueOnce(new Error('boom'));
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Soup night' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Couldn’t load your meals. Try again.')).toBeInTheDocument();
+    expect(screen.getByText('Taco night')).toBeInTheDocument();
   });
 
   it('empty says where saving a meal lives now (Today), not "the Food log"', async () => {
