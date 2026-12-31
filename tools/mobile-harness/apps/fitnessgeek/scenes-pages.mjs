@@ -9,7 +9,7 @@
 // viewport. The two things that cannot be undone (a fixed clock) are in `tail`.
 import { json, corsHeaders } from '../../lib/net.mjs';
 import {
-  OPS, SETTINGS, DERIVED, DAILY_SUMMARY, SAVED_MEALS, experienceOf, bodyCompSummary,
+  OPS, SETTINGS, DERIVED, DAILY_SUMMARY, SAVED_MEALS, SHARED_MEALS, experienceOf, bodyCompSummary,
 } from './fixtures.mjs';
 import { must, scrollToSection, isoLocal, setDetails, openMealMenu, openEdit, openBodyCompMore } from './helpers.mjs';
 import { withHistoryBounds, bareOpOf } from './history-ops.mjs';
@@ -578,6 +578,15 @@ const libraryScenes = [
     await assertContainerTabs(page, h, 'Saved foods sections', SAVED_TABS, 'Meals');
     await need(page.getByText('Usual breakfast').first(), 'a saved meal');
   }, { path: '/my-meals' }),
+
+  // Her own, then "Chef’s meals": logged the same way, never edited.
+  pageScene('51e-my-meals-shared', () => ({ ...OPS, GetFitnessMeals: { fitnessMeals: [...SAVED_MEALS, ...SHARED_MEALS] } }), async (page) => {
+    await need(page.getByRole('heading', { name: 'Chef’s meals', level: 2 }), 'whose they are');
+    const theirs = page.getByRole('list', { name: 'Chef’s meals' });
+    await need(theirs.getByRole('button', { name: 'Log Taco night, from Chef' }), 'Log this on a shared meal');
+    await absent(theirs.getByRole('button', { name: /^(Edit|Delete) / }), 'Edit or Delete on somebody else’s meal');
+    await need(page.getByRole('button', { name: 'Edit Usual breakfast' }), 'Edit on her own');
+  }, { path: '/saved-foods?tab=meals' }),
 
   // Meals, when the read fails: a plain "couldn't load" with a way to retry,
   // not the "No meals saved yet" an empty list would say.

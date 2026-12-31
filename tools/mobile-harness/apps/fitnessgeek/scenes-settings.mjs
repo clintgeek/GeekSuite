@@ -149,7 +149,8 @@ const settingsScenes = [
     async fn(page, h) {
       await must(page.locator('#household'), '#household');
       const line = (await (await must(page.locator('[data-testid="household-privacy"]'), 'the line saying what they can see')).innerText()).trim();
-      if (line !== 'They can see what you ate and its calories. They can’t see your weight, blood pressure or medications.') throw new Error(`the privacy line reads "${line}"`);
+      if (line !== 'They can see what you ate and its calories, and log your saved meals. They can’t see your weight, blood pressure or medications.') throw new Error(`the privacy line reads "${line}"`);
+      await must(page.locator('#household').getByText('Saved meals', { exact: true }), 'what Sarah shares: "Saved meals"');
       await scrollToSection(page, h, '#household', 80);
     },
   }),

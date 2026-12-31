@@ -94,13 +94,24 @@ export const sarahDay = (day) => [
 
 export const SAVED_MEALS = [
   {
-    __typename: 'FitnessMeal', id: 'meal-1', name: 'Usual breakfast', meal_type: 'breakfast',
+    __typename: 'FitnessMeal', id: 'meal-1', name: 'Usual breakfast', meal_type: 'breakfast', shared_by: null,
     food_items: [
       { __typename: 'MealFoodItem', servings: 1, food_item_id: { __typename: 'FitnessFood', id: 'f-l1', name: 'Greek Yogurt, Plain Whole Milk', brand: 'Fage', serving_size: 170, serving_unit: 'g', nutrition: nut(190, 18, 8, 10, 0) } },
       { __typename: 'MealFoodItem', servings: 0.5, food_item_id: { __typename: 'FitnessFood', id: 'f-l2', name: 'Blueberries', brand: null, serving_size: 148, serving_unit: 'g', nutrition: nut(42, 0.5, 11, 0.2, 1.8) } },
     ],
     totalNutrition: nut(232, 18.5, 19, 10.2, 1.8),
   },
+];
+
+// Meals somebody else in the household saved (`shared_by`).
+const sharedMeal = (id, name, meal_type, foods) => ({
+  __typename: 'FitnessMeal', id, name, meal_type, shared_by: 'Chef',
+  food_items: foods.map(([food, cal], i) => ({ __typename: 'MealFoodItem', servings: 1, food_item_id: { __typename: 'FitnessFood', id: `${id}-${i}`, name: food, brand: null, serving_size: 100, serving_unit: 'g', nutrition: nut(cal, 12, 20, 9, 2) } })),
+  totalNutrition: nut(foods.reduce((sum, [, cal]) => sum + cal, 0), 24, 40, 18, 4),
+});
+export const SHARED_MEALS = [
+  sharedMeal('meal-taco', 'Taco night', 'lunch', [['Corn tortillas', 160], ['Seasoned ground beef', 340]]),
+  sharedMeal('meal-soup', 'Slow cooker chicken and white bean soup', 'lunch', [['Chicken soup', 260], ['White beans', 120]]),
 ];
 
 const med = (id, name, times) => ({

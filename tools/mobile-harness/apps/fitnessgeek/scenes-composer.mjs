@@ -7,7 +7,7 @@
 // Prefix 4x. The list's numbers are the old 21–37 composer scenes' neighbours,
 // not replacements: those stay in scenes.mjs.
 import { graphqlRoute, json } from '../../lib/net.mjs';
-import { OPS, FOOD_LOGS, SAVED_MEALS, SUGGEST_LONG, experienceOf } from './fixtures.mjs';
+import { OPS, FOOD_LOGS, SAVED_MEALS, SHARED_MEALS, SUGGEST_LONG, experienceOf } from './fixtures.mjs';
 import { withHistoryBounds } from './history-ops.mjs';
 import {
   must, foodRoutes, dropFoodRoutes, scrollToSection, typeInto, SOUP,
@@ -363,6 +363,27 @@ export const scenes = [
       if ((await part.innerText()).trim() !== 'Some of it' || box.height > 48) throw new Error(`"Some of it" wrapped: ${box.height}px high`);
       const chip = await sheet.getByRole('button', { name: /^Add Weekday overnight oats/ }).boundingBox();
       if (Math.abs((chip.y + chip.height / 2) - (box.y + box.height / 2)) > 2) throw new Error('"Some of it" is not on the chip’s line');
+      await showChips(sheet, h);
+    },
+  }),
+
+  // Meals the household shares: chips at lunch before she has ever had them,
+  // marked with whose they are, and logged in one tap.
+  sheetScene('41g-shared-meal-chips', {
+    meal: 'lunch',
+    ops: { GetFitnessMeals: { fitnessMeals: [...SAVED_MEALS, ...SHARED_MEALS] } },
+    fn: async (page, h, sheet) => {
+      await must(sheet.getByRole('heading', { name: 'Or tap one of these' }), 'a heading that does not claim she has had them');
+      for (const name of ['Taco night', 'Slow cooker chicken and white bean soup']) {
+        const chip = await must(sheet.getByRole('button', { name: `Log ${name}, from Chef` }), `the "${name}" chip`);
+        const part = await must(sheet.getByRole('button', { name: `Log some of ${name}, from Chef` }), '"Some of it" beside it');
+        const [c, p] = [await chip.boundingBox(), await part.boundingBox()];
+        if (c.height > 48 || p.height > 48 || Math.abs((c.y + c.height / 2) - (p.y + p.height / 2)) > 2) throw new Error(`"${name}" wrapped: ${JSON.stringify([c, p])}`);
+        await must(chip.getByText('· Chef'), 'whose it is');
+        // The short name is seen whole.
+        if (name === 'Taco night' && await chip.getByTitle(name).evaluate((el) => el.scrollWidth > el.clientWidth + 1)) throw new Error('"Taco night" is cut short');
+      }
+      if (await sheet.getByTestId('again-chips').evaluate((el) => el.scrollWidth > el.clientWidth + 1)) throw new Error('the chips scroll sideways');
       await showChips(sheet, h);
     },
   }),
