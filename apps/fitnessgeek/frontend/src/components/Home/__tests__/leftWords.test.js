@@ -20,11 +20,17 @@ describe('leftSentence', () => {
   });
 
   it('a day gone by is in the past', () => {
-    expect(leftSentence({ eaten: 1680, goal: 2340, day: PAST, today: TODAY })).toEqual({ headline: 'You had 660 calories left', detail: '1,680 eaten of 2,340 on your current plan', state: 'left' });
+    expect(leftSentence({ eaten: 1680, goal: 2340, day: PAST, today: TODAY })).toEqual({ headline: 'You had 1,680 calories', detail: 'Your target is 2,340', state: 'left' });
+    // Nothing logged is not "0 calories": nobody said nothing was eaten.
+    expect(leftSentence({ eaten: 0, goal: 2340, day: PAST, today: TODAY })).toEqual({ headline: 'Nothing logged for this day', detail: 'Your target is 2,340', state: 'left' });
     expect(leftSentence({ eaten: 2500, goal: 2340, day: PAST, today: TODAY })).toEqual({ headline: 'You had 2,500 calories', detail: 'Your target is 2,340', state: 'over' });
     expect(leftSentence({ eaten: 2500, goal: 2340, day: PAST, today: TODAY, changed: true }).detail).toBe('Your target was 2,340');
     expect(leftSentence({ eaten: 2340, goal: 2340, day: PAST, today: TODAY }).headline).toBe('You hit your calories');
     expect(leftSentence({ eaten: 900, goal: 0, day: PAST, today: TODAY }).headline).toBe('You had 900 calories');
+  });
+
+  it('a past day with words still waiting is not "nothing logged"', () => {
+    expect(leftSentence({ eaten: 0, goal: 2340, day: PAST, today: TODAY, uncounted: 1 }).headline).toBe('Nothing counted yet');
   });
 
   it('a day ahead is in the present', () => {
@@ -49,8 +55,8 @@ describe('leftSentence', () => {
 });
 
 describe('a day whose number was changed by hand', () => {
-  it('a past one is not "on your current plan"', () => {
-    expect(leftSentence({ eaten: 1680, goal: 2600, day: PAST, today: TODAY, changed: true }).detail).toBe('1,680 eaten of 2,600');
+  it('a past one says the target "was"', () => {
+    expect(leftSentence({ eaten: 1680, goal: 2600, day: PAST, today: TODAY, changed: true }).detail).toBe('Your target was 2,600');
   });
 
   it('says so, with the plan\'s own number, and "today" only on today', () => {

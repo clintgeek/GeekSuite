@@ -16,7 +16,8 @@ export const DETAILS_OPEN_KEY = 'fg.today.details.v1';
  * sentence. The ring is the budget at a glance (how much of the target is
  * eaten) with the amount left in its middle; the sentence beside it says the
  * same in words. Over the target the ring is simply full, in its own colour,
- * with what was eaten in its middle: no warning, no amount over.
+ * with what was eaten in its middle: no warning, no amount over. A day gone
+ * by has what was eaten in the middle too.
  *
  * Everything else about the day's numbers (protein, carbs, fat, keto net
  * carbs, the activity add-back, changing today's target) is `children`,
@@ -51,6 +52,8 @@ export default function WhatIsLeft({
   const [open, toggle] = useRememberedOpen(DETAILS_OPEN_KEY, false);
   const hasGoal = goal > 0;
   const over = hasGoal && eaten > goal;
+  // A day gone by shows what was eaten: what was left of it can't be eaten.
+  const past = Boolean(day && today && day < today);
   const ringValue = hasGoal ? (eaten / goal) * 100 : 0;
 
   return (
@@ -100,7 +103,7 @@ export default function WhatIsLeft({
               data-testid="plate-number"
               sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5, fontSize: '1.875rem', fontWeight: 700, lineHeight: 1, letterSpacing: '-0.02em' }}
             >
-              {fmt(!hasGoal || over ? eaten : goal - eaten)}
+              {fmt(!hasGoal || over || past ? eaten : goal - eaten)}
             </Box>
             <Typography component="span" sx={{ mt: 1, fontSize: '0.8125rem', color: 'text.secondary', lineHeight: 1.2 }}>
               calories

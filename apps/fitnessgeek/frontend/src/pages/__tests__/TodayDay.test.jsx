@@ -197,7 +197,10 @@ describe('another day', () => {
     expect(title()).toBe('Yesterday');
     expect(screen.getByTestId('day-header-date')).toHaveTextContent('Thursday, October 15');
     expect(loggingFor[loggingFor.length - 1]).toBe(YESTERDAY);
-    expect(screen.getByTestId('calories-sentence')).toHaveTextContent('You had 1,400 calories left');
+    expect(screen.getByTestId('calories-sentence')).toHaveTextContent('You had 600 calories');
+    // The ring says the same number as the sentence, not what was left over.
+    expect(screen.getByTestId('plate-number')).toHaveTextContent(/^600$/);
+    expect(screen.getByTestId('home-hero').textContent).not.toMatch(/meals? logged/);
     expect(screen.getByRole('heading', { name: 'Calories for this day' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Meals' })).toBeInTheDocument();
     expect(screen.getByTestId('home-hero').textContent).not.toMatch(/today/i);
@@ -324,8 +327,9 @@ describe('the target is the day\'s own', () => {
     goalsService.getDerivedMacros.mockImplementation(() => Promise.resolve(planRead(0)));
     renderPage('/dashboard?date=2026-10-16');
     await screen.findByText('Greek yogurt'); // 190 eaten
-    expect(screen.getByTestId('calories-sentence')).toHaveTextContent('You had 2,410 calories left');
-    expect(screen.getByTestId('home-hero')).toHaveTextContent('190 eaten of 2,600 on your current plan');
+    expect(screen.getByTestId('calories-sentence')).toHaveTextContent('You had 190 calories');
+    expect(screen.getByTestId('home-hero')).toHaveTextContent('Your target is 2,600');
+    expect(screen.getByTestId('home-hero').textContent).not.toMatch(/left|current plan/i);
     expect(screen.getByTestId('target-link')).toHaveTextContent('2,600');
     fireEvent.click(screen.getByTestId('macros-details-toggle'));
     expect(await screen.findByTestId('macro-strip')).toHaveTextContent('of 154'); // Friday's protein
@@ -338,7 +342,7 @@ describe('the target is the day\'s own', () => {
     expect(screen.getByTestId('calories-sentence')).toHaveTextContent('You have 2,410 calories left today');
     await clickNav('Previous day');
     await screen.findByText('Leftover pizza');
-    expect(screen.getByTestId('calories-sentence')).toHaveTextContent('You had 1,400 calories left');
+    expect(screen.getByTestId('calories-sentence')).toHaveTextContent('You had 600 calories');
     await clickNav('Next day');
     await screen.findByText('Greek yogurt');
     expect(screen.getByTestId('calories-sentence')).toHaveTextContent('You have 2,410 calories left today');
@@ -381,7 +385,8 @@ describe('a day changed by hand', () => {
     goalsService.getDerivedMacros.mockImplementation(() => Promise.resolve(planRead([cell(3, 2500, YESTERDAY)])));
     renderPage(`/dashboard?date=${YESTERDAY}`);
     await screen.findByText('Leftover pizza');
-    expect(screen.getByTestId('calories-sentence')).toHaveTextContent('You had 1,900 calories left');
+    expect(screen.getByTestId('calories-sentence')).toHaveTextContent('You had 600 calories');
+    expect(screen.getByTestId('home-hero')).toHaveTextContent('Your target was 2,500');
     expect(screen.getByTestId('home-hero')).toHaveTextContent('You changed this day’s target. Your plan says 2,000.');
     expect(screen.getByTestId('home-hero').textContent).not.toMatch(/current plan|today/i);
     fireEvent.click(screen.getByTestId('macros-details-toggle'));

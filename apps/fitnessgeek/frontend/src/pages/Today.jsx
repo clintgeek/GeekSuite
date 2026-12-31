@@ -252,7 +252,7 @@ const Today = () => {
 
   const eaten = data.calories.consumed;
   const goal = data.calories.goal;
-  const sentence = leftSentence({ eaten, goal, day: selectedDate, today, changed: dayData.dayTarget.changed });
+  const sentence = leftSentence({ eaten, goal, day: selectedDate, today, changed: dayData.dayTarget.changed, uncounted: waitingFood.uncounted });
   // The first run asked the goal; "lose a little" with no target gets the one
   // step that helps, not "No daily target is set" (review Phase 2.14) — but
   // only when the target was actually read, never off a failed read.
@@ -263,8 +263,9 @@ const Today = () => {
   // "Add what you ate" would be wrong with something in the list.
   const lead = offerTarget ? 'A daily target makes losing a little easier.' : uncounted && !eaten ? '' : sentence.detail;
   const detailText = [`${lead}${
-    // The over sentence ends as a sentence; a count after it reads as a tally.
-    known.logs && mealsLogged > 0 && !(isToday && sentence.state === 'over') ? ` · ${mealsLogged} ${mealsLogged === 1 ? 'meal' : 'meals'} logged` : ''}`, uncountedWords].filter(Boolean).join(' · ').replace(/^ · /, '');
+    // No tally on a day gone by (the meals are right there), nor after the
+    // over sentence, which ends as a sentence.
+    known.logs && mealsLogged > 0 && selectedDate >= today && !(isToday && sentence.state === 'over') ? ` · ${mealsLogged} ${mealsLogged === 1 ? 'meal' : 'meals'} logged` : ''}`, uncountedWords].filter(Boolean).join(' · ').replace(/^ · /, '');
   const daylight = daylightFor(hour, theme.palette.mode);
   const greeting = `${greetingFor(hour)}${displayName ? `, ${displayName}` : ''}`;
   const strip = todayStrip({
