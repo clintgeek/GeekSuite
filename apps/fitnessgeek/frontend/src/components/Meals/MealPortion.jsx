@@ -27,7 +27,7 @@ export const portionWords = (portion) => {
  * @param {string} props.value the amount as typed; "1" is all of it
  * @param {number} [props.calories] what all of it comes to
  */
-export function PortionPicker({ value, onChange, calories = 0, disabled = false }) {
+export function PortionPicker({ value, onChange, onPreset, calories = 0, disabled = false }) {
   const portion = portionOf(value);
   return (
     <Box>
@@ -37,8 +37,8 @@ export function PortionPicker({ value, onChange, calories = 0, disabled = false 
           <Chip
             key={n}
             label={words}
-            onClick={() => onChange(String(n))}
-            aria-pressed={portion === n}
+            onClick={() => (onPreset ? onPreset(n) : onChange(String(n)))}
+            aria-pressed={onPreset ? undefined : portion === n}
             variant="outlined"
             disabled={disabled}
             sx={{
@@ -80,16 +80,21 @@ export function PortionPicker({ value, onChange, calories = 0, disabled = false 
   );
 }
 
-/** The same question on its own, for a saved meal already added this sitting. */
-export default function MealPortionSheet({ name, calories, portion = 1, onClose, onConfirm }) {
-  const [value, setValue] = useState(String(portion));
+/**
+ * The same question on its own: for a saved meal already added this sitting
+ * (change it, then Save), or one about to be (`logs`: tapping an amount logs
+ * it, and only a typed number needs the button).
+ */
+export default function MealPortionSheet({ name, calories, portion = 1, logs = false, onClose, onConfirm }) {
+  const [value, setValue] = useState(logs ? '' : String(portion));
   const chosen = portionOf(value);
   useBackToClose(true, onClose);
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth data-testid="meal-portion-sheet" {...bottomSheetProps}>
       <DialogTitle sx={{ pb: 2, fontSize: '1.0625rem', fontWeight: 700, overflowWrap: 'anywhere' }}>{displayName(name)}</DialogTitle>
       <DialogContent>
-        <PortionPicker value={value} onChange={setValue} calories={calories} />
+        {logs && <Typography sx={{ fontSize: '0.875rem', color: 'text.secondary', mb: 2 }}>Tap an amount to log it.</Typography>}
+        <PortionPicker value={value} onChange={setValue} onPreset={logs ? onConfirm : undefined} calories={calories} />
       </DialogContent>
       <DialogActions sx={{ px: 6, pb: 4, gap: 1 }}>
         <Button onClick={onClose} sx={{ color: 'text.secondary', minHeight: { xs: 52, sm: 44 } }}>Cancel</Button>
@@ -99,7 +104,7 @@ export default function MealPortionSheet({ name, calories, portion = 1, onClose,
           onClick={() => onConfirm(chosen)}
           sx={{ minHeight: { xs: 52, sm: 44 }, minWidth: 96, flex: { xs: 1, sm: 'none' }, fontWeight: 700, boxShadow: 'none' }}
         >
-          Save
+          {logs ? 'Log it' : 'Save'}
         </Button>
       </DialogActions>
     </Dialog>

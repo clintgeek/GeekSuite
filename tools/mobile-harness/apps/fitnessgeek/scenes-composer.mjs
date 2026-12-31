@@ -235,6 +235,43 @@ export const scenes = [
     },
   }),
 
+  // Half a saved meal from its chip: Add, Part, Half. Nothing is logged until
+  // the amount is tapped, and the whole meal is still one tap on the chip.
+  sheetScene('40n-saved-meal-chip-part', {
+    meal: 'breakfast',
+    fn: async (page, h, sheet) => {
+      await (await must(sheet.getByRole('button', { name: 'Log part of Usual breakfast' }), '"Part" beside the meal chip')).click();
+      await h.settle(600);
+      const ask = await must(page.getByTestId('meal-portion-sheet'), '"How much of it?"');
+      await must(ask.getByText('Tap an amount to log it.'), 'what a tap does');
+      await must(ask.getByRole('button', { name: 'Half' }), 'Half');
+    },
+  }),
+  (() => {
+    let portion;
+    return sheetScene('40o-saved-meal-chip-half-logged', {
+      meal: 'breakfast',
+      ops: {
+        LogMealPart: (vars) => {
+          portion = vars.portion;
+          return { logMeal: [{ ...FOOD_LOGS[0], id: 'log-part-1' }, { ...FOOD_LOGS[1], id: 'log-part-2' }] };
+        },
+      },
+      fn: async (page, h, sheet) => {
+        await (await must(sheet.getByRole('button', { name: 'Log part of Usual breakfast' }), '"Part"')).click();
+        await h.settle(600);
+        await (await must(page.getByTestId('meal-portion-sheet').getByRole('button', { name: 'Half' }), 'Half')).click();
+        await h.settle(1200);
+        if (await page.getByTestId('meal-portion-sheet').count()) throw new Error('one tap on Half should log and close');
+        if (portion !== 0.5) throw new Error(`logged portion ${portion}`);
+        await must(sheet.getByText('Usual breakfast · Added, half'), 'the chip says half was added');
+        await must(sheet.getByRole('button', { name: 'Change the amount of Usual breakfast' }), 'Amount');
+        await dismissToasts(page, h);
+        await showChips(sheet, h);
+      },
+    });
+  })(),
+
   // ── 41  Again chips ───────────────────────────────────────────────────
   // Before any tap: a food last logged at 2 servings says "×2", and a long
   // catalog name is a chip that fits.

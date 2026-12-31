@@ -219,7 +219,8 @@ const FoodComposer = ({
   const [question, setQuestion] = useState(null);
   const [adjusting, setAdjusting] = useState(null);
   const [fixing, setFixing] = useState(null);
-  // `{ key, item }`: "How much of it?" for a saved meal added this sitting.
+  // `{ key, item, logs }`: "How much of it?" for a saved meal added this
+  // sitting, or (`logs`) one about to be.
   const [portioning, setPortioning] = useState(null);
   // What each row or chip has written this sitting, by its key:
   // `{ logIds, servings, name, mealType, date }`. A second tap on the same
@@ -531,6 +532,12 @@ const FoodComposer = ({
     setAddedByKey((prev) => ({ ...prev, [key]: { ...prior, logIds: ids, servings: portion } }));
     if (left.length) sayError(null, `Couldn’t remove all of the earlier ${prior.name}. Delete what’s left from the log.`);
   }, [onUndo, logFoods, beginWrite, endWrite, forgetDeleted, sayError]);
+
+  /** Part of a saved meal, straight from its chip. */
+  const logPart = useCallback(({ key, item }, portion) => {
+    setPortioning(null);
+    return pickOne({ ...item, type: 'meal', portion, servings: portion }, key, { quiet: !chipToasts });
+  }, [pickOne, chipToasts]);
 
   const handlePick = useCallback((food, key) => {
     // She typed a weight this food can't be measured in ("150 g" of something
@@ -1201,6 +1208,7 @@ const FoodComposer = ({
           onPick={handleQuick}
           onMore={onUpdateLog ? handleMore : undefined}
           onPortion={onUndo ? (key, item) => setPortioning({ key, item }) : undefined}
+          onPart={(key, item) => setPortioning({ key, item, logs: true })}
         />
       )}
 
@@ -1231,8 +1239,9 @@ const FoodComposer = ({
           name={portioning.item.name}
           calories={(portioning.item.nutrition || portioning.item.totalNutrition)?.calories_per_serving}
           portion={addedByKey[portioning.key]?.servings || 1}
+          logs={portioning.logs}
           onClose={() => setPortioning(null)}
-          onConfirm={(portion) => changePortion(portioning, portion)}
+          onConfirm={(portion) => (portioning.logs ? logPart(portioning, portion) : changePortion(portioning, portion))}
         />
       )}
 

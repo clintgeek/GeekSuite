@@ -397,6 +397,56 @@ describe('one tap logs it', () => {
   });
 });
 
+describe('part of a saved meal, from its chip', () => {
+  const row = (id, name, day = '13') => ({
+    id: `h-${id}-${day}`, meal_type: 'breakfast', servings: 1, log_date: `2026-10-${day}T00:00:00.000Z`,
+    nutrition: { calories_per_serving: 100 }, food_item_id: { id, name },
+  });
+  const open = () => {
+    recent.logs = ['12', '13'].flatMap((d) => [row('f1', 'Yogurt', d), row('f2', 'Berries', d)]);
+    recent.meals = [{
+      id: 'm', name: 'Usual breakfast', totalNutrition: { calories_per_serving: 600 },
+      food_items: [{ food_item_id: { id: 'f1' } }, { food_item_id: { id: 'f2' } }],
+    }];
+    const onLogItems = vi.fn(async () => ({ ok: 1, fail: 0, logIds: ['a', 'b'], perItem: [['a', 'b']] }));
+    renderBox({ onLogItems, onUndo: vi.fn(), mealType: 'breakfast', showQuickPicks: true });
+    return onLogItems;
+  };
+
+  it('Part, then Half, logs half and nothing else: two taps in the sheet', async () => {
+    const onLogItems = open();
+    fireEvent.click(screen.getByRole('button', { name: 'Log part of Usual breakfast' }));
+    const sheet = within(await screen.findByTestId('meal-portion-sheet'));
+    expect(sheet.queryByRole('button', { pressed: true })).toBeNull();
+    fireEvent.click(sheet.getByRole('button', { name: 'Half' }));
+    await waitFor(() => expect(onLogItems).toHaveBeenCalledTimes(1));
+    expect(onLogItems).toHaveBeenCalledWith([expect.objectContaining({ id: 'm', type: 'meal', portion: 0.5 })], 'breakfast');
+    await waitFor(() => expect(screen.queryByTestId('meal-portion-sheet')).toBeNull());
+    expect(await screen.findByText('Usual breakfast · Added, half')).toBeInTheDocument();
+    // In the log now: the amount is changed, not added again.
+    expect(screen.queryByRole('button', { name: 'Log part of Usual breakfast' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Change the amount of Usual breakfast' })).toBeInTheDocument();
+  });
+
+  it('a typed number logs with Log it', async () => {
+    const onLogItems = open();
+    fireEvent.click(screen.getByRole('button', { name: 'Log part of Usual breakfast' }));
+    const sheet = within(await screen.findByTestId('meal-portion-sheet'));
+    expect(sheet.getByRole('button', { name: 'Log it' })).toBeDisabled();
+    fireEvent.change(sheet.getByLabelText('Or a number'), { target: { value: '0.75' } });
+    fireEvent.click(sheet.getByRole('button', { name: 'Log it' }));
+    await waitFor(() => expect(onLogItems).toHaveBeenCalledWith([expect.objectContaining({ portion: 0.75 })], 'breakfast'));
+  });
+
+  it('the whole meal is still one tap on the chip', async () => {
+    const onLogItems = open();
+    fireEvent.click(screen.getByRole('button', { name: 'Add Usual breakfast to breakfast again' }));
+    await waitFor(() => expect(onLogItems).toHaveBeenCalledTimes(1));
+    expect(onLogItems.mock.calls[0][0][0].portion).toBeUndefined();
+    expect(screen.queryByTestId('meal-portion-sheet')).toBeNull();
+  });
+});
+
 describe('dead ends', () => {
   it('offers to create a name you typed', async () => {
     const onCreateFood = vi.fn();

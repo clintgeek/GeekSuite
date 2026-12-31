@@ -66,6 +66,8 @@ export default function QuickPicks({
   onMore,
   // (key, item): how much of a saved meal that was just added
   onPortion,
+  // (key, item): log only part of a saved meal that isn't added yet
+  onPart,
   added = {},
   busy = false,
   pendingKey = null,
@@ -168,6 +170,17 @@ export default function QuickPicks({
             '@media (hover: hover)': { '&:hover': { bgcolor: theme.palette.action.hover } },
           }}
         />
+        {!done && isMeal && onPart && (
+          <Button
+            variant="outlined"
+            disabled={busy}
+            onClick={() => onPart(key, chip.item)}
+            aria-label={`Log part of ${label}`}
+            sx={{ minHeight: 44, minWidth: 44, borderWidth: 1.5, borderRadius: 999, fontWeight: 700, fontSize: '0.875rem', px: 1.5, flexShrink: 0, '@media (hover: hover)': { '&:hover': { borderWidth: 1.5 } } }}
+          >
+            Part
+          </Button>
+        )}
         {done && isMeal && onPortion && (
           <Button
             variant="outlined"
