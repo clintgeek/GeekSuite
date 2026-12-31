@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useAuth } from '@geeksuite/auth';
 import { streakService } from '../services/streakService';
 import { useToday } from '../hooks/useToday.js';
+import { useReminderPushRefresh } from '../hooks/usePushReminders.js';
 import { userKeyOf } from '../utils/experience.js';
 import logger from '../utils/logger';
 
@@ -20,6 +21,8 @@ export default function AuthListener() {
   const today = useToday();
   const userKey = userKeyOf(user);
   const inFlight = useRef(null);
+  // Reminders follow this device's time zone (never asks for permission).
+  useReminderPushRefresh(userKey);
 
   useEffect(() => {
     if (!userKey) return;

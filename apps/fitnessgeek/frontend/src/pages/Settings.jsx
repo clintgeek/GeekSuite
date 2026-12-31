@@ -31,6 +31,7 @@ import logger from '../utils/logger.js';
 import { errorMessage } from '../utils/errorMessage.js';
 import { useThemeMode as useAppTheme } from '@geeksuite/user';
 import HouseholdSettings from '../components/Settings/HouseholdSettings';
+import RemindersSettings from '../components/Settings/RemindersSettings.jsx';
 import GoogleHealthSettings from '../components/Settings/GoogleHealthSettings.jsx';
 import ExperienceSettings from '../components/Settings/ExperienceSettings.jsx';
 import HeightField from '../components/FitnessGoals/HeightField.jsx';
@@ -52,9 +53,10 @@ import { fmt } from '../utils/plainWords.js';
  *   2. About you          the name the greeting uses, the goal, age/height/sex
  *   3. Calorie plan       the way to the plan, with today's target
  *   4. Household
- *   5. Connected devices  the Garmin watch (its login folded away once it
+ *   5. Reminders          meals and medication, off until turned on
+ *   6. Connected devices  the Garmin watch (its login folded away once it
  *                         is connected) and body scans from the scale
- *   6. Account            email, sign out
+ *   7. Account            email, sign out
  *
  * EVERYTHING SAVES AS IT CHANGES (IA-3). The page says so once, at the top
  * ("Changes save as you make them."), and each save answers with a small
@@ -712,6 +714,8 @@ const Settings = () => {
       <Box id="household">
         <HouseholdSettings />
       </Box>
+
+      <RemindersSettings />
 
       {/* Set up once, then left alone: last before Account. */}
       <LabelPanel title="Connected devices" titleComponent="h2" id="devices" data-testid="settings-devices">

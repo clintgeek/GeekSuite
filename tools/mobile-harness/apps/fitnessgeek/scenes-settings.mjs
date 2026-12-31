@@ -8,7 +8,7 @@
 // that moved fails loudly instead of skipping.
 import { json, graphqlRoute } from '../../lib/net.mjs';
 import { withHistoryBounds } from './history-ops.mjs';
-import { OPS, SETTINGS, USER, MEDS, experienceOf, opsWithPlan } from './fixtures.mjs';
+import { OPS, SETTINGS, USER, MEDS, experienceOf, opsWithPlan, remindersOf } from './fixtures.mjs';
 import { scrollToSection, isoLocal } from './helpers.mjs';
 
 // must(), but it waits: the lazy chart islands and the quick target's loader
@@ -951,6 +951,101 @@ settingsScenes.push(
   }),
 );
 
+// ── Settings › Reminders ────────────────────────────────────────────────
+// The contexts block service workers and headless Chromium refuses
+// notifications, so each scene says what this device can do in its address
+// (?push=…). The script stays on the page afterwards but does nothing at an
+// address without it.
+function pushDevice() {
+  const state = new URLSearchParams(window.location.search).get('push');
+  if (!state) return;
+  const define = (target, key, value) => Object.defineProperty(target, key, { configurable: true, get: () => value });
+  const subscription = {
+    endpoint: 'https://push.example.test/harness',
+    toJSON: () => ({ endpoint: 'https://push.example.test/harness', keys: { p256dh: 'p', auth: 'a' } }),
+    unsubscribe: async () => true,
+  };
+  const registration = { pushManager: { getSubscription: async () => (state === 'on' ? subscription : null), subscribe: async () => subscription } };
+  define(navigator, 'serviceWorker', {
+    ready: Promise.resolve(registration),
+    getRegistration: async () => registration,
+    register: async () => registration,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    controller: null,
+  });
+  const permission = state === 'denied' ? 'denied' : state === 'on' ? 'granted' : 'default';
+  window.Notification = { permission, requestPermission: async () => permission };
+  if (state === 'unsupported' || state === 'ios') delete window.PushManager;
+  else window.PushManager = function PushManager() {};
+  // An installed app, except for the iPhone that has not added it yet.
+  define(navigator, 'standalone', state !== 'ios');
+  if (state === 'ios') define(navigator, 'userAgent', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1');
+}
+
+const reminderScene = (name, push, { on = {}, fn }) => {
+  const scene = stubbed(name, {
+    ...SETTINGS_PAGE,
+    ops: { ...CHEF, GetFitnessReminders: { fitnessReminders: remindersOf(on) } },
+    path: `/settings?push=${push}`,
+    async fn(page, h) {
+      const panel = page.locator('[data-testid="settings-reminders"]');
+      const box = (label) => panel.getByRole('checkbox', { name: label, exact: true });
+      await must(box('Lunch'), 'the Lunch reminder');
+      await fn({ page, panel, box });
+      await scrollToSection(page, h, '#reminders', 72);
+    },
+  });
+  return {
+    ...scene,
+    async setup(page, h) {
+      await page.addInitScript(pushDevice);
+      await scene.setup(page, h);
+    },
+  };
+};
+
+const reminderScenes = [
+  // Everything off: meals, and the two times of day the fixture's medications
+  // are taken. No time fields, no notice.
+  reminderScene('63r-reminders-off', 'ready', {
+    async fn({ panel, box }) {
+      for (const label of ['Breakfast', 'Lunch', 'Dinner', 'Morning medication', 'Evening medication']) {
+        await must(box(label), label);
+        if (await box(label).isChecked()) throw new Error(`${label} is on`);
+        if (await box(label).isDisabled()) throw new Error(`${label} cannot be turned on`);
+      }
+      await absent(panel.getByRole('checkbox', { name: /Afternoon|Bedtime/ }), 'a time of day with nothing to take');
+      await absent(panel.locator('input[type="time"]'), 'a time field with everything off');
+      await absent(panel.getByText(/Lisinopril|Metformin/), 'a medication’s name');
+    },
+  }),
+  reminderScene('63s-reminders-on', 'on', {
+    on: { 'meals.lunch': true },
+    async fn({ panel, box }) {
+      if (!(await box('Lunch').isChecked())) throw new Error('Lunch is not on');
+      const time = await must(panel.getByLabel('Lunch reminder time'), 'the Lunch time');
+      if ((await time.inputValue()) !== '12:30') throw new Error(`Lunch time is ${await time.inputValue()}`);
+      await absent(panel.locator('[data-testid="reminders-not-here"]'), '"not coming to this device"');
+    },
+  }),
+  reminderScene('63t-reminders-blocked', 'denied', {
+    async fn({ panel, box }) {
+      await must(panel.locator('[data-testid="reminders-blocked"]'), 'how to allow notifications');
+      if (!(await box('Lunch').isDisabled())) throw new Error('Lunch can be turned on while blocked');
+    },
+  }),
+  reminderScene('63u-reminders-unsupported', 'unsupported', {
+    async fn({ panel }) { await must(panel.locator('[data-testid="reminders-unsupported"]'), 'the plain words'); },
+  }),
+  reminderScene('63v-reminders-ios', 'ios', {
+    async fn({ panel }) {
+      const words = await must(panel.locator('[data-testid="reminders-ios"]'), 'the iPhone words');
+      if (!/Add to Home Screen/.test(await words.innerText())) throw new Error('no "Add to Home Screen"');
+    },
+  }),
+];
+
 export const scenes = [
   ...settingsScenes,
   ...quickTarget,
@@ -958,4 +1053,5 @@ export const scenes = [
   ...reports,
   ...bloodPressure,
 ];
-export const tail = [];
+// An init script cannot be taken back, so these run last.
+export const tail = [...reminderScenes];

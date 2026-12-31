@@ -114,6 +114,17 @@ export const MEDS = [
   med('m1', 'Lisinopril 10 mg', ['morning']),
   med('m2', 'Metformin 500 mg', ['morning', 'evening']),
 ];
+/** The gateway's `fitnessReminders`: all off, except what is named ('meals.lunch'). */
+export const remindersOf = (on = {}) => ({
+  __typename: 'FitnessReminders',
+  ...Object.fromEntries(Object.entries({
+    meals: { breakfast: '08:30', lunch: '12:30', dinner: '19:00' },
+    meds: { morning: '08:00', afternoon: '13:00', evening: '19:00', bedtime: '22:00' },
+  }).map(([group, times]) => [group, {
+    __typename: group === 'meals' ? 'FitnessMealReminders' : 'FitnessMedReminders',
+    ...Object.fromEntries(Object.entries(times).map(([name, at]) => [name, { __typename: 'FitnessReminder', on: Boolean(on[`${group}.${name}`]), at }])),
+  }])),
+});
 // GET /api/meds/logs/by-date — REST, the dose log. One of three taken.
 export const MED_LOGS = [
   { _id: 'ml1', medication_id: 'm1', time_of_day: 'morning', taken: true, log_date: `${TODAY}T00:00:00.000Z`, created_at: `${TODAY}T13:02:00.000Z` },
@@ -419,6 +430,10 @@ export const OPS = {
   GetFitnessFood: { fitnessFood: FOODS[0] },
   GetFitnessMeals: { fitnessMeals: SAVED_MEALS },
   GetFitnessMedications: { fitnessMedications: MEDS },
+  // Settings › Reminders, as for a person who never turned one on.
+  GetFitnessReminders: { fitnessReminders: remindersOf() },
+  GetPushVapidKey: { pushVapidKey: 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U' },
+  SaveFitnessPushSubscription: { saveFitnessPushSubscription: { __typename: 'FitnessPushSubscription', id: 'ps1' } },
   GetLoginStreak: { loginStreak: { __typename: 'LoginStreak', currentStreak: 12, longestStreak: 31, lastLoginDate: TODAY, streakStartDate: daysAgo(11) } },
   // The dashboard records a login on mount; without this the harness logs an
   // unstubbed op on every run.

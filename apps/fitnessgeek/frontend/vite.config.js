@@ -106,6 +106,11 @@ export default defineConfig({
         // drops it from the precache with only a build warning.
         globPatterns: ['**/*.{js,css,html,wasm}'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        // Reminders need `push` / `notificationclick` handlers in the worker.
+        // As in TodoGeek: stay on generateSW and pull public/push-sw.js in.
+        importScripts: ['push-sw.js'],
+        // Imported, never a page asset: no precached second copy.
+        globIgnores: ['push-sw.js'],
         navigateFallback: '/index.html',
         // Workbox's NavigationRoute (what navigateFallback registers) matches
         // ANY navigation request regardless of HTTP method — not just GET.

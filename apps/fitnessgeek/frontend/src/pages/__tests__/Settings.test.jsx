@@ -49,6 +49,11 @@ vi.mock('../../services/userService.js', () => ({
   },
 }));
 
+// Its own tests: components/Settings/__tests__/remindersSettings.test.jsx.
+vi.mock('../../components/Settings/RemindersSettings.jsx', () => ({
+  default: () => <div data-testid="settings-reminders">Reminders</div>,
+}));
+
 vi.mock('../../components/Settings/HouseholdSettings', () => ({
   default: () => <div data-testid="household">Household</div>,
 }));
