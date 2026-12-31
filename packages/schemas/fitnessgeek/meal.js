@@ -94,6 +94,9 @@
 /** The `meal_type` enum, shared by both writers. Frozen so a consumer cannot mutate the contract. */
 const MEAL_TYPES = Object.freeze(['breakfast', 'lunch', 'dinner', 'snack']);
 
+/** Two saved meals are "the same name" to a person: case and outer spaces aside. */
+const mealNameKey = (name) => String(name || '').trim().toLowerCase();
+
 /**
  * The embedded item definition: a reference to a catalog food plus how many
  * servings of it this meal uses.
@@ -242,6 +245,7 @@ function createMealSchema(mongoose) {
 
 module.exports = {
   MEAL_TYPES,
+  mealNameKey,
   attachMealTimestamps,
   mealItemDefinition,
   createMealItemSchema,

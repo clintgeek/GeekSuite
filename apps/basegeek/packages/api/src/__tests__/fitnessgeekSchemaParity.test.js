@@ -429,6 +429,7 @@ const PAIRS = [
       'source_id',
       'user_id',
       'version_of',
+      'copied_from',
       'corrected_from',
       'is_deleted',
       // A single nested sub-schema (recipes, RECIPES_PLAN.md) — one path.

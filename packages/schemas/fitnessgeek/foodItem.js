@@ -292,6 +292,12 @@ function foodItemDefinition(mongoose) {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'FoodItem'
     },
+    // This person's copy of a food on a saved meal that they could not read:
+    // the original's id. See foodCopies.js.
+    copied_from: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'FoodItem'
+    },
     // Calories per serving this food used to say, newest last.
     corrected_from: {
       type: [Number],
@@ -357,8 +363,9 @@ function foodItemDedupeFilters(foodData = {}) {
     rungs.push({
       by: 'name_brand',
       // Not somebody's private version of the food (foodCorrections.js), which
-      // carries the original's name and brand.
-      filter: { name: foodData.name, brand: foodData.brand, version_of: null, is_deleted: false },
+      // carries the original's name and brand; nor their copy of it
+      // (foodCopies.js).
+      filter: { name: foodData.name, brand: foodData.brand, version_of: null, copied_from: null, is_deleted: false },
     });
   }
 

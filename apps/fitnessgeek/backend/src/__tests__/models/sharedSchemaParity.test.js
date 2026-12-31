@@ -334,6 +334,7 @@ const PAIRS = [
       'source_id',
       'user_id',
       'version_of',
+      'copied_from',
       'corrected_from',
       'is_deleted',
       // A single nested sub-schema (recipes, DOCS/RECIPES_PLAN.md) — one path.
@@ -964,7 +965,7 @@ describe('the FoodItem dedupe ladder and catalog contract', () => {
       },
       {
         by: 'name_brand',
-        filter: { name: 'Probe bar', brand: 'ProbeCo', version_of: null, is_deleted: false },
+        filter: { name: 'Probe bar', brand: 'ProbeCo', version_of: null, copied_from: null, is_deleted: false },
       },
     ]);
   });
