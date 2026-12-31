@@ -96,6 +96,10 @@ jobs:
           # step), every scene it reached clean; 4 and 6 are now their own
           # shards and the job timeout went 25 -> 35 (ThingGeek and NoteGeek
           # finished the same push at 23-24 min).
+          # 2026-12-30: scenes numbered 7x had been added (13 of them) and no
+          # shard matched them, so CI never walked them; 7-9 is their shard.
+          # A scene whose id starts with a character no shard names does not
+          # run here: add the shard in the same commit as the scene.
           # Plus one TABLET shard each for NoteGeek and TodoGeek (review 4.1,
           # 2026-11): the Android tablet, 800x1280 dark + 1280x800 light
           # (one scheme per orientation; both schemes' contrast is already
@@ -109,7 +113,7 @@ jobs:
           # them; then drop that flag and it gates like the rest.
           shards=$(node --input-type=module -e "
             import { APP_NAMES } from './tools/mobile-harness/lib/registry.mjs';
-            const split = { fitnessgeek: [['0-3', '^[0-3]'], ['4', '^4'], ['5', '^5'], ['6', '^6']] };
+            const split = { fitnessgeek: [['0-3', '^[0-3]'], ['4', '^4'], ['5', '^5'], ['6', '^6'], ['7-9', '^[7-9]']] };
             const base = '--desktop';
             const tabletArgs = '--tablet-only --tablet-viewports tablet-dark,tablet-land-light --tablet-advisory';
             const hit = JSON.parse(process.env.AFFECTED);
