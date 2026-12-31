@@ -330,14 +330,18 @@ const MyMeals = ({ embedded = false }) => {
         />
       ) : (
         <Box>
-          <Typography
-            role="status"
-            sx={{ fontSize: '0.875rem', color: 'text.secondary', fontVariantNumeric: 'tabular-nums', mb: 2, px: 1 }}
-          >
-            {needle
-              ? `${filtered.length} of ${meals.length} ${meals.length === 1 ? 'meal' : 'meals'}`
-              : `${filtered.length} ${filtered.length === 1 ? 'meal' : 'meals'}`}
-          </Typography>
+          {/* With somebody else's below, "3 meals" over her one would
+              read wrong: then the count is only for a search. */}
+          {(needle || !anyShared) && (
+            <Typography
+              role="status"
+              sx={{ fontSize: '0.875rem', color: 'text.secondary', fontVariantNumeric: 'tabular-nums', mb: 2, px: 1 }}
+            >
+              {needle
+                ? `${filtered.length} of ${meals.length} ${meals.length === 1 ? 'meal' : 'meals'}`
+                : `${filtered.length} ${filtered.length === 1 ? 'meal' : 'meals'}`}
+            </Typography>
+          )}
           {own.length > 0 && mealList('Your saved meals', own)}
           {sharers.map((who, i) => (
             <Box key={who} sx={{ mt: own.length > 0 || i > 0 ? 6 : 0 }}>

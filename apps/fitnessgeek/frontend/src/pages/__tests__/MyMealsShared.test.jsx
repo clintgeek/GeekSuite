@@ -44,6 +44,14 @@ describe('My Meals: meals the household shares', () => {
     expect(names(screen.getByRole('list', { name: 'Sam’s meals' }))).toEqual(['Toast']);
   });
 
+  it('counts only while searching, so the number never sits wrong over her own list', async () => {
+    renderPage();
+    await screen.findByText('Porridge');
+    expect(screen.queryByText('4 meals')).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search meals' }), { target: { value: 'so' } });
+    expect(screen.getByText('1 of 4 meals')).toBeInTheDocument();
+  });
+
   it('a shared meal has no Edit and no Delete; her own keeps both', async () => {
     renderPage();
     await screen.findByText('Porridge');
