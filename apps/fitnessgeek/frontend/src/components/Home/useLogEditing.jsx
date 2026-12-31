@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { useToast } from '@geeksuite/ui';
 import { fitnessGeekService } from '../../services/fitnessGeekService.js';
 import { UndoAction, UNDO_TOAST_MS, UNDONE_MESSAGE, UNDO_FAILED_MESSAGE } from '../FoodSearch/undoToast.jsx';
@@ -6,6 +6,7 @@ import { errorMessage } from '../../utils/errorMessage.js';
 import { friendlyDay } from '../../utils/plainWords.js';
 import { caloriesOf, nutritionOf, servingsOf } from '../FoodLog/amount.js';
 import { useEntryEditor } from '../FoodSearch/useEntryEditor.js';
+import { rowToRestore } from './restoreRow.js';
 
 /**
  * Changing what is already logged on Today: edit an entry, put something
@@ -16,7 +17,8 @@ import { useEntryEditor } from '../FoodSearch/useEntryEditor.js';
  * `logItems` the add box uses, so it lands as a new entry (a delete can't
  * hand back the old id) that reads and totals the same; and it speaks the
  * add's own undo grammar (undoToast.jsx): ten seconds, then "Undone ✓", or
- * "Couldn’t undo — try again" with a retry.
+ * "Couldn’t undo — try again" with a retry. A row of a logged meal is instead
+ * put back exactly (`/logs/restore`), so it is part of that meal again.
  *
  * Every result is a toast near the thumb, never an alert at the foot of a
  * long page. A moved entry leaves the day on screen, so the toast says where
@@ -36,6 +38,11 @@ export function useLogEditing({ logs, day, today, reloadFood, logItems, onRemove
   const [updating, setUpdating] = useState(false);
   const [mealToSave, setMealToSave] = useState(null);
   const [savingMeal, setSavingMeal] = useState(false);
+
+  // An Undo can be tapped after the day on screen has changed: re-read that
+  // one, not the day the toast was made on.
+  const reloadRef = useRef(reloadFood);
+  reloadRef.current = reloadFood;
 
   const closeEdit = useCallback(() => setEditingLog(null), []);
 
@@ -105,7 +112,12 @@ export function useLogEditing({ logs, day, today, reloadFood, logItems, onRemove
     const canUndo = Boolean(log && food);
     const undoAndSay = async (toastId) => {
       const result = await Promise.resolve()
-        .then(() => logItems([{ ...food, servings: log.servings, nutrition: log.nutrition }], log.meal_type))
+        .then(async () => {
+          if (!log.meal_log_id) return logItems([{ ...food, servings: log.servings, nutrition: log.nutrition }], log.meal_type);
+          await fitnessGeekService.restoreLog(rowToRestore(log), []);
+          await reloadRef.current?.();
+          return { ok: 1 };
+        })
         .catch(() => null);
       dismiss?.(toastId);
       if ((result?.ok ?? 0) > 0) {

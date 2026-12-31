@@ -425,10 +425,11 @@ router.post('/numbers-now', async (req, res) => {
   }
 });
 
-// POST /api/logs/restore { log, remove: [ids] } - the Undo of the above.
+// POST /api/logs/restore { log, remove: [ids] } - the Undo of the above, and
+// (with an empty `remove`) of a removed logged meal, one row at a time.
 router.post('/restore', async (req, res) => {
   const { log, remove } = req.body || {};
-  if (!isRowId(log?._id) || !isRowId(log?.food_item_id) || !log.log_date || !areRowIds(remove)) {
+  if (!isRowId(log?._id) || !isRowId(log?.food_item_id) || !log.log_date || !(areRowIds(remove) || (Array.isArray(remove) && !remove.length))) {
     return swapFailed(res, 400, 'VALIDATION_ERROR', 'Nothing to put back');
   }
   try {

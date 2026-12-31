@@ -197,6 +197,18 @@ export const fitnessGeekService = {
     }
   },
 
+  // Every row of one logged meal (`meal_log_id`), in one call. Remove resolves
+  // to the rows as they were ([] when they were already gone); both are safe to
+  // send twice.
+  removeMealLog: async (mealLogId) => {
+    const response = await apiService.delete(`/logs/meal/${mealLogId}`);
+    return response?.data || [];
+  },
+  moveMealLog: async (mealLogId, { date, mealType }) => {
+    const response = await apiService.put(`/logs/meal/${mealLogId}`, { date, mealType });
+    return response?.data || [];
+  },
+
   // Copy meal from one date/meal to another
   copyMeal: async (fromDate, toDate, fromMealType = null, toMealType = null, fromUserId = null) => {
     try {

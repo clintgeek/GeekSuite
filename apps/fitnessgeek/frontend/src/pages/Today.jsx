@@ -22,6 +22,8 @@ import { useDayData } from '../components/Home/useDayData.js';
 import { usePlan } from '../components/Home/usePlan.js';
 import { useHourNow } from '../components/Home/useHourNow.js';
 import { useLogEditing } from '../components/Home/useLogEditing.jsx';
+import { useMealLogActions } from '../components/Home/useMealLogActions.js';
+import MoveMealDialog from '../components/Home/MoveMealDialog.jsx';
 import { changedTargetWords, leftSentence } from '../components/Home/leftWords.js';
 import AddFoodDialog from '../components/FoodLog/AddFoodDialog.jsx';
 import EditLogDialog from '../components/FoodLog/EditLogDialog.jsx';
@@ -178,6 +180,8 @@ const Today = () => {
   useEffect(() => { clearJustAdded(); }, [selectedDate, clearJustAdded]);
 
   const editing = useLogEditing({ logs, day: selectedDate, today, reloadFood, logItems, onRemoved: justAdded.forget });
+  // A saved meal logged as one can be removed or moved as one.
+  const mealActions = useMealLogActions({ day: selectedDate, today, reloadFood, onChanged: justAdded.forget });
 
   // Scroll to the linked meal once, after its rows have loaded — scrolling
   // before then lands on a meal that is about to grow.
@@ -469,6 +473,7 @@ const Today = () => {
         justAdded={justAdded}
         unknown={!known.logs}
         meds={meds}
+        mealActions={mealActions}
       />
       <Button
         variant="text"
@@ -546,6 +551,16 @@ const Today = () => {
           onRemove={editing.removeFromEdit}
           log={editing.editingLog}
           loading={editing.updating}
+        />
+      )}
+
+      {mealActions.picking && (
+        <MoveMealDialog
+          group={mealActions.picking}
+          day={selectedDate}
+          busy={mealActions.busy}
+          onClose={mealActions.closePicker}
+          onMove={(to) => mealActions.move(mealActions.picking, to)}
         />
       )}
 

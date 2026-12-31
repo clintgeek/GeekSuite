@@ -11,7 +11,8 @@ import { mealLabel, mealWord } from '../../utils/plainWords.js';
 import { Surface } from '../primitives';
 import FoodLogItem from '../FoodLog/FoodLogItem.jsx';
 import { caloriesOf } from '../FoodLog/amount.js';
-import { logsByMeal } from './mealGroups.js';
+import { logsByMeal, mealRuns } from './mealGroups.js';
+import MealLogGroup from './MealLogGroup.jsx';
 import MedSlotRow from './MedSlotRow.jsx';
 
 const MEAL_ICON = { breakfast: EggAltIcon, lunch: LunchDiningIcon, dinner: DinnerDiningIcon, snack: CookieIcon };
@@ -31,11 +32,14 @@ const MEAL_ICON = { breakfast: EggAltIcon, lunch: LunchDiningIcon, dinner: Dinne
  * dinner plate, a cookie) on a pale round of the same colour. Decoration:
  * the meal's name is always beside it.
  *
+ * Rows logged together as one saved meal sit under a quiet header of their
+ * own, with a "more" menu for the whole lot (MealLogGroup).
+ *
  * `medRow` is the tick for that time of day's medication, when there is one
  * (see MealCards). It is not food: a meal with only that row still says
  * "Nothing yet".
  */
-function MealCard({ mealType, logs = [], onAdd, onEdit, onCopy, onSaveMeal, justAdded = null, unknown = false, medRow = null }) {
+function MealCard({ mealType, logs = [], onAdd, onEdit, onCopy, onSaveMeal, justAdded = null, unknown = false, medRow = null, mealActions = null }) {
   const theme = useTheme();
   const [menuAt, setMenuAt] = useState(null);
   const colour = mealColors(mealType, theme.palette.mode);
@@ -136,9 +140,11 @@ function MealCard({ mealType, logs = [], onAdd, onEdit, onCopy, onSaveMeal, just
 
       {hasRows && (
         <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, pl: 9, pb: 1 }}>
-          {logs.map((log, i) => (
-            <Box component="li" key={log.id || log._id || i}>
-              <FoodLogItem log={log} onEdit={onEdit} />
+          {mealRuns(logs).map((run) => (
+            <Box component="li" key={run.key}>
+              {run.mealLogId
+                ? <MealLogGroup group={run} onEdit={onEdit} actions={mealActions} />
+                : <FoodLogItem log={run.logs[0]} onEdit={onEdit} />}
             </Box>
           ))}
         </Box>
@@ -156,12 +162,15 @@ function MealCard({ mealType, logs = [], onAdd, onEdit, onCopy, onSaveMeal, just
  * read and there is nothing from before to show, so no meal claims "Nothing
  * yet".
  *
+ * `mealActions` is useMealLogActions()'s value: remove or move a whole logged
+ * meal.
+ *
  * `meds` is useMedsToday()'s value. Each time of day with a medication due
  * gets one tick: morning on Breakfast, afternoon on Lunch, evening on Dinner,
  * and bedtime as a row of its own after the last meal. A time of day with
  * nothing due draws nothing.
  */
-export default function MealCards({ logs = [], onAdd, onEdit, onCopy, onSaveMeal, date, justAdded = null, unknown = false, meds = null }) {
+export default function MealCards({ logs = [], onAdd, onEdit, onCopy, onSaveMeal, date, justAdded = null, unknown = false, meds = null, mealActions = null }) {
   const groups = logsByMeal(logs);
   const medRowFor = (match) => {
     const row = (meds?.slots || []).find(match);
@@ -190,6 +199,7 @@ export default function MealCards({ logs = [], onAdd, onEdit, onCopy, onSaveMeal
           onSaveMeal={onSaveMeal}
           justAdded={justAdded?.renderFor?.(mealType, date) || null}
           unknown={unknown}
+          mealActions={mealActions}
           medRow={medRowFor((row) => row.meal === mealType)}
         />
       ))}

@@ -26,7 +26,7 @@ const nut = (cal, p, c, f, fib = 2) => ({
 
 const foodLog = (id, name, brand, meal, servings, n, day = TODAY) => ({
   __typename: 'FoodLog',
-  id, log_date: day, meal_type: meal, servings, notes: null,
+  id, log_date: day, meal_type: meal, servings, notes: null, meal_log_id: null,
   nutrition: n, calculatedNutrition: n,
   food_item_id: {
     __typename: 'FitnessFood',

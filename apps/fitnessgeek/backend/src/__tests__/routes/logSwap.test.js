@@ -117,6 +117,15 @@ test('Undo will not log a food this person cannot read, nor write as anyone else
   expect(rows.find((r) => String(r._id) === id(7)).user_id).toBe('heather');
 });
 
+test('Undo of a removed meal puts a row back with nothing to take out', async () => {
+  const log = { _id: id(7), food_item_id: id(92), log_date: '2026-10-14', meal_type: 'lunch', servings: 1, meal_log_id: 'm-1' };
+  for (let i = 0; i < 2; i += 1) {
+    expect((await post('/restore', { log, remove: [] })).status).toBe(200);
+  }
+  expect(rows).toHaveLength(5);
+  expect(rows.find((r) => String(r._id) === id(7))).toMatchObject({ meal_log_id: 'm-1', meal_type: 'lunch' });
+});
+
 describe('Undo, sent twice at once', () => {
   test('the second insert finding the row already back is not an error', async () => {
     const { body } = await post(`/${id(2)}/replace`, { with: [id(4)] });

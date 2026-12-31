@@ -111,7 +111,7 @@ const GET_FOOD_ITEMS = gql`
 `;
 
 const GET_FOOD_LOGS = gql`
-  query GetFoodLogs($date: Date, $startDate: Date, $endDate: Date, $mealType: String) { foodLogs(date: $date, startDate: $startDate, endDate: $endDate, mealType: $mealType) { id log_date created_at meal_type servings notes estimated nutrition { calories_per_serving protein_grams carbs_grams fat_grams fiber_grams sugar_grams sodium_mg } calculatedNutrition { calories_per_serving protein_grams carbs_grams fat_grams fiber_grams sugar_grams sodium_mg } food_item_id { id name brand serving_size serving_unit barcode is_deleted } } }
+  query GetFoodLogs($date: Date, $startDate: Date, $endDate: Date, $mealType: String) { foodLogs(date: $date, startDate: $startDate, endDate: $endDate, mealType: $mealType) { id log_date created_at meal_type servings notes estimated meal_log_id nutrition { calories_per_serving protein_grams carbs_grams fat_grams fiber_grams sugar_grams sodium_mg } calculatedNutrition { calories_per_serving protein_grams carbs_grams fat_grams fiber_grams sugar_grams sodium_mg } food_item_id { id name brand serving_size serving_unit barcode is_deleted } } }
 `;
 
 // The write half of the food log. Both return the populated log, matching what
@@ -128,6 +128,16 @@ const UPDATE_FOOD_LOG = gql`
 
 const DELETE_FOOD_LOG = gql`
   mutation DeleteFoodLog($id: ID!) { deleteFoodLog(id: $id) }
+`;
+
+// One logging of a saved meal, removed or moved whole. The removed rows come
+// back with everything `/logs/restore` needs to put them back (Undo).
+const REMOVE_MEAL_LOG = gql`
+  mutation RemoveMealLog($mealLogId: ID!) { removeMealLog(mealLogId: $mealLogId) { id log_date meal_type servings notes estimated meal_log_id created_at nutrition { calories_per_serving protein_grams carbs_grams fat_grams fiber_grams sugar_grams sodium_mg } food_item_id { id } } }
+`;
+
+const MOVE_MEAL_LOG = gql`
+  mutation MoveMealLog($mealLogId: ID!, $date: String, $mealType: String) { moveMealLog(mealLogId: $mealLogId, date: $date, mealType: $mealType) { id } }
 `;
 
 // ─── FitnessFood (food LIBRARY items, not log entries) ───────────
@@ -837,6 +847,8 @@ function routeRequest(method, url, data) {
     if (parts[0] === 'foods') return { mutation: UPDATE_FITNESS_FOOD, variables: { id, input: normalizeFoodUpdateInput(data) } };
     // Partial patch — see normalizeFoodLogUpdateInput. EditLogDialog sends only
     // servings / meal_type / notes / nutrition and FoodLogUpdateInput allows it.
+    // Before the single entry: /logs/meal/:mealLogId is the whole logged meal.
+    if (parts[0] === 'logs' && parts[1] === 'meal') return { mutation: MOVE_MEAL_LOG, variables: { mealLogId: parts[2], date: data?.date, mealType: data?.mealType } };
     if (parts[0] === 'logs') return { mutation: UPDATE_FOOD_LOG, variables: { id, input: normalizeFoodLogUpdateInput(data) } };
     if (parts[0] === 'meals') return { mutation: UPDATE_MEAL, variables: { id, input: data } };
     if (parts[0] === 'medications' || parts[0] === 'meds') return { mutation: UPDATE_MEDICATION, variables: { id, input: data, as_of: localDateString() } };
@@ -850,6 +862,7 @@ function routeRequest(method, url, data) {
     if (parts[0] === 'weight') return { mutation: DELETE_WEIGHT, variables: { id } };
     // /foods/:id deletes a library FoodItem (not a log entry)
     if (parts[0] === 'foods') return { mutation: DELETE_FITNESS_FOOD, variables: { id } };
+    if (parts[0] === 'logs' && parts[1] === 'meal') return { mutation: REMOVE_MEAL_LOG, variables: { mealLogId: parts[2] } };
     if (parts[0] === 'logs') return { mutation: DELETE_FOOD_LOG, variables: { id } };
     if (parts[0] === 'meals') return { mutation: DELETE_MEAL, variables: { id } };
     if (parts[0] === 'medications' || parts[0] === 'meds') return { mutation: DELETE_MEDICATION, variables: { id } };

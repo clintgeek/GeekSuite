@@ -1300,8 +1300,9 @@ import * as composerWave from './scenes-composer.mjs';
 import * as pagesWave from './scenes-pages.mjs';
 import * as settingsWave from './scenes-settings.mjs';
 import { doctorScenes } from './scenes-doctor.mjs';
+import * as mealLogWave from './scenes-meal-log.mjs';
 
-const WAVES = [composerWave, pagesWave, settingsWave, { scenes: doctorScenes }];
+const WAVES = [composerWave, pagesWave, settingsWave, { scenes: doctorScenes }, mealLogWave];
 for (const w of WAVES) scenes.push(...(w.scenes || []));
 for (const w of WAVES) scenes.push(...(w.tail || []));
 
