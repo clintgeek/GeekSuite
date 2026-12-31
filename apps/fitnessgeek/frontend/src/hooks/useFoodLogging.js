@@ -2,7 +2,10 @@ import { useCallback, useEffect } from 'react';
 import { fitnessGeekService } from '../services/fitnessGeekService.js';
 import { foodService } from '../services/foodService.js';
 import logger from '../utils/logger.js';
+import { mealTypeForHour } from '../utils/plainWords.js';
 import { forgetRecentLogs } from './useRecentLogs.js';
+import { changeWaiting, dropWaiting, isLocalId, logOrKeep } from '../offline/foodQueue.js';
+import { knownOffline } from '../offline/unreachable.js';
 import { newIdempotencyKey } from '../components/FoodSearch/idempotency.js';
 import { onEstimateReviewed, watchEstimates } from '../components/FoodSearch/estimateReview.js';
 
@@ -51,67 +54,66 @@ export const useFoodLogging = ({ date, onChanged }) => {
    *          because one saved meal expands into several logs and anything
    *          pairing items to ids by index would mis-attribute the rest.
    *          `errors` is each failed item's reason, for `errorMessage()`.
+   *          `waiting` is how many are on the phone, waiting to be sent; they
+   *          count as `ok`, and their ids work with everything below.
    */
   const logItems = useCallback(async (items, mealType = 'snack') => {
-    if (!items?.length) return { ok: 0, fail: 0, logIds: [], perItem: [], errors: [] };
+    if (!items?.length) return { ok: 0, fail: 0, waiting: 0, logIds: [], perItem: [], errors: [] };
 
     const settled = await Promise.allSettled(
       items.map(async (item) => {
-        // A saved meal expands into several logs. Those ids used to be
-        // dropped on the floor — `addMealToLog` has always returned them — so
-        // logging a meal produced nothing to undo and the toast quietly came
-        // up without its button. Undo only means something if it covers
-        // everything that was written.
+        // Everything the write needs is fixed here, at the tap, with the id
+        // that makes it safe to send twice: with no signal it waits on the
+        // phone and goes later exactly as it was (offline/foodQueue.js), and
+        // its one `waiting_…` id stands in for the log ids until then.
+        const clientId = newIdempotencyKey();
         // "Same as Chef's dinner" (L7): the gateway's household copy path
         // copies that member's meal into this person's log, on this day and
         // into this meal, and answers with the new rows — so Undo removes
         // exactly the copies.
         if (item?.type === 'household-meal') {
-          const copied = await fitnessGeekService.copyMeal(
-            item.fromDate || date,
-            date,
-            item.fromMealType || mealType,
-            mealType,
-            item.fromUserId
-          );
-          return (Array.isArray(copied) ? copied : [])
-            .map((log) => log?.id || log?._id)
-            .filter(Boolean)
-            .map(String);
+          return logOrKeep({
+            op: 'copyMeal',
+            clientId,
+            vars: { fromDate: item.fromDate || date, date, fromMealType: item.fromMealType || mealType, mealType, fromUserId: item.fromUserId },
+            show: { date, mealType, servings: 1, item },
+          });
         }
+        // A saved meal expands into several logs. Those ids used to be
+        // dropped on the floor — `addMealToLog` has always returned them — so
+        // logging a meal produced nothing to undo and the toast quietly came
+        // up without its button. Undo only means something if it covers
+        // everything that was written.
         if (item?.type === 'meal' && (item._id || item.id)) {
-          const response = await fitnessGeekService.addMealToLog(item._id || item.id, date, mealType, item.portion);
-          return (response?.data?.logs || [])
-            .map((log) => log?.id || log?._id)
-            .filter(Boolean)
-            .map(String);
+          return logOrKeep({
+            op: 'logMeal',
+            clientId,
+            vars: { mealId: item._id || item.id, date, mealType, portion: item.portion },
+            show: { date, mealType, servings: Number(item.portion) || 1, item },
+          });
         }
 
-        const servings = Number(item.servings);
-        const response = await fitnessGeekService.addFoodToLog({
-          food_item: item,
-          meal_type: mealType,
-          servings: Number.isFinite(servings) && servings > 0 ? Math.max(0.1, servings) : 1,
-          log_date: date,
-          nutrition: item.nutrition
+        const given = Number(item.servings);
+        const servings = Number.isFinite(given) && given > 0 ? Math.max(0.1, given) : 1;
+        return logOrKeep({
+          op: 'addFood',
+          clientId,
+          vars: { food_item: item, meal_type: mealType, servings, log_date: date, nutrition: item.nutrition },
+          show: { date, mealType, servings, item },
         });
-
-        if (!response?.success) {
-          throw new Error(response?.error?.message || 'Failed to log item');
-        }
-        const id = response.data?.id || response.data?._id || null;
-        return id ? [String(id)] : [];
       })
     );
 
     let ok = 0;
     let fail = 0;
+    let waiting = 0;
     const perItem = [];
     const errors = [];
     for (const result of settled) {
       if (result.status === 'fulfilled') {
         ok += 1;
-        perItem.push(result.value || []);
+        perItem.push(result.value.ids);
+        if (result.value.queued) waiting += 1;
       } else {
         fail += 1;
         perItem.push([]);
@@ -121,9 +123,11 @@ export const useFoodLogging = ({ date, onChanged }) => {
     }
 
     // One refresh for the batch, not one per item — and not awaited.
-    if (ok > 0) refreshLater();
+    // What waits is drawn from the phone; there is nothing new to read.
+    if (ok > waiting) refreshLater();
+    else if (waiting) forgetRecentLogs();
 
-    return { ok, fail, logIds: perItem.flat(), perItem, errors };
+    return { ok, fail, waiting, logIds: perItem.flat(), perItem, errors };
   }, [date, refreshLater]);
 
   /**
@@ -135,17 +139,19 @@ export const useFoodLogging = ({ date, onChanged }) => {
    */
   const undoLogs = useCallback(async (logIds) => {
     if (!logIds?.length) return { deleted: [], failed: [] };
-    const settled = await Promise.allSettled(logIds.map((id) => fitnessGeekService.deleteFoodLog(id)));
-    const deleted = [];
-    const failed = [];
+    const stored = logIds.filter((id) => !isLocalId(id));
+    // Still on the phone: dropped, never sent (or deleted, if it just went).
+    const { deleted, failed } = await dropWaiting(logIds.filter(isLocalId));
+    const settled = await Promise.allSettled(stored.map((id) => fitnessGeekService.deleteFoodLog(id)));
     settled.forEach((result, i) => {
-      if (result.status === 'fulfilled') deleted.push(logIds[i]);
+      if (result.status === 'fulfilled') deleted.push(stored[i]);
       else {
-        failed.push(logIds[i]);
+        failed.push(stored[i]);
         logger.error('Failed to undo a food log:', result.reason?.message);
       }
     });
-    if (deleted.length > 0) refreshLater();
+    if (deleted.some((id) => !isLocalId(id)) || (deleted.length && !knownOffline())) refreshLater();
+    else forgetRecentLogs();
     return { deleted, failed };
   }, [refreshLater]);
 
@@ -166,17 +172,28 @@ export const useFoodLogging = ({ date, onChanged }) => {
    * the retry gets that first answer back instead of a second copy.
    */
   const describeMeal = useCallback(async (text, { mealType, idempotencyKey, date: onDay, signal } = {}) => {
-    const result = await foodService.describe(text, {
-      // `onDay` is the day the person confirmed when the text named one
-      // ("last night" → yesterday). Otherwise the day on screen.
-      date: onDay || date,
-      // The server runs UTC and cannot guess which meal 8pm is.
-      hour: new Date().getHours(),
-      // …and when the person already picked the meal, it doesn't have to.
-      mealType,
-      idempotencyKey: idempotencyKey || newIdempotencyKey(),
+    // `onDay` is the day the person confirmed when the text named one
+    // ("last night" → yesterday). Otherwise the day on screen.
+    const target = onDay || date;
+    const { queued, ids, answer: result } = await logOrKeep({
+      op: 'describe',
+      clientId: idempotencyKey || newIdempotencyKey(),
+      vars: {
+        text,
+        date: target,
+        // The server runs UTC and cannot guess which meal 8pm is.
+        hour: new Date().getHours(),
+        // …and when the person already picked the meal, it doesn't have to.
+        mealType,
+      },
+      show: { date: target, mealType: mealType || mealTypeForHour(new Date().getHours()), words: text },
       signal
     });
+    // Kept on the phone: there is an id to undo it by, and no answer yet.
+    if (queued) {
+      forgetRecentLogs();
+      return { ok: 1, fail: 0, waiting: 1, logIds: ids, logged: [], skipped: [], questions: [], totalCalories: 0, dayHint: null, dayWords: [] };
+    }
 
     const logged = result?.logged || [];
     const skipped = result?.skipped || [];
@@ -239,6 +256,11 @@ export const useFoodLogging = ({ date, onChanged }) => {
    */
   const updateLog = useCallback(async (logId, patch) => {
     if (!logId || !patch) return false;
+    if (isLocalId(logId)) {
+      const changed = await changeWaiting(logId, patch);
+      if (!knownOffline()) refreshLater();
+      return changed;
+    }
     await fitnessGeekService.updateFoodLog(logId, patch);
     refreshLater();
     return true;

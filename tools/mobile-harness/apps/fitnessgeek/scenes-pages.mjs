@@ -629,7 +629,7 @@ const homeFailed = (name, build) => pageScene(name, () => ({ ops: build(), fail:
 
 // The meals after a load that worked and a reload that did not: something is
 // removed (row → Edit → Remove), the reads behind it 502, and the meals keep
-// their foods while the line says so. `armed` flips after the first paint.
+// their foods while a line says when they are from. `armed` flips after the first paint.
 const homeReloadFailed = (name, build) => {
   const state = { armed: false };
   return {
@@ -647,7 +647,7 @@ const homeReloadFailed = (name, build) => {
         await h.settle(500);
         await (await need(dlg.getByRole('button', { name: 'Remove Greek yogurt' }), 'Remove in the edit dialog')).click();
         await h.settle(1500);
-        try { await need(page.getByText(HOME_PROBLEM), 'the line after the failed reload'); } catch (e) {
+        try { await need(page.getByTestId('saved-copy-line').getByText(/Can’t reach FitnessGeek\. Showing your day from/), 'the line after the failed reload'); } catch (e) {
           throw new Error(`${e.message} :: ${(await page.locator('body').innerText()).slice(0, 700).replace(/\n/g, ' | ')}`);
         }
         await need(page.getByText(/Greek yogurt|Chicken salad wrap/).first(), 'the cards keep their foods');

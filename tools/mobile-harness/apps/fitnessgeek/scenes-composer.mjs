@@ -518,7 +518,7 @@ export const scenes = [
     meal: 'lunch', offline: true, viewports: ['phone'],
     fn: async (page, h, sheet) => {
       await typeInto(sheet, SOUP, h, 700);
-      await must(sheet.getByText('No signal — I can’t log this yet. Your words are saved here.'), 'the status line');
+      await must(sheet.getByText('No signal. Log it anyway: I’ll keep it and send it when you’re back online.'), 'the status line');
       await must(sheet.getByRole('button', { name: 'Say what you ate' }), 'the mic (disabled, not hidden)');
       if (!(await sheet.getByRole('button', { name: 'Say what you ate' }).isDisabled())) throw new Error('the mic should be disabled offline');
       await must(page.getByText(/offline|no signal|not connected/i).first(), 'an offline banner somewhere on the page');

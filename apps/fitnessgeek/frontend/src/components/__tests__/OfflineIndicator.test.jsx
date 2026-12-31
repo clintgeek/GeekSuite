@@ -1,6 +1,6 @@
 /**
- * The offline banner tells the truth (review B17): there is no offline
- * queue, so it says changes can't be saved, and never promises a sync.
+ * The offline banner tells the truth (review B17): food is kept and sent
+ * later, and anything else needs a connection.
  */
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, act } from '@testing-library/react';
@@ -18,9 +18,9 @@ describe('OfflineIndicator', () => {
     setOnline(false);
     await act(async () => { window.dispatchEvent(new Event('offline')); });
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('You’re offline. Changes can’t be saved until you’re back online.');
+    expect(alert).toHaveTextContent('You’re offline. Food you add is kept and sent later. Anything else needs a connection.');
     // The chip outlives the banner, so it carries the consequence too.
-    expect(screen.getByTestId('offline-chip')).toHaveTextContent('Offline. Changes won’t save');
+    expect(screen.getByTestId('offline-chip')).toHaveTextContent('Offline. Food is sent later');
     expect(document.body.textContent).not.toMatch(/sync/i);
   });
 

@@ -3,7 +3,7 @@ import { Box } from '@mui/material';
 import { Restaurant as FoodIcon } from '@mui/icons-material';
 import { FoodComposer } from '../FoodSearch';
 import { useUndoToast } from '../FoodSearch/undoToast.jsx';
-import { sheetTitle } from '../FoodSearch/composerText.js';
+import { sheetTitle, WAITING_TOO } from '../FoodSearch/composerText.js';
 import BarcodeScanner from '../BarcodeScanner/BarcodeScanner.jsx';
 import PremiumDialog from '../primitives/PremiumDialog.jsx';
 import { useToday } from '../../hooks/useToday.js';
@@ -132,10 +132,10 @@ const AddFoodDialog = ({
           try {
             const result = await onLogItems?.([{ ...food, servings }], mealType);
             if ((result?.ok ?? 0) > 0) {
-              offerUndo(addedMessage(mealType, food.name), result?.logIds || []);
+              offerUndo(`${addedMessage(mealType, food.name)}${result?.waiting ? WAITING_TOO : ''}`, result?.logIds || []);
               // Read off its label: not an estimate, and the entry should say
               // so. It is logged either way, so a failure here is only noted.
-              if (exact && result?.logIds?.length) {
+              if (exact && result?.logIds?.length && !result.waiting) {
                 markLabelLogged(food.id, result.logIds).catch((err) => logger.warn('Could not mark a label entry:', err?.message));
               }
               // The whole sheet is done, not just the scanner on top of it —

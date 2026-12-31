@@ -104,21 +104,4 @@ describe('AddFoodDialog', () => {
     rerender(sheet(true));
     expect(await screen.findByLabelText('Tell me what you ate')).toHaveValue('');
   });
-
-  it("offline, it doesn't promise the words are saved when storage can't keep them", async () => {
-    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError'); });
-    Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => false });
-    try {
-      render(
-        <GeekToastProvider>
-          <AddFoodDialog open onClose={vi.fn()} mealType="lunch" onLogItems={vi.fn()} onDescribe={vi.fn()} />
-        </GeekToastProvider>
-      );
-      expect(await screen.findByText("No signal — I can’t log this yet. Keep this open and tap Log it when you’re back.")).toBeInTheDocument();
-      expect(screen.queryByText(/Your words are saved here/)).toBeNull();
-    } finally {
-      setItem.mockRestore();
-      Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => true });
-    }
-  });
 });

@@ -3,7 +3,7 @@ import { Box, Divider, IconButton, Menu, MenuItem, Typography } from '@mui/mater
 import { MoreHoriz as MoreIcon } from '@mui/icons-material';
 import { MEAL_ORDER } from '../../theme/theme.jsx';
 import { mealWord } from '../../utils/plainWords.js';
-import FoodLogItem from '../FoodLog/FoodLogItem.jsx';
+import FoodLogItem, { WaitingMark } from '../FoodLog/FoodLogItem.jsx';
 
 /**
  * The rows of one logged meal: the saved meal's name (or "Logged together")
@@ -16,6 +16,8 @@ export default function MealLogGroup({ group, onEdit, actions = null }) {
   const [menuAt, setMenuAt] = useState(null);
   const { name, mealType, logs } = group;
   const meal = mealWord(mealType);
+  // Said once, for all of them.
+  const waiting = logs.every((log) => log.waiting);
   const pick = (fn) => () => { setMenuAt(null); fn(); };
   const item = { minHeight: 48 };
 
@@ -27,6 +29,7 @@ export default function MealLogGroup({ group, onEdit, actions = null }) {
           sx={{ flex: 1, minWidth: 0, fontSize: '0.875rem', fontWeight: 600, lineHeight: 1.35, color: 'text.secondary', overflowWrap: 'anywhere' }}
         >
           {name || 'Logged together'}
+          {waiting && <WaitingMark sx={{ ml: 2 }} />}
         </Typography>
         {actions && (
           <IconButton
@@ -45,7 +48,7 @@ export default function MealLogGroup({ group, onEdit, actions = null }) {
       <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, pl: 3, borderLeft: 2, borderColor: 'divider' }}>
         {logs.map((log, i) => (
           <Box component="li" key={log.id || log._id || i}>
-            <FoodLogItem log={log} onEdit={onEdit} />
+            <FoodLogItem log={log} onEdit={onEdit} saysWaiting={!waiting} />
           </Box>
         ))}
       </Box>

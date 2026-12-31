@@ -299,7 +299,7 @@ describe('"Same as Chef\'s dinner" (L7)', () => {
         type: 'household-meal', name: "Chef's dinner", fromUserId: 'chef-1', fromDate: '2026-09-16', fromMealType: 'dinner', servings: 1,
       }], 'dinner');
     });
-    expect(copyMeal).toHaveBeenCalledWith('2026-09-16', '2026-09-16', 'dinner', 'dinner', 'chef-1');
+    expect(copyMeal).toHaveBeenCalledWith('2026-09-16', '2026-09-16', 'dinner', 'dinner', 'chef-1', expect.objectContaining({ clientId: expect.any(String) }));
     expect(addFoodToLog).not.toHaveBeenCalled();
     expect(out).toMatchObject({ ok: 1, fail: 0, logIds: ['c1', 'c2'], perItem: [['c1', 'c2']] });
     expect(forgetRecentLogs).toHaveBeenCalled();

@@ -1191,8 +1191,8 @@ scenes.push(
     offline: true,
     fn: async (page, h, sheet) => {
       await typeInto(sheet, SOUP, h, 600);
-      await must(sheet.getByText('No signal — I can’t log this yet. Your words are saved here.'), 'the offline line');
-      await must(sheet.locator('[data-testid="log-it"][disabled]'), 'Log it off while offline');
+      await must(sheet.getByText('No signal. Log it anyway: I’ll keep it and send it when you’re back online.'), 'the offline line');
+      if (await sheet.getByTestId('log-it').isDisabled()) throw new Error('Log it should work with no signal');
     },
   }),
   composerScene('34-composer-failure', {
@@ -1301,8 +1301,9 @@ import * as pagesWave from './scenes-pages.mjs';
 import * as settingsWave from './scenes-settings.mjs';
 import { doctorScenes } from './scenes-doctor.mjs';
 import * as mealLogWave from './scenes-meal-log.mjs';
+import * as offlineWave from './scenes-offline.mjs';
 
-const WAVES = [composerWave, pagesWave, settingsWave, { scenes: doctorScenes }, mealLogWave];
+const WAVES = [composerWave, pagesWave, settingsWave, { scenes: doctorScenes }, mealLogWave, offlineWave];
 for (const w of WAVES) scenes.push(...(w.scenes || []));
 for (const w of WAVES) scenes.push(...(w.tail || []));
 

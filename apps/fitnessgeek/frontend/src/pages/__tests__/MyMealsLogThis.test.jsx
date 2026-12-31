@@ -45,7 +45,7 @@ describe('My Meals: Log this', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lunch' }));
     fireEvent.click(screen.getByRole('button', { name: 'Log it' }));
 
-    await waitFor(() => expect(addMealToLog).toHaveBeenCalledWith('meal-1', localDateString(), 'lunch', 1));
+    await waitFor(() => expect(addMealToLog).toHaveBeenCalledWith('meal-1', localDateString(), 'lunch', 1, expect.objectContaining({ clientId: expect.any(String) })));
     expect(await screen.findByText('Added to lunch ✓ · Taco night')).toBeInTheDocument();
 
     // The sheet is still closing, so the page under it is aria-hidden a moment.
@@ -59,7 +59,7 @@ describe('My Meals: Log this', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Log Taco night' }));
     fireEvent.change(screen.getByLabelText('Day'), { target: { value: '2026-10-14' } });
     fireEvent.click(screen.getByRole('button', { name: 'Log it' }));
-    await waitFor(() => expect(addMealToLog).toHaveBeenCalledWith('meal-1', '2026-10-14', 'dinner', 1));
+    await waitFor(() => expect(addMealToLog).toHaveBeenCalledWith('meal-1', '2026-10-14', 'dinner', 1, expect.objectContaining({ clientId: expect.any(String) })));
   });
 
   it.each([['Half', 0.5, 'half'], ['A quarter', 0.25, 'a quarter'], ['Double', 2, 'double']])('how much of it: %s', async (chip, portion, words) => {
@@ -68,7 +68,7 @@ describe('My Meals: Log this', () => {
     expect(screen.getByRole('button', { name: 'All of it', pressed: true })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: chip }));
     fireEvent.click(screen.getByRole('button', { name: 'Log it' }));
-    await waitFor(() => expect(addMealToLog).toHaveBeenCalledWith('meal-1', localDateString(), 'dinner', portion));
+    await waitFor(() => expect(addMealToLog).toHaveBeenCalledWith('meal-1', localDateString(), 'dinner', portion, expect.objectContaining({ clientId: expect.any(String) })));
     expect(await screen.findByText(`Added to dinner ✓ · Taco night, ${words}`)).toBeInTheDocument();
   });
 
@@ -84,7 +84,7 @@ describe('My Meals: Log this', () => {
     fireEvent.change(box, { target: { value: '0,75' } });
     expect(screen.getByTestId('portion-total')).toHaveTextContent('300 cal');
     fireEvent.click(screen.getByRole('button', { name: 'Log it' }));
-    await waitFor(() => expect(addMealToLog).toHaveBeenCalledWith('meal-1', localDateString(), 'dinner', 0.75));
+    await waitFor(() => expect(addMealToLog).toHaveBeenCalledWith('meal-1', localDateString(), 'dinner', 0.75, expect.objectContaining({ clientId: expect.any(String) })));
   });
 
   it('says so in plain words when it fails', async () => {

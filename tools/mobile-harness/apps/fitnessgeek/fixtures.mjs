@@ -572,6 +572,14 @@ export const DESCRIBED_SOUP = {
 
 export async function routes(ctx, { base, scheme, viewport } = {}) {
   await sessionRoutes(ctx, USER);
+  // Every load starts with an empty phone: the app keeps the last copy of a
+  // day and food waiting to be sent in IndexedDB, and one context serves every
+  // scene. A scene that reloads on purpose sets the flag (scenes-offline.mjs).
+  await ctx.addInitScript(() => {
+    try {
+      if (!sessionStorage.getItem('fg-harness-keep')) indexedDB.deleteDatabase('geeksuite-offline:fitnessgeek:u1');
+    } catch { /* blocked */ }
+  });
   await graphqlRoute(ctx, withHistoryBounds(OPS));
   // After sessionRoutes: its catch-all `/api/` answers `{ success, data: {} }`,
   // and a later route wins. Reports' Body & recovery reads this.

@@ -146,13 +146,14 @@ describe('Today on a failed load (L1)', () => {
     expect(screen.getByText('Greek yogurt')).toBeInTheDocument();
   });
 
-  it('a failed reload after her own log keeps the rows she filled, and says so', async () => {
+  it('a failed reload after her own log keeps the rows she filled, and says when they are from', async () => {
     renderHome(experience());
     await screen.findByText('Greek yogurt');
     expect(screen.getByTestId('today-strip-weight')).toHaveAttribute('data-done', 'true');
     badDay();
     await act(async () => { await onChanged(); });
-    expect(await screen.findByTestId('home-load-problem')).toHaveTextContent(PROBLEM);
+    expect(await screen.findByTestId('saved-copy-line')).toHaveTextContent(/Can’t reach FitnessGeek\. Showing your day from \d.*Try again/);
+    expect(screen.queryByTestId('home-load-problem')).toBeNull();
     expect(screen.getByText('Greek yogurt')).toBeInTheDocument();
     expect(screen.getByText('Caesar salad')).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/Nothing logged yet today|Weigh in/);

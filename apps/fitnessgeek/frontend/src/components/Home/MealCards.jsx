@@ -48,7 +48,12 @@ function MealCard({ mealType, logs = [], onAdd, onEdit, onCopy, onSaveMeal, just
   const meal = mealWord(mealType);
   const total = logs.reduce((sum, log) => sum + caloriesOf(log), 0);
   // A meal that couldn't be read is unknown ("—"), never "Nothing yet".
-  const amount = unknown ? '—' : logs.length === 0 ? 'Nothing yet' : `${total.toLocaleString('en-US')} cal`;
+  // Words still waiting to be worked out are unknown too: they leave the
+  // total at "so far", or "—" when they are all there is.
+  const counted = logs.filter((log) => !log.described);
+  const amount = unknown || (logs.length > 0 && !counted.length) ? '—'
+    : logs.length === 0 ? 'Nothing yet'
+      : `${total.toLocaleString('en-US')} cal${counted.length < logs.length ? ' so far' : ''}`;
   const hasRows = logs.length > 0;
   const closeMenu = () => setMenuAt(null);
 
@@ -124,8 +129,8 @@ function MealCard({ mealType, logs = [], onAdd, onEdit, onCopy, onSaveMeal, just
               {onSaveMeal && (
                 <MenuItem
                   sx={{ minHeight: 48 }}
-                  disabled={!hasRows}
-                  onClick={() => { if (!hasRows) return; closeMenu(); onSaveMeal(mealType, logs); }}
+                  disabled={!counted.length}
+                  onClick={() => { if (!counted.length) return; closeMenu(); onSaveMeal(mealType, counted); }}
                 >
                   Save as a meal
                 </MenuItem>

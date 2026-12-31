@@ -168,11 +168,13 @@ export function sheetTitle(meal, day, today) {
 // ── What a failed Log it says ──────────────────────────────────────────
 export const NOTHING_TO_LOG_MESSAGE = 'I couldn’t find a food in that. Try naming the food, like “chicken soup”.';
 export const RETRY_MESSAGE = 'That didn’t go through. Tap Log it to try again.';
-// "Saved here" is only true when the words outlive the sheet (L18): the draft
-// keeps them in sessionStorage. Where that can't be written (a private
-// window, blocked storage) the line says what will actually work.
-export const OFFLINE_COMPOSER_MESSAGE = 'No signal — I can’t log this yet. Your words are saved here.';
-export const OFFLINE_UNSAVED_MESSAGE = 'No signal — I can’t log this yet. Keep this open and tap Log it when you’re back.';
+// With no signal, Log it still works: the entry waits on the phone and goes
+// later (offline/foodQueue.js).
+export const OFFLINE_COMPOSER_MESSAGE = 'No signal. Log it anyway: I’ll keep it and send it when you’re back online.';
+/** On the end of a toast about food that is still on the phone. */
+export const WAITING_TOO = ' · waiting to send';
+/** After Log it with no signal: where it went and what happens next. `where` is "lunch", "yesterday’s dinner". */
+export const waitingMessage = (where) => `Kept for ${where}. I’ll work out the calories when you’re back online.`;
 // Cancel and the deadline: her words are still in the box, and the retry goes
 // out under the same key, so a late success is not doubled.
 export const CANCELLED_MESSAGE = 'Cancelled, so that didn’t go through. Tap Log it to try again. It won’t be added twice.';

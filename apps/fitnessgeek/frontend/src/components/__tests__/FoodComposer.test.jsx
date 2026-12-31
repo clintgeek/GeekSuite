@@ -797,23 +797,58 @@ describe('a describe can be cancelled, and never hangs', () => {
   });
 });
 
-describe('offline: honest (Chef, 2026-10-16)', () => {
-  it('Log it is off with "No signal — I can\'t log this yet. Your words are saved here." and the words stay', async () => {
+describe('no signal: it is kept, not refused', () => {
+  const kept = { ok: 1, fail: 0, waiting: 1, logIds: ['waiting_k1'], logged: [], skipped: [], questions: [] };
+
+  it('Log it works, clears the box, closes, and says it is kept, with Undo', async () => {
     setOnline(false);
-    const onDescribe = vi.fn();
-    renderBox({ onDescribe });
+    const onDescribe = vi.fn().mockResolvedValue(kept);
+    const onUndo = vi.fn().mockResolvedValue({ deleted: ['waiting_k1'], failed: [] });
+    const onClose = vi.fn();
+    renderBox({ onDescribe, onUndo, onClose, mealType: 'lunch' });
+    expect(screen.getByTestId('composer-status')).toHaveTextContent('No signal. Log it anyway: I’ll keep it and send it when you’re back online.');
     type('two eggs and toast');
-
-    expect(screen.getByText("No signal — I can’t log this yet. Your words are saved here.")).toBeInTheDocument();
-    expect(screen.getByTestId('log-it')).toBeDisabled();
-    fireEvent.keyDown(theBox(), { key: 'Enter' });
-    expect(onDescribe).not.toHaveBeenCalled();
-    expect(theBox()).toHaveValue('two eggs and toast');
-
-    // Back online: it works again, with the same words.
-    setOnline(true);
-    await act(async () => { window.dispatchEvent(new Event('online')); });
     expect(screen.getByTestId('log-it')).toBeEnabled();
+    logIt();
+
+    expect(await screen.findByText('Kept for lunch. I’ll work out the calories when you’re back online.')).toBeInTheDocument();
+    expect(theBox()).toHaveValue('');
+    expect(onClose).toHaveBeenCalledWith({ mealType: 'lunch' });
+    // Not "I couldn't find a food in that".
+    expect(screen.queryByText(/couldn’t find a food/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(onUndo).toHaveBeenCalledWith(['waiting_k1']));
+  });
+
+  it('the same words said again later are a new meal, with a key of their own', async () => {
+    setOnline(false);
+    const onDescribe = vi.fn().mockResolvedValue(kept);
+    renderBox({ onDescribe });
+    for (let i = 0; i < 2; i += 1) {
+      type('two eggs and toast');
+      logIt();
+      await waitFor(() => expect(theBox()).toHaveValue(''));
+    }
+    const [one, two] = onDescribe.mock.calls.map(([, o]) => o.idempotencyKey);
+    expect(one).not.toBe(two);
+  });
+
+  it('still asks which day the words mean, before anything is kept', async () => {
+    setOnline(false);
+    const onDescribe = vi.fn().mockResolvedValue(kept);
+    renderBox({ onDescribe });
+    type('soup last night');
+    logIt();
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes' }));
+    await waitFor(() => expect(onDescribe).toHaveBeenCalledWith('soup last night', expect.objectContaining({ date: '2026-10-13' })));
+  });
+
+  it('a chip on the page says it is waiting', async () => {
+    recent.logs = [1, 2].map((n) => ({ id: `r${n}`, log_date: `2026-10-1${n}`, meal_type: 'lunch', servings: 1, food_item_id: { id: 'egg', name: 'Egg' }, nutrition: { calories_per_serving: 72 } }));
+    setOnline(false);
+    renderBox({ mealType: 'lunch', showQuickPicks: true, onLogItems: vi.fn().mockResolvedValue({ ok: 1, fail: 0, waiting: 1, logIds: ['waiting_c'], perItem: [['waiting_c']], errors: [] }) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Egg to lunch again' }));
+    expect(await screen.findByText(/Egg.*waiting to send/)).toBeInTheDocument();
   });
 });
 

@@ -5,19 +5,18 @@ import { useOnlineStatus } from '../../hooks/useOnlineStatus.js';
 import { useOfflineSaidElsewhere } from './offlineVoice.js';
 
 /**
- * Says so when there's no signal, and says what that means. There is no
- * offline queue, so it never promises a sync (review B17).
- *
- * "Changes", not "new entries": an edit, a removal and a ticked dose fail
- * offline just the same. The banner closes after a few seconds, so the chip
- * that stays says it too; "Offline" alone left the consequence to be guessed.
+ * Says so when there's no signal, and says what that means: food is kept on
+ * the phone and sent later (offline/foodQueue.js), and nothing else is. An
+ * edit of something already logged, a weight and a ticked dose all need a
+ * connection, so the banner says that too. It closes after a few seconds; the
+ * chip stays.
  *
  * It says nothing while a screen is saying it itself (offlineVoice.js): the
  * add-food sheet has its own "No signal" line right under the button, and the
  * banner used to sit on top of it saying the same thing again.
  */
-export const OFFLINE_BANNER = 'You’re offline. Changes can’t be saved until you’re back online.';
-export const OFFLINE_CHIP = 'Offline. Changes won’t save';
+export const OFFLINE_BANNER = 'You’re offline. Food you add is kept and sent later. Anything else needs a connection.';
+export const OFFLINE_CHIP = 'Offline. Food is sent later';
 
 const OfflineIndicator = () => {
   const { isOnline } = useOnlineStatus();

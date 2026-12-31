@@ -16,9 +16,11 @@ import { identityOf, displayName, entryAfterReview, entryFromLogged, swapEntries
 import { onEstimateReviewed } from './estimateReview.js';
 import { changedWords } from '../FoodLog/estimateWords.js';
 import SignInButton, { isSignedOutMessage } from './SignInButton.jsx';
-import { readDraft, writeDraft, draftsAvailable } from './composerDraft.js';
+import { readDraft, writeDraft } from './composerDraft.js';
 import { useSpeechInput } from '../../hooks/useSpeechInput.js';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.js';
+import { useKnownOffline } from '../../offline/useKnownOffline.js';
+import { isLocalId } from '../../offline/waitingRows.js';
 import { useSaysOffline } from '../OfflineIndicator/offlineVoice.js';
 import { useToday } from '../../hooks/useToday.js';
 import { addedMessage, cal, mealLabel, mealWord } from '../../utils/plainWords.js';
@@ -34,7 +36,8 @@ import {
   describeFailure,
   NOTHING_TO_LOG_MESSAGE,
   OFFLINE_COMPOSER_MESSAGE,
-  OFFLINE_UNSAVED_MESSAGE,
+  waitingMessage,
+  WAITING_TOO,
   STILL_WORKING_MESSAGE,
   CANCELLED_MESSAGE,
   MIC_BLOCKED_MESSAGE,
@@ -74,8 +77,10 @@ import {
  *             the server heard that we didn't ask about) stays open on what
  *             landed: "Added to lunch", each entry with its calories and
  *             Change, Undo all and Done.
- *   error     plain words, with her text still in the box: no signal (Log it
- *             is off until it's back), "That didn't go through. Tap Log it to
+ *   no signal Log it still works, and so do the chips: the entry waits on the
+ *             phone and shows on its meal as "Waiting to send"
+ *             (offline/foodQueue.js). The line under the button says so first.
+ *   error     plain words, with her text still in the box: "That didn't go through. Tap Log it to
  *             try again." (the same Idempotency-Key on that retry, C2, also
  *             after Cancel or closing the sheet: describeAttempts.js), "I
  *             couldn't find a food in that…", and "Logged the soup. I couldn't
@@ -94,8 +99,7 @@ import {
  * and day only.
  *
  * THE WORDS OUTLIVE THE SHEET (L18). The add sheet unmounts on close, and
- * "Your words are saved here" was only true while it stayed open. In the
- * sheet the draft is kept per day and meal in sessionStorage
+ * half-typed words went with it. In the sheet the draft is kept per day and meal in sessionStorage
  * (composerDraft.js), restored on reopen and cleared once something logs.
  *
  * ONE WRITE AT A TIME (REVIEW_2026-10 B7). A tapped row shows "Adding…" at
@@ -204,6 +208,7 @@ const FoodComposer = ({
     addedToast.current = notify(message, { tone });
   }, [notify]);
   const { isOnline } = useOnlineStatus();
+  const offline = useKnownOffline();
   const today = useToday();
   const day = date || today;
 
@@ -302,7 +307,7 @@ const FoodComposer = ({
     setQuery(value);
     setDayAsk(null);
     // Editing the words answers the error; the message has done its job.
-    setFailure((f) => (f?.kind === 'offline' ? f : null));
+    setFailure(null);
   }, []);
 
   // ── Logging list rows and chips ──────────────────────────────────────
@@ -368,7 +373,7 @@ const FoodComposer = ({
         }
         // "Egg ×2", not "Egg", when it wasn't one (L4).
         const what = items.length === 1 ? withAmount(items[0].name, items[0].type === 'household-meal' ? 1 : items[0].servings) : `${ok} foods`;
-        sayAdded(addedMessage(meal || mealType, what), result?.fail ? 'warning' : 'success', quiet);
+        sayAdded(`${addedMessage(meal || mealType, what)}${result?.waiting ? WAITING_TOO : ''}`, result?.fail ? 'warning' : 'success', quiet);
         forgetDraft();
       }
       if (result?.fail) {
@@ -631,6 +636,16 @@ const FoodComposer = ({
       const skipped = response?.skipped || [];
       const logIds = response?.logIds || [];
 
+      if (response?.waiting) {
+        // On the phone, under this press's key. Its row on Today says the rest.
+        setQuery('');
+        forgetDraft();
+        for (const id of logIds) undoElsewhere.current.add(id);
+        offerUndo(waitingMessage(sheetMealOnDay(mealWord(mealType), onDay, today, day)), logIds, { tone: 'info', onDeleted: forgetDeleted });
+        onClose?.({ mealType });
+        return;
+      }
+
       if (logged.length === 0) {
         // The rails threw out everything, or there was nothing to read.
         const names = skipped.map((s) => s.name).filter(Boolean);
@@ -715,7 +730,7 @@ const FoodComposer = ({
       setThinking(false);
       endWrite();
     }
-  }, [onDescribe, onJustAdded, onClose, mealType, today, offerUndo, forgetDeleted, forgetDraft, beginWrite, endWrite]);
+  }, [onDescribe, onJustAdded, onClose, mealType, today, day, offerUndo, forgetDeleted, forgetDraft, beginWrite, endWrite]);
 
   /** Log it: ask about the day first when the words name another one. */
   const pressLogIt = useCallback((spoken) => {
@@ -723,7 +738,6 @@ const FoodComposer = ({
     // `query` state has not caught up with it yet on this render.
     const text = String(typeof spoken === 'string' ? spoken : query).trim();
     if (!text || !onDescribe || inFlight.current) return;
-    if (!isOnline) { setFailure({ kind: 'offline', message: OFFLINE_COMPOSER_MESSAGE }); return; }
     const said = detectDayWords(text);
     const target = said ? resolveDayHint(said.hint, today, { last: said.last }) : null;
     if (target && target !== day) {
@@ -732,7 +746,7 @@ const FoodComposer = ({
       return;
     }
     runDescribe(text, day, { spoken: typeof spoken === 'string' ? spoken : null });
-  }, [query, onDescribe, isOnline, today, day, runDescribe]);
+  }, [query, onDescribe, today, day, runDescribe]);
 
   // ── Speak it ─────────────────────────────────────────────────────────
   // The transcript goes into the box (so she can see what was heard) and
@@ -849,7 +863,8 @@ const FoodComposer = ({
     }
     const what = sittingWhat(items);
     const oneMeal = items.every((entry) => entry.mealType === items[0].mealType);
-    offerUndo(oneMeal ? addedMessage(items[0].mealType, what) : `Added ✓ · ${what}`, ids);
+    const still = ids.some(isLocalId) ? WAITING_TOO : '';
+    offerUndo(`${oneMeal ? addedMessage(items[0].mealType, what) : `Added ✓ · ${what}`}${still}`, ids);
   }, [dismiss, offerUndo]);
 
   const sessionRef = useRef(session);
@@ -943,7 +958,6 @@ const FoodComposer = ({
   }), [notify]);
 
   // ── Rendering ────────────────────────────────────────────────────────
-  const offline = !isOnline;
   // This box says "No signal" itself, under the button. In the sheet (which
   // covers the page), or once there are words in it, that is the one offline
   // message: the app-wide banner and chip stay quiet (review 2026-11-27).
@@ -951,16 +965,15 @@ const FoodComposer = ({
   // The day words in this sheet, in one style (L22).
   const dayWords = (d) => sheetDayWords(d, today, day);
   const status = useMemo(() => {
-    // "Saved here" only where the draft really outlives the sheet (L18).
-    if (offline) return { text: keepDraft && !draftsAvailable() ? OFFLINE_UNSAVED_MESSAGE : OFFLINE_COMPOSER_MESSAGE, tone: 'strong', kind: 'offline' };
+    if (offline && !failure && !thinking) return { text: OFFLINE_COMPOSER_MESSAGE, tone: 'strong', kind: 'offline' };
     if (thinking) return { text: slow ? STILL_WORKING_MESSAGE : 'I’m working out the calories.', tone: slow ? 'strong' : 'muted', kind: 'thinking' };
-    if (failure) return { text: failure.message, tone: 'strong', kind: failure.kind === 'offline' ? 'offline' : 'failure' };
+    if (failure) return { text: failure.message, tone: 'strong', kind: 'failure' };
     if (typed && sentence && onDescribe) return { text: 'I’ll work out the calories. You can fix anything after.', tone: 'muted' };
     // A short name: the list under the button is the other way in. The
     // button itself stays "Log it" (review 2026-11-27).
     if (typed && onDescribe) return { text: 'Tap the one you had below, or Log it and I’ll work it out.', tone: 'muted' };
     return { text: null, tone: 'muted' };
-  }, [offline, keepDraft, thinking, slow, failure, typed, sentence, onDescribe]);
+  }, [offline, thinking, slow, failure, typed, sentence, onDescribe]);
 
   // "Egg added to lunch": the sitting's meal, when it is one meal on one day.
   const sessionWhere = session.length
@@ -1090,7 +1103,7 @@ const FoodComposer = ({
         listening={speech.listening}
         thinking={thinking}
         onCancel={() => describeAbort.current?.abort()}
-        canLog={Boolean(typed) && Boolean(onDescribe) && !offline && !busy && !dayAsk}
+        canLog={Boolean(typed) && Boolean(onDescribe) && !busy && !dayAsk}
         onBarcodeClick={onBarcodeClick}
         barcodeDisabled={busy}
         autoFocus={autoFocus || mode === 'dialog'}

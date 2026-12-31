@@ -3,7 +3,7 @@ import { Box, Button, Typography, useMediaQuery } from '@mui/material';
 import { Add as AddIcon, People as PeopleIcon } from '@mui/icons-material';
 import { useTheme } from '@mui/material/styles';
 import { useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
-import { useToast } from '@geeksuite/ui';
+import { savedAtWords, useToast } from '@geeksuite/ui';
 
 import AIInsightsCard from '../components/Dashboard/AIInsightsCard.jsx';
 import PlanAccuracyBanner from '../components/Dashboard/PlanAccuracyBanner.jsx';
@@ -23,10 +23,13 @@ import { usePlan } from '../components/Home/usePlan.js';
 import { useHourNow } from '../components/Home/useHourNow.js';
 import { useLogEditing } from '../components/Home/useLogEditing.jsx';
 import { useMealLogActions } from '../components/Home/useMealLogActions.js';
+import { useWaitingEdits } from '../components/Home/useWaitingEdits.js';
+import WaitingNotices from '../components/Home/WaitingNotices.jsx';
 import MoveMealDialog from '../components/Home/MoveMealDialog.jsx';
 import { changedTargetWords, leftSentence } from '../components/Home/leftWords.js';
 import AddFoodDialog from '../components/FoodLog/AddFoodDialog.jsx';
 import EditLogDialog from '../components/FoodLog/EditLogDialog.jsx';
+import WaitingEntryDialog from '../components/FoodLog/WaitingEntryDialog.jsx';
 import SaveMealDialog from '../components/FoodLog/SaveMealDialog.jsx';
 import CopyMealDialog from '../components/FoodLog/CopyMealDialog.jsx';
 import HouseholdLogView from '../components/FoodLog/HouseholdLogView.jsx';
@@ -38,6 +41,11 @@ import { useJustAdded } from '../components/FoodSearch/useJustAdded.jsx';
 
 import { fitnessGeekService } from '../services/fitnessGeekService.js';
 import { useFoodLogging } from '../hooks/useFoodLogging.js';
+import { useWaitingFood } from '../offline/useWaitingFood.js';
+import { useKnownOffline } from '../offline/useKnownOffline.js';
+import { dismissNotice, sendNow } from '../offline/foodQueue.js';
+import { warmLists } from '../offline/warmLists.js';
+import { useSaysOffline } from '../components/OfflineIndicator/offlineVoice.js';
 import { useMedsToday } from '../hooks/useMedsToday.js';
 import { useToday } from '../hooks/useToday.js';
 import { useExperience } from '../contexts/ExperienceContext.jsx';
@@ -75,6 +83,11 @@ import { MEAL_ORDER } from '../theme/theme.jsx';
  * A failed read is not an empty day (review L1): see useDayData. The line in
  * place of the sentence says so, with Try again; the meals say "—", never
  * "Nothing yet".
+ *
+ * With no signal it opens on the last copy of the day it has, and says from
+ * when. Food logged meanwhile is in the list marked "Waiting to send"
+ * (offline/foodQueue.js) and counts in what is left, except words nobody has
+ * worked out yet: those count nothing, and the card says so.
  */
 
 export const HOME_LOAD_PROBLEM = 'Can’t reach FitnessGeek right now. What you logged is safe.';
@@ -155,6 +168,8 @@ const Today = () => {
     if (meal) setAddMealOnly(meal);
     setAddOpen(true);
   }, []);
+  // Words to start the add sheet with: ones that couldn't be logged.
+  const [addWords, setAddWords] = useState('');
   const [showBarcodeScanner, setShowBarcodeScanner] = useState(false);
   const [createForm, setCreateForm] = useState(null);
   const [creatingFood, setCreatingFood] = useState(false);
@@ -168,7 +183,14 @@ const Today = () => {
     today,
     onError: () => notify('Couldn’t load today. Try again in a moment.', { tone: 'error' }),
   });
-  const { data, logs, known, loadProblem, checkIns, reload, reloadFood } = dayData;
+  const { known, loadProblem, checkIns, reload, reloadFood } = dayData;
+  const waitingFood = useWaitingFood({ logs: dayData.logs, data: dayData.data, day: selectedDate });
+  const { data, logs } = waitingFood;
+  const offline = useKnownOffline();
+  // This page's own line says it (one message at a time).
+  useSaysOffline(loadProblem && !dayData.loading);
+  // The add sheet's lists, on the phone before the signal is gone.
+  useEffect(() => { if (!loadProblem && !dayData.loading) warmLists(today); }, [loadProblem, dayData.loading, today]);
   const plan = usePlan();
   const meds = useMedsToday(selectedDate);
 
@@ -180,6 +202,9 @@ const Today = () => {
   useEffect(() => { clearJustAdded(); }, [selectedDate, clearJustAdded]);
 
   const editing = useLogEditing({ logs, day: selectedDate, today, reloadFood, logItems, onRemoved: justAdded.forget });
+  // …and what is still on the phone, there.
+  const waitingEdits = useWaitingEdits({ day: selectedDate, today, reload: reloadFood });
+  const openEdit = (log) => (log.waiting ? waitingEdits.open(log.waiting_id) : editing.openEdit(log));
   // A saved meal logged as one can be removed or moved as one.
   const mealActions = useMealLogActions({ day: selectedDate, today, reloadFood, onChanged: justAdded.forget });
 
@@ -213,7 +238,7 @@ const Today = () => {
 
   const retryLoad = async () => {
     setRetrying(true);
-    try { await reload(); } finally { setRetrying(false); }
+    try { sendNow(); await reload(); } finally { setRetrying(false); }
   };
 
   // Keto: a food with no fiber listed counts all its carbs.
@@ -233,8 +258,12 @@ const Today = () => {
   // only when the target was actually read, never off a failed read.
   const offerTarget = isToday && !loadProblem && known.goals && !(goal > 0) && experience.goal === 'lose';
   const mealsLogged = MEAL_ORDER.filter((m) => logs.some((log) => (MEAL_ORDER.includes(log.meal_type) ? log.meal_type : 'snack') === m)).length;
-  const detailText = `${offerTarget ? 'A daily target makes losing a little easier.' : sentence.detail}${
-    known.logs && mealsLogged > 0 ? ` · ${mealsLogged} ${mealsLogged === 1 ? 'meal' : 'meals'} logged` : ''}`;
+  const { uncounted } = waitingFood;
+  const uncountedWords = uncounted ? `${uncounted} not counted yet` : '';
+  // "Add what you ate" would be wrong with something in the list.
+  const lead = offerTarget ? 'A daily target makes losing a little easier.' : uncounted && !eaten ? '' : sentence.detail;
+  const detailText = [`${lead}${
+    known.logs && mealsLogged > 0 ? ` · ${mealsLogged} ${mealsLogged === 1 ? 'meal' : 'meals'} logged` : ''}`, uncountedWords].filter(Boolean).join(' · ').replace(/^ · /, '');
   const daylight = daylightFor(hour, theme.palette.mode);
   const greeting = `${greetingFor(hour)}${displayName ? `, ${displayName}` : ''}`;
   const strip = todayStrip({
@@ -263,8 +292,10 @@ const Today = () => {
     <AddFoodDialog
       {...composerProps}
       open={addOpen}
+      initialQuery={addWords}
       onClose={({ mealType } = {}) => {
         setAddOpen(false);
+        setAddWords('');
         showLoggedMeal({ mealType });
       }}
       onCreateFood={(query) => {
@@ -336,12 +367,39 @@ const Today = () => {
 
   const sectionTitleSx = { fontSize: '1.125rem', fontWeight: 700, letterSpacing: '-0.01em', mb: 2.5, scrollMarginTop: 88 };
 
+  // The numbers on screen are from before, and there are numbers: say from
+  // when. A stale page that looks current is worse than an error.
+  const fromBefore = known.logs && known.summary && known.goals && dayData.readAt;
+  const savedLine = fromBefore && (loadProblem || dayData.checking) ? (
+    <Box
+      role="status"
+      data-testid="saved-copy-line"
+      sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 3, minHeight: 44, color: 'text.secondary' }}
+    >
+      <Typography component="span" sx={{ flex: '1 1 16ch', fontSize: '0.875rem', lineHeight: 1.4 }}>
+        {dayData.checking && !offline ? 'Getting the latest.' : 'Can’t reach FitnessGeek.'}
+        {` Showing ${isToday ? 'your day' : 'this day'} from ${savedAtWords(dayData.readAt)}.`}
+        {offline ? ' Food you add is kept and sent later.' : ''}
+      </Typography>
+      {!dayData.checking && (
+        <Button onClick={retryLoad} disabled={retrying} sx={{ minHeight: 44, fontWeight: 600 }}>
+          {retrying ? 'Trying…' : 'Try again'}
+        </Button>
+      )}
+    </Box>
+  ) : null;
+
   // In place of the numbers: never "Nothing logged yet" from a failed read.
-  const problemBlock = loadProblem && (
+  const problemBlock = loadProblem && !fromBefore && (
     <Box role="status" data-testid="home-load-problem">
       <Typography sx={{ fontSize: '1.125rem', fontWeight: 600, lineHeight: 1.35 }}>
         {HOME_LOAD_PROBLEM}
       </Typography>
+      {offline && (
+        <Typography sx={{ mt: 1, fontSize: '0.9375rem', color: 'text.secondary' }}>
+          You can still add food. It’s kept on this phone and sent later.
+        </Typography>
+      )}
       <Button variant="outlined" onClick={retryLoad} disabled={retrying} sx={{ mt: 2.5, minHeight: 48, fontWeight: 600, textTransform: 'none' }}>
         {retrying ? 'Trying…' : 'Try again'}
       </Button>
@@ -462,7 +520,7 @@ const Today = () => {
       <MealCards
         logs={logs}
         onAdd={openAdd}
-        onEdit={editing.openEdit}
+        onEdit={openEdit}
         onCopy={(mealType) => {
           // Into this meal on the day on screen, from the day before it.
           setCopyPrefill({ fromDate: shiftDay(selectedDate, -1), fromMealType: mealType, targetDate: selectedDate, toMealType: mealType });
@@ -493,6 +551,21 @@ const Today = () => {
   return (
     <Page sx={{ gap: { xs: 4, md: 5 } }}>
       {header}
+
+      <WaitingNotices
+        notices={waitingFood.notices}
+        needsSignIn={waitingFood.needsSignIn}
+        waiting={waitingFood.waiting}
+        today={today}
+        onDismiss={dismissNotice}
+        onSayAgain={(notice) => {
+          dismissNotice(notice.id);
+          if (notice.date) setSelectedDate(notice.date);
+          setAddWords(notice.kind === 'partial' ? notice.missed.join(', ') : notice.what);
+          openAdd(notice.mealType);
+        }}
+      />
+      {savedLine}
 
       {isDesktop ? (
         <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.25fr) minmax(0, 1fr)', gap: 6, alignItems: 'start' }}>
@@ -551,6 +624,18 @@ const Today = () => {
           onRemove={editing.removeFromEdit}
           log={editing.editingLog}
           loading={editing.updating}
+        />
+      )}
+
+      {waitingEdits.entry && (
+        <WaitingEntryDialog
+          entry={waitingEdits.entry}
+          onClose={waitingEdits.close}
+          onSave={(patch) => waitingEdits.save(waitingEdits.entry.id, patch)}
+          onRemove={() => {
+            const { id, words, name, rows } = waitingEdits.entry;
+            return waitingEdits.remove(id, words || name || rows[0]?.food_item_id?.name || 'that');
+          }}
         />
       )}
 

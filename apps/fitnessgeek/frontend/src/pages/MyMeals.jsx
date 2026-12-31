@@ -28,6 +28,7 @@ import { useUndoToast } from '../components/FoodSearch/undoToast.jsx';
 import { useFoodLogging } from '../hooks/useFoodLogging.js';
 import { useToday } from '../hooks/useToday.js';
 import { errorMessage } from '../utils/errorMessage.js';
+import { WAITING_TOO } from '../components/FoodSearch/composerText.js';
 import { addedMessage, fmt, friendlyDay, mealLabel } from '../utils/plainWords.js';
 import {
   Surface,
@@ -186,7 +187,7 @@ const MyMeals = ({ embedded = false }) => {
       const result = await logItems([{ ...mealToLog, type: 'meal', portion: part }], logMealType);
       if ((result?.ok ?? 0) > 0) {
         const day = logDay === today ? '' : ` · ${friendlyDay(logDay, today)}`;
-        offerUndo(addedMessage(logMealType, `${[nameOf(mealToLog), portionWords(part)].filter(Boolean).join(', ')}${day}`), result.logIds);
+        offerUndo(addedMessage(logMealType, `${[nameOf(mealToLog), portionWords(part)].filter(Boolean).join(', ')}${day}${result.waiting ? WAITING_TOO : ''}`), result.logIds);
         setMealToLog(null);
       } else {
         notify(errorMessage(result?.errors?.[0], 'Couldn’t log that meal. Try again.'), { tone: 'error' });
