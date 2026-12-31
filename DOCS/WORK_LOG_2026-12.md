@@ -3,6 +3,19 @@
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
 
+## 2026-12-31 — FitnessGeek: reviewed from Heather's seat (apps/fitnessgeek/DOCS/STATUS_2026-12.md 4b)
+
+Chef: "my wife needs to love this app for it to work." A reviewer went through every phone screen as a
+busy 45-year-old mother of three; 20 of its 25 findings were fixed, one commit each.
+
+- **The app no longer scolds.** Going over the target is said once, as what was eaten, in the usual
+  colour. No "over" on protein, carbs and fat; no "340 over" on each day in Trends; no steep goal line
+  under her weight; no "your plan needs 6.6 lb a week".
+- **A mistake is easy to undo.** Remove shows as soon as a food is tapped.
+- **A bug:** the weight pace row showed a gain as if it were a loss.
+- **Kinder words** for a cancel, a slow answer and a restart; a 3:30 snack is a snack, not dinner.
+- **Found, not fixed:** the "Share my saved meals" switch does nothing.
+
 ## 2026-12-31 — FitnessGeek: the second wave, second half (apps/fitnessgeek/DOCS/STATUS_2026-12.md)
 
 Built and gated on Zephy; pushed as `2b393dc5..877f6ef1` and `c26de0c6..f4585f1d`. Nothing was tried on a

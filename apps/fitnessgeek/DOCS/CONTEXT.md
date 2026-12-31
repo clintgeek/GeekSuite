@@ -3,6 +3,13 @@
 How this app is actually built, run and deployed. Paths, ports and commands
 here override any reasonable-looking default.
 
+**2026-12-31 (the review from Heather's seat):** `DOCS/STATUS_2026-12.md` section 4b. The standing rule it
+leaves: **the app never tells a person she is over, behind or failing.** No "over" tags, warning colours
+for eating, percentages past 100, per-day grades, or "your plan needs". Say what happened and what the
+target is, and stop. Blood-pressure crisis advice is the one exception and stays as it is. The entry
+editor is "Change this" with Remove in sight; the AI surface is "A note on your week"; the app's
+meal-for-the-hour bands (`utils/plainWords.js`) no longer match the server's.
+
 **2026-12-31 (the second wave, second half):** the full account is `DOCS/STATUS_2026-12.md` section 4.
 
 - **Food logging goes through `frontend/src/offline/foodQueue.js`** (`logOrKeep`), online too. Every write

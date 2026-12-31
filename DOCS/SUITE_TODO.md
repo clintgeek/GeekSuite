@@ -197,6 +197,11 @@ with retries (today the caller is told and must retry).
     one tick per time of day on Today (`b191bbff`). Revisit only if the list still feels like work.
   - ~~**Protein on "days on target"** uses the calorie band, so well over on protein is a miss.~~
     **Fixed 2026-12-30** (`8383edba`).
+  - **"Share my saved meals" does nothing** (found 2026-12-31): meal queries only return your own.
+    Build the sharing or remove the switch, and fix the intro line that promises it.
+  - **From the review as Heather, left for Chef to decide** (`STATUS_2026-12.md` 4b): the
+    days-in-a-row tile, "View report" beside the doctor's summary, the "Show my last 90 days" switch;
+    the weight card's "N months after your goal date"; the AI note's own wording.
   - **The stored Settings goal can go stale** while a calorie plan is in force (it can no longer be
     edited then), and Today, the Weight page's wording and the plan dialog still read it.
   - **Label photo, rough edges:** "Add it" is below the fold; Cancel does not stop the server's model
