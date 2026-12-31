@@ -7,7 +7,7 @@
 // Prefix 4x. The list's numbers are the old 21–37 composer scenes' neighbours,
 // not replacements: those stay in scenes.mjs.
 import { graphqlRoute, json } from '../../lib/net.mjs';
-import { OPS, FOOD_LOGS, SUGGEST_LONG, experienceOf } from './fixtures.mjs';
+import { OPS, FOOD_LOGS, SAVED_MEALS, SUGGEST_LONG, experienceOf } from './fixtures.mjs';
 import { withHistoryBounds } from './history-ops.mjs';
 import {
   must, foodRoutes, dropFoodRoutes, scrollToSection, typeInto, SOUP,
@@ -324,6 +324,35 @@ export const scenes = [
       await (await must(sheet.getByRole('button', { name: /^Add Chicken Caesar Salad to lunch again$/ }), 'the Caesar chip')).click();
       await h.settle(600);
       await must(sheet.getByText('Adding…'), '"Adding…" on the chip');
+      await showChips(sheet, h);
+    },
+  }),
+
+  // Long catalog names don't take a line each: a food chip is half the row at
+  // most, cut with an ellipsis; a long saved-meal name is cut beside "Part".
+  sheetScene('41e-long-names-chips', {
+    meal: 'lunch',
+    fn: async (page, h, sheet) => {
+      const row = await must(sheet.getByTestId('again-chips'), 'Again chips');
+      await must(sheet.getByTitle('Breaded Southern Fried Chicken Breast'), 'the whole name in title');
+      const { width } = await row.boundingBox();
+      for (const name of ['Breaded Southern Fried Chicken Breast', 'Greek Yogurt, Plain Whole Milk']) {
+        const chip = sheet.getByRole('button', { name: `Add ${name} to lunch again` });
+        const box = await (await must(chip, `the "${name}" chip`)).boundingBox();
+        if (box.width > width / 2 || box.height < 44) throw new Error(`"${name}" chip is ${Math.round(box.width)}×${Math.round(box.height)} in a ${Math.round(width)} row`);
+      }
+      if (await row.evaluate((el) => el.scrollWidth > el.clientWidth + 1)) throw new Error('the chips scroll sideways');
+      await showChips(sheet, h);
+    },
+  }),
+  sheetScene('41f-long-meal-name-chip', {
+    meal: 'breakfast',
+    ops: { GetFitnessMeals: { fitnessMeals: [{ ...SAVED_MEALS[0], name: 'Weekday overnight oats with Greek yogurt, blueberries and honey' }] } },
+    fn: async (page, h, sheet) => {
+      const part = await must(sheet.getByRole('button', { name: /^Log part of Weekday overnight oats .* honey$/ }), '"Part" beside the long meal');
+      const box = await part.boundingBox();
+      const vp = page.viewportSize();
+      if (box.width < 44 || box.height < 44 || box.x + box.width > vp.width) throw new Error(`"Part" is ${JSON.stringify(box)}`);
       await showChips(sheet, h);
     },
   }),

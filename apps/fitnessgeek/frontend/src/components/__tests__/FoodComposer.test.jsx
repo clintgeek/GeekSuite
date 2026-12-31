@@ -61,6 +61,8 @@ const renderBox = (props = {}) => render(
 
 // A logged food's name is also the ribbon's first line; the result row comes
 // first in the page, so `[0]` is the row (findAllByText('Egg')[0]).
+// A chip's words are two spans (the name is cut, the amount never), so match the whole label.
+const chipSays = (words) => screen.findByText((_, el) => el.classList.contains('MuiChip-label') && el.textContent === words);
 const theBox = () => screen.getByLabelText('Tell me what you ate');
 const type = (value) => fireEvent.change(theBox(), { target: { value } });
 const logIt = () => fireEvent.click(screen.getByTestId('log-it'));
@@ -422,7 +424,7 @@ describe('part of a saved meal, from its chip', () => {
     await waitFor(() => expect(onLogItems).toHaveBeenCalledTimes(1));
     expect(onLogItems).toHaveBeenCalledWith([expect.objectContaining({ id: 'm', type: 'meal', portion: 0.5 })], 'breakfast');
     await waitFor(() => expect(screen.queryByTestId('meal-portion-sheet')).toBeNull());
-    expect(await screen.findByText('Usual breakfast · Added, half')).toBeInTheDocument();
+    expect(await chipSays('Usual breakfast · Added, half')).toBeInTheDocument();
     // In the log now: the amount is changed, not added again.
     expect(screen.queryByRole('button', { name: 'Log part of Usual breakfast' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Change the amount of Usual breakfast' })).toBeInTheDocument();
@@ -1326,13 +1328,13 @@ describe('L2: her habitual second tap is a second serving, not a third egg', () 
 
     fireEvent.click(await screen.findByRole('button', { name: 'Add Egg to breakfast again' }));
     await waitFor(() => expect(onLogItems).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText('Egg · Added')).toBeInTheDocument();
+    expect(await chipSays('Egg · Added')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Make it 2 Egg' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Add another Egg to breakfast' }));
     await waitFor(() => expect(onUpdateLog).toHaveBeenCalledWith('egg-9', { servings: 2 }));
     expect(onLogItems).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText('Egg · 2 added')).toBeInTheDocument();
+    expect(await chipSays('Egg · 2 added')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Make it 3 Egg' }));
     await waitFor(() => expect(onUpdateLog).toHaveBeenLastCalledWith('egg-9', { servings: 3 }));
@@ -1419,7 +1421,7 @@ describe('L2: her habitual second tap is a second serving, not a third egg', () 
       nutrition: { calories_per_serving: 80 }, food_item_id: { id: 'toast', name: 'Toast' },
     }));
     renderBox({ mealType: 'breakfast', showQuickPicks: true, date: TODAY });
-    expect(await screen.findByText('Toast ×2')).toBeInTheDocument();
+    expect(await chipSays('Toast ×2')).toBeInTheDocument();
   });
 });
 
@@ -1476,7 +1478,7 @@ describe('A9/B7: one Undo in the sheet, and one way of counting', () => {
       renderBox({ onLogItems, onUpdateLog: vi.fn().mockResolvedValue(true), onUndo: vi.fn(), mealType: 'breakfast', showQuickPicks: true, date: TODAY, mode });
       fireEvent.click(await screen.findByRole('button', { name: 'Add Egg to breakfast again' }));
       await waitFor(() => expect(onLogItems).toHaveBeenCalledTimes(1));
-      await screen.findByText('Egg · Added');
+      await chipSays('Egg · Added');
     };
 
     it('on the page composer, with no sheet open, gets the toast (and no second Undo)', async () => {
@@ -1490,7 +1492,7 @@ describe('A9/B7: one Undo in the sheet, and one way of counting', () => {
       expect(screen.getByTestId('session-ribbon')).toHaveTextContent('Egg added to breakfast');
       expect(document.querySelector('[data-geek-toast]')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Add another Egg to breakfast' }));
-      expect(await screen.findByText('Egg · 2 added')).toBeInTheDocument();
+      expect(await chipSays('Egg · 2 added')).toBeInTheDocument();
       expect(document.querySelector('[data-geek-toast]')).toBeNull();
     });
   });

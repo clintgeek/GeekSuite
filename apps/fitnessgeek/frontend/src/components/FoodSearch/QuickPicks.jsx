@@ -13,6 +13,7 @@ import { withAmount, displayName } from './entries.js';
 import { portionWords } from '../Meals/MealPortion.jsx';
 import { useHouseholdMeals } from './useHouseholdMeals.js';
 import { useFavoriteFoods } from './useFavoriteFoods.js';
+import { TWO_LINES } from './clamp.js';
 
 /**
  * One-tap logging (SIMPLE_AND_FULL_PLAN.md item 2), shown in the add box
@@ -42,6 +43,12 @@ import { useFavoriteFoods } from './useFavoriteFoods.js';
  * that hadn't been eaten twice in four weeks was nowhere on this sheet. An
  * Again chip that is a favorite carries a small star; the favorites that are
  * not already Again chips follow them in the same row, one serving a tap.
+ *
+ * A LONG NAME IS CUT, NEVER ITS AMOUNT. A chip is one line: the name ends in
+ * an ellipsis (whole in `title` and the chip's label) and "×2" or "Added"
+ * stays. A food chip takes half the row at most, so a few long catalog names
+ * don't push everything else off a phone; a meal (with "Part") or an added
+ * chip (with "Make it 2") may have the whole row.
  *
  * ONE LIST. There were three: "Had recently", "Favorites", and a folded "Your
  * foods" that was favorites, recents and custom foods over again. This is the
@@ -125,6 +132,8 @@ export default function QuickPicks({
   };
   const listOf = (names) => `${names.slice(0, 3).map(displayName).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
 
+  const allOf = (names) => names.map(displayName).join(', ');
+
   const renderChip = (chip, row) => {
     const key = `quick:${chip.key}`;
     const isMeal = chip.kind === 'meal';
@@ -137,18 +146,27 @@ export default function QuickPicks({
     const count = Math.round((Number(done?.servings) || 1) * 100) / 100;
     const doneWords = isMeal ? ['Added', portionWords(count)].filter(Boolean).join(', ') : count > 1 ? `${count} added` : 'Added';
     const next = Math.round(count + 1);
+    const chipWords = (text, after) => (
+      <Box component="span" sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+        <Box component="span" title={label} sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {text}
+        </Box>
+        {after && <Box component="span" sx={{ flexShrink: 0, whiteSpace: 'pre' }}>{after}</Box>}
+      </Box>
+    );
     return (
-      <Box key={chip.key} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, maxWidth: '100%' }}>
+      // 4px: half of the 8px gap, so two capped chips share a row.
+      <Box key={chip.key} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, maxWidth: isMeal || done ? '100%' : 'calc(50% - 4px)' }}>
         <Chip
           icon={pendingKey === key
             ? <CircularProgress size={16} color="inherit" aria-hidden />
             : isMeal ? <MealIcon /> : starred ? <StarIcon data-testid="chip-star" /> : undefined}
-          label={pendingKey === key ? 'Adding…' : done ? (
+          label={pendingKey === key ? 'Adding…' : done ? chipWords(label, (
             <>
-              {`${label} · ${doneWords}`}
+              {` · ${doneWords}`}
               <CheckIcon aria-hidden sx={{ fontSize: 18, ml: 0.25, verticalAlign: '-0.2em', color: 'primary.main' }} />
             </>
-          ) : name}
+          )) : chipWords(label, name.slice(label.length))}
           disabled={busy}
           onClick={() => onPick?.([chip.item], key)}
           aria-label={done && isMeal ? `Choose how much ${label}` : done ? `Add another ${label} to ${meal}` : row === 'favorite' ? `Add ${name} to ${meal}` : `Add ${name} to ${meal} again`}
@@ -164,6 +182,7 @@ export default function QuickPicks({
             borderColor: (t) => t.palette.outline || t.palette.divider,
             color: 'text.primary',
             maxWidth: '100%',
+            minWidth: 0,
             '& .MuiChip-label': { px: 1.25, fontSize: '0.875rem', fontWeight: 700 },
             '& .MuiChip-icon': { color: 'text.primary' },
             ...(starred ? { '& .MuiChip-icon': { color: 'warning.main', fontSize: 18 } } : {}),
@@ -233,7 +252,7 @@ export default function QuickPicks({
         >
           <Box component="span" sx={{ display: 'flex', flexDirection: 'column', lineHeight: 1.25 }}>
             <span>{pendingKey === YESTERDAY_KEY ? 'Adding…' : wholeDone(YESTERDAY_KEY) ? `${sameAs} · Added` : sameAs}</span>
-            <Box component="span" sx={{ fontSize: '0.875rem', fontWeight: 400, color: 'text.secondary' }}>
+            <Box component="span" title={allOf(yesterday.map((f) => f.name))} sx={{ fontSize: '0.875rem', fontWeight: 400, color: 'text.secondary', ...TWO_LINES }}>
               {listOf(yesterday.map((f) => f.name))}
             </Box>
           </Box>
@@ -269,7 +288,7 @@ export default function QuickPicks({
           >
             <Box component="span" sx={{ display: 'flex', flexDirection: 'column', lineHeight: 1.25 }}>
               <span>{pendingKey === key ? 'Adding…' : done ? `${label} · Added` : label}</span>
-              <Box component="span" sx={{ fontSize: '0.875rem', fontWeight: 400, color: 'text.secondary' }}>
+              <Box component="span" title={allOf(member.foods)} sx={{ fontSize: '0.875rem', fontWeight: 400, color: 'text.secondary', ...TWO_LINES }}>
                 {listOf(member.foods)}
               </Box>
             </Box>

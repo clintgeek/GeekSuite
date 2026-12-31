@@ -3,6 +3,7 @@ import { Box, Button, Typography } from '@mui/material';
 import { withAmount } from './entries.js';
 import { mealLabel } from '../../utils/plainWords.js';
 import { entryCal, changedWords } from '../FoodLog/estimateWords.js';
+import { TWO_LINES } from './clamp.js';
 
 /**
  * What was just logged, one line per entry: the name, its calories, and Fix.
@@ -24,7 +25,7 @@ export default function EntryList({ items = [], onFix, busy = false, showMeal = 
           sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 48 }}
         >
           <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Typography sx={{ fontSize: '1.0625rem', fontWeight: 700, color: 'text.primary', overflowWrap: 'anywhere', lineHeight: 1.3 }}>
+            <Typography title={item.name} sx={{ fontSize: '1.0625rem', fontWeight: 700, color: 'text.primary', lineHeight: 1.3, ...TWO_LINES }}>
               {withAmount(item.name, item.servings)}
             </Typography>
             {showMeal && item.mealType && (

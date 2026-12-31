@@ -248,6 +248,7 @@ const FoodResultRow = ({
             )}
             <Typography
               component="span"
+              title={name}
               sx={{
                 fontSize: '1rem',
                 fontWeight: 700,
