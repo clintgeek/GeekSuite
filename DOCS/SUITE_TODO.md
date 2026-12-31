@@ -175,8 +175,9 @@ with retries (today the caller is told and must retry).
     - newsgeek, gamegeek and thinggeek render `err.message` on that path.
   - **GeekFab can't show a label on phones**, so fitnessgeek drew its own
     (`components/primitives/ThumbFab.jsx`). Fix it in `packages/ui` and retire ThumbFab.
-  - **An offline queue for FitnessGeek entries** (Chef deferred it). Today the banner and the
-    composer say it won't save, and the typed words are kept.
+  - **An offline queue for FitnessGeek entries** (Chef deferred it, then asked for it 2026-12-29). The
+    gateway half is live (2026-12-30, `75c0f47a`); the phone half is being built, see
+    `apps/fitnessgeek/DOCS/STATUS_2026-12.md` section 4.
   - **FitnessGeek voice** still logs as soon as she stops talking. The result now shows
     "I heard: '…'". Consider a confirm step if mishearings show up.
   - **Gateway "today" from server UTC** remains in `fitnessInsightsChat` and the Garmin and
@@ -189,11 +190,19 @@ with retries (today the caller is told and must retry).
     the Health tab left (`InfluxDBSettings.jsx`, `useBodyRecoveryTrends.js`), and gateway fields the
     app no longer selects (deprecate first, remove in a later deploy).
   - **Retire the old REST write paths.** Access logs support it; do it last and carefully.
-  - **A whole logged meal as one thing** (remove or move it): needs an optional
-    `FoodLog.meal_log_id` set by `logMeal` and `writeSavedMeal`.
-  - **Medications:** tick a day older than yesterday; more than one as-needed tick a day; choose the
-    stop date; give history its own place (it sits inside the edit dialog).
-  - **Protein on "days on target"** uses the calorie band, so well over on protein is a miss.
+  - **A whole logged meal as one thing** (remove or move it): the gateway half is live
+    (2026-12-30, `25eeb8ec`); the app half is being built, see `STATUS_2026-12.md` section 4.
+  - ~~**Medications:** tick a day older than yesterday; more than one as-needed tick a day; choose the
+    stop date; give history its own place.~~ **Overtaken 2026-12-30:** the tracker became a list with
+    one tick per time of day on Today (`b191bbff`). Revisit only if the list still feels like work.
+  - ~~**Protein on "days on target"** uses the calorie band, so well over on protein is a miss.~~
+    **Fixed 2026-12-30** (`8383edba`).
+  - **The stored Settings goal can go stale** while a calorie plan is in force (it can no longer be
+    edited then), and Today, the Weight page's wording and the plan dialog still read it.
+  - **Label photo, rough edges:** "Add it" is below the fold; Cancel does not stop the server's model
+    call; saturated fat is shown but not stored; foods with sugar alcohols can be flagged wrongly.
+  - **Tests:** `MedicationsAdd.test.jsx` takes 28 s by itself against 15 s per test and times out
+    under load.
   - **Merge the BP report and the doctor's summary.**
   - **Reports by-meal averages** include short days until the gateway sends per-meal totals by day.
   - **Still UTC:** Trends intraday queries. **Still two stores:** "Your goal" in Settings and the

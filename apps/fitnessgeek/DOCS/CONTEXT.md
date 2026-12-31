@@ -3,6 +3,34 @@
 How this app is actually built, run and deployed. Paths, ports and commands
 here override any reasonable-looking default.
 
+**2026-12-30 (the second wave, first half):** the full account is `DOCS/STATUS_2026-12.md`. What changes
+how you work on this app:
+
+- **Build and test on Zephy, not on Server.** Running the suites on Server overwhelmed it. Use Node 20, as
+  CI does; Node 26 fails 86 frontend tests because its built-in `localStorage` shadows jsdom's.
+- **Medications are a list plus one tick per time of day on Today's meal cards** (Morning on Breakfast,
+  Afternoon on Lunch, Evening on Dinner, Bedtime after Snacks). What is due in a slot is `medSlotsOn` in
+  `frontend/src/utils/medSchedule.js`. The checklist card, the Meds pill, the 30-day history and the dose
+  spreadsheet are gone; `medsService.getLogsRange` is unused. The medication bullet in the 2026-12-29 note
+  below still describes the stored fields correctly.
+- **The server has its own copy of "is it due?"** for reminders
+  (`apps/basegeek/packages/api/src/graphql/fitnessgeek/medicationDue.js`). The gateway test
+  `fitnessgeekMedicationDue.test.js` imports the app's `medSlotsOn` and fails when the two disagree: change
+  them together, and run the gateway suite after touching `medSchedule.js`.
+- **A nutrition label can be read from a photo:** `POST /api/foods/label`, `/foods/from-label`,
+  `/foods/from-label/:id/logged`. Nothing is estimated and the photo is not stored. A food saved with a
+  barcode is shared; an existing food with that barcode is never changed.
+- **A food log can carry `client_id`** (a repeat of the same id returns the first call's rows) **and
+  `meal_log_id`** (shared by the rows one logging of a saved meal made). `removeMealLog` and `moveMealLog`
+  act on the group.
+- **Reminders** have their own push subscriptions and settings in the gateway (`fitnessReminders`,
+  `setFitnessReminders`), all off by default, and a scheduler in the basegeek process. Stored
+  `notifications.*` settings default to on and must never be read as consent.
+- **New versions install by themselves**, as in the rest of the suite. The "ask first" worker is gone.
+- **A harness scene must not lean on what an earlier scene left** (an open disclosure, session storage).
+  CI walks the scenes in shards by the first character of their id, so a scene can be first. Check a shard
+  the way CI runs it: `FG_SCENES='^6' pnpm --filter @geeksuite/mobile-harness run ci -- --enforce-a11y --desktop --app fitnessgeek`.
+
 **2026-12-29 (the review wave):** the full account is `DOCS/REVIEW_2026-12.md`. What changes how
 you work on this app:
 

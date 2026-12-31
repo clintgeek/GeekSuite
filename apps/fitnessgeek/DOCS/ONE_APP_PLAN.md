@@ -29,12 +29,15 @@ Everything else is one tap away and never in front.
      open/closed choice is remembered on that device (localStorage, wrapped in try/catch).
   3. **"What did you eat?"**: the page's one filled button; opens the add sheet on this hour's meal
      (or on the shown day's meal when looking at another day).
-  4. **Today's check-ins** (today only): the Weighed / BP / Meds pills.
+  4. **Today's check-ins** (today only): the Weighed / BP pills. *(2026-12-30: the Meds pill is gone; see
+     item 6.)*
   5. **The meals**: one card, a row per meal, its foods under it. A food row shows its name, amount
      and calories; tapping it opens the edit dialog (which holds delete, favourite, servings and
      nutrition). Each meal has "Add" and a small "more" menu holding Copy from another day and Save
      as a meal.
-  6. **"Did you take your meds?"** (today only, for anyone with medications).
+  6. ~~**"Did you take your meds?"** (today only, for anyone with medications).~~ *(2026-12-30: replaced.
+     Each meal card carries one quiet tick for the medications due at that time of day: Morning on
+     Breakfast, Afternoon on Lunch, Evening on Dinner, Bedtime after Snacks. See `STATUS_2026-12.md` 3.4.)*
   7. **Your numbers** (weight, blood pressure, steps, streak tiles) and **Notes from the AI**, last.
      *(2026-11-29: the streak tile says "of opening the app" and hides when unknown; steps hide when
      there is no count for today; the plan note sits under "What did you eat?" on a phone. See
@@ -51,6 +54,9 @@ Everything else is one tap away and never in front.
 - **Medications:** ticks on Today and at the top of the Medications page for everyone. One "Add a
   medication" button opening one dialog; the database search and the extra fields (type, what it is
   for) are in that dialog, behind "More details" if they are not needed to save. Export stays.
+  *(2026-12-30: Chef, "a list of Rx is nice, but a tracker is more trouble than useful." The Medications
+  page is a list with nothing to tick; ticks are on Today only; "For your doctor" (PDF, Copy text) stays and
+  the dose spreadsheet is gone.)*
 - **Edit a food:** total calories first; "per serving and nutrition" behind a disclosure.
 - **After describing a meal:** the sheet closes and the meal shows a "Just added" strip with Fix and
   Undo, for everyone.

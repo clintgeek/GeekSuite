@@ -3,6 +3,29 @@
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
 
+## 2026-12-30 — FitnessGeek: the second wave, first half (apps/fitnessgeek/DOCS/STATUS_2026-12.md)
+
+Chef had paused this build because running it on Server overwhelmed Server. It resumed on Zephy: the
+merge, the suites and the phone harness ran there, and Server only took the deploy. Pushed in two steps,
+gateway first (`75c0f47a..298f99a7`), then the app (`445f1aa2..b191bbff`), then a harness fix (`3697b264`).
+Nothing was tried on a real phone.
+
+- **A nutrition label can be read from a photo** when a barcode finds nothing, or finds a food with no
+  calories. Nothing is estimated; the photo is not kept. A food saved with a barcode is shared with the
+  household.
+- **Medications are a list**, with one tick per time of day on Today's meal cards. Chef: "a tracker is
+  more trouble than useful." The checklist, the 30-day history and the dose spreadsheet are gone.
+- **Small fixes:** new versions install by themselves, as in the rest of the suite; going over on protein
+  is no longer a missed day; Activity has Refresh at the top and its 90-day trends behind one disclosure;
+  with a calorie plan in force, Settings shows the plan's goal and no second one.
+- **Gateway, ahead of the app:** a food log sent twice is stored once (`clientId`); a logged saved meal is
+  one thing (`meal_log_id`, `removeMealLog`, `moveMealLog`); reminders for meals and medication, with
+  their own push subscriptions and settings, all off until asked for.
+- **Found by gating the four streams together:** a gateway test imported an app function the medications
+  redesign had deleted; a harness scene passed only when an earlier scene had left a disclosure open,
+  which CI's shards do not guarantee.
+- **Zephy needs Node 20 for this repo.** Node 26 fails 86 FitnessGeek frontend tests.
+
 ## 2026-12-29 — FitnessGeek: the review wave (apps/fitnessgeek/DOCS/REVIEW_2026-12.md)
 
 Chef asked for a hard critique (missing, improve, remove), then said to fix all of it. The board with
