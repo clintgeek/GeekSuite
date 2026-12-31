@@ -861,6 +861,8 @@ const weightScenes = [
   pageScene('53d-weight-tooltip', () => goalWeight(), async (page, h) => {
     await scrollToSection(page, h, 'text=Weight trend', 88);
     await need(page.locator('[data-testid="weight-y-unit"]'), 'the lb caption');
+    // She has a goal, and the chart draws no line for it.
+    await absent(page.locator('svg[aria-label*="goal line"]'), 'a goal line on the weight chart');
     await tapChartTooltip(page, h, chartBox(page, 'weight-y-unit'));
   }, { path: '/weight', wait: 1800, viewports: ['phone'], freshPage: true }),
 

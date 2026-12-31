@@ -15,7 +15,6 @@ const MARGIN = { top: 12, right: 16, bottom: 40, left: 40 };
 export const SERIES = Object.freeze({
   trend: '7-day average',
   readings: 'Readings',
-  goal: 'Goal',
   projection: 'Projection',
 });
 
@@ -24,7 +23,6 @@ export const SERIES = Object.freeze({
 const LEGEND = Object.freeze({
   trend: '7-day average',
   readings: 'Weigh-ins',
-  goal: 'Goal',
   projection: 'At this pace',
 });
 const TIP_LABEL = { [SERIES.readings]: 'Weigh-in', [SERIES.projection]: 'At this pace' };
@@ -33,7 +31,6 @@ const WeightTimeline = ({ weightLogs = [], goal = null, unit = 'lbs' }) => {
   const theme = useTheme();
   const primary = theme.palette.primary.main;
   const muted = theme.palette.text.secondary;
-  const ink = theme.palette.text.primary;
   const chartTheme = useMemo(() => buildChartTheme(theme), [theme]);
 
   // §0: the line is a 7-day trailing mean; raw readings are faint dots; the
@@ -41,9 +38,10 @@ const WeightTimeline = ({ weightLogs = [], goal = null, unit = 'lbs' }) => {
   // trend. All of it is computed in weightTrend.js, which is tested alone.
   const model = useMemo(() => buildWeightTrend(weightLogs, { goal }), [weightLogs, goal]);
 
-  // The x-range is the weigh-ins' (round-two review: a goal line that began
-  // in August, before any data, left most of the chart empty). The goal and
-  // "at this pace" guides are the same lines, clipped to that range.
+  // The x-range is the weigh-ins' (round-two review: a guide that began in
+  // August, before any data, left most of the chart empty); "at this pace" is
+  // clipped to it. The goal line is computed but not drawn: a steep line under
+  // her own said she was failing after 12 lb down. The goal is said in words.
   const fit = useMemo(() => fitToWeighIns(model), [model]);
 
   // "At this pace" is her own line carried forward, so it is her own blue,
@@ -53,7 +51,6 @@ const WeightTimeline = ({ weightLogs = [], goal = null, unit = 'lbs' }) => {
 
   const chartData = useMemo(() => {
     const lines = [];
-    if (fit.goalLine) lines.push({ id: SERIES.goal, color: ink, data: fit.goalLine });
     if (model.readings.length) {
       lines.push({ id: SERIES.readings, color: alpha(primary, 0.7), data: model.readings });
       lines.push({ id: SERIES.trend, color: primary, data: model.trend });
@@ -62,7 +59,7 @@ const WeightTimeline = ({ weightLogs = [], goal = null, unit = 'lbs' }) => {
       lines.push({ id: SERIES.projection, color: projectionColor, data: fit.projection.points });
     }
     return lines;
-  }, [model, fit, ink, primary, projectionColor]);
+  }, [model, fit, primary, projectionColor]);
 
   // At least 10 lb tall (review D-4), so scale noise isn't drawn as a cliff.
   const yAxisDomain = useMemo(
@@ -93,7 +90,6 @@ const WeightTimeline = ({ weightLogs = [], goal = null, unit = 'lbs' }) => {
   const legend = [
     { key: 'trend', label: LEGEND.trend, color: primary, kind: 'line' },
     { key: 'readings', label: LEGEND.readings, color: alpha(primary, 0.7), kind: 'dot' },
-    fit.goalLine && { key: 'goal', label: LEGEND.goal, color: ink, kind: 'dash' },
     fit.projection && { key: 'projection', label: LEGEND.projection, color: projectionColor, kind: 'dash' },
   ].filter(Boolean);
 
@@ -119,7 +115,7 @@ const WeightTimeline = ({ weightLogs = [], goal = null, unit = 'lbs' }) => {
           data={chartData}
           theme={chartTheme}
           role="img"
-          ariaLabel={`Weight over time, in ${u}: a 7-day average line over each weigh-in${fit.goalLine ? ', against the goal line' : ''}`}
+          ariaLabel={`Weight over time, in ${u}: a 7-day average line over each weigh-in`}
           margin={MARGIN}
           xScale={{ type: 'time', format: '%Y-%m-%d', useUTC: false, precision: 'day' }}
           xFormat="time:%Y-%m-%d"
@@ -174,8 +170,8 @@ const WeightTimeline = ({ weightLogs = [], goal = null, unit = 'lbs' }) => {
             'axes',
             'areas',
             // Lines, drawn by hand so each series gets its own treatment: the
-            // 7-day average is the one solid line; the goal and projection are
-            // dashed guides; the readings are NOT joined at all — connecting
+            // 7-day average is the one solid line; the projection is a
+            // dashed guide; the readings are NOT joined at all — connecting
             // raw weigh-ins is exactly the day-over-day story §0 forbids.
             ({ lineGenerator, series }) =>
               series.map(({ id, data, color }) => {
@@ -204,7 +200,7 @@ const WeightTimeline = ({ weightLogs = [], goal = null, unit = 'lbs' }) => {
                     d={d}
                     fill="none"
                     stroke={color}
-                    strokeWidth={id === SERIES.goal ? 1.5 : 2}
+                    strokeWidth={2}
                     strokeDasharray="5 5"
                   />
                 );
@@ -286,7 +282,7 @@ const LegendItem = ({ color, label, kind, muted }) => (
  */
 function paceHint(pace) {
   if (!pace) return null;
-  if (pace.phase === 'not-started') return 'Your plan hasn’t started yet. The dashed line is the plan.';
+  if (pace.phase === 'not-started') return 'Your plan hasn’t started yet.';
   if (pace.phase === 'too-early') {
     const left = Math.max(1, 14 - pace.programDays);
     return `After two weeks of weigh-ins this also shows where your pace is heading (${left} more day${left === 1 ? '' : 's'}).`;

@@ -124,18 +124,18 @@ describe('WeightTimeline — the line is the average, not the readings', () => {
     expect(trend2.data.map((p) => p.y)).toEqual([200, 198]);
   });
 
-  it('draws a path for the average, goal and projection, but never joins the readings', () => {
+  it('draws a path for the average and the projection, but never joins the readings', () => {
     render(<WeightTimeline weightLogs={weightLogs} />);
     const lineLayer = capturedProps.layers.filter((l) => typeof l === 'function')[0];
     const out = lineLayer({
       lineGenerator: (pts) => `M${pts.length}`,
-      series: [series('Readings', 3), series('7-day average', 3), series('Goal', 2)],
+      series: [series('Readings', 3), series('7-day average', 3), series('Projection', 2)],
     }).filter(Boolean);
-    expect(out.map((el) => el.key)).toEqual(['7-day average', 'Goal']);
+    expect(out.map((el) => el.key)).toEqual(['7-day average', 'Projection']);
     // The average is a group of stretches; everything else a single path.
-    const [avg, goal] = out;
+    const [avg, projection] = out;
     expect(avg.type).toBe('g');
-    expect(goal.type).toBe('path');
+    expect(projection.type).toBe('path');
   });
 
   it('breaks the average line across a long gap instead of joining it', () => {
@@ -164,12 +164,21 @@ describe('WeightTimeline — the line is the average, not the readings', () => {
       const xs = capturedProps.data.flatMap((line) => line.data.map((p) => p.x)).sort();
       expect(xs[0]).toBe('2026-09-19'); // nothing drawn before the first weigh-in
       expect(xs.at(-1)).toBe('2026-12-01'); // the goal date is near, so it stays in view
-      const goalLine = capturedProps.data.find((line) => line.id === 'Goal');
-      expect(goalLine.data[0].x).toBe('2026-09-19');
+      // No goal line under her own: not drawn, not in the legend, not read out.
+      expect(capturedProps.data.map((line) => line.id)).toEqual(['Readings', '7-day average', 'Projection']);
+      expect(container.textContent).not.toMatch(/Goal|dashed line/);
+      expect(capturedProps.ariaLabel).toBe('Weight over time, in lb: a 7-day average line over each weigh-in');
       expect(container.textContent).toContain('At this pace');
       expect(container.textContent).not.toMatch(/Off track|On track/);
     } finally {
       vi.useRealTimers();
     }
   });
+});
+
+it('before the plan starts it says so, with no dashed plan line to point at', () => {
+  const goal = { enabled: true, startWeight: 200, targetWeight: 180, startDate: '2099-01-01T00:00:00.000Z', goalDate: '2099-06-01T00:00:00.000Z' };
+  const { container } = render(<WeightTimeline weightLogs={weightLogs} goal={goal} />);
+  expect(container.textContent).toContain('Your plan hasn’t started yet.');
+  expect(container.textContent).not.toContain('dashed');
 });
