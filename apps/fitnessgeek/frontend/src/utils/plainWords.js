@@ -95,8 +95,12 @@ export function friendlyDay(day, today, { withYear = false } = {}) {
   });
 }
 
-/** "Good morning" / "Good afternoon" / "Good evening" for a local hour. */
+/**
+ * "Good morning" / "Good afternoon" / "Good evening" for a local hour. The
+ * small hours are nobody's morning (the header draws a moon then): "Hello".
+ */
 export function greetingFor(hour) {
+  if (hour < 5) return 'Hello';
   if (hour < 12) return 'Good morning';
   if (hour < 18) return 'Good afternoon';
   return 'Good evening';

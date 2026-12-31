@@ -41,7 +41,7 @@ export default function YourNumbers({ stats, checkIns, today, titleSx }) {
     : bp.trendValue === 'Low' ? { label: 'Low', tone: 'warning' }
       : BP_TONE[bpCategory?.tone] ? { label: bpStageWords(bpCategory.stage).label, tone: BP_TONE[bpCategory.tone] } : null;
   const steps = stats.steps.value;
-  const streak = Number.isFinite(stats.streak?.value) ? stats.streak.value : null;
+  const streak = Number.isFinite(stats.streak?.value) && stats.streak.value > 0 ? stats.streak.value : null;
   const showBp = !neverTakenBP(checkIns?.bloodPressures);
   const bpEmptyWords = checkIns?.bloodPressures === null ? 'Couldn’t load' : 'No readings yet';
   // A tile that would sit alone in its row takes the whole of it.
@@ -86,7 +86,8 @@ export default function YourNumbers({ stats, checkIns, today, titleSx }) {
         )}
         {/* The streak counts days the app was opened, and says so: "12 days
             in a row" alone read as twelve days of logging. An unknown streak
-            is no tile, never "0 days". */}
+            is no tile, never "0 days", and neither is a streak of none: on a
+            new account "0 days" read as a score. */}
         {streak != null && (
           <MetricTile
             label="Days in a row"

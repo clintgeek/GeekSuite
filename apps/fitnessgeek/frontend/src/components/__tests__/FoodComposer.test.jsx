@@ -419,8 +419,8 @@ describe('part of a saved meal, from its chip', () => {
 
   it('Part, then Half, logs half and nothing else: two taps in the sheet', async () => {
     const onLogItems = open();
-    expect(screen.getByRole('button', { name: 'Log part of Usual breakfast' })).toHaveTextContent('Some of it');
-    fireEvent.click(screen.getByRole('button', { name: 'Log part of Usual breakfast' }));
+    expect(screen.getByRole('button', { name: 'Log some of Usual breakfast' })).toHaveTextContent('Some of it');
+    fireEvent.click(screen.getByRole('button', { name: 'Log some of Usual breakfast' }));
     const sheet = within(await screen.findByTestId('meal-portion-sheet'));
     expect(sheet.queryByRole('button', { pressed: true })).toBeNull();
     fireEvent.click(sheet.getByRole('button', { name: 'Half' }));
@@ -429,13 +429,13 @@ describe('part of a saved meal, from its chip', () => {
     await waitFor(() => expect(screen.queryByTestId('meal-portion-sheet')).toBeNull());
     expect(await chipSays('Usual breakfast · Added, half')).toBeInTheDocument();
     // In the log now: the amount is changed, not added again.
-    expect(screen.queryByRole('button', { name: 'Log part of Usual breakfast' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Log some of Usual breakfast' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Change the amount of Usual breakfast' })).toBeInTheDocument();
   });
 
   it('a typed number logs with Log it', async () => {
     const onLogItems = open();
-    fireEvent.click(screen.getByRole('button', { name: 'Log part of Usual breakfast' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Log some of Usual breakfast' }));
     const sheet = within(await screen.findByTestId('meal-portion-sheet'));
     expect(sheet.getByRole('button', { name: 'Log it' })).toBeDisabled();
     fireEvent.change(sheet.getByLabelText('Or a number'), { target: { value: '0.75' } });

@@ -366,7 +366,7 @@ describe('medication is one tick on the meal it goes with', () => {
 describe('one page for everybody', () => {
   it('has the greeting, the numbers and the AI\'s notes — nothing waits on a mode', async () => {
     renderHome(experience({ displayName: 'Heather' }));
-    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(/^Good (morning|afternoon|evening), Heather$/);
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(/^(Hello|Good (morning|afternoon|evening)), Heather$/);
     expect(await screen.findByRole('region', { name: 'Your numbers' })).toBeInTheDocument();
     expect(screen.getByTestId('insights')).toBeInTheDocument();
   });

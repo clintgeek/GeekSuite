@@ -67,8 +67,8 @@ export default function WaitingEntryDialog({ entry, onClose, onSave, onRemove })
     >
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 4, pt: 1 }}>
         <Typography sx={{ fontSize: '0.9375rem', lineHeight: 1.45, color: 'text.secondary' }}>
-          This hasn’t been sent yet. It’s kept on this phone and goes by itself when you’re back online.
-          {entry.words ? ' I’ll work out the calories then.' : ''}
+          This hasn’t been sent yet. It’s kept on this phone and goes by itself as soon as it can.
+          {entry.words ? ' I’ll fill in the calories then.' : ''}
         </Typography>
         {hasAmount && (
           <Box>

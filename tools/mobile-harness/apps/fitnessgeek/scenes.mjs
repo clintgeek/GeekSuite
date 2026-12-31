@@ -269,7 +269,7 @@ export const scenes = [
       await must(page.locator('[data-testid="day-header"]'), 'the day header');
       await must(page.locator('[data-testid="day-header-date"]'), 'the date over the greeting');
       const title = (await (await must(page.locator('h1[data-testid="day-header-title"]'), 'the greeting (the page h1)')).innerText()).trim();
-      if (!/^Good (morning|afternoon|evening)/.test(title)) throw new Error(`Today's h1 reads "${title}", wanted a greeting`);
+      if (!/^(Hello|Good (morning|afternoon|evening))/.test(title)) throw new Error(`Today's h1 reads "${title}", wanted a greeting`);
       await absent(page.locator('[data-testid="back-to-today"]'), '"Today" (back) while on today');
       await must(page.getByRole('button', { name: 'Previous day' }), 'Previous day');
       await must(page.getByRole('button', { name: 'Next day' }), 'Next day');

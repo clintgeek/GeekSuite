@@ -194,7 +194,7 @@ export default function QuickPicks({
             variant="outlined"
             disabled={busy}
             onClick={() => onPart(key, chip.item)}
-            aria-label={`Log part of ${label}`}
+            aria-label={`Log some of ${label}`}
             sx={{ minHeight: 44, minWidth: 44, borderWidth: 1.5, borderRadius: 999, fontWeight: 700, fontSize: '0.875rem', px: 1.5, flexShrink: 0, whiteSpace: 'nowrap', '@media (hover: hover)': { '&:hover': { borderWidth: 1.5 } } }}
           >
             Some of it

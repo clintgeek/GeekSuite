@@ -142,7 +142,7 @@ describe('today, by default', () => {
   it('greets, names the day in full, and reads and writes today', async () => {
     renderPage();
     expect(await screen.findByText('Greek yogurt')).toBeInTheDocument();
-    expect(title()).toMatch(/^Good (morning|afternoon|evening)$/);
+    expect(title()).toMatch(/^(Hello|Good (morning|afternoon|evening))$/);
     expect(screen.getByTestId('day-header-date')).toHaveTextContent('Friday, October 16');
     expect(screen.queryByTestId('back-to-today')).toBeNull();
     expect(fitnessGeekService.getLogsForDate).toHaveBeenCalledWith(TODAY);

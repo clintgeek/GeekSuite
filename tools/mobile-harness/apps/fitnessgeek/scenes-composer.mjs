@@ -246,7 +246,7 @@ export const scenes = [
   sheetScene('40n-saved-meal-chip-part', {
     meal: 'breakfast',
     fn: async (page, h, sheet) => {
-      await (await must(sheet.getByRole('button', { name: 'Log part of Usual breakfast' }), '"Some of it" beside the meal chip')).click();
+      await (await must(sheet.getByRole('button', { name: 'Log some of Usual breakfast' }), '"Some of it" beside the meal chip')).click();
       await h.settle(600);
       const ask = await must(page.getByTestId('meal-portion-sheet'), '"How much of it?"');
       await must(ask.getByText('Tap an amount to log it.'), 'what a tap does');
@@ -264,7 +264,7 @@ export const scenes = [
         },
       },
       fn: async (page, h, sheet) => {
-        await (await must(sheet.getByRole('button', { name: 'Log part of Usual breakfast' }), '"Some of it"')).click();
+        await (await must(sheet.getByRole('button', { name: 'Log some of Usual breakfast' }), '"Some of it"')).click();
         await h.settle(600);
         await (await must(page.getByTestId('meal-portion-sheet').getByRole('button', { name: 'Half' }), 'Half')).click();
         await h.settle(1200);
@@ -355,7 +355,7 @@ export const scenes = [
     meal: 'breakfast',
     ops: { GetFitnessMeals: { fitnessMeals: [{ ...SAVED_MEALS[0], name: 'Weekday overnight oats with Greek yogurt, blueberries and honey' }] } },
     fn: async (page, h, sheet) => {
-      const part = await must(sheet.getByRole('button', { name: /^Log part of Weekday overnight oats .* honey$/ }), '"Some of it" beside the long meal');
+      const part = await must(sheet.getByRole('button', { name: /^Log some of Weekday overnight oats .* honey$/ }), '"Some of it" beside the long meal');
       const box = await part.boundingBox();
       const vp = page.viewportSize();
       if (box.width < 44 || box.height < 44 || box.x + box.width > vp.width) throw new Error(`"Some of it" is ${JSON.stringify(box)}`);
