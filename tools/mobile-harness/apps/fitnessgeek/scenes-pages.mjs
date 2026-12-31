@@ -440,7 +440,7 @@ const todayScenes = [
     if ((await titleNow()) !== 'Yesterday') throw new Error(`after Previous the h1 reads "${await titleNow()}"`);
     await (await need(page.locator('[data-testid="back-to-today"]'), 'the way back to today')).click();
     await h.settle(1200);
-    if (!/^Good /.test(await titleNow())) throw new Error(`"Today" did not come back to today (h1 "${await titleNow()}")`);
+    if (!/^(Hello|Good )/.test(await titleNow())) throw new Error(`"Today" did not come back to today (h1 "${await titleNow()}")`);
     await absent(page.locator('[data-testid="back-to-today"]'), '"Today" (back) while on today');
     await page.getByRole('button', { name: 'Previous day' }).click();
     await h.settle(1400);

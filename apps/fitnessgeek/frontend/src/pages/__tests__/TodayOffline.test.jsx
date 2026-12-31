@@ -177,6 +177,10 @@ describe('waiting to send', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(within(screen.getByTestId('meal-cards')).getByText('Egg')).toBeInTheDocument());
     await remove();
+    // The row leaves the screen before the entry has left the list. If the
+    // signal came back in that instant it would go and then be deleted, which
+    // is right, but is not what this test is about.
+    await waitFor(() => expect(queue.waitingCount()).toBe(0));
     await back();
     expect(svc.addFoodToLog).not.toHaveBeenCalled();
     expect(svc.deleteFoodLog).not.toHaveBeenCalled();

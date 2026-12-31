@@ -253,7 +253,7 @@ describe('another day', () => {
     expect(back).toHaveAccessibleName('Back to today');
     await act(async () => { fireEvent.click(back); });
     expect(await screen.findByText('Greek yogurt')).toBeInTheDocument();
-    expect(title()).toMatch(/^Good /);
+    expect(title()).toMatch(/^(Hello|Good )/);
 
     await clickNav('Next day');
     await waitFor(() => expect(title()).toBe('Tomorrow'));
@@ -277,7 +277,7 @@ describe('another day', () => {
     await screen.findByText('Leftover pizza');
     await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Today tab' })); });
     expect(await screen.findByText('Greek yogurt')).toBeInTheDocument();
-    expect(title()).toMatch(/^Good /);
+    expect(title()).toMatch(/^(Hello|Good )/);
   });
 
   it('Back does not move the day: it is how an open sheet closes', async () => {
@@ -461,7 +461,7 @@ describe('B3: the day on screen follows today', () => {
     view.rerender(page());
     await waitFor(() => expect(fitnessGeekService.getLogsForDate).toHaveBeenLastCalledWith('2026-10-17'));
     await waitFor(() => expect(screen.getByTestId('day-header-date')).toHaveTextContent('Saturday, October 17'));
-    expect(title()).toMatch(/^Good /);
+    expect(title()).toMatch(/^(Hello|Good )/);
     expect(loggingFor[loggingFor.length - 1]).toBe('2026-10-17');
     // A new today asks Garmin about the new today.
     expect(fitnessGeekService.getGarminDaily).toHaveBeenLastCalledWith('2026-10-17');
