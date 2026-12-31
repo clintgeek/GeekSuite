@@ -10,6 +10,10 @@ people in a household see and can log each other's saved meals, marked with whos
 owner can change one. On by default. An unused REST route that looked a meal up without checking its
 owner was scoped on the way.
 
+Same day, two follow-ups Chef approved: a meal holding a food from someone who has left the household
+now logs (the person gets their own copy of that food), and a shared meal has "Save to my meals".
+A hole was closed on the way: the old REST meal routes accepted any food id.
+
 ## 2026-12-31 — FitnessGeek: reviewed from Heather's seat (apps/fitnessgeek/DOCS/STATUS_2026-12.md 4b)
 
 Chef: "my wife needs to love this app for it to work." A reviewer went through every phone screen as a
