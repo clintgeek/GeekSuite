@@ -52,9 +52,13 @@ router.get('/', async (req, res) => {
 router.get('/:id', async (req, res) => {
   try {
     const { id } = req.params;
+    // Owner only. This used to match any person's meal and was saved from
+    // serving it only by a ReferenceError on `userId` further down.
+    const userId = req.user.id;
 
     const meal = await Meal.findOne({
       _id: id,
+      user_id: userId,
       is_deleted: false
     }).populate('food_items.food_item_id');
 
