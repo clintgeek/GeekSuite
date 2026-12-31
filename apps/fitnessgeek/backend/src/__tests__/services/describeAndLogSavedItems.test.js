@@ -141,12 +141,49 @@ beforeEach(() => {
 });
 
 describe('whose food a saved meal may log (C4)', () => {
-  test('components are read through the household rule: his, his household\'s, or global', async () => {
-    await run('homemade quesadilla');
-    expect(populateCalls).toContainEqual({
-      path: 'food_items.food_item_id',
-      match: { readableBy: ['u1', 'u-household'] }
+  // A meal he may read can hold a food of somebody who has left the household.
+  const withDeparted = () => {
+    const meal = quesadillaMeal();
+    meal.food_items[2].food_item_id = food('f-cheese', 'cheese', 110, { user_id: 'u-gone', barcode: '12345', source: 'custom' });
+    meal.food_items[0].food_item_id.user_id = 'u-household';
+    return meal;
+  };
+  beforeEach(() => mealFind.mockImplementation(() => chain([withDeparted()])));
+
+  test('a food he cannot read is logged as his own copy, and only that one is copied', async () => {
+    const result = await run('homemade quesadilla');
+
+    expect(create).toHaveBeenCalledTimes(1);
+    const made = create.mock.calls[0][0];
+    expect(made).toMatchObject({
+      name: 'cheese', user_id: 'u1', copied_from: 'f-cheese', source: 'custom',
+      serving: { size: 1, unit: 'serving' }, nutrition: expect.objectContaining({ calories_per_serving: 110 })
     });
+    expect(made.barcode).toBeUndefined();
+    expect(savedLogs.map((log) => log.food_item_id)).toEqual(['f-tortilla', 'f-chicken', 'food-new']);
+    expect(savedLogs[2].servings).toBe(0.5);
+    expect(result.skipped).toEqual([]);
+  });
+
+  test('an earlier copy is used, at the number he corrected on it', async () => {
+    find.mockImplementation((filter) => chain(filter.$or ? [{
+      _id: 'f-mine', user_id: 'u1', copied_from: 'f-cheese', name: 'cheese', source: 'custom',
+      serving: { size: 1, unit: 'serving' }, nutrition: { calories_per_serving: 80 }, corrected_from: [110]
+    }] : []));
+    await run('homemade quesadilla');
+    expect(create).not.toHaveBeenCalled();
+    expect(savedLogs[2].food_item_id).toBe('f-mine');
+    expect(savedLogs[2].nutrition.calories_per_serving).toBe(80);
+  });
+
+  test('a shared meal opens its foods the same way, and nothing else does', async () => {
+    sharers.push(['u-household', 'Chef']);
+    mealFind.mockImplementation(() => chain([{ ...withDeparted(), user_id: 'u-household' }]));
+    await run('homemade quesadilla');
+    expect(create).toHaveBeenCalledTimes(1);
+    create.mockClear();
+    await run('a bowl of soup');
+    expect(create).not.toHaveBeenCalled();
   });
 });
 

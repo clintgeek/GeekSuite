@@ -22,7 +22,9 @@ import logger from '../config/logger.js';
 import FoodItem from '../models/FoodItem.js';
 import FoodLog from '../models/FoodLog.js';
 import Meal from '../models/Meal.js';
-import { mealSharers } from './householdAccess.js';
+import { householdMemberIds, mealSharers } from './householdAccess.js';
+import foodCopiesModule from '@geeksuite/schemas/fitnessgeek/foodCopies';
+import mealModule from '@geeksuite/schemas/fitnessgeek/meal';
 import UserSettings from '../models/UserSettings.js';
 import aiFoodService from './aiFoodService.js';
 import fatSecretService from './fatSecretService.js';
@@ -46,6 +48,9 @@ import {
 } from './foodQueryParser.js';
 import { rankFoodResults, isConfidentMatch } from './foodRanker.js';
 import { normalizeOpenFoodFactsNutrition } from './openFoodFactsNutrition.js';
+
+const { standInsFor } = foodCopiesModule;
+const { mealNameKey } = mealModule;
 
 /**
  * Confidence levels for food lookup results
@@ -377,23 +382,28 @@ class UnifiedFoodService {
       }
 
       const find = (owner) => Meal.find({ ...filter, user_id: owner })
-        .populate({ path: 'food_items.food_item_id', select: 'nutrition corrected_from' })
+        .populate({ path: 'food_items.food_item_id', select: 'nutrition corrected_from serving user_id' })
         .sort({ updated_at: -1 })
         .limit(words.length > 0 ? SUGGEST_MEAL_LIMIT : 50)
         .lean();
       // Their own first, then what the household shares (householdAccess).
       const sharers = await mealSharers(userId);
-      const [own, shared] = await Promise.all([
+      const [own, shared, ownNames] = await Promise.all([
         find(userId),
-        sharers.size ? find({ $in: [...sharers.keys()] }) : []
+        sharers.size ? find({ $in: [...sharers.keys()] }) : [],
+        sharers.size ? Meal.find({ user_id: userId, is_deleted: false }).select('name').lean() : []
       ]);
-      const meals = [...(own || []), ...(shared || [])];
+      // Yours wins: theirs is not offered beside one of the same name, whether
+      // or not that one matched what was typed.
+      const taken = new Set((ownNames || []).map((meal) => mealNameKey(meal.name)));
+      let meals = [...(own || []), ...(shared || []).filter((meal) => !taken.has(mealNameKey(meal.name)))];
       if (!meals.length) return [];
       const suggestion = (meal, versions) => {
         const sharedBy = sharers.get(String(meal.user_id));
         return { ...this.toMealSuggestion(meal, versions), ...(sharedBy ? { shared_by: sharedBy } : {}) };
       };
       const { versions } = await this.getCorrections(userId);
+      meals = await this.withCopies(meals, userId, versions);
 
       if (words.length > 0) return meals.slice(0, SUGGEST_MEAL_LIMIT).map((meal) => suggestion(meal, versions));
 
@@ -425,6 +435,28 @@ class UnifiedFoodService {
       logger.warn({ err: error, userId }, 'Suggest meals failed');
       return [];
     }
+  }
+
+  /**
+   * Meals whose unreadable foods the person has a copy of, at the numbers that
+   * copy logs at, so the row says what logging it will write (foodCopies.js).
+   */
+  async withCopies(meals, userId, versions) {
+    const foodsOf = (meal) => (meal.food_items || []).map((item) => item?.food_item_id).filter((food) => food?.user_id);
+    const others = meals.flatMap(foodsOf).filter((food) => String(food.user_id) !== String(userId));
+    if (!others.length) return meals;
+    const readers = new Set((await householdMemberIds(userId)).map(String));
+    const standIns = await standInsFor(FoodItem, userId, others.filter((food) => !readers.has(String(food.user_id))));
+    if (!standIns.size) return meals;
+    return meals.map((meal) => ({
+      ...meal,
+      food_items: meal.food_items.map((item) => {
+        const copy = standIns.get(String(item?.food_item_id?._id));
+        if (!copy) return item;
+        const nutrition = foodCorrections.currentNutrition(copy, foodCorrections.mealItemNutrition(item, versions));
+        return { servings: item.servings, food_item_id: { _id: copy._id, nutrition } };
+      })
+    }));
   }
 
   /**

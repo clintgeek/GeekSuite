@@ -54,7 +54,8 @@ import {
 import { matchSavedItem, matchSavedMealSpans } from './savedItemMatcher.js';
 import foodCorrections from '@geeksuite/schemas/fitnessgeek/foodCorrections';
 import foodLogShared from '@geeksuite/schemas/fitnessgeek/foodLog';
-import { householdMemberIds, mealSharers, foodReadableFilter } from './householdAccess.js';
+import { householdMemberIds, mealSharers } from './householdAccess.js';
+import foodCopiesModule from '@geeksuite/schemas/fitnessgeek/foodCopies';
 
 /**
  * How wide the model's own calorie range must be before it is worth asking
@@ -194,6 +195,29 @@ export async function findInHistory(userId, description, { amountStated = false 
   }
 }
 
+const { standInsFor, copyFood } = foodCopiesModule;
+
+/**
+ * A saved meal's foods as this person may log them. One they cannot read (its
+ * owner has left the household) is replaced by their copy of it, or marked to
+ * be copied when the meal is written; the meal, which they may read, is the
+ * permission (foodCopies.js). The gateway's `logMeal` does the same.
+ */
+async function openFoods(meals, userId, members) {
+  const readers = new Set([userId, ...members].map(String));
+  const closed = (food) => Boolean(food?.user_id) && !readers.has(String(food.user_id));
+  const originals = meals.flatMap((m) => (m.food_items || []).map((i) => i?.food_item_id).filter(closed));
+  const standIns = await standInsFor(FoodItem, userId, originals);
+  return (meal) => ({
+    ...meal,
+    food_items: (meal.food_items || []).map((item) => {
+      const food = item?.food_item_id;
+      if (!closed(food)) return item;
+      return { ...item, original: food, standIn: standIns.get(String(food._id)) || null };
+    })
+  });
+}
+
 /**
  * A saved meal whose foods carry the numbers it logs at, the same ones the
  * meals screen shows. A number that isn't the food's own isn't its guess.
@@ -204,9 +228,15 @@ function withLoggedNumbers(meal, versions) {
     food_items: (meal.food_items || []).map((item) => {
       const food = item?.food_item_id;
       if (!food?._id) return item;
-      const nutrition = foodCorrections.mealItemNutrition(item, versions);
-      const same = foodCorrections.perServing(nutrition) === foodCorrections.perServing(food.nutrition);
-      return { ...item, food_item_id: { ...food, nutrition, source: same ? food.source : 'custom' } };
+      const logged = foodCorrections.mealItemNutrition(item, versions);
+      const shown = item.standIn || food;
+      const nutrition = item.standIn ? foodCorrections.currentNutrition(shown, logged) : logged;
+      const same = foodCorrections.perServing(nutrition) === foodCorrections.perServing(shown.nutrition);
+      return {
+        ...item,
+        food_item_id: { ...shown, nutrition, source: same ? shown.source : 'custom' },
+        ...(item.original && !item.standIn ? { copyOf: { food: item.original, nutrition } } : {})
+      };
     })
   };
 }
@@ -229,14 +259,10 @@ export async function loadSavedItems(userId) {
   if (!userId) return none;
 
   try {
-    // A meal's components are logged as they are, so they are read under the
-    // same rule as any logged food (C4): global, his own, or his household's.
-    // A component owned by anyone else populates to null and is skipped by
-    // name as missing, never logged.
     const [members, sharers] = await Promise.all([householdMemberIds(userId), mealSharers(userId)]);
     const [meals, foods] = await Promise.all([
       Meal.find({ user_id: { $in: [userId, ...sharers.keys()] }, is_deleted: false })
-        .populate({ path: 'food_items.food_item_id', match: foodReadableFilter(userId, members) })
+        .populate('food_items.food_item_id')
         .sort({ updated_at: -1 })
         .lean(),
       FoodItem.find({
@@ -253,7 +279,8 @@ export async function loadSavedItems(userId) {
     // The matcher takes the first that fits: the person's own before anybody's.
     const theirs = (meal) => (sharers.has(String(meal.user_id)) ? 1 : 0);
     const ordered = [...(meals || [])].sort((a, b) => theirs(a) - theirs(b));
-    return { meals: ordered.map((meal) => withLoggedNumbers(meal, versions)), foods: foods || [] };
+    const opened = await openFoods(ordered, userId, members);
+    return { meals: ordered.map((meal) => withLoggedNumbers(opened(meal), versions)), foods: foods || [] };
   } catch (error) {
     logger.warn({ err: error, userId }, 'Saved meals/foods lookup failed');
     return none;
@@ -288,6 +315,7 @@ function resolveSavedMeal(entry, meal, portion = 1) {
       name: food.name,
       foodSource: food.source,
       serving: food.serving,
+      copyOf: item.copyOf || null,
       ...foodLogShared.portionOf(item.servings, food.nutrition || {}, quantity)
     });
   }
@@ -772,9 +800,13 @@ async function writeSavedMeal(resolution, { userId, date, entryIndex, entryIndex
     const nutrition = component.nutrition;
 
     try {
+      // Theirs to read only through this meal: log their own copy of it.
+      const copy = component.copyOf
+        && await copyFood(FoodItem, userId, component.copyOf.food, component.copyOf.nutrition);
+      const foodId = String(copy ? copy._id : component.foodId);
       const log = await new FoodLog({
         user_id: userId,
-        food_item_id: component.foodId,
+        food_item_id: foodId,
         log_date: date,
         meal_type: resolution.entry.mealType,
         servings: component.servings,
@@ -787,7 +819,7 @@ async function writeSavedMeal(resolution, { userId, date, entryIndex, entryIndex
 
       logged.push({
         logId: String(log._id),
-        foodId: String(component.foodId),
+        foodId,
         name: component.name,
         servings: component.servings,
         loggedServings: component.servings,

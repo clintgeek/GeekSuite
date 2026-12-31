@@ -306,9 +306,32 @@ describe('suggest with a household', () => {
     mealFind.mockImplementation((filter) => chain(filter.user_id === 'u1' ? [taco('mine', 'u1')] : [taco('theirs', 'u2')]));
   });
 
-  test('offers her own first, then a shared one marked with whose it is', async () => {
+  const names = async (mine, theirs) => {
+    mealFind.mockImplementation((filter) => chain(filter.user_id === 'u1'
+      ? [{ ...taco('mine', 'u1'), name: mine }]
+      : [{ ...taco('theirs', 'u2'), name: theirs }]));
     const rows = await service.suggest('taco', { userId: 'u1', includeMeals: true });
-    expect(rows.map((r) => [r.id, r.shared_by ?? null])).toEqual([['mine', null], ['theirs', 'Chef']]);
+    return rows.map((r) => [r.id, r.shared_by ?? null]);
+  };
+
+  test('offers her own first, then a shared one marked with whose it is', async () => {
+    expect(await names('Taco night', 'Taco salad')).toEqual([['mine', null], ['theirs', 'Chef']]);
     expect(mealFind.mock.calls[1][0].user_id).toEqual({ $in: ['u2'] });
+  });
+
+  test('yours wins: not a shared one with the name of one of hers', async () => {
+    expect(await names(' TACO Night ', 'Taco night')).toEqual([['mine', null]]);
+  });
+
+  test('a food she cannot read shows the numbers of her copy', async () => {
+    const food = { _id: 'gone', user_id: 'u9', serving: { size: 1, unit: 'cup' }, nutrition: { calories_per_serving: 300 } };
+    mealFind.mockImplementation((filter) => chain(filter.user_id === 'u1'
+      ? [{ ...taco('mine', 'u1'), food_items: [{ food_item_id: food, servings: 2 }] }]
+      : []));
+    foodFind.mockImplementation((filter) => chain(filter.$or?.[1]?.copied_from
+      ? [{ _id: 'copy', user_id: 'u1', copied_from: 'gone', serving: food.serving, nutrition: { calories_per_serving: 200 }, corrected_from: [300] }]
+      : []));
+    const [row] = await service.suggest('taco', { userId: 'u1', includeMeals: true });
+    expect(row.nutrition.calories_per_serving).toBe(400);
   });
 });
