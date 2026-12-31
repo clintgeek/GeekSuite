@@ -3,6 +3,27 @@
 How this app is actually built, run and deployed. Paths, ports and commands
 here override any reasonable-looking default.
 
+**2026-12-31 (the second wave, second half):** the full account is `DOCS/STATUS_2026-12.md` section 4.
+
+- **Food logging goes through `frontend/src/offline/foodQueue.js`** (`logOrKeep`), online too. Every write
+  carries an id made at the tap (`clientId`, or the describe's `Idempotency-Key`). Do not add a food write
+  that bypasses it. Food is queued; nothing else is.
+- **One store per person on the phone:** IndexedDB `geeksuite-offline:fitnessgeek:<userId>`
+  (`offline/device.js`). It holds the outbox, the add sheet's lists, and the last copy of 14 days.
+- **"Could not reach the server" is decided in `offline/unreachable.js`**, not by HTTP status alone: a
+  web page where data was expected counts as no signal. The worker caches JSON answers only.
+- **`POST /logs/restore` accepts `remove: []`**; it also serves Undo of a removed logged meal.
+- **Reminders:** Settings writes them only through `setFitnessReminders`; `public/push-sw.js` is loaded
+  by `importScripts`; `AuthListener` re-saves the subscription on open; the key is the gateway's
+  `pushVapidKey`.
+- **The add sheet:** "Part" beside a saved meal's chip; `describeAttempts.js` holds the key of a describe
+  that has not been answered, and that key is the entry's id in the queue.
+- **Harness:** the app's phone store is emptied on every page load unless the scene sets
+  `fg-harness-keep`. Scene ids must start with a digit some CI shard names (0-3, 4, 5, 6, 7-9).
+- **After adding a workspace dependency, run `pnpm install` in the checkout you gate in.**
+- The test counts under "Commands" below are from September. On 2026-12-31: frontend 197 files and
+  1,792 tests, backend 84 suites and 1,202 tests.
+
 **2026-12-30 (the second wave, first half):** the full account is `DOCS/STATUS_2026-12.md`. What changes
 how you work on this app:
 

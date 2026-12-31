@@ -3,6 +3,23 @@
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
 
+## 2026-12-31 — FitnessGeek: the second wave, second half (apps/fitnessgeek/DOCS/STATUS_2026-12.md)
+
+Built and gated on Zephy; pushed as `2b393dc5..877f6ef1` and `c26de0c6..f4585f1d`. Nothing was tried on a
+real phone.
+
+- **Food logged with no signal waits on the phone and is sent once.** It shows on Today as "Waiting to
+  send"; a typed description waits with no calories. One store per person. Opening the app with no signal
+  lands on Today with the last copy of the day. Checked in a real browser, and reviewed by another vendor
+  before the push.
+- **A logged saved meal is one thing on Today:** move it or remove it in one go, with Undo.
+- **Reminders in Settings** for meals and medication, all off until asked for; permission is asked only
+  then.
+- **The add sheet:** half a saved meal in three taps; long names no longer take a line each; describing a
+  meal can be cancelled.
+- **CI had never walked 13 FitnessGeek harness scenes** (numbered 7x; the shards stopped at 6). There is
+  a 7-9 shard now.
+
 ## 2026-12-30 — FitnessGeek: the second wave, first half (apps/fitnessgeek/DOCS/STATUS_2026-12.md)
 
 Chef had paused this build because running it on Server overwhelmed Server. It resumed on Zephy: the

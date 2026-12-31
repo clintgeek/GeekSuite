@@ -5,6 +5,8 @@ Milestone A is being built on branch `offline-milestone-a`; progress is in §8.*
 Written from a code survey of the three apps and the shared packages on 2026-11-30;
 nothing was run with the server off.
 FitnessGeek was surveyed too and is left out of this plan on purpose (see the end).
+*(2026-12-31: FitnessGeek now uses the outbox for food logging, with a store per person; see
+`apps/fitnessgeek/DOCS/STATUS_2026-12.md` section 4.4.)*
 
 This supersedes the one-paragraph "Phase 7 — Offline-first" in
 `SUITE_FORM_FACTOR_PLAN_2026-11.md` and "Tier 7.1" in

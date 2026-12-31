@@ -137,16 +137,16 @@ loop as Android, no CDN); decode only the centre band; a "Take a photo instead" 
 focuses properly, then we decode the still); and on a miss, "photograph the label".
 
 **Food data**
-- Photo of a nutrition label -> an exact entry, for when a barcode misses.
+- ~~Photo of a nutrition label -> an exact entry, for when a barcode misses.~~ *(Live 2026-12-30.)*
 - Chain-restaurant items (MenuStat is a public dataset).
 - Measure the barcode hit rate on a real pantry shelf before adding sources.
 - Recipe from a URL -> a saved meal.
 
 **PWA**
-- Web push (iOS 16.4+ once installed to the home screen, and Android): "log dinner", "meds", weigh-in.
+- ~~Web push (iOS 16.4+ once installed to the home screen, and Android): "log dinner", "meds"~~ *(live 2026-12-31, in Settings > Reminders)*; a weigh-in reminder is still wanted.
 - App icon badge for unticked meds.
 - Manifest shortcuts (Android long-press): Log food, Log weight.
-- Offline logging queue (log with no signal, send later).
+- ~~Offline logging queue (log with no signal, send later).~~ *(Live 2026-12-31; food only.)*
 
 **Still complex**
 - Goal setup (the calorie plan flow). Plain-words pass on Trends > Health and Settings.
