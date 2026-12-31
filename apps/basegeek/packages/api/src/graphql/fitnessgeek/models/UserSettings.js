@@ -74,4 +74,24 @@ userSettingsSchema.statics.householdMemberIds = async function(userId) {
   return members.map((m) => String(m.user_id)).filter(Boolean);
 };
 
+// Whose saved meals the caller may see and log: the other members of their
+// household whose "Share my saved meals" is on, as Map(user id -> display
+// name). Empty with no household. On unless it is false, which is what that
+// person's own switch shows. Reading and logging only: changing a meal stays
+// with its owner.
+userSettingsSchema.statics.mealSharers = async function(userId) {
+  requireUser(userId);
+  const own = await this.findOne({ user_id: userId }).select('household.household_id').lean();
+  const householdId = own?.household?.household_id;
+  if (!householdId) return new Map();
+  const members = await this.find({
+    'household.household_id': householdId,
+    'household.share_meals': { $ne: false },
+    user_id: { $ne: userId },
+  }).select('user_id household.display_name').lean();
+  return new Map(members
+    .filter((m) => m.user_id)
+    .map((m) => [String(m.user_id), m.household.display_name || 'Household Member']));
+};
+
 export default fitnessConn.model('UserSettings', userSettingsSchema);

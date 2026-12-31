@@ -442,6 +442,22 @@ const rememberCorrection = async (food, nutrition, replaced, userId) => {
 };
 
 /**
+ * A saved meal the caller may read and log: their own, or one a household
+ * member shares (`UserSettings.mealSharers`). Null for everything else, so a
+ * meal they may not see and one that isn't there cannot be told apart.
+ * `sharedBy` is the owner's name, null when it is the caller's.
+ */
+const readableMeal = async (id, userId) => {
+  if (!isValidObjectId(id)) return null;
+  const sharers = await UserSettings.mealSharers(userId);
+  const meal = await Meal.findOne({ _id: id, user_id: { $in: [userId, ...sharers.keys()] }, is_deleted: false });
+  return meal && { meal, sharedBy: sharers.get(meal.user_id) || null };
+};
+
+/** A meal as the caller is shown it. Somebody else's carries their name, not their id. */
+const asSharedBy = (meal, sharedBy) => (sharedBy ? { ...meal, user_id: null, shared_by: sharedBy } : meal);
+
+/**
  * Saved meals (foods populated) with each food carrying the numbers it will
  * be logged at, so a list, a total and `logMeal` cannot disagree. Plain
  * objects; nothing here is ever saved back.
@@ -1115,28 +1131,29 @@ export const resolvers = {
     fitnessMeals: async (_, { mealType, search }, { user }) => {
       if (!user) throw new Error('Unauthorized');
       const args = validateFitnessMealsArgs({ mealType, search });
+      const query = { is_deleted: false };
+      if (args.mealType) query.meal_type = args.mealType;
       // Same rule as `fitnessFoods` above: the search box's raw text reaches
       // mongod as a regex, escaped so it can only ever match itself
       // (BURN_REVIEW_2 #13 — `getMeals(mealType, search)`'s `search` used to
       // be dropped by the frontend router before it ever reached here, so
       // meal search silently returned every saved meal).
-      if (args.search) {
-        const query = {
-          user_id: user.id,
-          is_deleted: false,
-          name: new RegExp(escapeRegex(args.search), 'i'),
-        };
-        if (args.mealType) query.meal_type = args.mealType;
-        return withLoggedNumbers(await Meal.find(query).populate('food_items.food_item_id').sort({ name: 1 }), user.id);
-      }
-      const meals = args.mealType ? await Meal.getMealsByType(args.mealType, user.id) : await Meal.getActiveMeals(user.id);
-      return withLoggedNumbers(meals, user.id);
+      if (args.search) query.name = new RegExp(escapeRegex(args.search), 'i');
+      const find = (owner) => Meal.find({ ...query, user_id: owner }).populate('food_items.food_item_id').sort({ name: 1 });
+      const sharers = await UserSettings.mealSharers(user.id);
+      const [own, shared] = await Promise.all([
+        find(user.id),
+        sharers.size ? find({ $in: [...sharers.keys()] }) : [],
+      ]);
+      const meals = await withLoggedNumbers([...own, ...shared], user.id);
+      return meals.map((meal) => asSharedBy(meal, sharers.get(meal.user_id)));
     },
     fitnessMeal: async (_, { id }, { user }) => {
       if (!user) throw new Error('Unauthorized');
-      const meal = await Meal.findOwned(id, user.id);
-      if (!meal) return null;
-      return (await withLoggedNumbers([await meal.populate('food_items.food_item_id')], user.id))[0];
+      const found = await readableMeal(id, user.id);
+      if (!found) return null;
+      const [meal] = await withLoggedNumbers([await found.meal.populate('food_items.food_item_id')], user.id);
+      return asSharedBy(meal, found.sharedBy);
     },
     fitnessMedications: async (_, __, { user }) => {
       if (!user) throw new Error('Unauthorized');
@@ -1303,7 +1320,7 @@ export const resolvers = {
           user_id: m.user_id,
           display_name: m.household?.display_name || 'Household Member',
           shares_food_logs: m.household?.share_food_logs || false,
-          shares_meals: m.household?.share_meals || false
+          shares_meals: m.household?.share_meals !== false
         }));
       }
 
@@ -1673,9 +1690,10 @@ export const resolvers = {
       const earlier = clientId && await alreadyLogged(user.id, clientRowsFilter(clientId));
       if (earlier) return earlier;
       if (portion != null && !(portion > 0 && portion <= 20)) throw userError('How much of the meal must be more than 0 and at most 20.');
-      const owned = await Meal.findOwned(mealId, user.id);
-      if (!owned) throw new Error('Meal not found');
-      const meal = await owned.populate('food_items.food_item_id');
+      // Own, or shared with them. The rows written below are the caller's.
+      const found = await readableMeal(mealId, user.id);
+      if (!found) throw new Error('Meal not found');
+      const meal = await found.meal.populate('food_items.food_item_id');
 
       const docs = [];
       const mealLogId = crypto.randomUUID();

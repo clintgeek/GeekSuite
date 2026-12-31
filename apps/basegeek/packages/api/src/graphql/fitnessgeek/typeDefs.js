@@ -565,6 +565,8 @@ export const typeDefs = gql`
     created_at: Date
     updated_at: Date
     totalNutrition: NutritionData
+    "The household name of whoever saved it, when that isn't the caller; it can be logged but not changed. null: the caller's own."
+    shared_by: String
   }
 
   input FitnessMealInput {
