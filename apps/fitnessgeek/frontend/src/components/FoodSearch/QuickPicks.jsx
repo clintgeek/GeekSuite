@@ -107,7 +107,7 @@ export default function QuickPicks({
 
   if (loading || (chips.length === 0 && yesterday.length === 0 && household.length === 0 && favoriteChips.length === 0)) return null;
   // "one you’ve had" is not true of a meal somebody else just saved.
-  const title = chips.some((chip) => chip.item?.shared_by && !chip.count) ? 'Or tap one of these' : heading;
+  const title = chips.some((chip) => chip.kind === 'meal' && chip.count < 2) ? 'Or tap one of these' : heading;
   const meal = mealWord(mealType);
   const previous = daysBefore(date, 1);
   const sameAs = `Same as ${sheetMealOnDay(meal, previous, today, date)}`;

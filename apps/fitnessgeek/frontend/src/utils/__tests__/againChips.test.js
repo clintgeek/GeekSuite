@@ -103,3 +103,22 @@ describe('saved meals belong to their slot', () => {
     expect(rankAgainChips({ logs, savedMeals: [meal], mealType: 'breakfast' }).some((c) => c.kind === 'meal')).toBe(true);
   });
 });
+
+describe('a meal of her own she has barely eaten', () => {
+  const taco = (over = {}) => ({ id: 'm9', name: 'Taco night', meal_type: 'dinner', food_items: [{ food_item_id: RIBEYE }], ...over });
+  const meals = (input) => rankAgainChips(input).filter((c) => c.kind === 'meal').map((c) => c.label);
+
+  it('is offered in the meal it was saved for before it is ever eaten (a kept copy of a shared meal keeps its chip)', () => {
+    expect(meals({ logs: [], savedMeals: [taco()], mealType: 'dinner' })).toEqual(['Taco night']);
+    expect(meals({ logs: [], savedMeals: [taco()], mealType: 'lunch' })).toEqual([]);
+  });
+
+  it('and still after one sitting', () => {
+    expect(meals({ logs: [log(RIBEYE, 'dinner', '2026-09-25')], savedMeals: [taco()], mealType: 'dinner' })).toEqual(['Taco night']);
+  });
+
+  it('comes before the ones somebody else shares', () => {
+    const theirs = { id: 'm8', name: 'Chili', meal_type: 'dinner', shared_by: 'Chef', food_items: [{ food_item_id: TOAST }] };
+    expect(meals({ logs: [], savedMeals: [theirs, taco()], mealType: 'dinner' })).toEqual(['Taco night', 'Chili']);
+  });
+});

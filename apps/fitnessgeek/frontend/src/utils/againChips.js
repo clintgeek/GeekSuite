@@ -37,7 +37,8 @@ const logTime = (log) => {
  * A MEAL SOMEBODY ELSE SHARES (`shared_by`) is offered in the meal it was
  * saved for before it has ever been eaten: the point is logging what the
  * other one just saved. Those follow the person's own saved meals, `limit`
- * does not count them, and there are `SHARED_LIMIT` at most.
+ * does not count them, and there are `SHARED_LIMIT` at most. A meal of her
+ * own that she has not eaten twice is in that same group, her own first.
  *
  * @param {{logs: object[], savedMeals?: object[], mealType: string, limit?: number}} input
  * @returns {{kind: 'food'|'meal', key: string, label: string, score: number, count: number, item: object}[]}
@@ -95,8 +96,13 @@ export function rankAgainChips({ logs = [], savedMeals = [], mealType, limit = A
     // A saved meal is offered in the slot it is eaten in: "Usual
     // breakfast" is not a lunch suggestion, however often it is eaten.
     const habit = count >= 2 && score !== count;
-    if (meal.shared_by ? !habit && meal.meal_type !== mealType : count === 0 || score === count) continue;
-    (meal.shared_by ? shared : meals).push({
+    // Her own meal she has not yet eaten twice is offered the same way as a
+    // shared one, in the meal it was saved for: "Save to my meals" must not
+    // take away the chip the shared meal had.
+    const unused = !meal.shared_by && count < 2;
+    const bySlot = meal.shared_by || unused;
+    if (bySlot ? !habit && meal.meal_type !== mealType : score === count) continue;
+    (bySlot ? shared : meals).push({
       kind: 'meal',
       key: `meal:${meal.id || meal._id}`,
       label: meal.name,
@@ -129,7 +135,7 @@ export function rankAgainChips({ logs = [], savedMeals = [], mealType, limit = A
     .slice(0, limit);
   // After her last saved meal; in front of the foods when she has none.
   const at = own.map((chip) => chip.kind).lastIndexOf('meal') + 1;
-  return [...own.slice(0, at), ...shared.sort(byHabit).slice(0, SHARED_LIMIT), ...own.slice(at)];
+  return [...own.slice(0, at), ...shared.sort((a, b) => (a.item.shared_by ? 1 : 0) - (b.item.shared_by ? 1 : 0) || byHabit(a, b)).slice(0, SHARED_LIMIT), ...own.slice(at)];
 }
 
 /**
