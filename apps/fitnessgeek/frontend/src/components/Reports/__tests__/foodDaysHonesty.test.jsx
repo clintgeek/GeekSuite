@@ -119,7 +119,7 @@ describe('days on target', () => {
   it('the day cards use the same targets, and do not grade a day that is not over', async () => {
     open();
     const cards = await screen.findAllByTestId('day-status');
-    expect(cards.map((c) => c.textContent)).toEqual(['So far today', 'On target', 'On target', 'Not a full day', 'On target']);
+    expect(cards.map((c) => c.textContent)).toEqual(['So far today', 'On target', 'On target', 'Part of a day', 'On target']);
   });
 
   it('if the plan does not load, it says what it graded against instead', async () => {

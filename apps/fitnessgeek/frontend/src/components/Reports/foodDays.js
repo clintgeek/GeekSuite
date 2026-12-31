@@ -22,25 +22,14 @@ export const ON_TARGET_AVERAGE_WORDS = 'Couldn’t load each day’s own target,
 /** Days on target: the band, except that going over on protein is not a miss. */
 export function isOnTarget(metric, amount, target) {
   if (metric === 'protein') return amount / target >= ON_TARGET.low;
-  return dayStatus(amount, target)?.label === 'On target';
+  return inBand(amount, target);
 }
 
-const commas = (n) => Math.round(Number(n) || 0).toLocaleString('en-US');
-
-/**
- * How a day's calories sit against the target. Null without a target.
- * `label` is the band in a word; `text` is what the card says: the fact, as
- * a number ("105 over", "300 under"), or "On target". `over` marks the two
- * over bands, the only ones that get a coloured dot.
- */
-export function dayStatus(amount, target) {
-  if (!target) return null;
+/** Inside the band for the day. False without a target. */
+export function inBand(amount, target) {
+  if (!target) return false;
   const share = amount / target;
-  const diff = commas(Math.abs(amount - target));
-  if (share < ON_TARGET.low) return { label: 'Under', text: `${diff} under`, over: false };
-  if (share <= ON_TARGET.high) return { label: 'On target', text: 'On target', over: false };
-  if (share <= 1.15) return { label: 'A bit over', text: `${diff} over`, over: true };
-  return { label: 'Over', text: `${diff} over`, over: true };
+  return share >= ON_TARGET.low && share <= ON_TARGET.high;
 }
 
 /** 'today' (not over yet), 'short' (too little logged) or 'full'. */

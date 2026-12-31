@@ -42,10 +42,11 @@ describe('Reports targets and coverage', () => {
   it('with the plan\'s targets, each day says how it went in plain words', async () => {
     overview = { ...base, days_logged: 4, targets: { calories: 1691, protein: 178, carbs: 150, fat: 77, fiber: 25 } };
     renderReports();
+    // newest first: 1850, 1750, 1900, 1700 against 1,691. Only the two days
+    // inside the band say anything.
     expect((await screen.findAllByTestId('day-status')).map((n) => n.textContent))
-      // newest first: 1850, 1750, 1900, 1700 against 1,691
-      // The fact, as a number against the plan's 1,691 (was the words "A bit over").
-      .toEqual(['159 over', 'On target', '209 over', 'On target']);
+      .toEqual(['On target', 'On target']);
+    expect(document.body.textContent).not.toMatch(/\d (over|under)\b/);
   });
 
   it('says how many logged days the averages are from', async () => {

@@ -2,17 +2,17 @@ import React from 'react';
 import { Box, Typography } from '@mui/material';
 import { useTheme, alpha } from '@mui/material/styles';
 import { LabelPanel } from '../primitives';
-import { dayKind, dayStatus } from './foodDays.js';
+import { dayKind, inBand } from './foodDays.js';
 
 /**
  * DayRibbon — horizontal-scroll ribbon of day cards for Reports.
  *
  * Each day is a small card: the day and date, the calories, protein, carbs
  * and fat as three small labelled numbers (never "P 165 · C 141 · F 70 g":
- * initials are a code a new person has to crack) and, when there's a target,
- * how the day sat against it in plain words: "On target", "105 over",
- * "300 under". The over days get a small amber dot and nothing louder: a
- * filled amber chip on a day you ate a little more read as a telling-off.
+ * initials are a code a new person has to crack) and, when there's a target
+ * and the day landed on it, "On target". No other day is graded: "340 over",
+ * "300 under" and an amber dot made a week of report cards, and the calories
+ * are already on the card.
  *
  * Newest day first. The ribbon used to start scrolled to its right-hand end,
  * which on a phone left the first visible card cut in half at the left edge
@@ -42,9 +42,8 @@ export function macroLine(day) {
   return MACROS.map(([k, name]) => `${grams(day, k)} g ${name.toLowerCase()}`).join(' · ');
 }
 
-// A day the averages leave out is not graded either: at 9am today is not
-// "1,500 under", it is not over.
-const NOT_GRADED = { today: { text: 'So far today', over: false }, short: { text: 'Not a full day', over: false } };
+// A day the averages leave out says why it stands apart.
+const NOT_GRADED = { today: 'So far today', short: 'Part of a day' };
 
 const DayCard = ({ day, target, today }) => {
   const theme = useTheme();
@@ -53,13 +52,12 @@ const DayCard = ({ day, target, today }) => {
 
   const { dayOfWeek, date } = formatDate(day.date);
   const calories = Math.round(day.calories || 0);
-  const status = target ? NOT_GRADED[dayKind(day, today)] || dayStatus(calories, target) : null;
+  const status = target ? NOT_GRADED[dayKind(day, today)] || (inBand(calories, target) ? 'On target' : null) : null;
 
   return (
     <Box
       component="li"
       data-testid="day-card"
-      data-over={status?.over ? 'true' : 'false'}
       sx={{
         listStyle: 'none',
         position: 'relative',
@@ -120,26 +118,16 @@ const DayCard = ({ day, target, today }) => {
           component="span"
           data-testid="day-status"
           sx={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 1.5,
+            display: 'block',
             mt: 2.5,
             fontSize: '0.8125rem',
             fontWeight: 600,
             lineHeight: 1.4,
             color: ink,
-            fontVariantNumeric: 'tabular-nums',
             whiteSpace: 'nowrap',
           }}
         >
-          {status.over && (
-            <Box
-              component="span"
-              aria-hidden
-              sx={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0, bgcolor: 'warning.main' }}
-            />
-          )}
-          {status.text}
+          {status}
         </Typography>
       )}
     </Box>

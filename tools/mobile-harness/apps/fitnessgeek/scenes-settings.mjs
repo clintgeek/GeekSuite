@@ -642,25 +642,18 @@ const reports = [
       await assertDownloadAtFoot(page);
     },
   }),
-  // The day ribbon: first card whole, today not graded, status words, and the dot on the one over day.
+  // The day ribbon: first card whole, today not graded, and no day is told it was over or under.
   stubbed('66a-reports-ribbon', {
     ops: OPS, path: '/trends?tab=food',
     async fn(page, h) {
       const cards = page.locator('[data-testid="day-card"]');
       if ((await cards.count()) < 5) throw new Error(`expected 5 day cards, got ${await cards.count()}`);
-      const over = await page.locator('[data-testid="day-card"][data-over="true"]').count();
-      if (over !== 1) throw new Error(`expected 1 over day, got ${over}`);
-      // Each card says how its day sat against the target as a fact: "On
-      // target", "165 over" or "300 under" (no "a bit over" bands).
-      const statusOf = (loc) => loc.locator('[data-testid="day-status"]').allInnerTexts().then((t) => t.map((x) => x.trim()));
-      const tags = await statusOf(page);
+      const tags = (await page.locator('[data-testid="day-status"]').allInnerTexts()).map((x) => x.trim());
       if (tags.shift() !== 'So far today') throw new Error('today is graded before it is over');
-      if (!tags.every((t) => t === 'On target' || /^\d[\d,]* (over|under)$/.test(t))) throw new Error(`unexpected day statuses: ${tags.join('|')}`);
+      if (!tags.every((t) => t === 'On target' || t === 'Part of a day')) throw new Error(`unexpected day statuses: ${tags.join('|')}`);
       if (!tags.includes('On target')) throw new Error(`no "On target" day in: ${tags.join('|')}`);
-      const overTags = await statusOf(page.locator('[data-testid="day-card"][data-over="true"]'));
-      if (overTags.length !== 1 || !/^\d[\d,]* over$/.test(overTags[0])) throw new Error(`the over day should read "N over": ${overTags.join('|')}`);
-      const underTags = tags.filter((t) => /under$/.test(t));
-      if (underTags.some((t) => !/^\d[\d,]* under$/.test(t))) throw new Error(`under days read ${underTags.join('|')}`);
+      const words = (await cards.allInnerTexts()).join(' ');
+      if (/\d\s+(over|under)\b/i.test(words)) throw new Error(`a day card still grades the day: "${words}"`);
       // The macros are three labelled numbers, never "P 165 · C 141".
       const macros = (await cards.first().locator('[data-testid="day-macros"]').innerText()).replace(/\s+/g, ' ').trim();
       if (!/^\d+g Protein \d+g Carbs \d+g Fat$/.test(macros)) throw new Error(`day macros read "${macros}"`);

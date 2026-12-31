@@ -3,7 +3,7 @@
  *
  *   D-5  Food (with its own range toggle), and nothing about the body.
  *   D-8  The day ribbon: "Each day (5 logged)", "Oct 10–16", macros in words,
- *        a status word, colour only on over days.
+ *        "On target" when it was, nothing otherwise.
  *   D-9  Calories by meal per day, with protein; top foods say "over 7 days".
  *   D-10 Tiles: "1,760" / "a day", no tracked caps.
  *   D-11 A title by range. (The AI panels went in 2026-12.)
@@ -112,18 +112,18 @@ describe('D-8 — the day ribbon', () => {
     expect(screen.queryByText(/kcal/)).toBeNull();
   });
 
-  it('each day says the fact in plain words ("105 over"); only over days are marked, with a dot and no filled chip', async () => {
+  it('a day on target says so, and no other day is graded: no "over", no "under", no dot', async () => {
     renderReports();
     const cards = await screen.findAllByTestId('day-card');
-    // against 1,700: 1805 (a bit over), 1980 (over), 1690, 1700, 1400 (under)
-    expect(cards.map((c) => within(c).getByTestId('day-status').textContent))
-      .toEqual(['105 over', '280 over', 'On target', 'On target', '300 under']);
-    // Plain ink on the card itself: no filled chip behind the words.
-    const over = within(cards[1]).getByTestId('day-status');
-    expect(getComputedStyle(over).backgroundColor).toMatch(/^(|transparent|rgba\(0, 0, 0, 0\))$/);
-    expect(over.querySelectorAll('[aria-hidden]')).toHaveLength(1);
+    // against 1,700: 1805, 1980 (both above the band), 1690, 1700, 1400 (below)
+    expect(cards.map((c) => within(c).queryByTestId('day-status')?.textContent ?? ''))
+      .toEqual(['', '', 'On target', 'On target', '']);
+    for (const card of cards) {
+      expect(card.textContent).not.toMatch(/\bover\b|\bunder\b/);
+      expect(card.dataset.over).toBeUndefined();
+    }
+    // "On target" is words alone, with no coloured dot beside it.
     expect(within(cards[2]).getByTestId('day-status').querySelectorAll('[aria-hidden]')).toHaveLength(0);
-    expect(cards.map((c) => c.dataset.over)).toEqual(['true', 'true', 'false', 'false', 'false']);
   });
 });
 
