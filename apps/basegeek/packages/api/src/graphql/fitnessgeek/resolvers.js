@@ -33,6 +33,8 @@ import {
 } from '@geeksuite/utils';
 import correctionsModule from '@geeksuite/schemas/fitnessgeek/foodCorrections';
 import foodLogModule from '@geeksuite/schemas/fitnessgeek/foodLog';
+import foodCopiesModule from '@geeksuite/schemas/fitnessgeek/foodCopies';
+import mealModule from '@geeksuite/schemas/fitnessgeek/meal';
 import derivationModule from '@geeksuite/schemas/fitnessgeek/bodyCompositionDerivation';
 import { leanMassFor, loadBodyCompScans, toBodyCompPoint } from './bodyCompPoints.js';
 import medicationSchemaModule from '@geeksuite/schemas/fitnessgeek/medication';
@@ -64,6 +66,8 @@ const {
 } = correctionsModule;
 
 const { clientRowId, clientRowsFilter, isRepeatedWrite } = foodLogModule;
+const { stableId, standInsFor, copyFood } = foodCopiesModule;
+const { mealNameKey } = mealModule;
 
 /** Escape every regex metacharacter so user input can only match literally. */
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -458,24 +462,101 @@ const readableMeal = async (id, userId) => {
 const asSharedBy = (meal, sharedBy) => (sharedBy ? { ...meal, user_id: null, shared_by: sharedBy } : meal);
 
 /**
+ * Of these food rows, the ones the caller cannot read. A soft-deleted one
+ * still counts as readable to whoever could read it: the meal points at it.
+ */
+const unreadableFoods = async (foods, userId) => {
+  if (!foods.length) return [];
+  const ids = [...new Set(foods.map((f) => String(f._id)))];
+  const readable = new Set((await FoodItem.findAccessibleMany(ids, userId, { includeDeleted: true })).map((f) => String(f._id)));
+  return foods.filter((f) => !readable.has(String(f._id)));
+};
+
+/**
  * Saved meals (foods populated) with each food carrying the numbers it will
- * be logged at, so a list, a total and `logMeal` cannot disagree. Plain
- * objects; nothing here is ever saved back.
+ * be logged at, so a list, a total and `logMeal` cannot disagree. A food the
+ * caller cannot read and has a copy of is shown as the copy, which is what
+ * gets logged; reading never makes one. Plain objects; nothing here is ever
+ * saved back.
  */
 const withLoggedNumbers = async (meals, userId) => {
   const plain = meals.map((m) => m.toObject());
-  const ids = plain.flatMap((m) => (m.food_items || []).map((i) => i.food_item_id?._id).filter(Boolean));
-  const versions = await versionsFor(FoodItem, userId, ids);
+  const foods = plain.flatMap((m) => (m.food_items || []).map((i) => i.food_item_id).filter((f) => f?._id));
+  const versions = await versionsFor(FoodItem, userId, foods.map((f) => f._id));
+  const standIns = await standInsFor(FoodItem, userId, await unreadableFoods(foods, userId));
   for (const meal of plain) {
     for (const item of meal.food_items || []) {
       if (!item.food_item_id) continue;
-      item.food_item_id = {
-        ...item.food_item_id,
-        nutrition: mealItemNutrition(item, versions),
-      };
+      const nutrition = mealItemNutrition(item, versions);
+      const copy = standIns.get(String(item.food_item_id._id));
+      item.food_item_id = copy
+        ? { ...copy, nutrition: currentNutrition(copy, nutrition) }
+        : { ...item.food_item_id, nutrition };
     }
   }
   return plain;
+};
+
+/** One readable saved meal as the caller is shown it. */
+const shownMeal = async ({ meal, sharedBy }, userId) => {
+  const [shown] = await withLoggedNumbers([await meal.populate('food_items.food_item_id')], userId);
+  return asSharedBy(shown, sharedBy);
+};
+
+/**
+ * The caller's own copy of a meal somebody at home shares: same name, meal
+ * type, foods and amounts, at the numbers it was showing them. Theirs already,
+ * by name, is returned as it is, so this never makes a second one.
+ */
+const saveMealAsOwn = async (source, userId) => {
+  const name = mealNameKey(source.name);
+  const own = await Meal.find({ user_id: userId, is_deleted: false }).select('name');
+  const held = own.find((m) => mealNameKey(m.name) === name);
+  if (held) return Meal.findById(held._id);
+
+  const populated = (await source.populate('food_items.food_item_id')).toObject();
+  const items = (populated.food_items || []).filter((i) => i.food_item_id); // dangling: left out, as when logging
+  const foods = items.map((i) => i.food_item_id);
+  const versions = await versionsFor(FoodItem, userId, foods.map((f) => f._id));
+  // What their meal can't point at: a food they can't read, and somebody
+  // else's deleted one, which would leave the meal impossible to edit.
+  const unreadable = new Set((await unreadableFoods(foods, userId)).map((f) => String(f._id)));
+  const needsCopy = foods.filter((f) => unreadable.has(String(f._id)) || (f.is_deleted && f.user_id && f.user_id !== String(userId)));
+  const standIns = await standInsFor(FoodItem, userId, needsCopy);
+  const copying = new Set(needsCopy.map((f) => String(f._id)));
+
+  const foodItems = [];
+  for (const item of items) {
+    const id = String(item.food_item_id._id);
+    let foodId = item.food_item_id._id;
+    let snapshot = hasNumbers(item.nutrition) ? item.nutrition : null;
+    if (copying.has(id)) {
+      const logged = mealItemNutrition(item, versions);
+      const copy = standIns.get(id) || await copyFood(FoodItem, userId, item.food_item_id, logged);
+      standIns.set(id, copy);
+      foodId = copy._id;
+      const numbers = currentNutrition(copy, logged);
+      snapshot = sameNutrition(numbers, copy.nutrition) ? null : plainNutrition(numbers);
+    }
+    foodItems.push({ food_item_id: foodId, servings: item.servings, ...(snapshot ? { nutrition: snapshot } : {}) });
+  }
+
+  // The id comes from (person, shared meal, n), so two taps make one meal.
+  for (let n = 0; n < 50; n += 1) {
+    const _id = stableId('meal-copy', userId, source._id, n);
+    let meal = await Meal.findById(_id);
+    if (!meal) {
+      try {
+        return await new Meal({ _id, user_id: userId, name: source.name, meal_type: source.meal_type, food_items: foodItems }).save();
+      } catch (error) {
+        if (error?.code !== 11000) throw error;
+        meal = await Meal.findById(_id);
+      }
+    }
+    // Removed or renamed since: theirs to keep that way, so take the next id.
+    if (meal && !meal.is_deleted && mealNameKey(meal.name) === name) return meal;
+  }
+  throw new Error('Could not save that meal');
 };
 
 /**
@@ -1141,19 +1222,21 @@ export const resolvers = {
       if (args.search) query.name = new RegExp(escapeRegex(args.search), 'i');
       const find = (owner) => Meal.find({ ...query, user_id: owner }).populate('food_items.food_item_id').sort({ name: 1 });
       const sharers = await UserSettings.mealSharers(user.id);
-      const [own, shared] = await Promise.all([
+      const [own, shared, ownNames] = await Promise.all([
         find(user.id),
         sharers.size ? find({ $in: [...sharers.keys()] }) : [],
+        sharers.size ? Meal.find({ user_id: user.id, is_deleted: false }).select('name') : [],
       ]);
-      const meals = await withLoggedNumbers([...own, ...shared], user.id);
+      // Yours wins: a shared meal with the name of one of theirs is not
+      // listed, whatever the filters left of their own.
+      const taken = new Set(ownNames.map((m) => mealNameKey(m.name)));
+      const meals = await withLoggedNumbers([...own, ...shared.filter((m) => !taken.has(mealNameKey(m.name)))], user.id);
       return meals.map((meal) => asSharedBy(meal, sharers.get(meal.user_id)));
     },
     fitnessMeal: async (_, { id }, { user }) => {
       if (!user) throw new Error('Unauthorized');
       const found = await readableMeal(id, user.id);
-      if (!found) return null;
-      const [meal] = await withLoggedNumbers([await found.meal.populate('food_items.food_item_id')], user.id);
-      return asSharedBy(meal, found.sharedBy);
+      return found ? shownMeal(found, user.id) : null;
     },
     fitnessMedications: async (_, __, { user }) => {
       if (!user) throw new Error('Unauthorized');
@@ -1702,25 +1785,31 @@ export const resolvers = {
       // lands on the previous UTC day west of UTC; this is the fixed version.
       const logDate = toUtcMidnight(date || format(new Date(), 'yyyy-MM-dd'));
 
-      // Every food on the meal must be one the caller can read (global, theirs
-      // or their household's) — a meal can hold a food that was never theirs
-      // (a copied meal, a household member who since left). Checked for all of
-      // them before anything is written, so a refusal logs nothing, same as
-      // copyFitnessMeal. A dangling reference (null) is skipped below as ever,
-      // and a soft-deleted food still counts: the meal points at it.
-      const foodIds = [...new Set(meal.food_items.filter((i) => i.food_item_id).map((i) => String(i.food_item_id._id)))];
-      if (foodIds.length) {
-        const readable = await FoodItem.findAccessibleMany(foodIds, user.id, { includeDeleted: true });
-        if (readable.length !== foodIds.length) throw new Error('Food item not found');
-      }
-      const versions = await versionsFor(FoodItem, user.id, foodIds);
+      // A food the caller cannot read (its owner has left the household) is
+      // logged as the caller's own copy of it: the meal, which they may read,
+      // is the permission (foodCopies.js). A dangling reference (null) is
+      // skipped as ever, and a soft-deleted food still counts: the meal
+      // points at it.
+      const foods = meal.food_items.map((i) => i.food_item_id).filter(Boolean);
+      const versions = await versionsFor(FoodItem, user.id, foods.map((f) => f._id));
+      const unreadable = await unreadableFoods(foods, user.id);
+      const standIns = await standInsFor(FoodItem, user.id, unreadable);
+      const mustCopy = new Set(unreadable.map((f) => String(f._id)));
       for (const item of meal.food_items) {
         if (!item.food_item_id) continue; // dangling/deleted catalog reference
-        const food = versionOr(versions, item.food_item_id);
-        const nutrition = mealItemNutrition(item, versions);
+        const id = String(item.food_item_id._id);
+        let foodId = item.food_item_id._id;
+        let food = versionOr(versions, item.food_item_id);
+        let nutrition = mealItemNutrition(item, versions);
+        if (mustCopy.has(id)) {
+          food = standIns.get(id) || await copyFood(FoodItem, user.id, item.food_item_id, nutrition);
+          standIns.set(id, food);
+          foodId = food._id;
+          nutrition = currentNutrition(food, nutrition);
+        }
         docs.push({
           user_id: user.id,
-          food_item_id: item.food_item_id._id,
+          food_item_id: foodId,
           log_date: logDate,
           meal_type: mealType || meal.meal_type || 'snack',
           ...foodLogModule.portionOf(item.servings, nutrition, portion ?? 1),
@@ -2122,6 +2211,15 @@ export const resolvers = {
       if (!meal) throw new Error('Meal not found or unauthorized');
       return (await withLoggedNumbers([meal], user.id))[0];
     },
+    saveSharedFitnessMeal: async (_, { id }, { user }) => {
+      if (!user) throw new Error('Unauthorized');
+      // Own, or shared with them: anything else is a meal that isn't there.
+      const found = await readableMeal(id, user.id);
+      if (!found) throw new Error('Meal not found');
+      const meal = found.sharedBy ? await saveMealAsOwn(found.meal, user.id) : found.meal;
+      return shownMeal({ meal, sharedBy: null }, user.id);
+    },
+
     deleteFitnessMeal: async (_, { id }, { user }) => {
       if (!user) throw new Error('Unauthorized');
       if (!isValidObjectId(id)) return false;

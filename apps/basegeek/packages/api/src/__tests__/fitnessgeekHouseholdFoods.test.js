@@ -185,14 +185,14 @@ describe('B9 — copyFitnessMeal from a household member', () => {
   });
 });
 
-describe('logMeal re-checks that the caller can read every food', () => {
+describe('logMeal and a food the caller cannot read', () => {
   const mealWith = (userId, foods) =>
     Meal.create({
       name: 'Shared plate', meal_type: 'dinner', user_id: userId,
       food_items: foods.map((f) => ({ food_item_id: f._id, servings: 1 })),
     });
 
-  test('a food the caller cannot read refuses the whole meal, logging nothing', async () => {
+  test('a food the caller cannot read logs as her own copy, never as the other person\'s row', async () => {
     const strangers = await FoodItem.create({
       name: 'secret shake', nutrition: { calories_per_serving: 300 }, serving: { size: 1, unit: 'cup' }, source: 'custom', user_id: STRANGER,
     });
@@ -200,9 +200,10 @@ describe('logMeal re-checks that the caller can read every food', () => {
       name: 'my toast', nutrition: { calories_per_serving: 90 }, serving: { size: 1, unit: 'slice' }, source: 'custom', user_id: HEATHER,
     });
     const meal = await mealWith(HEATHER, [mine, strangers]);
-    await expect(M.logMeal(null, { mealId: String(meal._id), date: '2026-10-15' }, ctx(HEATHER)))
-      .rejects.toThrow('Food item not found');
-    expect(await FoodLog.countDocuments({ user_id: HEATHER })).toBe(0);
+    const logs = await M.logMeal(null, { mealId: String(meal._id), date: '2026-10-15' }, ctx(HEATHER));
+    expect(logs).toHaveLength(2);
+    expect(logs.map((l) => l.food_item_id.user_id)).toEqual([HEATHER, HEATHER]);
+    expect(logs.map((l) => String(l.food_item_id._id))).not.toContain(String(strangers._id));
   });
 
   test('a household member\'s food and the caller\'s own still log', async () => {

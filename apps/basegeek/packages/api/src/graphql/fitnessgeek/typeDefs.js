@@ -1116,6 +1116,12 @@ export const typeDefs = gql`
     addFitnessMeal(input: FitnessMealInput!): FitnessMeal
     updateFitnessMeal(id: ID!, input: FitnessMealInput!): FitnessMeal
     deleteFitnessMeal(id: ID!): Boolean
+    """
+    Keep a meal somebody at home shares as your own: same name, meal type, foods
+    and amounts, yours to change. A food you can't read is copied to your own
+    foods. If you already have a meal of that name, that one comes back instead.
+    """
+    saveSharedFitnessMeal(id: ID!): FitnessMeal
     addFitnessMedication(input: FitnessMedicationInput!): FitnessMedication
     "as_of: the device's calendar day (YYYY-MM-DD), the day a changed schedule starts."
     updateFitnessMedication(id: ID!, input: FitnessMedicationInput!, as_of: String): FitnessMedication
