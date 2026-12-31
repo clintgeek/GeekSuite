@@ -26,6 +26,7 @@ import EditMealDialog from '../components/Meals/EditMealDialog.jsx';
 import { PortionPicker, portionOf, portionWords } from '../components/Meals/MealPortion.jsx';
 import { useUndoToast } from '../components/FoodSearch/undoToast.jsx';
 import { useFoodLogging } from '../hooks/useFoodLogging.js';
+import { forgetRecentLogs } from '../hooks/useRecentLogs.js';
 import { useToday } from '../hooks/useToday.js';
 import { errorMessage } from '../utils/errorMessage.js';
 import { WAITING_TOO } from '../components/FoodSearch/composerText.js';
@@ -49,6 +50,10 @@ const mealTypeForNow = (now = new Date()) => {
 
 /** What to call a meal that somehow has no name. */
 const nameOf = (meal) => String(meal?.name || '').trim() || 'Untitled meal';
+
+/** The same name to a person: a meal of hers stands in for a shared one. */
+const nameKey = (meal) => String(meal?.name || '').trim().toLowerCase();
+const idOf = (meal) => meal?._id || meal?.id;
 
 /**
  * How many foods a saved meal holds and what it comes to. Every step is
@@ -91,6 +96,10 @@ const MyMeals = ({ embedded = false }) => {
   // Delete confirmation state (replaces window.confirm)
   const [mealToDelete, setMealToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
+
+  // The shared meal being saved as her own.
+  const [keeping, setKeeping] = useState(null);
+  const keepingNow = useRef(false);
 
   // "Log this": the page promises one-tap reuse, and had no way to log one.
   // It goes through the same `logItems` → `logMeal` path the add box's Again
@@ -180,6 +189,26 @@ const MyMeals = ({ embedded = false }) => {
     }
   };
 
+  // Keep somebody else's meal as her own. Hers then stands in for theirs
+  // (the server lists it that way too).
+  const keepMeal = async (meal) => {
+    if (keepingNow.current) return;
+    keepingNow.current = true;
+    setKeeping(idOf(meal));
+    try {
+      const mine = await fitnessGeekService.saveSharedMeal(idOf(meal));
+      setMeals((prev) => [mine, ...prev.filter((m) => (m.shared_by ? nameKey(m) !== nameKey(mine) : idOf(m) !== idOf(mine)))]);
+      forgetRecentLogs();
+      notify('Saved to your meals.', { tone: 'success' });
+      await loadMeals();
+    } catch (e) {
+      notify(errorMessage(e, 'Couldn’t save that meal. Try again.'), { tone: 'error' });
+    } finally {
+      keepingNow.current = false;
+      setKeeping(null);
+    }
+  };
+
   const startLog = (meal) => {
     setMealToLog(meal);
     setLogMealType(MEALS.includes(meal.meal_type) ? meal.meal_type : mealTypeForNow());
@@ -251,10 +280,22 @@ const MyMeals = ({ embedded = false }) => {
             startIcon={<LogIcon />}
             onClick={() => startLog(m)}
             aria-label={theirs ? `Log ${name}, from ${theirs}` : `Log ${name}`}
-            sx={{ minHeight: 44, px: 4, fontWeight: 700, mr: { xs: 'auto', sm: 1 } }}
+            sx={{ minHeight: 44, px: 4, fontWeight: 700, whiteSpace: 'nowrap', mr: theirs ? 1 : { xs: 'auto', sm: 1 } }}
           >
             Log this
           </Button>
+          {theirs && (
+            <Button
+              variant="text"
+              size="small"
+              onClick={() => keepMeal(m)}
+              disabled={keeping === idOf(m)}
+              aria-label={`Save ${name}, from ${theirs}, to my meals`}
+              sx={{ minHeight: 44, px: 3, fontWeight: 700, whiteSpace: 'nowrap' }}
+            >
+              Save to my meals
+            </Button>
+          )}
           {!theirs && (
             <>
               {/* Outlined, secondary ink; Delete is red only under a

@@ -162,8 +162,14 @@ const DELETE_FITNESS_FOOD = gql`
   mutation DeleteFitnessFood($id: ID!) { deleteFitnessFood(id: $id) }
 `;
 
+const MEAL_FIELDS = 'id name meal_type shared_by food_items { servings food_item_id { id name brand serving_size serving_unit nutrition { calories_per_serving protein_grams carbs_grams fat_grams fiber_grams sugar_grams sodium_mg } } } totalNutrition { calories_per_serving protein_grams carbs_grams fat_grams fiber_grams sugar_grams sodium_mg }';
+
 const GET_MEALS = gql`
-  query GetFitnessMeals($mealType: String, $search: String) { fitnessMeals(mealType: $mealType, search: $search) { id name meal_type shared_by food_items { servings food_item_id { id name brand serving_size serving_unit nutrition { calories_per_serving protein_grams carbs_grams fat_grams fiber_grams sugar_grams sodium_mg } } } totalNutrition { calories_per_serving protein_grams carbs_grams fat_grams fiber_grams sugar_grams sodium_mg } } }
+  query GetFitnessMeals($mealType: String, $search: String) { fitnessMeals(mealType: $mealType, search: $search) { ${MEAL_FIELDS} } }
+`;
+
+const SAVE_SHARED_MEAL = gql`
+  mutation SaveSharedFitnessMeal($id: ID!) { saveSharedFitnessMeal(id: $id) { ${MEAL_FIELDS} } }
 `;
 
 const ADD_MEAL = gql`
@@ -816,6 +822,7 @@ function routeRequest(method, url, data) {
     // and the gateway findOrCreate()s the catalog row, so this is a like-for-like
     // replacement for the old REST POST /api/logs (gateway side landed 79b1b57).
     if (base === '/logs') return { mutation: ADD_FOOD_LOG, variables: { input: normalizeFoodLogInput(data) } };
+    if (base.match(/^\/meals\/[^/]+\/save$/)) return { mutation: SAVE_SHARED_MEAL, variables: { id: parts[1] } };
     if (base === '/meals') return { mutation: ADD_MEAL, variables: { input: data } };
     if (base === '/medications' || base === '/meds') return { mutation: ADD_MEDICATION, variables: { input: data } };
     // POST /meds/:id/stop and /restart ({ date }), and /restore (Undo of a remove).

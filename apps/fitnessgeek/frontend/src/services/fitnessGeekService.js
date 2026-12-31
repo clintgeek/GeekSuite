@@ -431,6 +431,17 @@ export const fitnessGeekService = {
     }
   },
 
+  // Keep a meal somebody at home shares as your own; returns your meal.
+  saveSharedMeal: async (mealId) => {
+    try {
+      const response = await apiService.post(`/meals/${mealId}/save`);
+      return response.data;
+    } catch (error) {
+      logger.error('Error saving shared meal:', error);
+      throw error;
+    }
+  },
+
   // Delete meal
   deleteMeal: async (mealId) => {
     try {

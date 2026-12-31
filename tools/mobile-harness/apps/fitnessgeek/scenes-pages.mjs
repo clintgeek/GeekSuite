@@ -586,6 +586,31 @@ const libraryScenes = [
     await need(theirs.getByRole('button', { name: 'Log Taco night, from Chef' }), 'Log this on a shared meal');
     await absent(theirs.getByRole('button', { name: /^(Edit|Delete) / }), 'Edit or Delete on somebody else’s meal');
     await need(page.getByRole('button', { name: 'Edit Usual breakfast' }), 'Edit on her own');
+    // "Save to my meals" sits beside "Log this", on the same line.
+    const log = await theirs.getByRole('button', { name: 'Log Taco night, from Chef' }).boundingBox();
+    const save = await (await need(theirs.getByRole('button', { name: 'Save Taco night, from Chef, to my meals' }), 'Save to my meals')).boundingBox();
+    if (save.height < 44 || save.height > 48 || Math.abs(save.y - log.y) > 2) throw new Error(`"Save to my meals" wrapped or is small: ${JSON.stringify({ log, save })}`);
+  }, { path: '/saved-foods?tab=meals' }),
+
+  // She keeps one: it is among her own with Edit and Delete, and Chef's of
+  // that name is no longer listed beside it.
+  pageScene('51f-my-meals-save-shared', () => {
+    let kept = null;
+    return {
+      ...OPS,
+      GetFitnessMeals: () => ({ fitnessMeals: kept ? [...SAVED_MEALS, kept, ...SHARED_MEALS.slice(1)] : [...SAVED_MEALS, ...SHARED_MEALS] }),
+      SaveSharedFitnessMeal: () => {
+        kept = { ...SHARED_MEALS[0], id: 'meal-kept', shared_by: null };
+        return { saveSharedFitnessMeal: kept };
+      },
+    };
+  }, async (page, h) => {
+    await (await need(page.getByRole('button', { name: 'Save Taco night, from Chef, to my meals' }), 'Save to my meals')).click();
+    await need(page.getByText('Saved to your meals.'), 'the confirmation');
+    await need(page.getByRole('button', { name: 'Edit Taco night' }), 'Edit on her copy');
+    await need(page.getByRole('button', { name: 'Delete Taco night' }), 'Delete on her copy');
+    await absent(page.getByRole('button', { name: 'Log Taco night, from Chef' }), 'Chef’s of the same name');
+    await h.settle(500);
   }, { path: '/saved-foods?tab=meals' }),
 
   // Meals, when the read fails: a plain "couldn't load" with a way to retry,
