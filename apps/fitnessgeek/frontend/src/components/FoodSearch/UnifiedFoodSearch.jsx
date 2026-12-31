@@ -7,7 +7,9 @@ import {
 import { useTheme, alpha } from '@mui/material/styles';
 import FoodResultRow from './FoodResultRow';
 import { foodService } from '../../services/foodService';
-import { errorMessage } from '../../utils/errorMessage.js';
+import { errorMessage, OFFLINE_MESSAGE } from '../../utils/errorMessage.js';
+import { isUnreachable } from '../../offline/unreachable.js';
+import { searchSaved } from '../../offline/searchSaved.js';
 import { identityOf } from './entries.js';
 import SignInButton, { isSignedOutMessage } from './SignInButton.jsx';
 
@@ -77,6 +79,8 @@ const UnifiedFoodSearch = ({
   const [error, setError] = useState(null);
   // The read of your own foods failed: that is not "no match".
   const [localFailed, setLocalFailed] = useState(false);
+  // No signal: these came from the lists saved on this phone.
+  const [savedOnly, setSavedOnly] = useState(false);
   // Closed on arrival every time and deliberately not remembered: the fold is
   // about what the screen is for, not a preference.
   const [sentenceListOpen, setSentenceListOpen] = useState(false);
@@ -100,6 +104,7 @@ const UnifiedFoodSearch = ({
       localAbort.current?.abort();
       setSuggestions([]);
       setLocalFailed(false);
+      setSavedOnly(false);
       return undefined;
     }
     const handle = setTimeout(async () => {
@@ -112,12 +117,16 @@ const UnifiedFoodSearch = ({
           // A null in the answer is not a row.
           setSuggestions(Array.isArray(foods) ? foods.filter((f) => f && typeof f === 'object').map(asRow) : []);
           setLocalFailed(false);
+          setSavedOnly(false);
         }
       } catch (err) {
         if (err?.name !== 'CanceledError' && err?.name !== 'AbortError') {
           // A failed suggest is not a failed search — wave two may still answer.
-          setSuggestions([]);
-          setLocalFailed(true);
+          const saved = isUnreachable(err) ? await searchSaved(text) : [];
+          if (controller.signal.aborted) return;
+          setSuggestions(saved);
+          setSavedOnly(saved.length > 0);
+          setLocalFailed(!saved.length);
         }
       }
     }, DEBOUNCE_LOCAL_MS);
@@ -290,7 +299,12 @@ const UnifiedFoodSearch = ({
           No single match for <strong>{decomposedFrom}</strong>, so its parts are listed.
         </Typography>
       )}
-      {error && (
+      {savedOnly && (
+        <Typography role="status" sx={{ color: ink, fontSize: '0.9375rem', px: 1.5, mt: 1 }}>
+          No signal, so this is only what’s saved on this phone.
+        </Typography>
+      )}
+      {error && !(savedOnly && error === OFFLINE_MESSAGE) && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', px: 1.5, mt: 1 }}>
           <Typography role="status" sx={{ color: ink, fontSize: '0.9375rem' }}>
             {error}

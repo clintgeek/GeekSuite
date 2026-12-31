@@ -5,6 +5,7 @@
 // bodyCompUploadService.js, whose refresh-once-on-401 this shares.
 import { csrfHeaders } from '@geeksuite/auth';
 import { fetchWithRefresh } from './bodyCompUploadService.js';
+import { notOurAnswer } from '../offline/unreachable.js';
 
 // Longer than the server's own wait for the model (45s), so its answer, not
 // this, is normally what the person sees.
@@ -19,10 +20,10 @@ const readJson = async (response) => {
 };
 
 /** Axios-shaped, so `errorMessage()` can tell a restart from the server's words. */
-const httpError = (response, body) => Object.assign(new Error(body?.error?.message || 'Request failed'), {
+const httpError = (response, body) => (response.ok && !body ? notOurAnswer() : Object.assign(new Error(body?.error?.message || 'Request failed'), {
   status: response.status,
   response: { status: response.status, data: body },
-});
+}));
 
 const postJson = (url, payload) => fetchWithRefresh(() => fetch(url, {
   method: 'POST',

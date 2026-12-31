@@ -30,6 +30,7 @@ const More = lazy(() => import('./pages/More.jsx'));
 // Import contexts
 import { AuthProvider, useAuth } from '@geeksuite/auth';
 import AuthListener from './components/AuthListener.jsx';
+import DeviceOwner from './offline/DeviceOwner.jsx';
 import { SettingsProvider } from './contexts/SettingsContext.jsx';
 import { ExperienceProvider } from './contexts/ExperienceContext.jsx';
 import { ThemeProvider, useThemeMode as useTheme } from '@geeksuite/user';
@@ -138,6 +139,7 @@ function AppContent() {
         {/* PWA_STANDARD rule 9: "Updating…" during the post-deploy reload. */}
         <GeekUpdateIndicator />
         <AuthProvider appName="fitnessgeek">
+          <DeviceOwner>
           <AuthListener />
           <SettingsProvider>
             {/* Larger text, the greeting's name, the first run — per person. */}
@@ -155,6 +157,7 @@ function AppContent() {
               </Router>
             </ExperienceProvider>
           </SettingsProvider>
+          </DeviceOwner>
         </AuthProvider>
       </FocusModeProvider>
     </MuiThemeProvider>

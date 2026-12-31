@@ -11,6 +11,9 @@ import { mealLabel } from '../utils/plainWords.js';
 // calendar day, never `toISOString()`, which would jump a day west of UTC.
 const toApiDate = (value) => (typeof value === 'string' ? value : localDateString(value ?? new Date()));
 
+// Left off entirely when there is nothing to say.
+const given = (options) => (options ? [options] : []);
+
 // FitnessGeek service for food logging and nutrition tracking
 export const fitnessGeekService = {
   // ===== FOOD ITEMS =====
@@ -126,12 +129,13 @@ export const fitnessGeekService = {
   // a whole `food_item` and findOrCreate()s the catalog row, which is how an
   // AI/API search result gets logged at all; it also recomputes the daily summary.
   // Return shape is REST's { success, data, message } so callers are unchanged.
-  addFoodToLog: async (logData) => {
+  // `options` for this and the two below: `{ clientId, timeoutMs }`, see apiService.post.
+  addFoodToLog: async (logData, options) => {
     try {
       const response = await apiService.post('/logs', {
         ...logData,
         log_date: toApiDate(logData?.log_date),
-      });
+      }, ...given(options));
       return { success: true, data: response?.data, message: 'Food log created successfully' };
     } catch (error) {
       logger.error('Error adding food to log:', error.message);
@@ -210,7 +214,7 @@ export const fitnessGeekService = {
   },
 
   // Copy meal from one date/meal to another
-  copyMeal: async (fromDate, toDate, fromMealType = null, toMealType = null, fromUserId = null) => {
+  copyMeal: async (fromDate, toDate, fromMealType = null, toMealType = null, fromUserId = null, options) => {
     try {
       const payload = {
         from_date: fromDate,
@@ -220,7 +224,7 @@ export const fitnessGeekService = {
       if (toMealType) payload.to_meal_type = toMealType;
       if (fromUserId) payload.from_user_id = fromUserId;
 
-      const response = await apiService.post('/logs/copy', payload);
+      const response = await apiService.post('/logs/copy', payload, ...given(options));
       return response.data;
     } catch (error) {
       logger.error('Error copying meal:', error);
@@ -443,13 +447,13 @@ export const fitnessGeekService = {
   // FoodLogItem renders. Unlike the old REST route it lands on the correct UTC
   // day west of UTC. The `meal` object REST echoed back is gone; no caller read it.
   // `portion` is how much of it: 0.5 is half. Only sent when it isn't all.
-  addMealToLog: async (mealId, logDate, mealType, portion = 1) => {
+  addMealToLog: async (mealId, logDate, mealType, portion = 1, options) => {
     try {
       const response = await apiService.post(`/meals/${mealId}/add-to-log`, {
         log_date: toApiDate(logDate),
         meal_type: mealType,
         ...(portion !== 1 ? { portion } : {})
-      });
+      }, ...given(options));
       const logs = Array.isArray(response?.data) ? response.data : [];
       return {
         success: true,

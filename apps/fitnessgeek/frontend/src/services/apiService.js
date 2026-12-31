@@ -2,6 +2,7 @@ import { createApolloClient } from '@geeksuite/api-client';
 import { gql } from '@apollo/client';
 import { localDateString } from '@geeksuite/utils';
 import logger from '../utils/logger.js';
+import { reportOutcome } from '../offline/unreachable.js';
 
 const apolloClient = createApolloClient('fitnessgeek');
 
@@ -38,6 +39,10 @@ function withDeadline(run, ms) {
     timer = setTimeout(() => reject(timeoutError(ms)), ms + BACKSTOP_GRACE_MS);
   });
   return Promise.race([Promise.resolve().then(() => run({ timeoutMs: ms })), backstop])
+    .then(
+      (res) => { reportOutcome(); return res; },
+      (err) => { reportOutcome(err); throw err; },
+    )
     .finally(() => clearTimeout(timer));
 }
 
@@ -119,7 +124,7 @@ const GET_FOOD_LOGS = gql`
 // row keep working. `UpdateFoodLog` takes `FoodLogUpdateInput` — every field
 // nullable — because the edit dialog sends a partial patch.
 const ADD_FOOD_LOG = gql`
-  mutation AddFoodLog($input: FoodLogInput!) { addFoodLog(input: $input) { id log_date meal_type servings notes nutrition { calories_per_serving protein_grams carbs_grams fat_grams fiber_grams sugar_grams sodium_mg } food_item_id { id name brand serving_size serving_unit barcode } } }
+  mutation AddFoodLog($input: FoodLogInput!, $clientId: String) { addFoodLog(input: $input, clientId: $clientId) { id log_date meal_type servings notes nutrition { calories_per_serving protein_grams carbs_grams fat_grams fiber_grams sugar_grams sodium_mg } food_item_id { id name brand serving_size serving_unit barcode } } }
 `;
 
 const UPDATE_FOOD_LOG = gql`
@@ -336,6 +341,7 @@ const COPY_MEAL = gql`
     $from_meal_type: String
     $to_meal_type: String
     $from_user_id: ID
+    $clientId: String
   ) {
     copyFitnessMeal(
       from_date: $from_date
@@ -343,7 +349,8 @@ const COPY_MEAL = gql`
       from_meal_type: $from_meal_type
       to_meal_type: $to_meal_type
       from_user_id: $from_user_id
-    ) { id }
+      clientId: $clientId
+    ) { id meal_type }
   }
 `;
 
@@ -416,13 +423,13 @@ const REFRESH_DAILY_SUMMARY = gql`
 `;
 
 const LOG_MEAL = gql`
-  mutation LogMeal($mealId: ID!, $date: String!, $mealType: String) { logMeal(mealId: $mealId, date: $date, mealType: $mealType) { id log_date meal_type servings nutrition { calories_per_serving } food_item_id { id name } } }
+  mutation LogMeal($mealId: ID!, $date: String!, $mealType: String, $clientId: String) { logMeal(mealId: $mealId, date: $date, mealType: $mealType, clientId: $clientId) { id log_date meal_type servings nutrition { calories_per_serving } food_item_id { id name } } }
 `;
 
 // Its own document, so logging a whole meal never names an argument an older
 // gateway would refuse.
 const LOG_MEAL_PART = gql`
-  mutation LogMealPart($mealId: ID!, $date: String!, $mealType: String, $portion: Float) { logMeal(mealId: $mealId, date: $date, mealType: $mealType, portion: $portion) { id log_date meal_type servings nutrition { calories_per_serving } food_item_id { id name } } }
+  mutation LogMealPart($mealId: ID!, $date: String!, $mealType: String, $portion: Float, $clientId: String) { logMeal(mealId: $mealId, date: $date, mealType: $mealType, portion: $portion, clientId: $clientId) { id log_date meal_type servings nutrition { calories_per_serving } food_item_id { id name } } }
 `;
 
 // A Mongo ObjectId, i.e. a row that already exists in the food catalog.
@@ -908,13 +915,17 @@ export const apiService = {
     return { success: true, data: res.data };
   },
 
+  // `config.clientId` makes a food write safe to send twice (the gateway
+  // answers a repeat with the first one's rows); `config.timeoutMs` is how
+  // long to wait for it.
   post: async (url, data, config) => {
     logger.debug('ApiService [Proxy] POST', url);
     const op = routeRequest('POST', url, data);
+    if (op?.variables && config?.clientId) op.variables = { ...op.variables, clientId: config.clientId };
     if (!op) throw new Error(`Rest proxy gap: POST ${ url } not mapped.`);
     if (op._isMock) return { success: true, data: op.data };
     if (op._isMockInsight) return { success: true, data: { success: true } };
-    const res = await withDeadline((context) => apolloClient.mutate({ ...op, context }), timeoutFor(url));
+    const res = await withDeadline((context) => apolloClient.mutate({ ...op, context }), config?.timeoutMs || timeoutFor(url));
     const keys = Object.keys(res.data || {});
     if (keys.length === 1) return { success: true, data: res.data[keys[0]] };
     return { success: true, data: res.data };

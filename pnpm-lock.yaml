@@ -582,6 +582,9 @@ importers:
       '@geeksuite/auth':
         specifier: workspace:*
         version: link:../../../packages/auth
+      '@geeksuite/offline':
+        specifier: workspace:*
+        version: link:../../../packages/offline
       '@geeksuite/ui':
         specifier: workspace:*
         version: link:../../../packages/ui
@@ -667,6 +670,9 @@ importers:
       eslint:
         specifier: ^9.39.2
         version: 9.39.2(jiti@1.21.7)
+      fake-indexeddb:
+        specifier: ^6.0.0
+        version: 6.2.8
       jsdom:
         specifier: ^28.1.0
         version: 28.1.0(@noble/hashes@1.8.0)

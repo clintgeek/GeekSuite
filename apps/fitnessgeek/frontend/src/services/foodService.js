@@ -7,6 +7,7 @@
 
 import { apiService } from './apiService.js';
 import { restClient as restApi } from './restClient.js';
+import { notOurAnswer, reach } from '../offline/unreachable.js';
 
 /**
  * How long a describe may take before we stop waiting. The backend gives the
@@ -110,7 +111,12 @@ export const foodService = {
         ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {})
       }
     ), DESCRIBE_TIMEOUT_MS, signal);
-    return response.data?.data || null;
+    const answer = response.data?.data;
+    if (!answer) {
+      reach.report(false);
+      throw notOurAnswer();
+    }
+    return answer;
   },
 
   /**

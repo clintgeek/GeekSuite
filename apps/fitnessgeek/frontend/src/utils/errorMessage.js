@@ -1,3 +1,5 @@
+import { answeredByAPage } from '../offline/unreachable.js';
+
 /**
  * The message a person should see for a failed request.
  *
@@ -14,7 +16,9 @@
  * trace) is not shown either; the caller's fallback is.
  */
 
-export const OFFLINE_MESSAGE = 'No signal right now. Try again when you’re back online.';
+// Only for what is not kept and sent later (food is: offline/foodQueue.js), so
+// it says why nothing happened.
+export const OFFLINE_MESSAGE = 'No signal right now, and this needs a connection. Try again when you’re back online.';
 export const RESTARTING_MESSAGE = 'FitnessGeek is restarting. Try again in a moment.';
 export const TIMEOUT_MESSAGE = 'That took too long. Try again.';
 export const SIGNED_OUT_MESSAGE = 'You’re signed out. Sign in again.';
@@ -30,7 +34,7 @@ const statusOf = (err) =>
 
 function isOffline(err) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
-  const msg = String(err?.message || err?.networkError?.message || '');
+  const msg = `${err?.message || ''} ${err?.networkError?.message || ''}`;
   if (err?.code === 'ERR_NETWORK' || /Network Error|Failed to fetch|NetworkError|Load failed/i.test(msg)) {
     return true;
   }
@@ -49,7 +53,7 @@ export function transportMessage(err) {
   const status = statusOf(err);
   if (status === 401) return SIGNED_OUT_MESSAGE;
   if (status === 502 || status === 503 || status === 504) return RESTARTING_MESSAGE;
-  if (status == null && isOffline(err)) return OFFLINE_MESSAGE;
+  if ((status == null && isOffline(err)) || answeredByAPage(err)) return OFFLINE_MESSAGE;
   return null;
 }
 

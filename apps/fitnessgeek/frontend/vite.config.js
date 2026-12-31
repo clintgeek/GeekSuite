@@ -146,7 +146,20 @@ export default defineConfig({
               expiration: {
                 maxEntries: 100,
                 maxAgeSeconds: 60 * 5
-              }
+              },
+              plugins: [
+                {
+                  // A shop's Wi-Fi answers with its own sign-in page, 200 and
+                  // HTML. Kept as the API's answer it would be served back for
+                  // five minutes after the signal returned. Declining the
+                  // write still hands the response to the page.
+                  cacheWillUpdate: async ({ response }) => {
+                    if (!response || response.status !== 200) return null;
+                    const type = response.headers.get('content-type') || '';
+                    return type.includes('json') ? response : null;
+                  }
+                }
+              ]
             }
           },
           {
