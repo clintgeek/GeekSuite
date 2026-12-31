@@ -643,7 +643,9 @@ export const scenes = [
       await sheet.getByTestId('log-it').click();
       await (await must(sheet.getByRole('button', { name: 'Cancel', exact: true }), 'Cancel')).click();
       await h.settle(600);
-      await must(sheet.getByText('Cancelled, so that didn’t go through. Tap Log it to try again. It won’t be added twice.'), 'the cancelled line');
+      await must(sheet.getByText('Stopped. Your words are still here. Tap Log it when you’re ready.'), 'the stopped line');
+      await must(sheet.getByTestId('composer-status-stopped'), 'the neutral mark');
+      if (await sheet.getByTestId('composer-status-failure').count()) throw new Error('a Cancel is drawn as a failure');
       if ((await sheet.getByLabel('Tell me what you ate').inputValue()) !== SOUP) throw new Error('her words should still be in the box');
     },
   }),

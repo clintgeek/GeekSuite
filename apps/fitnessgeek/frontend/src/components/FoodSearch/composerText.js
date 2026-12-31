@@ -176,8 +176,9 @@ export const WAITING_TOO = ' · waiting to send';
 /** After Log it with no signal, or a slow answer: where it went and what happens next. `where` is "lunch", "yesterday’s dinner". */
 export const waitingMessage = (where) => `Saved for ${where}. I’ll fill in the calories in a little while.`;
 // Cancel and the deadline: her words are still in the box, and the retry goes
-// out under the same key, so a late success is not doubled.
-export const CANCELLED_MESSAGE = 'Cancelled, so that didn’t go through. Tap Log it to try again. It won’t be added twice.';
+// out under the same key, so a late success is not doubled. A Cancel is what
+// she asked for, so it is not worded or drawn as a failure.
+export const CANCELLED_MESSAGE = 'Stopped. Your words are still here. Tap Log it when you’re ready.';
 export const TOOK_TOO_LONG_MESSAGE = 'That took too long and didn’t go through. Tap Log it to try again. It won’t be added twice.';
 export const STILL_WORKING_MESSAGE = 'Still working — this one’s taking a moment.';
 

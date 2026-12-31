@@ -8,6 +8,7 @@ import {
   HourglassEmpty as ThinkingIcon,
   CloudOff as OfflineIcon,
   ErrorOutline as FailureIcon,
+  InfoOutlined as StoppedIcon,
 } from '@mui/icons-material';
 import { slashFocusProps } from '@geeksuite/ui';
 
@@ -49,12 +50,14 @@ import { slashFocusProps } from '@geeksuite/ui';
  * `statusKind` gives the line under the button an icon, so "working on it",
  * "no signal" and "that didn't go through" stop looking alike (visual review
  * A3): an hourglass in the secondary ink, a cloud in warning ochre, an
- * outlined error mark in the error red. The words stay in the ink.
+ * outlined error mark in the error red. A Cancel she asked for ("stopped")
+ * gets a plain info mark in the secondary ink. The words stay in the ink.
  */
 const STATUS_ICONS = {
   thinking: { Icon: ThinkingIcon, color: 'text.secondary' },
   offline: { Icon: OfflineIcon, color: 'warning.main' },
   failure: { Icon: FailureIcon, color: 'error.main' },
+  stopped: { Icon: StoppedIcon, color: 'text.secondary' },
 };
 
 /**

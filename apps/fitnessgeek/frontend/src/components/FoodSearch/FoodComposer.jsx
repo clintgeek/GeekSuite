@@ -725,7 +725,7 @@ const FoodComposer = ({
     } catch (err) {
       // A 422 is a real answer ("no food in that"), not a fault. Everything
       // else keeps the words and says to tap again.
-      setFailure(controller.signal.aborted ? { kind: 'retry', message: CANCELLED_MESSAGE } : describeFailure(err));
+      setFailure(controller.signal.aborted ? { kind: 'stopped', message: CANCELLED_MESSAGE } : describeFailure(err));
     } finally {
       setThinking(false);
       endWrite();
@@ -967,7 +967,7 @@ const FoodComposer = ({
   const status = useMemo(() => {
     if (offline && !failure && !thinking) return { text: OFFLINE_COMPOSER_MESSAGE, tone: 'strong', kind: 'offline' };
     if (thinking) return { text: slow ? STILL_WORKING_MESSAGE : 'I’m working out the calories.', tone: slow ? 'strong' : 'muted', kind: 'thinking' };
-    if (failure) return { text: failure.message, tone: 'strong', kind: 'failure' };
+    if (failure) return { text: failure.message, tone: 'strong', kind: failure.kind === 'stopped' ? 'stopped' : 'failure' };
     if (typed && sentence && onDescribe) return { text: 'I’ll work out the calories. You can fix anything after.', tone: 'muted' };
     // A short name: the list under the button is the other way in. The
     // button itself stays "Log it" (review 2026-11-27).

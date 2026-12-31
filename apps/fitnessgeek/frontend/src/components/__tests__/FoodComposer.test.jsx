@@ -741,7 +741,7 @@ describe('a describe can be cancelled, and never hangs', () => {
   const hanging = () => vi.fn((text, { signal }) => new Promise((_, reject) => {
     signal.addEventListener('abort', () => reject(Object.assign(new Error('canceled'), { name: 'CanceledError' })));
   }));
-  const CANCELLED = 'Cancelled, so that didn’t go through. Tap Log it to try again. It won’t be added twice.';
+  const CANCELLED = 'Stopped. Your words are still here. Tap Log it when you’re ready.';
 
   it('Cancel is there only while waiting; it keeps the words and says so', async () => {
     const onDescribe = hanging();
@@ -751,6 +751,9 @@ describe('a describe can be cancelled, and never hangs', () => {
     logIt();
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
     expect(await screen.findByText(CANCELLED)).toBeInTheDocument();
+    // She asked it to stop: that is not a failure, and isn't drawn as one.
+    expect(screen.getByTestId('composer-status')).toHaveAttribute('data-status-kind', 'stopped');
+    expect(screen.queryByTestId('composer-status-failure')).toBeNull();
     expect(theBox()).toHaveValue('two eggs');
     expect(theBox()).not.toHaveAttribute('readonly');
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();

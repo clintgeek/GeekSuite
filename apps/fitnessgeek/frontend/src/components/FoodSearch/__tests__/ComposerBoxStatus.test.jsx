@@ -21,12 +21,13 @@ describe('ComposerBox status line', () => {
     ['thinking', 'I’m working out the calories.'],
     ['offline', 'No signal.'],
     ['failure', 'That didn’t go through.'],
+    ['stopped', 'Stopped.'],
   ])('%s gets its own icon', (kind, text) => {
     renderBox({ status: text, statusKind: kind, statusTone: 'strong' });
     const line = screen.getByTestId('composer-status');
     expect(line).toHaveTextContent(text);
     expect(line.querySelector(`[data-testid="composer-status-${kind}"]`)).not.toBeNull();
-    for (const other of ['thinking', 'offline', 'failure'].filter((k) => k !== kind)) {
+    for (const other of ['thinking', 'offline', 'failure', 'stopped'].filter((k) => k !== kind)) {
       expect(line.querySelector(`[data-testid="composer-status-${other}"]`)).toBeNull();
     }
   });
