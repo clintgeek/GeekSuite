@@ -8,7 +8,7 @@ import {
   TrendingFlat as TrendingFlatIcon,
 } from '@mui/icons-material';
 import { newestReadingFirst, readingWhen } from './bpTimeUtils.js';
-import { activeCrisis, bpAverage, bpTrend, inLastDays, MIN_AVERAGE_DAYS, readingsWord, TREND_STEADY_POINTS } from './bpStats.js';
+import { activeCrisis, bpAverage, bpTrend, inLastDays, MIN_AVERAGE_DAYS, readingsWord } from './bpStats.js';
 import { BP_STAGES, bpGuidance, categorizeBP } from '../../utils/bpUtils.js';
 import { bpStageWords } from '../../utils/plainWords.js';
 import { LabelPanel, FactRow, Rule, Tag } from '../primitives';
@@ -65,12 +65,6 @@ export function bpSummarySentence({ week, weekStage, lastStage, lastWhen }) {
   return weekStage === lastStage
     ? `${average} So was your last reading${lastWhen ? `, ${lastWhen}` : ''}.`
     : `${average} Your last reading${when} was ${plain(lastStage)}.`;
-}
-
-/** What the trend compared, so the word can be checked. */
-export function bpTrendBasis({ newer, older }) {
-  return `Top number: the newest ${readingsWord(newer.count)} average ${Math.round(newer.systolic)}, `
-    + `the ${older.count} before them ${Math.round(older.systolic)}. Within ${TREND_STEADY_POINTS} counts as steady.`;
 }
 
 // The category itself — name, thresholds — comes from the one shared categoriser.
@@ -241,7 +235,7 @@ const BPInsights = ({ bpLogs = [] }) => {
           />
           {trend && (
             <Typography data-testid="bp-trend-basis" sx={{ mt: -1, pb: 1, fontSize: '0.8125rem', lineHeight: 1.5, color: 'text.secondary' }}>
-              {bpTrendBasis(trend)}
+              Compared with the readings before them.
             </Typography>
           )}
         </Box>

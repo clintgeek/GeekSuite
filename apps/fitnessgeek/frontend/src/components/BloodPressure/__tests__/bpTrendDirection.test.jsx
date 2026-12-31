@@ -49,11 +49,9 @@ describe('BPInsights trend direction', () => {
     expect(trendRow()).toHaveTextContent('Steady');
   });
 
-  it('says what it compared', () => {
+  it('says what it compared, without the working', () => {
     render(<BPInsights bpLogs={readings([120, 124, 130, 138, 144, 150])} />);
-    expect(screen.getByTestId('bp-trend-basis')).toHaveTextContent(
-      'Top number: the newest 3 readings average 144, the 3 before them 125. Within 3 counts as steady.',
-    );
+    expect(screen.getByTestId('bp-trend-basis')).toHaveTextContent(/^Compared with the readings before them\.$/);
   });
 
   // Four readings used to be enough, two against two.
