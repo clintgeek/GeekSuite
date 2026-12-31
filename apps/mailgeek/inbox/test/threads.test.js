@@ -8,7 +8,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import request from 'supertest';
 import { openMirrorStore, cleanId, INDEX_VERSION } from '../src/mirrorStore.js';
-import { parseForIndex, indexWaiting, textOfHtml } from '../src/threads.js';
+import { parseForIndex, indexWaiting, textOfHtml, wordsOf } from '../src/threads.js';
 import { createApp } from '../src/app.js';
 import { loadThreadsConfig, ConfigError } from '../src/config.js';
 
@@ -212,7 +212,7 @@ test('a mirror made before conversations is indexed from its own raw files, and 
   assert.equal(store.unindexedCount(), 0);
   assert.deepEqual(ids(store, 'INBOX'), [[9], [3], [1, 2]]);
   assert.equal(await indexWaiting({ store, logger: quiet }), 0); // nothing waits twice
-  assert.equal(INDEX_VERSION, 3);
+  assert.equal(INDEX_VERSION, 4);
 });
 
 const htmlOnly = (html) => Buffer.from(['From: Shop <shop@x.test>', 'To: me@x.test', 'Subject: Receipt', 'Message-ID: <r@x>', 'MIME-Version: 1.0', 'Content-Type: text/html; charset=utf-8', '', html].join('\r\n'));
@@ -221,6 +221,26 @@ const RECEIPT = '<html><head><title>Not this</title><style>h1{color:red}</style>
 test('an HTML-only letter is indexed in the case it was written in, without its head, styles, scripts or comments', async () => {
   const { text } = await parseForIndex(htmlOnly(RECEIPT));
   assert.equal(text, 'Thanks for your order Item Felt & nails £12 — paid in full');
+});
+
+const plainOnly = (text) => Buffer.from(['From: Shop <shop@x.test>', 'To: me@x.test', 'Subject: Hi', 'Message-ID: <p@x>', 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', '', text].join('\r\n'));
+
+test('HTML tags a sender left in the plain part, or sent escaped in the HTML one, are not among the letter\'s words', async () => {
+  assert.equal((await parseForIndex(plainOnly('<p>Hello</p>\r\n<p>See you&nbsp;at <b>nine</b>.<br/>Dana &amp; Marco</p>'))).text, 'Hello See you at nine . Dana & Marco');
+  assert.equal((await parseForIndex(plainOnly('<!DOCTYPE html><html><head><style>p{color:red}</style></head><body><div class="x">Hello</div></body></html>'))).text, 'Hello');
+  assert.equal((await parseForIndex(htmlOnly('<html><body><div>&lt;p&gt;Hello&lt;/p&gt;</div></body></html>'))).text, 'Hello');
+});
+
+test('wordsOf: plain text that only looks a little like markup is left exactly as it was', () => {
+  for (const plain of ['See <https://example.com/a?b=1&amp;c=2> or write to Dana <dana@x.test>', 'if a < b and b > c then &amp; stays', 'a <placeholder> and an <unclosed p', '']) {
+    assert.equal(wordsOf(plain), plain);
+  }
+  assert.equal(wordsOf('Link <https://example.com> kept<br>and <a href="https://x.test">this</a> read'), 'Link <https://example.com> kept and this read');
+  assert.equal(wordsOf('kept <p>one</p><style>p{} never closed'), 'kept one');
+  const started = Date.now();
+  wordsOf('<p>' + '<style>'.repeat(200_000));
+  wordsOf('<p>' + '<p '.repeat(300_000));
+  assert.ok(Date.now() - started < 2000);
 });
 
 test('textOfHtml: unknown entities stay, absurd code points become a space, unclosed pieces end the text and cost one pass', () => {

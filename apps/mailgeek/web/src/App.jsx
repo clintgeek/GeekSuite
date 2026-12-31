@@ -1024,6 +1024,8 @@ function Mailbox({ user, barSlot }) {
       onEmpty={special === '\\Trash' ? () => setEmptyAsk(true) : undefined}
       swipe={special === '\\Sent' || special === '\\Drafts' ? null : { right: can.archive ? 'archive' : null, left: can.trash ? 'trash' : null }}
       onSwipe={swipeRow}
+      // With a mouse, a row under the pointer has its own Trash. A draft is discarded from its letter, not filed.
+      onTrashRow={can.trash && special !== '\\Drafts' ? (row) => swipeRow(row, 'trash') : undefined}
       // All-mail results are opened one at a time: a pick across folders has no one folder to act in.
       selection={search?.scope === 'all' ? null : {
         active: selecting,

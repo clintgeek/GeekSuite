@@ -227,3 +227,12 @@ shows the first words on a third line of its own, and a row whose letter
 carries files shows a paperclip beside its date.) A real keyboard gets J and K (next,
 previous letter), R (reply), E (archive) and # or Delete (Trash); they rest
 while a field has focus or any layer is open (`web/src/shortcuts.js`).
+
+Later (2026-12-31): with a mouse, the row under the pointer shows a Trash
+button where its date is (`MessageList.jsx`, `onTrashRow`); one click moves
+that letter or conversation to Trash, with the usual Undo. It is an extra, not
+the only way: it is absent on touch (swipe), is not a tab stop (# or Delete),
+and is not shown in Trash, in Drafts, while picking, or in search results. And
+the list's first words no longer carry HTML tags a sender left in the plain
+part or sent escaped (`threads.js` `wordsOf`; index version 4, so the mirror
+writes every letter's words again from its raw file on first start).

@@ -29,8 +29,9 @@ const SHA_RE = /^[0-9a-f]{64}$/;
 /**
  * The version of what is indexed per letter. 2: reply headers, Cc and "has
  * files" (READING_SPEC R2). 3: the words of an HTML-only letter keep their case.
+ * 4: HTML tags left in a letter's text are not among its words.
  */
-export const INDEX_VERSION = 3;
+export const INDEX_VERSION = 4;
 /** The folders a conversation is gathered from, besides the one being looked at. */
 export const THREAD_USES = ['\\Inbox', '\\Archive', '\\Sent'];
 const REFS_MAX = 60;

@@ -116,7 +116,7 @@ function ListSkeleton() {
  * onStart, onToggle(uid), onAll, onNone, onDone, onAction(kind), dockRef, dockAtTop }. A row's
  * stamp picks it; while `active`, so does the row itself, and nothing opens.
  */
-export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection, scrollMemory, showRecipients = false, focusUid, snippets = false, stale = false, self, searchWide = true, onScope, onMoreResults, moreBusy = false, swipe = null, onSwipe, onEmpty }) {
+export function MessageListView({ folder, folders, onFolder, items, total, loading, error, onOpen, onMore, onRefresh, selectedUid, search, onClearSearch, fabSpace = false, selection, scrollMemory, showRecipients = false, focusUid, snippets = false, stale = false, self, searchWide = true, onScope, onMoreResults, moreBusy = false, swipe = null, onSwipe, onEmpty, onTrashRow }) {
   const a = useAirmail();
   // The folder menu is a layer over the list, so the phone's Back closes it
   // and does not leave the app (F1). While it is open it holds one history
@@ -394,6 +394,28 @@ export function MessageListView({ folder, folders, onFolder, items, total, loadi
                   {unread && <Box component="span" sx={visuallyHidden}>Unread</Box>}
                 </Box>
               </ListItemButton>
+              {/* With a mouse: Trash on the row under the pointer, where the date is, as other mail does it.
+                  Not for touch (a swipe does it there) and not a tab stop (# or Delete does it from the keys). */}
+              {onTrashRow && !picking && !searching && (
+                <Tooltip title="Trash">
+                  <IconButton
+                    data-row-trash tabIndex={-1} size="small" aria-label={`Trash: ${who}, ${m.subject || '(no subject)'}`}
+                    onClick={() => onTrashRow(m)}
+                    sx={{
+                      display: 'none', position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', zIndex: 2,
+                      width: 36, height: 36, color: a.ink2, bgcolor: a.paper, border: `1px solid ${a.rule}`,
+                      opacity: 0, transition: 'opacity 150ms',
+                      '@media (hover: hover) and (pointer: fine)': {
+                        display: 'inline-flex',
+                        'li:hover > [data-slide] > &, &:focus-visible': { opacity: 1 },
+                        '&:hover': { bgcolor: a.paper, color: a.red, borderColor: a.red },
+                      },
+                    }}
+                  >
+                    <DeleteOutlineIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              )}
               </Box>
             </Box>
           );

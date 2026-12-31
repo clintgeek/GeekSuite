@@ -70,3 +70,25 @@ test('a short run is shown whole', () => {
   expect(document.querySelectorAll('[data-folded]')).toHaveLength(4);
   expect(document.querySelector('[data-folded-more]')).toBeNull();
 });
+
+test('with a mouse, a row has its own Trash: it files that row without opening it, and is not there while picking, in a search, or where the folder has none', () => {
+  const onTrashRow = vi.fn();
+  const onOpen = vi.fn();
+  const trashOf = (uid) => document.querySelector(`[data-swipe="${uid}"] [data-row-trash]`);
+  const { rerender } = render(<MessageListView {...base} items={ROWS} onOpen={onOpen} onTrashRow={onTrashRow} />);
+  expect(trashOf(2)).toHaveAttribute('aria-label', 'Trash: Ann, Letter 2');
+  // Hidden until a pointer that can hover is over the row, and never a tab stop: the keys have # and Delete.
+  expect(trashOf(2)).toHaveStyle({ display: 'none' });
+  expect(trashOf(2)).toHaveAttribute('tabindex', '-1');
+  fireEvent.click(trashOf(1));
+  expect(onTrashRow).toHaveBeenCalledTimes(1);
+  expect(onTrashRow).toHaveBeenCalledWith(ROWS[1]);
+  expect(onOpen).not.toHaveBeenCalled();
+
+  rerender(<MessageListView {...base} items={ROWS} onTrashRow={onTrashRow} selection={{ active: true, selected: new Set(), can: {}, onToggle: () => {}, onAll: () => {}, onNone: () => {}, onStop: () => {}, onAction: () => {} }} />);
+  expect(document.querySelector('[data-row-trash]')).toBeNull();
+  rerender(<MessageListView {...base} items={ROWS} onTrashRow={onTrashRow} search={{ query: 'x', total: 2, scope: 'folder' }} />);
+  expect(document.querySelector('[data-row-trash]')).toBeNull();
+  rerender(<MessageListView {...base} items={ROWS} />);
+  expect(document.querySelector('[data-row-trash]')).toBeNull();
+});
