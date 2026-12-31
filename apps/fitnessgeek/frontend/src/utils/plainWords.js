@@ -102,10 +102,15 @@ export function greetingFor(hour) {
   return 'Good evening';
 }
 
-/** The meal a log at this hour most likely belongs to (same bands as the server). */
+/**
+ * The meal a log at this hour most likely belongs to. Mid-afternoon (3 to 5)
+ * is a snack, not an early dinner. The app always sends the meal it chose, so
+ * the server's own bands don't come into it.
+ */
 export function mealTypeForHour(hour) {
   if (hour < 10) return 'breakfast';
   if (hour < 15) return 'lunch';
+  if (hour < 17) return 'snack';
   if (hour < 21) return 'dinner';
   return 'snack';
 }
