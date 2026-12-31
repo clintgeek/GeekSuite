@@ -40,10 +40,23 @@ describe('the weight goal card', () => {
   });
   afterAll(() => vi.useRealTimers());
 
-  it("puts her pace beside the pace the goal's dates need — not the stored 1.0", () => {
+  it('says which way she has been going lately, with no plan figure beside it', () => {
     renderCard();
-    expect(screen.getByTestId('weight-pace')).toHaveTextContent('Pace 1.3 lb a week · your plan needs 1.6');
-    expect(document.body.textContent).not.toMatch(/Goal: 1\.0/);
+    expect(screen.getByTestId('weight-pace')).toHaveTextContent(/^Lately: down 1\.3 lb a week$/);
+    expect(document.body.textContent).not.toMatch(/Goal: 1\.0|your plan needs|Pace/);
+  });
+
+  // The row used the size of the change alone, so gaining read as losing.
+  it('says "up" when she has been gaining', () => {
+    const gaining = logs.map((log, i) => ({ ...log, weight_value: Math.round((219 + (0.4 / 7) * i) * 10) / 10 }));
+    renderCard({ weightLogs: gaining, currentWeight: 225.8 });
+    expect(screen.getByTestId('weight-pace')).toHaveTextContent(/^Lately: up 0\.4 lb a week$/);
+  });
+
+  it('says "holding steady" when there is next to no change', () => {
+    const flat = logs.map((log, i) => ({ ...log, weight_value: Math.round((220 - (0.05 / 7) * i) * 100) / 100 }));
+    renderCard({ weightLogs: flat, currentWeight: 219.2 });
+    expect(screen.getByTestId('weight-pace')).toHaveTextContent(/^Lately: holding steady$/);
   });
 
   it('counts the pounds, not a percent', () => {

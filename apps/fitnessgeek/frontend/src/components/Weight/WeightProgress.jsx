@@ -201,7 +201,7 @@ const WeightProgress = ({
 
   // Nothing on this panel grades her (round-two review: someone down 12 lb
   // read "Behind plan", "Off track" and "well past your goal date"). The
-  // progress leads; the pace is a fact with the plan's beside it; and where
+  // progress leads; the pace is a fact with its direction; and where
   // the pace lands is said once, as information, with a way to move the date.
   // No status tag, nothing red, nothing amber.
   const u = unitWord(unit);
@@ -217,7 +217,6 @@ const WeightProgress = ({
   const goalByDate = goal?.goalDate ? fmtYmd(utcDateString(goal.goalDate)) : '';
 
   const measured = insights.currentRate !== null;
-  const needed = neededPacePerWeek(goal);
   const forecast = forecastWords(insights, goal, u);
 
   return (
@@ -256,14 +255,10 @@ const WeightProgress = ({
 
       <Box sx={{ mt: 3 }}>
         <FactRow name="Started" amount={`${trim1(goal.startWeight)} ${u}`} />
-        {/* Her pace beside the one the dates need (review D-2): two numbers,
-            no verdict. */}
+        {/* Which way she has been going, and nothing beside it: "your plan
+            needs 6.6" was a number to owe, not one to aim for. */}
         <Box data-testid="weight-pace">
-          <FactRow
-            name="Pace"
-            amount={measured ? `${Math.abs(insights.currentRate).toFixed(1)} ${u} a week` : 'Not measured yet'}
-            of={measured && needed !== null && total > 0 ? `· your plan needs ${needed.toFixed(1)}` : undefined}
-          />
+          <FactRow name="Lately:" amount={measured ? latelyWords(insights.currentRate, u) : 'not measured yet'} />
           {!measured && (
             <Typography sx={{ color: 'text.secondary', fontSize: '0.8125rem', lineHeight: 1.5, mt: -1, pb: 2 }}>
               {rateWaitText(insights.pace)}
@@ -389,6 +384,12 @@ function trendWords({ change, since }, u) {
   return `${change < 0 ? 'Down' : 'Up'} ${trim1(Math.abs(change))} ${u} since ${monthName(since)}`;
 }
 
+/** "down 1.3 lb a week", "up 0.4 lb a week", or "holding steady". */
+function latelyWords(perWeek, u) {
+  if (Math.abs(perWeek) < 0.1) return 'holding steady';
+  return `${perWeek < 0 ? 'down' : 'up'} ${Math.abs(perWeek).toFixed(1)} ${u} a week`;
+}
+
 /** Why there's no measured rate yet. */
 function rateWaitText(pace) {
   if (pace?.phase === 'not-started') return `Your own pace shows once you start, ${fmtYmd(pace.startDate)}.`;
@@ -423,7 +424,7 @@ function forecastWords(insights, goal, u) {
     : `Your goal is to stay at ${target}.`;
 
   if (!pace || pace.phase === 'none') return { line: plan, note: null, late: false };
-  // Not started, or too early to measure: the plan is the forecast. The Pace
+  // Not started, or too early to measure: the plan is the forecast. The "Lately"
   // row above already says when her own pace will show.
   if (pace.phase !== 'measured') return { line: plan, note: null, late: false };
 

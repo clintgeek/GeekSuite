@@ -802,14 +802,14 @@ async function tapChartTooltip(page, h, box) {
 
 const weightScenes = [
   // The goal card: the trend in words first ("Down 12.1 lb since June") over
-  // its basis line, then the goal maths — "12.1 of 37 lb lost", the pace
-  // sentence, a "Behind plan" chip, and the projection in words.
+  // its basis line, then the goal maths — "12.1 of 37 lb lost", which way it
+  // has gone lately, and the projection in words.
   pageScene('53-weight-goal', () => goalWeight(), async (page) => {
     const words = (await (await need(page.locator('[data-testid="weight-trend-words"]'), 'the trend words')).innerText()).trim();
     if (!/^Down 1\d(\.\d)? lb since /.test(words)) throw new Error(`trend words say "${words}"`);
-    // The pace is a fact beside the plan's, never a verdict: no "Behind plan" chip.
+    // Which way she has been going, with no plan figure beside it and no verdict.
     const pace = (await (await need(page.locator('[data-testid="weight-pace"]'), 'the pace row')).innerText()).replace(/\s+/g, ' ').trim();
-    if (!/Pace\s*\d+(\.\d)? lb a week/.test(pace)) throw new Error(`the pace row reads "${pace}"`);
+    if (!/^Lately: down \d+(\.\d)? lb a week$/.test(pace)) throw new Error(`the pace row reads "${pace}"`);
     const projection = (await (await need(page.locator('[data-testid="weight-projection"]'), 'where this pace lands')).innerText()).trim();
     if (!/^At this pace you’d get there around/.test(projection)) throw new Error(`the projection reads "${projection}"`);
     await need(page.getByText(/of 37 lb lost/), '"… of 37 lb lost"');

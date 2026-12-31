@@ -102,7 +102,7 @@ describe('WeightProgress with logs straddling local midnight (America/Chicago)',
     // Scoped to the "Current Rate" stat itself — "Goal: 1.0 lbs/week" sits
     // right next to it and would otherwise double-match a bare regex.
     const rateCard = screen.getByTestId('weight-pace');
-    expect(rateCard.textContent).toMatch(/lb a week/);
+    expect(rateCard.textContent).toMatch(/Lately: down \d+\.\d lb a week/);
     expect(rateCard.textContent).not.toMatch(/NaN/);
 
     // "Projected Completion" card: must show a real formatted date, never
