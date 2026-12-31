@@ -66,7 +66,7 @@ describe('EditLogDialog: for next time too?', () => {
     const save = open({ estimated: false });
     set('Calories', '200');
     expect(box()).not.toBeChecked();
-    fireEvent.click(screen.getByRole('button', { name: 'More options' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Wrong meal or day, and more' }));
     set('Calories (per serving)', '300');
     expect(box()).toBeChecked();
     expect(save()).toMatchObject({ calories: 300, remember: true });

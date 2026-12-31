@@ -73,8 +73,8 @@ function nutritionAt(base, per) {
  * Top to bottom, most likely first: what it is and what it comes to (kept
  * live, so nothing has to explain that servings change calories); Smaller /
  * Bigger, servings, calories, which are three ways to the same number; "It
- * was something else"; and "More options", closed, for everything done once
- * in a while.
+ * was something else" beside Remove; and "Wrong meal or day, and more",
+ * closed, for everything done once in a while.
  *
  * WHAT GOES OUT is only what changed. Calories are the gateway's per-serving
  * overrides (CONTRACTS C3), and everything else in the food moves with them,
@@ -452,21 +452,6 @@ const EditLogDialog = ({
       {/* PER-SERVING numbers, and each label says so: plain "Calories" here
           would read as the total, which is the box above. */}
       <NutritionInputs values={nutrition} onChange={setNutritionField} qualifier=" (per serving)" />
-
-      {onRemove && (
-        <Box sx={{ mt: 4, mx: -2 }}>
-          <Button
-            color="error"
-            startIcon={<RemoveIcon />}
-            onClick={() => onRemove(log._id || log.id)}
-            disabled={busy}
-            aria-label={`Remove ${name}`}
-            sx={{ minHeight: 44, px: 2, fontWeight: 600 }}
-          >
-            Remove
-          </Button>
-        </Box>
-      )}
     </Box>
   );
 
@@ -474,7 +459,7 @@ const EditLogDialog = ({
     <PremiumDialog
       open={open}
       onClose={() => { if (!replacing) onClose(); }}
-      title="Edit entry"
+      title="Change this"
       maxWidth="sm"
       {...thumbSaveProps({
         fullScreen,
@@ -546,10 +531,24 @@ const EditLogDialog = ({
           ) : (
             <>
               {amounts}
-              <Box sx={{ mt: 2 }}>
+              {/* The two ways out of a wrong entry, in sight as it opens. Remove
+                  has an Undo, so it doesn't ask; it is up here, away from Save. */}
+              <Box data-testid="edit-log-actions" sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 4 }}>
                 <Link component="button" type="button" underline="hover" disabled={busy} onClick={() => { setInstead(true); setError(null); }} sx={link}>
                   It was something else
                 </Link>
+                {onRemove && (
+                  <Button
+                    color="error"
+                    startIcon={<RemoveIcon />}
+                    onClick={() => onRemove(log._id || log.id)}
+                    disabled={busy}
+                    aria-label={`Remove ${name}`}
+                    sx={{ minWidth: 44, minHeight: 44, ml: 'auto', mr: -2, px: 2, fontWeight: 600 }}
+                  >
+                    Remove
+                  </Button>
+                )}
               </Box>
               <Button
                 onClick={() => setDetailOpen((o) => !o)}
@@ -558,7 +557,7 @@ const EditLogDialog = ({
                 endIcon={<ExpandIcon sx={{ transform: detailOpen ? 'rotate(180deg)' : 'none', transition: 'transform 150ms' }} />}
                 sx={{ mt: 1, minHeight: 44, px: 0, fontWeight: 700, justifyContent: 'flex-start' }}
               >
-                More options
+                Wrong meal or day, and more
               </Button>
               <Collapse in={detailOpen} unmountOnExit>{more}</Collapse>
             </>

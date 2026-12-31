@@ -184,7 +184,7 @@ describe('the strip keeps up', () => {
 
   it('offers no note it has not read', async () => {
     const dialog = await start('strip');
-    fireEvent.click(dialog.getByRole('button', { name: 'More options' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Wrong meal or day, and more' }));
     expect(dialog.getByLabelText('Day')).toBeInTheDocument();
     expect(dialog.queryByLabelText('Notes (optional)')).toBeNull();
     fireEvent.click(dialog.getByRole('button', { name: 'Remove Chicken soup' }));

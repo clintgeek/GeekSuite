@@ -1,9 +1,9 @@
 /**
- * The food dialogs against bad data, and where things sit in Edit entry.
+ * The food dialogs against bad data, and where things sit in "Change this".
  *
  *  - A null row in a meal's entries (or in a saved meal's foods) threw on
  *    `log.food_item` and took the page to the error boundary.
- *  - Edit entry's favorite and Remove were the last things in the form,
+ *  - Edit's favorite and Remove were the last things in the form,
  *    under the fold on a phone; they sit under the food's name now.
  *  - The per-serving fields had 6px between rows, so the second row's label
  *    touched the first row.
@@ -101,29 +101,32 @@ describe('Edit a saved meal', () => {
   });
 });
 
-describe('Edit entry', () => {
+describe('Change this', () => {
   const LOG = { id: 'log-1', servings: 1, meal_type: 'lunch', log_date: '2026-10-15T00:00:00.000Z', nutrition: { calories_per_serving: 220 }, food_item_id: { id: 'f1', name: 'Chicken soup', brand: 'Home' } };
 
-  it('amount, then "something else", then the rest behind More options, Remove last', async () => {
+  it('amount, then "something else" beside Remove, then the rest behind one toggle', async () => {
     wrap(<EditLogDialog open onClose={vi.fn()} onSave={vi.fn()} onRemove={vi.fn()} log={LOG} />);
-    const more = screen.getByRole('button', { name: 'More options' });
+    const more = screen.getByRole('button', { name: 'Wrong meal or day, and more' });
     expect(more).toHaveAttribute('aria-expanded', 'false');
     expect(more).toHaveAttribute('aria-controls', 'edit-log-detail');
     expect(screen.queryByLabelText('Day')).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+    const remove = screen.getByRole('button', { name: 'Remove Chicken soup' });
+    expect(screen.getByTestId('edit-log-actions')).toContainElement(remove);
+    expect(screen.getByTestId('edit-log-actions')).toContainElement(screen.getByRole('button', { name: 'It was something else' }));
+    expect(screen.getByText('Change this')).toBeInTheDocument();
     fireEvent.click(more);
     const order = [
       screen.getByText('Chicken soup'), screen.getByTestId('edit-log-total'), screen.getByTestId('edit-size-smaller'),
       screen.getByLabelText('Servings'), screen.getByLabelText('Calories'), screen.getByRole('button', { name: 'It was something else' }),
-      more, screen.getByLabelText('Day'), await screen.findByTestId('edit-log-favorite'), screen.getByRole('button', { name: 'Remove Chicken soup' }),
+      remove, more, screen.getByLabelText('Day'), await screen.findByTestId('edit-log-favorite'),
     ];
     order.slice(1).forEach((el, i) => expect(Boolean(order[i].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true));
     expect(screen.getByText('Home')).toBeInTheDocument();
   });
 
-  it('More options opens by itself for an entry with a note, so the note is never hidden', () => {
+  it('the rest opens by itself for an entry with a note, so the note is never hidden', () => {
     wrap(<EditLogDialog open onClose={vi.fn()} onSave={vi.fn()} log={{ ...LOG, notes: 'extra noodles' }} />);
-    expect(screen.getByRole('button', { name: 'More options' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Wrong meal or day, and more' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByLabelText('Notes (optional)')).toHaveValue('extra noodles');
   });
 
@@ -131,7 +134,7 @@ describe('Edit entry', () => {
     wrap(<EditLogDialog open onClose={vi.fn()} onSave={vi.fn()} onRemove={vi.fn()} log={{ id: 'log-2', servings: null, nutrition: null, food_item_id: 'f9' }} />);
     expect(screen.getByLabelText('Calories')).toHaveValue('0');
     // No day on the entry, and Save waits for one: the Day field is in view.
-    expect(screen.getByRole('button', { name: 'More options' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Wrong meal or day, and more' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByLabelText('Day')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove this entry' })).toBeInTheDocument();
   });

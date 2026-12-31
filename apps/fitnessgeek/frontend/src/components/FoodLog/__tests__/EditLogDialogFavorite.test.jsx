@@ -32,7 +32,7 @@ const open = (log = LOG) => {
       <EditLogDialog open onClose={vi.fn()} onSave={vi.fn()} onRemove={vi.fn()} log={log} />
     </ThemeProvider>
   );
-  fireEvent.click(screen.getByRole('button', { name: 'More options' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Wrong meal or day, and more' }));
 };
 const star = () => screen.getByTestId('edit-log-favorite');
 

@@ -51,7 +51,7 @@ describe('EditLogDialog disambiguates the per-serving fields', () => {
     // The entry's total comes first; the per-serving fields sit behind a disclosure.
     expect(screen.getByLabelText('Calories')).toHaveValue('880');
     expect(screen.queryByLabelText('Calories (per serving)')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'More options' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Wrong meal or day, and more' }));
 
     // The per-serving input, explicitly qualified, and the total under the name.
     expect(screen.getByLabelText('Calories (per serving)')).toHaveValue(440);
@@ -83,7 +83,7 @@ describe('EditLogDialog: calories, macros and the day', () => {
     return onSave;
   };
   // Everything the total hides sits behind one disclosure, closed.
-  const openDetail = () => fireEvent.click(screen.getByRole('button', { name: 'More options' }));
+  const openDetail = () => fireEvent.click(screen.getByRole('button', { name: 'Wrong meal or day, and more' }));
   const save = () => fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
 
   it('asks for one Calories number for the whole entry first, sent as the per-serving override', () => {
@@ -92,7 +92,7 @@ describe('EditLogDialog: calories, macros and the day', () => {
     expect(calories).toHaveValue('440');
     expect(calories).toHaveAttribute('inputmode', 'decimal');
     expect(screen.queryByLabelText(/protein/i)).toBeNull();
-    expect(screen.getByRole('button', { name: 'More options' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Wrong meal or day, and more' })).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.change(calories, { target: { value: '300' } });
     save();
@@ -235,7 +235,8 @@ describe('EditLogDialog: Save under the thumb, Remove inside', () => {
     render(withTheme(
       <EditLogDialog open onClose={vi.fn()} onSave={vi.fn()} onRemove={onRemove} log={EGG} />
     ));
-    fireEvent.click(screen.getByRole('button', { name: 'More options' }));
+    // In sight as soon as it opens, with "More" still shut.
+    expect(screen.getByRole('button', { name: 'Wrong meal or day, and more' })).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(screen.getByRole('button', { name: 'Remove Egg' }));
     expect(onRemove).toHaveBeenCalledWith('log-egg');
   });
@@ -367,7 +368,7 @@ describe('EditLogDialog: how big was it?', () => {
 
 describe('EditLogDialog: the note', () => {
   const LOG = { id: 'l', servings: 1, meal_type: 'lunch', log_date: '2026-10-15T00:00:00.000Z', nutrition: { calories_per_serving: 220 }, food_item: { name: 'Soup' } };
-  const more = () => screen.getByRole('button', { name: 'More options' });
+  const more = () => screen.getByRole('button', { name: 'Wrong meal or day, and more' });
 
   it.each(['Added from meal: Soup night', '(Copied) Added from meal: Soup night', 'Adjusted 1400 \u2192 700 cal on review', ''])('%j is not hers: closed, and the box is empty', (notes) => {
     render(withTheme(<EditLogDialog open onClose={vi.fn()} onSave={vi.fn()} log={{ ...LOG, notes }} />));
