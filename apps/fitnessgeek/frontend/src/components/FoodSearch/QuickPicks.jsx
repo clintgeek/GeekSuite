@@ -50,6 +50,9 @@ import { TWO_LINES } from './clamp.js';
  * don't push everything else off a phone; a meal (with "Some of it") or an added
  * chip (with "Make it 2") may have the whole row.
  *
+ * SOMEBODY ELSE'S SAVED MEAL (shared in the household) says whose it is after
+ * the name, "Taco night · Chef", and aloud, "from Chef".
+ *
  * ONE LIST. There were three: "Had recently", "Favorites", and a folded "Your
  * foods" that was favorites, recents and custom foods over again. This is the
  * short one; "See all" is Saved foods, which is the long one.
@@ -103,6 +106,8 @@ export default function QuickPicks({
   }, [favorites, chips]);
 
   if (loading || (chips.length === 0 && yesterday.length === 0 && household.length === 0 && favoriteChips.length === 0)) return null;
+  // "one you’ve had" is not true of a meal somebody else just saved.
+  const title = chips.some((chip) => chip.item?.shared_by && !chip.count) ? 'Or tap one of these' : heading;
   const meal = mealWord(mealType);
   const previous = daysBefore(date, 1);
   const sameAs = `Same as ${sheetMealOnDay(meal, previous, today, date)}`;
@@ -142,16 +147,19 @@ export default function QuickPicks({
     // rather than "×0.5" (review 2026-11-27). The stored food is untouched.
     const label = displayName(chip.label);
     const name = isMeal ? label : withAmount(label, chip.item?.servings);
+    const from = isMeal ? chip.item?.shared_by : null;
+    const spoken = from ? `${label}, from ${from}` : label;
     const done = added?.[key];
     const count = Math.round((Number(done?.servings) || 1) * 100) / 100;
     const doneWords = isMeal ? ['Added', portionWords(count)].filter(Boolean).join(', ') : count > 1 ? `${count} added` : 'Added';
     const next = Math.round(count + 1);
-    const chipWords = (text, after) => (
+    const chipWords = (text, after, whose) => (
       <Box component="span" sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
         <Box component="span" title={label} sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {text}
         </Box>
         {after && <Box component="span" sx={{ flexShrink: 0, whiteSpace: 'pre' }}>{after}</Box>}
+        {whose && <Box component="span" sx={{ flexShrink: 0, maxWidth: '12ch', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre', fontWeight: 400, color: 'text.secondary' }}>{` · ${whose}`}</Box>}
       </Box>
     );
     return (
@@ -166,10 +174,10 @@ export default function QuickPicks({
               {` · ${doneWords}`}
               <CheckIcon aria-hidden sx={{ fontSize: 18, ml: 0.25, verticalAlign: '-0.2em', color: 'primary.main' }} />
             </>
-          )) : chipWords(label, name.slice(label.length))}
+          )) : chipWords(label, name.slice(label.length), from)}
           disabled={busy}
           onClick={() => onPick?.([chip.item], key)}
-          aria-label={done && isMeal ? `Choose how much ${label}` : done ? `Add another ${label} to ${meal}` : row === 'favorite' ? `Add ${name} to ${meal}` : `Add ${name} to ${meal} again`}
+          aria-label={done && isMeal ? `Choose how much ${spoken}` : done ? `Add another ${label} to ${meal}` : from ? `Log ${spoken}` : row === 'favorite' ? `Add ${name} to ${meal}` : `Add ${name} to ${meal} again`}
           // An action pill: the theme's warm outline, not the
           // 1.26:1 divider (visual review B5).
           variant="outlined"
@@ -194,7 +202,7 @@ export default function QuickPicks({
             variant="outlined"
             disabled={busy}
             onClick={() => onPart(key, chip.item)}
-            aria-label={`Log some of ${label}`}
+            aria-label={`Log some of ${spoken}`}
             sx={{ minHeight: 44, minWidth: 44, borderWidth: 1.5, borderRadius: 999, fontWeight: 700, fontSize: '0.875rem', px: 1.5, flexShrink: 0, whiteSpace: 'nowrap', '@media (hover: hover)': { '&:hover': { borderWidth: 1.5 } } }}
           >
             Some of it
@@ -205,7 +213,7 @@ export default function QuickPicks({
             variant="outlined"
             disabled={busy}
             onClick={() => onPortion(key, chip.item)}
-            aria-label={`Change the amount of ${label}`}
+            aria-label={`Change the amount of ${spoken}`}
             sx={{ minHeight: 44, borderWidth: 2, fontWeight: 700, fontSize: '0.875rem', px: 1.5, flexShrink: 0, '@media (hover: hover)': { '&:hover': { borderWidth: 2 } } }}
           >
             Amount
@@ -230,7 +238,7 @@ export default function QuickPicks({
     <Box data-testid="quick-picks" sx={{ mb: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
         <Typography component="h3" sx={{ fontSize: '0.9375rem', fontWeight: 700, color: 'text.secondary' }}>
-          {heading}
+          {title}
         </Typography>
         <Button component={RouterLink} to="/saved-foods?tab=foods" aria-label="See all your saved foods" sx={{ minHeight: 44, flexShrink: 0, fontWeight: 700 }}>
           See all

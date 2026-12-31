@@ -131,6 +131,10 @@ const MyMeals = ({ embedded = false }) => {
 
   const needle = query.trim().toLowerCase();
   const filtered = meals.filter((m) => !needle || nameOf(m).toLowerCase().includes(needle));
+  // Her own, then what each person in the household shares (`shared_by`).
+  const own = filtered.filter((m) => !m.shared_by);
+  const sharers = [...new Set(filtered.map((m) => m.shared_by).filter(Boolean))];
+  const anyShared = meals.some((m) => m.shared_by);
 
   const handleEdit = (meal) => {
     setEditingMeal(meal);
@@ -203,11 +207,92 @@ const MyMeals = ({ embedded = false }) => {
     }
   };
 
+  const mealRow = (m, index) => {
+    const { itemCount, totalCals } = mealSummary(m);
+    const name = nameOf(m);
+    // Somebody else's can be logged, never changed.
+    const theirs = m.shared_by;
+    return (
+      <Box
+        component="li"
+        key={m._id || m.id || `meal-${index}`}
+        data-testid="saved-meal-row"
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          // On a phone the actions take their own line under the
+          // name, so nothing overlaps; from sm they sit beside it.
+          flexWrap: { xs: 'wrap', sm: 'nowrap' },
+          columnGap: 3,
+          rowGap: 1.5,
+          py: 3,
+          borderBottom: (theme) => `1px solid ${theme.palette.divider}`,
+          '&:last-child': { borderBottom: 'none' },
+        }}
+      >
+        <Box sx={{ flex: { xs: '1 1 100%', sm: '1 1 0' }, minWidth: 0 }}>
+          <Typography sx={{ fontWeight: 700, fontSize: '1rem', color: 'text.primary', lineHeight: 1.3, overflowWrap: 'anywhere' }}>
+            {name}
+          </Typography>
+          <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary', mt: 0.5, fontVariantNumeric: 'tabular-nums' }}>
+            {[
+              m.meal_type ? mealLabel(m.meal_type) : 'Any meal',
+              `${itemCount} ${itemCount === 1 ? 'food' : 'foods'}`,
+              totalCals > 0 ? `${fmt(totalCals)} cal` : null,
+            ].filter(Boolean).join(' · ')}
+          </Typography>
+        </Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: { xs: '1 1 100%', sm: '0 0 auto' } }}>
+          {/* The row's one action in words; tonal, because the
+              page has no filled button competing with it. */}
+          <Button
+            variant="tonal"
+            size="small"
+            startIcon={<LogIcon />}
+            onClick={() => startLog(m)}
+            aria-label={theirs ? `Log ${name}, from ${theirs}` : `Log ${name}`}
+            sx={{ minHeight: 44, px: 4, fontWeight: 700, mr: { xs: 'auto', sm: 1 } }}
+          >
+            Log this
+          </Button>
+          {!theirs && (
+            <>
+              {/* Outlined, secondary ink; Delete is red only under a
+                  finger or pointer (visual review B7). */}
+              <IconButton
+                aria-label={`Edit ${name}`}
+                onClick={() => handleEdit(m)}
+                sx={{ width: 44, height: 44, color: 'text.secondary' }}
+              >
+                <EditIcon />
+              </IconButton>
+              <IconButton
+                aria-label={`Delete ${name}`}
+                onClick={() => requestDelete(m)}
+                sx={{ width: 44, height: 44, mr: -2, color: 'text.secondary', '&:hover, &:active': { color: 'error.main' } }}
+              >
+                <DeleteIcon />
+              </IconButton>
+            </>
+          )}
+        </Box>
+      </Box>
+    );
+  };
+
+  const mealList = (label, rows) => (
+    <Surface sx={{ py: { xs: 1, sm: 2 } }}>
+      <Box component="ul" aria-label={label} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+        {rows.map(mealRow)}
+      </Box>
+    </Surface>
+  );
+
   return (
     <Shell embedded={embedded}>
       {/* No card title: the tab already says "Meals". */}
       <Typography sx={{ color: 'text.secondary', fontSize: '1rem' }}>
-        Meals you saved, ready to log again in one tap.
+        {anyShared ? 'Saved meals, ready to log again in one tap.' : 'Meals you saved, ready to log again in one tap.'}
       </Typography>
 
       {/* Search: only when there is something to search. */}
@@ -253,76 +338,15 @@ const MyMeals = ({ embedded = false }) => {
               ? `${filtered.length} of ${meals.length} ${meals.length === 1 ? 'meal' : 'meals'}`
               : `${filtered.length} ${filtered.length === 1 ? 'meal' : 'meals'}`}
           </Typography>
-          <Surface sx={{ py: { xs: 1, sm: 2 } }}>
-            <Box component="ul" aria-label="Your saved meals" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-              {filtered.map((m, index) => {
-                const { itemCount, totalCals } = mealSummary(m);
-                const name = nameOf(m);
-                return (
-                  <Box
-                    component="li"
-                    key={m._id || m.id || `meal-${index}`}
-                    data-testid="saved-meal-row"
-                    sx={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      // On a phone the actions take their own line under the
-                      // name, so nothing overlaps; from sm they sit beside it.
-                      flexWrap: { xs: 'wrap', sm: 'nowrap' },
-                      columnGap: 3,
-                      rowGap: 1.5,
-                      py: 3,
-                      borderBottom: (theme) => `1px solid ${theme.palette.divider}`,
-                      '&:last-child': { borderBottom: 'none' },
-                    }}
-                  >
-                    <Box sx={{ flex: { xs: '1 1 100%', sm: '1 1 0' }, minWidth: 0 }}>
-                      <Typography sx={{ fontWeight: 700, fontSize: '1rem', color: 'text.primary', lineHeight: 1.3, overflowWrap: 'anywhere' }}>
-                        {name}
-                      </Typography>
-                      <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary', mt: 0.5, fontVariantNumeric: 'tabular-nums' }}>
-                        {[
-                          m.meal_type ? mealLabel(m.meal_type) : 'Any meal',
-                          `${itemCount} ${itemCount === 1 ? 'food' : 'foods'}`,
-                          totalCals > 0 ? `${fmt(totalCals)} cal` : null,
-                        ].filter(Boolean).join(' · ')}
-                      </Typography>
-                    </Box>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: { xs: '1 1 100%', sm: '0 0 auto' } }}>
-                      {/* The row's one action in words; tonal, because the
-                          page has no filled button competing with it. */}
-                      <Button
-                        variant="tonal"
-                        size="small"
-                        startIcon={<LogIcon />}
-                        onClick={() => startLog(m)}
-                        aria-label={`Log ${name}`}
-                        sx={{ minHeight: 44, px: 4, fontWeight: 700, mr: { xs: 'auto', sm: 1 } }}
-                      >
-                        Log this
-                      </Button>
-                      {/* Outlined, secondary ink; Delete is red only under a
-                          finger or pointer (visual review B7). */}
-                      <IconButton
-                        aria-label={`Edit ${name}`}
-                        onClick={() => handleEdit(m)}
-                        sx={{ width: 44, height: 44, color: 'text.secondary' }}
-                      >
-                        <EditIcon />
-                      </IconButton>
-                      <IconButton
-                        aria-label={`Delete ${name}`}
-                        onClick={() => requestDelete(m)}
-                        sx={{ width: 44, height: 44, mr: -2, color: 'text.secondary', '&:hover, &:active': { color: 'error.main' } }}
-                      >
-                        <DeleteIcon />
-                      </IconButton>
-                    </Box>
-                  </Box>
-                );
-              })}
+          {own.length > 0 && mealList('Your saved meals', own)}
+          {sharers.map((who, i) => (
+            <Box key={who} sx={{ mt: own.length > 0 || i > 0 ? 6 : 0 }}>
+              <Typography component="h2" sx={{ fontSize: '1rem', fontWeight: 700, color: 'text.secondary', mb: 2, px: 1, overflowWrap: 'anywhere' }}>
+                {`${who}’s meals`}
+              </Typography>
+              {mealList(`${who}’s meals`, filtered.filter((m) => m.shared_by === who))}
             </Box>
-          </Surface>
+          ))}
         </Box>
       )}
 

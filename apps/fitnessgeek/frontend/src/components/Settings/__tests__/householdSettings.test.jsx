@@ -149,17 +149,28 @@ describe('HouseholdSettings — what the others can see', () => {
   beforeEach(() => vi.clearAllMocks());
   const line = () => screen.getByTestId('household-privacy');
 
-  it('says they see the food and its calories, and not weight, blood pressure or medications', async () => {
-    settingsService.getHouseholdSettings.mockResolvedValue(HOUSEHOLD);
+  it.each([
+    [true, true, 'They can see what you ate and its calories, and log your saved meals. They can’t see your weight, blood pressure or medications.'],
+    [true, false, 'They can see what you ate and its calories. They can’t see your weight, blood pressure or medications.'],
+    [false, true, 'They can see and log your saved meals. They can’t see what you ate, or your weight, blood pressure or medications.'],
+    [false, false, 'They can’t see what you ate, or your weight, blood pressure or medications.'],
+  ])('food logs %s, saved meals %s', async (share_food_logs, share_meals, words) => {
+    settingsService.getHouseholdSettings.mockResolvedValue({ ...HOUSEHOLD, share_food_logs, share_meals });
     render(<HouseholdSettings />);
     await screen.findByText('What you share');
-    expect(line()).toHaveTextContent(/^They can see what you ate and its calories\. They can’t see your weight, blood pressure or medications\.$/);
+    expect(line().textContent).toBe(words);
   });
 
-  it('with food logs not shared, it does not say they can see what she ate', async () => {
-    settingsService.getHouseholdSettings.mockResolvedValue({ ...HOUSEHOLD, share_food_logs: false });
+  it('says beside each person what they share with her, including nothing', async () => {
+    settingsService.getHouseholdSettings.mockResolvedValue({ ...HOUSEHOLD, members: [
+      { user_id: 'a', display_name: 'Sarah', shares_food_logs: false, shares_meals: true },
+      { user_id: 'b', display_name: 'Sam', shares_food_logs: false, shares_meals: false },
+    ] });
     render(<HouseholdSettings />);
-    await screen.findByText('What you share');
-    expect(line()).toHaveTextContent(/^They can’t see what you ate, or your weight, blood pressure or medications\.$/);
+    await screen.findByText('Who’s in it');
+    const rows = screen.getAllByRole('listitem').map((li) => li.textContent);
+    expect(rows[0]).toContain('Saved meals');
+    expect(rows[0]).not.toContain('Food logs');
+    expect(rows[1]).toContain('Nothing shared with you');
   });
 });

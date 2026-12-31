@@ -163,7 +163,7 @@ const DELETE_FITNESS_FOOD = gql`
 `;
 
 const GET_MEALS = gql`
-  query GetFitnessMeals($mealType: String, $search: String) { fitnessMeals(mealType: $mealType, search: $search) { id name meal_type food_items { servings food_item_id { id name brand serving_size serving_unit nutrition { calories_per_serving protein_grams carbs_grams fat_grams fiber_grams sugar_grams sodium_mg } } } totalNutrition { calories_per_serving protein_grams carbs_grams fat_grams fiber_grams sugar_grams sodium_mg } } }
+  query GetFitnessMeals($mealType: String, $search: String) { fitnessMeals(mealType: $mealType, search: $search) { id name meal_type shared_by food_items { servings food_item_id { id name brand serving_size serving_unit nutrition { calories_per_serving protein_grams carbs_grams fat_grams fiber_grams sugar_grams sodium_mg } } } totalNutrition { calories_per_serving protein_grams carbs_grams fat_grams fiber_grams sugar_grams sodium_mg } } }
 `;
 
 const ADD_MEAL = gql`

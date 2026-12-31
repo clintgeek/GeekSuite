@@ -16,6 +16,8 @@
 import { rowDay } from './experience.js';
 
 export const AGAIN_LIMIT = 6;
+/** Meals the household shares, on top of the habits: enough to find tonight's. */
+export const SHARED_LIMIT = 3;
 const IN_MEAL_WEIGHT = 2;
 
 const foodOf = (log) => log?.food_item_id || log?.food_item || null;
@@ -32,6 +34,11 @@ const logTime = (log) => {
 };
 
 /**
+ * A MEAL SOMEBODY ELSE SHARES (`shared_by`) is offered in the meal it was
+ * saved for before it has ever been eaten: the point is logging what the
+ * other one just saved. Those follow the person's own saved meals, `limit`
+ * does not count them, and there are `SHARED_LIMIT` at most.
+ *
  * @param {{logs: object[], savedMeals?: object[], mealType: string, limit?: number}} input
  * @returns {{kind: 'food'|'meal', key: string, label: string, score: number, count: number, item: object}[]}
  */
@@ -69,6 +76,7 @@ export function rankAgainChips({ logs = [], savedMeals = [], mealType, limit = A
   }
 
   const meals = [];
+  const shared = [];
   for (const meal of Array.isArray(savedMeals) ? savedMeals : []) {
     const keys = (meal?.food_items || [])
       .map((entry) => foodKey(entry?.food_item_id || entry?.food_item))
@@ -86,8 +94,9 @@ export function rankAgainChips({ logs = [], savedMeals = [], mealType, limit = A
     }
     // A saved meal is offered in the slot it is eaten in: "Usual
     // breakfast" is not a lunch suggestion, however often it is eaten.
-    if (count === 0 || score === count) continue;
-    meals.push({
+    const habit = count >= 2 && score !== count;
+    if (meal.shared_by ? !habit && meal.meal_type !== mealType : count === 0 || score === count) continue;
+    (meal.shared_by ? shared : meals).push({
       kind: 'meal',
       key: `meal:${meal.id || meal._id}`,
       label: meal.name,
@@ -112,11 +121,15 @@ export function rankAgainChips({ logs = [], savedMeals = [], mealType, limit = A
     },
   }));
 
-  return [...meals, ...foodChips]
+  const byHabit = (a, b) => (b.score - a.score) || (b.last > a.last ? 1 : b.last < a.last ? -1 : 0) || a.label.localeCompare(b.label);
+  const own = [...meals, ...foodChips]
     // A one-off is not a habit: something logged once has nothing to repeat.
     .filter((chip) => chip.count >= 2)
-    .sort((a, b) => (b.score - a.score) || (b.last > a.last ? 1 : b.last < a.last ? -1 : 0) || a.label.localeCompare(b.label))
+    .sort(byHabit)
     .slice(0, limit);
+  // After her last saved meal; in front of the foods when she has none.
+  const at = own.map((chip) => chip.kind).lastIndexOf('meal') + 1;
+  return [...own.slice(0, at), ...shared.sort(byHabit).slice(0, SHARED_LIMIT), ...own.slice(at)];
 }
 
 /**

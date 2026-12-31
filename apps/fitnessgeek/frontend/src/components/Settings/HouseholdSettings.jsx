@@ -33,6 +33,14 @@ import { errorMessage } from '../../utils/errorMessage.js';
 import { SWITCH_ROW } from './switchRow.js';
 import SaveNote, { SavedWords, useSaveNote } from './SaveNote.jsx';
 
+/** What the others can see, for each way the two switches can be set. */
+const privacyWords = (logs, meals) => {
+  const never = 'your weight, blood pressure or medications';
+  if (logs) return `They can see what you ate and its calories${meals ? ', and log your saved meals' : ''}. They can’t see ${never}.`;
+  const theirs = meals ? 'They can see and log your saved meals. ' : '';
+  return `${theirs}They can’t see what you ate, or ${never}.`;
+};
+
 const HouseholdSettings = () => {
   const { notify } = useToast();
   const [loading, setLoading] = useState(true);
@@ -223,7 +231,7 @@ const HouseholdSettings = () => {
     <LabelPanel title="Household sharing" titleComponent="h2">
       <Box>
         <Typography color="text.secondary" sx={{ mb: 4 }}>
-          Share food logs and meals with your family. See what they ate, and copy a meal in a tap.
+          Share food logs and saved meals with your family, so nobody types the same dinner twice.
         </Typography>
 
         {!isInHousehold ? (
@@ -312,13 +320,12 @@ const HouseholdSettings = () => {
             <Typography sx={{ fontWeight: 600, mb: 1 }}>
               What you share
             </Typography>
-            {/* What another member can actually read: food logs, only while
-                the switch below is on. No path reads another person's weight,
-                blood pressure or medications (checked 2026-12-31). */}
+            {/* What another member can actually read: food logs and saved
+                meals, each only while its switch below is on. No path reads
+                another person's weight, blood pressure or medications
+                (checked 2026-12-31). */}
             <Typography data-testid="household-privacy" variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              {householdData.share_food_logs ?? true
-                ? 'They can see what you ate and its calories. They can’t see your weight, blood pressure or medications.'
-                : 'They can’t see what you ate, or your weight, blood pressure or medications.'}
+              {privacyWords(householdData.share_food_logs ?? true, householdData.share_meals ?? true)}
             </Typography>
             <Box sx={{ mb: 3 }}>
               <FormControlLabel
@@ -382,7 +389,10 @@ const HouseholdSettings = () => {
                             <Tag>Food logs</Tag>
                           )}
                           {member.shares_meals && (
-                            <Tag>Meals</Tag>
+                            <Tag>Saved meals</Tag>
+                          )}
+                          {!member.shares_food_logs && !member.shares_meals && (
+                            <Typography component="span" variant="body2" color="text.secondary">Nothing shared with you</Typography>
                           )}
                         </Box>
                       }

@@ -142,8 +142,10 @@ const FoodResultRow = ({
     : null;
 
   const count = Number(food?.food_count) || (Array.isArray(food?.food_items) ? food.food_items.length : 0);
+  // Somebody in the household saved this one.
+  const from = isMeal ? food?.shared_by : null;
   const detail = isMeal
-    ? ['Saved meal', portionWords(servings) || null, count ? `${count} food${count === 1 ? '' : 's'}` : null]
+    ? [from ? `From ${from}` : 'Saved meal', portionWords(servings) || null, count ? `${count} food${count === 1 ? '' : 's'}` : null]
     : [displayName(food?.brand), servingText, servings !== 1 ? `×${servings}` : null];
   const isAdded = Boolean(added);
   const asks = Boolean(food?.amountToConfirm && !isMeal && !isAdded);
@@ -168,6 +170,7 @@ const FoodResultRow = ({
     );
   const hasSubtitle = pending || isAdded || Boolean(detailText);
   const inert = disabled || pending;
+  const spoken = from ? `${name}, from ${from}` : name;
   const tap = () => { if (!inert) onTap?.(food); };
   // Labelled, never "P 18 · C 8 · F 10 g" (shared decision 2026-11-27).
   const macros = isMeal ? null : `Protein ${grams(protein)}g · ${carbLabel} ${grams(carbValue)}g · Fat ${grams(fat)}g`;
@@ -218,7 +221,7 @@ const FoodResultRow = ({
         onClick={tap}
         aria-disabled={inert || undefined}
         aria-busy={pending || undefined}
-        aria-label={asks || (isMeal && isAdded) ? `Choose how much ${name}` : `${isAdded ? 'Add another' : 'Add'} ${name}, ${fmt(calories)} cal`}
+        aria-label={asks || (isMeal && isAdded) ? `Choose how much ${spoken}` : `${isAdded ? 'Add another' : 'Add'} ${spoken}, ${fmt(calories)} cal`}
         sx={{
           // ButtonBase takes the browser's button font unless told otherwise.
           fontFamily: 'inherit',
@@ -321,7 +324,7 @@ const FoodResultRow = ({
         <ButtonBase
           disabled={inert}
           onClick={() => { if (!inert) onAdjust?.(food); }}
-          aria-label={`Change the amount of ${name}`}
+          aria-label={`Change the amount of ${spoken}`}
           data-testid="amount-button"
           sx={{
             fontFamily: 'inherit',

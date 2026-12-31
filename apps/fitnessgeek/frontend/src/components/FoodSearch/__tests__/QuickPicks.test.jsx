@@ -21,7 +21,8 @@ add('caesar', 'Caesar salad', 'lunch', '2026-09-22');
 add('almonds', 'Almonds', 'snack', '2026-09-25');
 add('almonds', 'Almonds', 'snack', '2026-09-23');
 
-vi.mock('../../../hooks/useRecentLogs.js', () => ({ useRecentLogs: () => ({ logs, meals: [], loading: false }) }));
+let meals = [];
+vi.mock('../../../hooks/useRecentLogs.js', () => ({ useRecentLogs: () => ({ logs, meals, loading: false }) }));
 let household = [];
 const householdCalls = [];
 // Favorites have their own test (QuickPicksFavorites.test.jsx).
@@ -150,4 +151,57 @@ describe('QuickPicks: chips in plain words', () => {
     fireEvent.click(chip);
     expect(onPick.mock.calls[0][0][0].name).toBe('CHOCOLATE PEANUT BUTTER protein bar');
   }));
+});
+
+describe('QuickPicks: a meal somebody in the household shares', () => {
+  const shared = (id, name, meal_type, shared_by = 'Chef') => ({
+    id, name, meal_type, shared_by, food_items: [{ servings: 1, food_item_id: { id: `${id}-food`, name: `${name} food` } }],
+  });
+  const chipNames = () => screen.getAllByRole('button', { name: /^(Add|Log (?!some))/ }).map((c) => c.getAttribute('aria-label'));
+
+  it('is there in its meal the first time, after her own saved meals, and says whose it is', () => {
+    // Her own meal: the caesar, eaten at lunch often enough to be a habit.
+    meals = [
+      shared('t', 'Taco night', 'lunch'),
+      { id: 'mine', name: 'My usual', meal_type: 'lunch', food_items: [{ food_item_id: { id: 'caesar', name: 'Caesar salad' } }] },
+      shared('d', 'Roast', 'dinner'),
+    ];
+    try {
+      const onPick = vi.fn();
+      const onPart = vi.fn();
+      render(<QuickPicks date="2026-09-27" mealType="lunch" onPick={onPick} onPart={onPart} />);
+      expect(chipNames().slice(0, 3)).toEqual(['Add Caesar salad to lunch again', 'Add My usual to lunch again', 'Log Taco night, from Chef']);
+      expect(chipNames().join()).not.toContain('Roast');
+      const chip = screen.getByRole('button', { name: 'Log Taco night, from Chef' });
+      expect(chip).toHaveTextContent('Taco night · Chef');
+      fireEvent.click(chip);
+      expect(onPick.mock.calls[0][0]).toEqual([expect.objectContaining({ type: 'meal', id: 't', shared_by: 'Chef', food_items: expect.any(Array) })]);
+      fireEvent.click(screen.getByRole('button', { name: 'Log some of Taco night, from Chef' }));
+      expect(onPart).toHaveBeenCalled();
+      expect(screen.getByRole('heading')).toHaveTextContent('Or tap one of these');
+    } finally {
+      meals = [];
+    }
+  });
+
+  it('once added, says so and still says whose when spoken', () => {
+    meals = [shared('t', 'Taco night', 'lunch')];
+    try {
+      render(<QuickPicks date="2026-09-27" mealType="lunch" onPick={vi.fn()} added={{ 'quick:meal:t': { servings: 1 } }} />);
+      expect(screen.getByRole('button', { name: 'Choose how much Taco night, from Chef' })).toHaveTextContent('Taco night · Added');
+    } finally {
+      meals = [];
+    }
+  });
+
+  it('shows three at most, so they don’t push her foods off the sheet', () => {
+    meals = ['a', 'b', 'c', 'd', 'e'].map((id) => shared(id, `Meal ${id}`, 'lunch'));
+    try {
+      render(<QuickPicks date="2026-09-27" mealType="lunch" onPick={vi.fn()} />);
+      expect(screen.getAllByRole('button', { name: /, from Chef$/ })).toHaveLength(3);
+      expect(screen.getByRole('button', { name: /add caesar salad/i })).toBeInTheDocument();
+    } finally {
+      meals = [];
+    }
+  });
 });
