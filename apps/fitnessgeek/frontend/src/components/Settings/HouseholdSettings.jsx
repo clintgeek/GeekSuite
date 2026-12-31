@@ -312,6 +312,14 @@ const HouseholdSettings = () => {
             <Typography sx={{ fontWeight: 600, mb: 1 }}>
               What you share
             </Typography>
+            {/* What another member can actually read: food logs, only while
+                the switch below is on. No path reads another person's weight,
+                blood pressure or medications (checked 2026-12-31). */}
+            <Typography data-testid="household-privacy" variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              {householdData.share_food_logs ?? true
+                ? 'They can see what you ate and its calories. They can’t see your weight, blood pressure or medications.'
+                : 'They can’t see what you ate, or your weight, blood pressure or medications.'}
+            </Typography>
             <Box sx={{ mb: 3 }}>
               <FormControlLabel
                 labelPlacement="start"

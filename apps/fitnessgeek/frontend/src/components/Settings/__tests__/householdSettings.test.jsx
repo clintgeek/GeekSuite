@@ -144,3 +144,22 @@ describe('HouseholdSettings — sharing switches answer in place', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 });
+
+describe('HouseholdSettings — what the others can see', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const line = () => screen.getByTestId('household-privacy');
+
+  it('says they see the food and its calories, and not weight, blood pressure or medications', async () => {
+    settingsService.getHouseholdSettings.mockResolvedValue(HOUSEHOLD);
+    render(<HouseholdSettings />);
+    await screen.findByText('What you share');
+    expect(line()).toHaveTextContent(/^They can see what you ate and its calories\. They can’t see your weight, blood pressure or medications\.$/);
+  });
+
+  it('with food logs not shared, it does not say they can see what she ate', async () => {
+    settingsService.getHouseholdSettings.mockResolvedValue({ ...HOUSEHOLD, share_food_logs: false });
+    render(<HouseholdSettings />);
+    await screen.findByText('What you share');
+    expect(line()).toHaveTextContent(/^They can’t see what you ate, or your weight, blood pressure or medications\.$/);
+  });
+});
