@@ -648,6 +648,9 @@ export const scenes = [
     },
   }),
   // Timed out. The 30 s deadline is shortened in this page only, for the press.
+  // Since food waits on the phone (offline/foodQueue.js), a describe that gets
+  // no answer in time is kept and sent again with the same key, instead of
+  // asking her to press Log it a second time.
   sheetScene('48i-describe-timed-out', {
     meal: 'lunch', suggest: soupSuggest, describe: () => {},
     fn: async (page, h, sheet) => {
@@ -658,8 +661,8 @@ export const scenes = [
       });
       await sheet.getByTestId('log-it').click();
       await h.settle(1600);
-      await must(sheet.getByText('That took too long and didn’t go through. Tap Log it to try again. It won’t be added twice.'), 'the timed-out line');
-      if ((await sheet.getByLabel('Tell me what you ate').inputValue()) !== SOUP) throw new Error('her words should still be in the box');
+      await must(page.getByText(/^Kept for .+ I’ll work out the calories/), 'the "kept" line');
+      if (await page.getByText(/took too long/i).count()) throw new Error('the old "took too long" line is still shown');
     },
   }),
 

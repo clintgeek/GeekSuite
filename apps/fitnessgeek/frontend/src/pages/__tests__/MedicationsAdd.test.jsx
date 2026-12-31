@@ -128,7 +128,8 @@ describe('the short dialog', () => {
     press('Not every day');
     for (const day of ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']) press(day);
     expect(await save()).toMatchObject({ schedule_kind: 'daily', schedule_days: [] });
-  });
+  // Two passes through the dialog: about 6 s alone, past 15 s when the machine is busy.
+  }, 45000);
 
   it('a typed name saves with no time: no search, no pick, and it says where it will show', async () => {
     render();

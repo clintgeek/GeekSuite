@@ -130,9 +130,10 @@ describe('ExperienceProvider', () => {
     window.localStorage.setItem('fg.experience.v1.u-heather', cachedValue);
     get.mockRejectedValue(Object.assign(new Error('Network Error'), { networkError: { statusCode: 503 } }));
     mount();
-    await waitFor(() => expect(screen.getByTestId('known').textContent).toBe('false'));
-    // Saved as simple and not finished — but unread, so no first run.
-    expect(state()).toBe('firstRun:false|larger:true|done:false');
+    // Saved as simple and not finished — but unread, so no first run. (`known`
+    // is false from the start now, so it is the settled state that is waited for.)
+    await waitFor(() => expect(state()).toBe('firstRun:false|larger:true|done:false'));
+    expect(screen.getByTestId('known').textContent).toBe('false');
     expect(activity).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
     expect(window.localStorage.getItem('fg.experience.v1.u-heather')).toBe(cachedValue);
