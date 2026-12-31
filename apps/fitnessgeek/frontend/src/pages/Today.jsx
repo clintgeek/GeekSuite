@@ -263,7 +263,8 @@ const Today = () => {
   // "Add what you ate" would be wrong with something in the list.
   const lead = offerTarget ? 'A daily target makes losing a little easier.' : uncounted && !eaten ? '' : sentence.detail;
   const detailText = [`${lead}${
-    known.logs && mealsLogged > 0 ? ` · ${mealsLogged} ${mealsLogged === 1 ? 'meal' : 'meals'} logged` : ''}`, uncountedWords].filter(Boolean).join(' · ').replace(/^ · /, '');
+    // The over sentence ends as a sentence; a count after it reads as a tally.
+    known.logs && mealsLogged > 0 && !(isToday && sentence.state === 'over') ? ` · ${mealsLogged} ${mealsLogged === 1 ? 'meal' : 'meals'} logged` : ''}`, uncountedWords].filter(Boolean).join(' · ').replace(/^ · /, '');
   const daylight = daylightFor(hour, theme.palette.mode);
   const greeting = `${greetingFor(hour)}${displayName ? `, ${displayName}` : ''}`;
   const strip = todayStrip({

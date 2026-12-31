@@ -50,10 +50,14 @@ describe('what is left', () => {
     expect(screen.getByTestId('calories-sentence')).toHaveTextContent('You have 660 calories left today');
   });
 
-  it('still says what the number is when over, or with no target', () => {
-    const { unmount } = wrap(<WhatIsLeft day="2026-11-27" today="2026-11-27" eaten={2500} goal={2340} headline="You’re 160 calories over today" detail="" />);
-    expect(screen.getByText('Over target today')).toBeInTheDocument();
-    unmount();
+  it('over the target says it once: no tag, no caption, the ring holds what was eaten', () => {
+    wrap(<WhatIsLeft day="2026-11-27" today="2026-11-27" eaten={2500} goal={2340} headline="You’ve had 2,500 calories today" detail="Your target is 2,340. One day doesn’t change much." />);
+    expect(screen.getByRole('heading', { name: 'Eaten today' })).toBeInTheDocument();
+    expect(screen.getByTestId('plate-number')).toHaveTextContent(/^2,500$/);
+    expect(screen.getByTestId('home-hero').textContent).not.toMatch(/over/i);
+  });
+
+  it('still says what the number is with no target', () => {
     wrap(<WhatIsLeft day="2026-11-27" today="2026-11-27" eaten={500} goal={0} headline="You’ve had 500 calories" detail="" />);
     expect(screen.getByText('Eaten today')).toBeInTheDocument();
   });

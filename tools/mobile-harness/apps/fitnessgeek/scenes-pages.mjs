@@ -695,6 +695,22 @@ const homeScenes = [
     await need(strip.getByText('72%', { exact: true }).first(), 'Eaten at 72%');
     await scrollToSection(page, h, '[data-testid="home-hero"]', 88);
   }),
+
+  // Today, more eaten than the target: the card says what was eaten, once.
+  // No tag, no amount over, and the ring keeps its own colour.
+  pageScene('52f-today-over', () => ({
+    ...OPS,
+    ...ledger(logDay(), 2340, { calories: 2500 }),
+  }), async (page, h) => {
+    const hero = page.locator('[data-testid="home-hero"]');
+    await need(hero.getByRole('heading', { name: 'Eaten today' }), 'the "Eaten today" title');
+    const sentence = (await hero.locator('[data-testid="calories-sentence"]').innerText()).trim();
+    if (sentence !== 'You’ve had 2,500 calories today') throw new Error(`the sentence reads "${sentence}"`);
+    await need(hero.getByText('Your target is 2,340. One day doesn’t change much.', { exact: true }), 'the kind line under it');
+    const ring = (await hero.locator('[data-testid="plate-number"]').innerText()).trim();
+    if (ring !== '2,500') throw new Error(`the ring holds "${ring}", wanted what was eaten`);
+    if (/\bover\b/i.test(await hero.innerText())) throw new Error('the card still says "over"');
+  }),
 ];
 
 // ── Weight ──────────────────────────────────────────────────────────────────

@@ -3,9 +3,9 @@ import { Box, Button, ButtonBase, Collapse, Typography } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { ExpandMore as ExpandIcon } from '@mui/icons-material';
 import { Link as RouterLink } from 'react-router-dom';
-import { Surface, Ring, Tag } from '../primitives';
+import { Surface, Ring } from '../primitives';
 import { fmt } from '../../utils/plainWords.js';
-import { leftTitle, ringCaption } from './leftWords.js';
+import { leftTitle } from './leftWords.js';
 import { useRememberedOpen } from './useRememberedOpen.js';
 import { WIZARD_ROUTE } from '../Dashboard/PlanAccuracyBanner.jsx';
 
@@ -15,7 +15,8 @@ export const DETAILS_OPEN_KEY = 'fg.today.details.v1';
  * "What is left" (DOCS/ONE_APP_PLAN.md §1.2): the calorie ring and the
  * sentence. The ring is the budget at a glance (how much of the target is
  * eaten) with the amount left in its middle; the sentence beside it says the
- * same in words.
+ * same in words. Over the target the ring is simply full, in its own colour,
+ * with what was eaten in its middle: no warning, no amount over.
  *
  * Everything else about the day's numbers (protein, carbs, fat, keto net
  * carbs, the activity add-back, changing today's target) is `children`,
@@ -49,7 +50,7 @@ export default function WhatIsLeft({
   const theme = useTheme();
   const [open, toggle] = useRememberedOpen(DETAILS_OPEN_KEY, false);
   const hasGoal = goal > 0;
-  const overBy = hasGoal && eaten > goal ? eaten - goal : 0;
+  const over = hasGoal && eaten > goal;
   const ringValue = hasGoal ? (eaten / goal) * 100 : 0;
 
   return (
@@ -61,7 +62,7 @@ export default function WhatIsLeft({
     >
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 3, minHeight: 44, mb: 2 }}>
         <Typography id="home-nutrition" component="h2" sx={{ fontSize: '1.125rem', fontWeight: 700, letterSpacing: '-0.01em' }}>
-          {leftTitle(day, today, hasGoal)}
+          {leftTitle(day, today, hasGoal, over)}
         </Typography>
         {hasGoal && (
           <ButtonBase
@@ -94,25 +95,23 @@ export default function WhatIsLeft({
 
       {problem || (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 4, sm: 6 } }}>
-          <Ring value={ringValue} color={overBy > 0 ? theme.palette.warning.main : undefined} size={132}>
+          <Ring value={ringValue} size={132}>
             <Box
               data-testid="plate-number"
               sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5, fontSize: '1.875rem', fontWeight: 700, lineHeight: 1, letterSpacing: '-0.02em' }}
             >
-              {overBy > 0 && <Tag tone="warning" sx={{ letterSpacing: 0 }}>Over</Tag>}
-              {fmt(!hasGoal ? eaten : overBy > 0 ? overBy : goal - eaten)}
+              {fmt(!hasGoal || over ? eaten : goal - eaten)}
             </Box>
             <Typography component="span" sx={{ mt: 1, fontSize: '0.8125rem', color: 'text.secondary', lineHeight: 1.2 }}>
               calories
             </Typography>
           </Ring>
           <Box sx={{ minWidth: 0 }}>
-            {/* With a target and room left, the title and the sentence already
-                say "left today"; the caption is only for the other cases. */}
-            {/* With no target the title already says "Eaten today". */}
-            {((!hasGoal && day && today && day !== today) || overBy > 0) && (
+            {/* With a target, the title and the sentence already say what the
+                number is, and so does "Eaten today" with none. */}
+            {!hasGoal && day && today && day !== today && (
               <Typography sx={{ mb: 0.5, fontSize: '0.875rem', fontWeight: 500, color: 'text.secondary' }}>
-                {ringCaption({ hasGoal, over: overBy > 0, day, today })}
+                Eaten
               </Typography>
             )}
             <Typography data-testid="calories-sentence" sx={{ fontSize: { xs: '1.0625rem', sm: '1.1875rem' }, fontWeight: 600, lineHeight: 1.3 }}>

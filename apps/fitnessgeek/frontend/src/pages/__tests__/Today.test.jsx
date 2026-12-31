@@ -139,12 +139,15 @@ describe('what is left, in words', () => {
     expect(document.body.textContent).not.toMatch(/\d+\/36[56]|NO\./);
   });
 
-  it('over target: the ring is the amount over, tagged Over', async () => {
+  it('over target: what was eaten, said once and kindly', async () => {
     fitnessGeekService.getDailySummary.mockResolvedValueOnce({ data: { totals: { calories: 2500 }, meals: {} } });
     renderHome(experience());
-    expect(await screen.findByTestId('calories-sentence')).toHaveTextContent('You’re 160 calories over today');
-    expect(screen.getByText('Over target today')).toBeInTheDocument();
-    expect(screen.getByTestId('plate-number')).toHaveTextContent(/^Over160$/);
+    expect(await screen.findByTestId('calories-sentence')).toHaveTextContent('You’ve had 2,500 calories today');
+    expect(screen.getByRole('heading', { name: 'Eaten today' })).toBeInTheDocument();
+    expect(screen.getByTestId('plate-number')).toHaveTextContent(/^2,500$/);
+    const hero = screen.getByTestId('home-hero');
+    expect(hero).toHaveTextContent('Your target is 2,340. One day doesn’t change much.');
+    expect(hero.textContent).not.toMatch(/over|meals logged/i);
   });
 
   it('the target is the way to the calorie plan', async () => {

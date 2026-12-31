@@ -4,7 +4,7 @@
  * neither ever says "today".
  */
 import { describe, it, expect } from 'vitest';
-import { changedTargetWords, leftSentence, leftTitle, ringCaption } from '../leftWords.js';
+import { changedTargetWords, leftSentence, leftTitle } from '../leftWords.js';
 
 const TODAY = '2026-10-16';
 const PAST = '2026-10-15';
@@ -13,7 +13,7 @@ const AHEAD = '2026-10-17';
 describe('leftSentence', () => {
   it('today is the plain sentence everybody knows', () => {
     expect(leftSentence({ eaten: 1680, goal: 2340, day: TODAY, today: TODAY }).headline).toBe('You have 660 calories left today');
-    expect(leftSentence({ eaten: 2500, goal: 2340, day: TODAY, today: TODAY }).headline).toBe('You’re 160 calories over today');
+    expect(leftSentence({ eaten: 2500, goal: 2340, day: TODAY, today: TODAY })).toEqual({ headline: 'You’ve had 2,500 calories today', detail: 'Your target is 2,340. One day doesn’t change much.', state: 'over' });
     expect(leftSentence({ eaten: 0, goal: 0, day: TODAY, today: TODAY }).headline).toBe('Nothing logged yet today');
     // No day given reads as today.
     expect(leftSentence({ eaten: 1680, goal: 2340 }).headline).toBe('You have 660 calories left today');
@@ -21,14 +21,15 @@ describe('leftSentence', () => {
 
   it('a day gone by is in the past', () => {
     expect(leftSentence({ eaten: 1680, goal: 2340, day: PAST, today: TODAY })).toEqual({ headline: 'You had 660 calories left', detail: '1,680 eaten of 2,340 on your current plan', state: 'left' });
-    expect(leftSentence({ eaten: 2500, goal: 2340, day: PAST, today: TODAY }).headline).toBe('You were 160 calories over');
+    expect(leftSentence({ eaten: 2500, goal: 2340, day: PAST, today: TODAY })).toEqual({ headline: 'You had 2,500 calories', detail: 'Your target is 2,340', state: 'over' });
+    expect(leftSentence({ eaten: 2500, goal: 2340, day: PAST, today: TODAY, changed: true }).detail).toBe('Your target was 2,340');
     expect(leftSentence({ eaten: 2340, goal: 2340, day: PAST, today: TODAY }).headline).toBe('You hit your calories');
     expect(leftSentence({ eaten: 900, goal: 0, day: PAST, today: TODAY }).headline).toBe('You had 900 calories');
   });
 
   it('a day ahead is in the present', () => {
     expect(leftSentence({ eaten: 0, goal: 2340, day: AHEAD, today: TODAY })).toEqual({ headline: 'You have 2,340 calories left', detail: 'Your target is 2,340', state: 'left' });
-    expect(leftSentence({ eaten: 2500, goal: 2340, day: AHEAD, today: TODAY }).headline).toBe('You’re 160 calories over');
+    expect(leftSentence({ eaten: 2500, goal: 2340, day: AHEAD, today: TODAY })).toEqual({ headline: 'You’ve added 2,500 calories', detail: 'Your target is 2,340', state: 'over' });
   });
 
   it('an empty other day with no target says so without claiming "today"', () => {
@@ -60,17 +61,14 @@ describe('a day whose number was changed by hand', () => {
   });
 });
 
-describe('the ring caption and the card title', () => {
-  it('say "today" only on today', () => {
-    expect(ringCaption({ hasGoal: true, over: false, day: TODAY, today: TODAY })).toBe('Amount left today');
-    expect(ringCaption({ hasGoal: true, over: true, day: TODAY, today: TODAY })).toBe('Over target today');
-    expect(ringCaption({ hasGoal: false, over: false, day: TODAY, today: TODAY })).toBe('Eaten today');
-    expect(ringCaption({ hasGoal: true, over: false, day: PAST, today: TODAY })).toBe('Amount left');
-    expect(ringCaption({ hasGoal: true, over: true, day: PAST, today: TODAY })).toBe('Over target');
-    expect(ringCaption({ hasGoal: false, over: false, day: PAST, today: TODAY })).toBe('Eaten');
+describe('the card title', () => {
+  it('says "today" only on today, and "left" only while something is', () => {
     expect(leftTitle(TODAY, TODAY)).toBe('What’s left today');
     // No target: nothing is "left"; the number is what was eaten.
     expect(leftTitle(TODAY, TODAY, false)).toBe('Eaten today');
+    // Over the target: the same.
+    expect(leftTitle(TODAY, TODAY, true, true)).toBe('Eaten today');
     expect(leftTitle(PAST, TODAY)).toBe('Calories for this day');
+    expect(leftTitle(PAST, TODAY, true, true)).toBe('Calories for this day');
   });
 });

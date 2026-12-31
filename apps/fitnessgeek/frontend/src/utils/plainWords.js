@@ -63,9 +63,10 @@ export function caloriesSentence({ eaten = 0, goal = 0 }) {
   if (left === 0) {
     return { headline: 'You’ve hit your calories for today', detail: `${fmt(e)} eaten of ${fmt(g)}`, state: 'even' };
   }
+  // Over is said as what was eaten: no amount over, nothing to make up.
   return {
-    headline: `You’re ${fmt(-left)} calories over today`,
-    detail: `${fmt(e)} eaten of ${fmt(g)}`,
+    headline: `You’ve had ${fmt(e)} calories today`,
+    detail: `Your target is ${fmt(g)}. One day doesn’t change much.`,
     state: 'over',
   };
 }
