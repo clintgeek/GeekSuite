@@ -64,7 +64,7 @@ vi.mock('@geeksuite/user', () => ({
 }));
 
 const logout = vi.fn();
-vi.mock('@geeksuite/auth', () => ({
+vi.mock('@geeksuite/auth', () => ({ setupAxiosInterceptors: vi.fn(), getMe: vi.fn(), loginRedirect: vi.fn(), csrfHeaders: () => ({}),
   useAuth: () => ({ user: { email: 'heather@example.com' }, logout }),
 }));
 
@@ -127,7 +127,7 @@ describe('Settings — what the page holds', () => {
     expect(screen.getAllByTestId('household')).toHaveLength(1);
     expect(await screen.findByTestId('account-email')).toHaveTextContent('heather@example.com');
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-    expect(logout).toHaveBeenCalled();
+    await waitFor(() => expect(logout).toHaveBeenCalled());
     expect(document.getElementById('you')).not.toBeNull();
   });
 });

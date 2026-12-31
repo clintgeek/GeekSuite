@@ -15,6 +15,7 @@ import { GeekTopBar } from '@geeksuite/ui';
 import { useThemeMode } from '@geeksuite/user';
 import { APP_NAME, pageTitle } from './navConfig.jsx';
 import { displayNameFrom, initialsFrom, secondaryFrom } from './userDisplay.js';
+import { maySignOut } from '../../offline/signOut.js';
 
 const TopBar = () => {
   const navigate = useNavigate();
@@ -22,7 +23,8 @@ const TopBar = () => {
   const { user, logout } = useAuth();
   const { theme: themeMode, toggleTheme } = useThemeMode();
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    if (!(await maySignOut())) return;
     logout();
     navigate('/login');
   };

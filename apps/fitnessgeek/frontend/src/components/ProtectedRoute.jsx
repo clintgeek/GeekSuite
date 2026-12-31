@@ -2,6 +2,8 @@ import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { Box, Button, CircularProgress, Typography } from '@mui/material';
 import { useAuth } from '@geeksuite/auth';
+import { useOnlineStatus } from '../hooks/useOnlineStatus.js';
+import { useOfflineSaidElsewhere } from './OfflineIndicator/offlineVoice.js';
 
 export const CANT_REACH = 'Can’t reach FitnessGeek — retrying';
 
@@ -51,6 +53,9 @@ function ConnectionLine({ onRetry }) {
 const ProtectedRoute = ({ children }) => {
   const { loading, isAuthenticated, connectionProblem, retry } = useAuth();
   const location = useLocation();
+  // One message at a time: Today and the app-wide indicator have their own.
+  const saidElsewhere = useOfflineSaidElsewhere();
+  const { isOnline } = useOnlineStatus();
 
   // Show loading spinner while checking authentication
   if (loading) {
@@ -106,7 +111,7 @@ const ProtectedRoute = ({ children }) => {
   // Render children if authenticated
   return (
     <>
-      {connectionProblem && <ConnectionLine onRetry={retry} />}
+      {connectionProblem && !saidElsewhere && isOnline && <ConnectionLine onRetry={retry} />}
       {children}
     </>
   );

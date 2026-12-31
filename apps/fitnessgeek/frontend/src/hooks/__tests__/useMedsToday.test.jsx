@@ -130,6 +130,14 @@ describe('ticking', () => {
     expect(await morning()).toHaveAttribute('aria-checked', 'true');
   });
 
+  it('with no signal it says it needs a connection: a tick is never kept for later', async () => {
+    medsService.log.mockRejectedValue(Object.assign(new Error('x'), { networkError: new TypeError('Failed to fetch') }));
+    render();
+    await tap(await morning());
+    expect(await screen.findByRole('alert')).toHaveTextContent('No signal right now, and this needs a connection. Try again when you’re back online.');
+    expect(await morning()).toHaveAttribute('aria-checked', 'false');
+  });
+
   it('if one of the writes fails: unticked, a plain error, and the day read again', async () => {
     medsService.log.mockImplementation((id) => (id === 'm2' ? Promise.reject(new Error('Request failed with status code 502')) : Promise.resolve({ _id: 'ok' })));
     render();

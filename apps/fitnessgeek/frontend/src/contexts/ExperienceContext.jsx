@@ -85,6 +85,8 @@ export const ExperienceProvider = ({ children, today: todayProp }) => {
   const derivedRef = useRef(null);
   const [loading, setLoading] = useState(true);
   const [readFailed, setReadFailed] = useState(false);
+  // Nothing has been read for this person yet: only the cache is known.
+  const [unread, setUnread] = useState(true);
   const [attempt, setAttempt] = useState(0);
   // Whose cache is painted. Swapped during render (not in an effect) so a
   // different person never sees one frame of the last person's face.
@@ -101,6 +103,12 @@ export const ExperienceProvider = ({ children, today: todayProp }) => {
     setSavedState(next);
     setDerivedMode(cached?.derivedMode ?? null);
     setReadFailed(false);
+    // The last answer is enough to draw the page with; the read goes on behind
+    // it. With no signal that read can take its whole timeout to fail.
+    // (Someone who may still need the first run waits for the answer.)
+    const mode = isExperienceMode(next.mode) ? next.mode : cached?.derivedMode;
+    setLoading(!cached || (!next.first_run_done && mode === 'simple'));
+    setUnread(true);
   }
 
   const today = todayProp || localDateString();
@@ -139,6 +147,7 @@ export const ExperienceProvider = ({ children, today: todayProp }) => {
       }
       if (cancelled) return;
       setReadFailed(false);
+      setUnread(false);
       setSaved(next);
       derivedRef.current = derived;
       setDerivedMode(derived);
@@ -189,9 +198,9 @@ export const ExperienceProvider = ({ children, today: todayProp }) => {
     loading,
     // False while the saved settings couldn't be read: show nothing that
     // depends on "never chose" (the first run).
-    known: !readFailed,
+    known: !readFailed && !unread,
     // Has never used the app and never finished the three steps.
-    needsFirstRun: !readFailed && effectiveMode === 'simple' && !saved.first_run_done,
+    needsFirstRun: !readFailed && !unread && effectiveMode === 'simple' && !saved.first_run_done,
     largerText: Boolean(saved.larger_text),
     firstRunDone: Boolean(saved.first_run_done),
     preferredName: saved.preferred_name || null,
@@ -201,7 +210,7 @@ export const ExperienceProvider = ({ children, today: todayProp }) => {
     setLargerText: (on) => update({ larger_text: Boolean(on) }),
     completeFirstRun: (answers = {}) => update({ ...answers, first_run_done: true }),
     update,
-  }), [loading, readFailed, saved, effectiveMode, update, user]);
+  }), [loading, readFailed, unread, saved, effectiveMode, update, user]);
 
   return <ExperienceContext.Provider value={value}>{children}</ExperienceContext.Provider>;
 };

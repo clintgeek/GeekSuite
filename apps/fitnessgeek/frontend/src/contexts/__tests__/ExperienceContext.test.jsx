@@ -55,6 +55,23 @@ beforeEach(() => {
 
 const modeWrites = () => update.mock.calls.filter(([patch]) => patch && 'mode' in patch);
 
+describe('opened again with no signal', () => {
+  const cacheIt = (saved) => window.localStorage.setItem('fg.experience.v1.u-heather', JSON.stringify({ saved, derivedMode: null }));
+  it('the last answer is enough to draw with: it does not wait for the read', async () => {
+    cacheIt({ mode: 'full', larger_text: true, first_run_done: true });
+    get.mockReturnValue(new Promise(() => {}));
+    mount();
+    expect(state()).toBe('firstRun:false|larger:true|done:true');
+    expect(screen.getByTestId('known').textContent).toBe('false');
+  });
+  it('someone who may need the first run waits, and is not shown it from the cache', async () => {
+    cacheIt({ mode: 'simple', first_run_done: false });
+    get.mockReturnValue(new Promise(() => {}));
+    mount();
+    expect(state()).toBe('loading');
+  });
+});
+
 describe('ExperienceProvider', () => {
   it('has no mode to offer: no isSimple, effectiveMode, savedMode or setMode', async () => {
     get.mockResolvedValue({ mode: 'simple', first_run_done: true });

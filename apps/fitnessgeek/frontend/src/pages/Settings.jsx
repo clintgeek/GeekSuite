@@ -20,6 +20,7 @@ import {
   Check as CheckIcon,
   ChevronRight as ChevronIcon,
 } from '@mui/icons-material';
+import { maySignOut } from '../offline/signOut.js';
 import { useTheme, alpha } from '@mui/material/styles';
 import { Link as RouterLink } from 'react-router-dom';
 import { GeekErrorState, useToast } from '@geeksuite/ui';
@@ -732,7 +733,7 @@ const Settings = () => {
         <Typography sx={{ fontWeight: 600, wordBreak: 'break-word', mb: 4 }} data-testid="account-email">
           {profile?.email || user?.email || ''}
         </Typography>
-        <Button variant="tonal" onClick={() => logout?.()} sx={{ minHeight: 44 }}>
+        <Button variant="tonal" onClick={async () => { if (await maySignOut()) logout?.(); }} sx={{ minHeight: 44 }}>
           Sign out
         </Button>
       </LabelPanel>

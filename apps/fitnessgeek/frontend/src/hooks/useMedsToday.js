@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { OFFLINE_MESSAGE, transportMessage } from '../utils/errorMessage.js';
 import { medsService } from '../services/medsService.js';
 import { canTickOn, medSlotsOn } from '../utils/medSchedule.js';
 import { useToday } from './useToday.js';
@@ -96,10 +97,12 @@ export function useMedsToday(dateArg) {
       const results = await Promise.allSettled(
         targets.map((m) => medsService.log(m.medId, { date, time_of_day: slot, taken })),
       );
-      if (results.some((r) => r.status === 'rejected')) {
+      const failed = results.find((r) => r.status === 'rejected');
+      if (failed) {
         // All of it comes off the screen, then the truth is read again.
         setLogs((prev) => prev.filter((log) => !optimistic.includes(log)));
-        setError({ slot, message: `Couldn’t save your ${row.label.toLowerCase()}. Try again.` });
+        const offline = transportMessage(failed.reason) === OFFLINE_MESSAGE;
+        setError({ slot, message: offline ? OFFLINE_MESSAGE : `Couldn’t save your ${row.label.toLowerCase()}. Try again.` });
         reload();
         return false;
       }

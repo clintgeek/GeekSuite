@@ -21,7 +21,9 @@ import {
 import { fitnessGeekService } from '../../services/fitnessGeekService';
 import PremiumDialog from '../primitives/PremiumDialog.jsx';
 import LabelFlow from '../FoodLog/LabelFlow.jsx';
-import { errorMessage } from '../../utils/errorMessage.js';
+import { errorMessage, OFFLINE_MESSAGE } from '../../utils/errorMessage.js';
+import { useKnownOffline } from '../../offline/useKnownOffline.js';
+import { useSaysOffline } from '../OfflineIndicator/offlineVoice.js';
 import { normalizeProductCode } from './productCode.js';
 import { openRearCamera, prepareTrack, stopStream, guideRegion } from './camera.js';
 import { createDetector, decodePhotoFile } from './detector.js';
@@ -75,6 +77,8 @@ const waitForElement = async (ref, tries = 40) => {
 };
 
 const BarcodeScanner = ({ open, onClose, onBarcodeScanned }) => {
+  const offline = useKnownOffline();
+  useSaysOffline(open && offline);
   const [error, setError] = useState(null);
   const [manualBarcode, setManualBarcode] = useState('');
   const [scanHistory, setScanHistory] = useState([]);
@@ -864,11 +868,19 @@ const BarcodeScanner = ({ open, onClose, onBarcodeScanned }) => {
       contentSx={{ px: 0, py: 0 }}
       secondaryAction={<Button onClick={handleClose}>Cancel</Button>}
     >
+        {offline && !needsCalories && (
+          <Alert severity="info" data-testid="scanner-offline" sx={{ m: 4, mb: 0 }}>
+            {labelPhoto
+              ? 'No signal. Reading a label needs a connection. Type what you ate instead and I’ll keep it.'
+              : 'No signal. Looking up a barcode needs a connection. Type what you ate instead and I’ll keep it.'}
+          </Alert>
+        )}
+
         {cameraError && !labelPhoto && !needsCalories && !notFound && (
           <Alert severity="warning" sx={{ m: 4, mb: 0 }}>{cameraError}</Alert>
         )}
 
-        {error && (
+        {error && !(offline && error === OFFLINE_MESSAGE) && (
           <Alert severity="error" sx={{ m: 4, mb: 0 }}>{error}</Alert>
         )}
 
