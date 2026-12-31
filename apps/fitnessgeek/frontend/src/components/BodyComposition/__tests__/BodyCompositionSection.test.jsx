@@ -135,16 +135,11 @@ describe('change card', () => {
 });
 
 describe('states', () => {
-  // Most people have no body-composition scale. They used to get a card
-  // headed "No scans yet" that talked about a Nextcloud folder.
-  it('empty: one quiet line with a link to Import a scan, and no card, heading or jargon', () => {
-    renderSection({ summary: { total_scans: 0, current: null, change: null } });
-    const line = screen.getByTestId('body-comp-invite');
-    expect(line).toHaveTextContent('Have a scale that measures body fat?');
-    expect(screen.getByRole('link', { name: /import a scan/i })).toHaveAttribute('href', '/scan-import');
-    expect(screen.queryByRole('heading')).toBeNull();
-    expect(document.querySelector('[data-fg-panel]')).toBeNull();
-    expect(document.body.textContent).not.toMatch(/Nextcloud|No scans yet|export/i);
+  // Most people have no body-composition scale: the Weight page does not ask
+  // them about one. Import a scan is reached from Settings and More.
+  it('empty: once the read says there are no scans, nothing at all', () => {
+    const { container } = renderSection({ summary: { total_scans: 0, current: null, change: null } });
+    expect(container).toBeEmptyDOMElement();
   });
 
   it('loading with nothing yet: draws nothing (no skeleton card that then vanishes)', () => {
@@ -168,7 +163,6 @@ describe('states', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('heading')).toBeNull();
     expect(document.querySelector('[data-fg-panel]')).toBeNull();
-    expect(screen.queryByTestId('body-comp-invite')).toBeNull();
     await user.click(screen.getByRole('button', { name: /try again/i }));
     expect(onRetry).toHaveBeenCalled();
   });
@@ -197,9 +191,8 @@ describe('Add a scan, where the scans are (review IA-5)', () => {
     expect(screen.getByRole('link', { name: 'Add a scan' })).toHaveAttribute('href', '/scan-import');
   });
 
-  it('not on the empty state, which has its own Import button', () => {
+  it('not on the empty state, which draws nothing', () => {
     renderSection({ summary: { total_scans: 0 } });
-    expect(screen.queryByRole('link', { name: 'Add a scan' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Import a scan' })).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
   });
 });

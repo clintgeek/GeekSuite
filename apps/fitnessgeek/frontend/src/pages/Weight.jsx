@@ -270,7 +270,7 @@ const Weight = () => {
           )}
 
           {/* Body composition: one tidy summary for a person with scans (the
-              rest behind "More from your scans"); one quiet line for
+              rest behind "More from your scans"); nothing for
               everyone else. */}
           <Box sx={{ order: 4, minWidth: 0, '&:empty': { display: 'none' } }}>
             <BodyCompositionSection

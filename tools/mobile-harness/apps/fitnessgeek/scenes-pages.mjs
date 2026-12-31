@@ -9,7 +9,7 @@
 // viewport. The two things that cannot be undone (a fixed clock) are in `tail`.
 import { json, corsHeaders } from '../../lib/net.mjs';
 import {
-  OPS, SETTINGS, DERIVED, DAILY_SUMMARY, SAVED_MEALS, experienceOf,
+  OPS, SETTINGS, DERIVED, DAILY_SUMMARY, SAVED_MEALS, experienceOf, bodyCompSummary,
 } from './fixtures.mjs';
 import { must, scrollToSection, isoLocal, setDetails, openMealMenu, openEdit, openBodyCompMore } from './helpers.mjs';
 import { withHistoryBounds, bareOpOf } from './history-ops.mjs';
@@ -490,7 +490,9 @@ const newAccount = (patch = {}) => ({
   GetDerivedMacros: { derivedMacros: NO_TARGET },
   GetFitnessWeights: { fitnessWeights: [] },
   GetBps: { bloodPressures: [] },
-  GetBodyCompositionSummary: { bodyCompositionSummary: null },
+  // No scans, as the gateway says it: a summary with a count of none. (`null`
+  // here would be a FAILED read, which the page says.)
+  GetBodyCompositionSummary: { bodyCompositionSummary: bodyCompSummary([]) },
   GetBodyCompositions: { bodyCompositions: [] },
   GetFitnessMeals: { fitnessMeals: [] },
   GetFitnessFoods: { fitnessFoods: [] },
@@ -878,6 +880,8 @@ const weightScenes = [
   // A brand-new account's Weight page: no logs, no goal, and a way to start.
   pageScene('57a-weight-empty', () => newAccount(), async (page) => {
     await need(page.getByText('Set your goal', { exact: false }).first(), 'the Set your goal prompt');
+    // No scans, so nothing about body-fat scales (and the read did not fail).
+    await absent(page.locator('#body-composition'), 'a body composition section with no scans');
   }, { path: '/weight', wait: 1800 }),
   // And Blood pressure with no readings.
   pageScene('57b-bp-empty', () => newAccount(), async (page) => {

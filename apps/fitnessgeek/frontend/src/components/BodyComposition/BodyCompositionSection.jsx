@@ -20,8 +20,7 @@ const BodyCompTrend = lazy(() => import('./BodyCompTrend.jsx'));
  * until it is asked for. `defaultOpen` is for the link from Import a scan,
  * which promises the whole picture.
  *
- * With no scans it is one quiet line (most people have no body-composition
- * scale), and while loading it is nothing.
+ * With no scans, and while loading, it is nothing.
  *
  * It owns its own loading, error and empty states so that nothing here can
  * take the weight half of the page down with it: `useBodyComp` is a separate
@@ -31,8 +30,7 @@ const BodyCompTrend = lazy(() => import('./BodyCompTrend.jsx'));
 const BodyCompositionSection = ({ summary, scans = [], loading, error, scansError, onRetry, defaultOpen = false }) => {
   const [more, setMore] = useState(defaultOpen);
   const moreId = useId();
-  // "Add a scan" sits where the scans are (review IA-5); with no scans the
-  // section is one line with its own Import link.
+  // "Add a scan" sits where the scans are (review IA-5).
   const addScan = summary?.total_scans > 0 && !error ? (
     <Button
       component={RouterLink}
@@ -76,31 +74,10 @@ const BodyCompositionSection = ({ summary, scans = [], loading, error, scansErro
     );
   }
 
-  // No scans: one friendly line, not an empty card. Nothing here assumes a
-  // particular scale or a folder import; the Import a scan page explains.
-  if (!summary?.total_scans) {
-    return (
-      <Box
-        component="section"
-        id="body-composition"
-        aria-label="What your weight is made of"
-        data-testid="body-comp-invite"
-        sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 3, px: 1 }}
-      >
-        <Typography sx={{ color: 'text.secondary', fontSize: '0.9375rem', lineHeight: 1.5 }}>
-          Have a scale that measures body fat?
-        </Typography>
-        <Button
-          component={RouterLink}
-          to="/scan-import"
-          variant="text"
-          sx={{ minHeight: 44, px: 0, fontWeight: 600 }}
-        >
-          Import a scan
-        </Button>
-      </Box>
-    );
-  }
+  // No scans: nothing. Most people have no body-composition scale, and the
+  // page does not ask them about one; Import a scan is in Settings and More.
+  // (A read that FAILED was handled above and never lands here.)
+  if (!summary?.total_scans) return null;
 
   const body = (
     <>

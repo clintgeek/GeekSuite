@@ -72,12 +72,14 @@ describe('Weight & body page', () => {
     expect(screen.queryByRole('heading', { name: /weight & body/i })).toBeNull();
   });
 
-  it('a person with no scans sees one quiet line about them, not a card', async () => {
+  it('a person with no scans is not asked about a body-fat scale', async () => {
     getSummary.mockResolvedValue({ success: true, data: { total_scans: 0 } });
     renderPage();
-    const line = await screen.findByTestId('body-comp-invite');
-    expect(within(line).getByRole('link', { name: 'Import a scan' })).toHaveAttribute('href', '/scan-import');
-    expect(screen.queryByText('What your weight is made of')).toBeNull();
+    expect(await screen.findAllByTestId('weight-log-row')).toHaveLength(2);
+    await waitFor(() => expect(document.getElementById('body-composition')).toBeNull());
+    expect(getSummary).toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: 'Import a scan' })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/body fat|What your weight is made of/i);
   });
 
   it('a failed body-comp query leaves the weight half standing', async () => {
