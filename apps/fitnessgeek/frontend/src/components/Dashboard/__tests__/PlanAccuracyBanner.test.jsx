@@ -44,7 +44,7 @@ describe('PlanAccuracyBanner', () => {
     renderBanner(STALE, SCAN);
     const banner = screen.getByTestId('plan-accuracy-banner');
     expect(banner).toHaveAttribute('data-kind', 'stale');
-    expect(banner.textContent).toBe('Your details have changed since your target was set.UpdateNot now');
+    expect(banner.textContent).toBe('Your calorie target may be a little out of date. Want me to work it out again?UpdateNot now');
     // Calm: a status, not an alert; no blame, no jargon.
     expect(banner).toHaveAttribute('role', 'status');
     expect(banner.textContent).not.toMatch(/too high|mistake|maths|formula|BMR|burn/i);
@@ -155,7 +155,7 @@ describe('the weight note', () => {
     before.unmount();
     renderBanner(PLAN, NO_SCAN, { weightLb: 230 });
     expect(note()).toHaveAttribute('data-kind', 'weight');
-    expect(note().textContent).toBe('Your weight has changed since this plan was made. Update it?UpdateNot now');
+    expect(note().textContent).toBe('Your calorie target may be a little out of date. Want me to work it out again?UpdateNot now');
     expect(screen.getByRole('link', { name: 'Update' })).toHaveAttribute('href', '/calorie-wizard?update=1');
   });
 

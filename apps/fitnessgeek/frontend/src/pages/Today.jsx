@@ -67,7 +67,8 @@ import { MEAL_ORDER } from '../theme/theme.jsx';
  * On a phone, top to bottom: the day (and on today a greeting); what is
  * left, as a ring and a sentence, with the macros and the rest behind "Macros
  * and details"; "What did you eat?", the page's one filled button; today's
- * check-ins; the meals, one card; your numbers; the AI's notes. From md up
+ * check-ins; the meals, one card; the note about the calorie target, when
+ * there is one; your numbers; the AI's notes. From md up
  * it is two columns — what is left and the meals on the left; the add box
  * itself (no button needed), the check-ins, numbers and notes on the right.
  *
@@ -413,8 +414,9 @@ const Today = () => {
       nutritionGoal={plan.nutritionGoal}
       scanBmr={plan.scanBmr}
       weightLb={averageLb}
-      // Never on a day that failed to load: one problem at a time.
-      suppress={Boolean(loadProblem)}
+      // About the plan from here on, so not on another day; and never on a
+      // day that failed to load: one problem at a time.
+      suppress={!isToday || Boolean(loadProblem)}
       sx={{
         mt: isDesktop ? 4 : 0,
         borderRadius: '12px',
@@ -448,8 +450,8 @@ const Today = () => {
         </Button>
       )}
       // The calorie-target warning and the scan-BMR offer: a quiet note at
-      // the foot of the card on a desktop. On a phone it sits under "What did
-      // you eat?" instead, so the page's one job stays on the first screen.
+      // the foot of the card on a desktop. On a phone it sits below the meals,
+      // so nothing comes between the log button and what was eaten.
       note={isDesktop ? planNote : null}
     >
       <DayDetails
@@ -586,9 +588,9 @@ const Today = () => {
         <Box sx={column}>
           {leftCard}
           {logButton}
-          {planNote}
           {checkInLinks}
           {mealsSection}
+          {planNote}
           {numbers}
           <AIInsightsCard />
         </Box>

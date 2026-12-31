@@ -372,7 +372,16 @@ const todayScenes = [
         await h.settle(1600);
         const note = await need(page.locator('[data-testid="plan-accuracy-banner"]'), 'the plan note');
         const words = (await note.first().innerText()).replace(/\s+/g, ' ');
-        if (!/Your details have changed since your target was set\./.test(words)) throw new Error(`the plan note reads "${words}"`);
+        if (!/Your calorie target may be a little out of date\. Want me to work it out again\?/.test(words)) throw new Error(`the plan note reads "${words}"`);
+        // On a phone it waits below the meals, never between the log button and them.
+        if (h.isPhone) {
+          const below = await page.evaluate(() => {
+            const meals = document.querySelector('[data-testid="meal-cards"]');
+            const banner = document.querySelector('[data-testid="plan-accuracy-banner"]');
+            return Boolean(meals && banner && (meals.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING));
+          });
+          if (!below) throw new Error('the plan note is not below the meals');
+        }
         const update = await need(note.getByRole('link', { name: 'Update' }), 'its "Update" link');
         if (!/\/calorie-wizard\?update=1$/.test(await update.first().getAttribute('href'))) throw new Error('"Update" does not go to /calorie-wizard?update=1');
         await (await need(note.getByRole('button', { name: 'Not now' }), '"Not now"')).click();
@@ -447,6 +456,7 @@ const todayScenes = [
     await need(page.getByRole('heading', { name: 'Meals', exact: true }), 'the meals heading without "Today’s"');
     await need(page.getByRole('button', { name: /^Edit Ribeye, grilled, 465 cal$/ }), 'yesterday’s dinner');
     await absent(page.locator('[data-testid="today-strip"]'), 'today’s check-in pills on another day');
+    await absent(page.locator('[data-testid="plan-accuracy-banner"]'), 'the plan note on another day');
     await need(page.locator('[data-testid="meal-card-breakfast"] [data-testid="med-slot-morning"]'), 'yesterday’s morning medication, still tickable');
     await need(page.locator('[data-testid="your-numbers"]'), 'Your numbers (the newest readings, whichever day)');
   }, { wait: 1800 }),
@@ -1212,6 +1222,7 @@ export const tail = [
         if (title !== 'Yesterday') throw new Error(`?date=${YEST} shows "${title}"`);
         await need(page.locator('[data-testid="back-to-today"]'), 'the way back to today');
         await need(page.getByRole('button', { name: /^Edit Egg, ×2/ }), 'yesterday\'s Egg row');
+        await absent(page.locator('[data-testid="plan-accuracy-banner"]'), 'the plan note on another day');
         const want = `Add to ${weekdayOf(YEST)}’s dinner (yesterday)`;
         if (h.isPhone) {
           // No box on a phone's page: the button opens the sheet, and the

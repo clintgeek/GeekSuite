@@ -15,15 +15,18 @@ import { fmt } from '../../utils/plainWords.js';
  * Three reasons, in precedence order (`data-kind`):
  *
  *   'stale' — the plan was worked out by an older calculation. The new
- *             number isn't known without recalculating, so it says only
- *             "Your details have changed since your target was set."
+ *             number isn't known without recalculating, so it only asks.
  *   'weight' — the person's weight (the 7-day average) has moved far enough
  *             since the plan was made to move its target (planMath.js
- *             `isPlanWeightStale`).
+ *             `isPlanWeightStale`). Both of these read the same: "Your
+ *             calorie target may be a little out of date. Want me to work it
+ *             out again?"
  *   'scan'  — a measured figure from body scans exists and the plan doesn't
  *             use it. The new target is estimated from what the plan itself
  *             stores (`scanTargetEstimate`), rounded to the nearest 10 and
  *             said as "about": the calorie plan page works out the real one.
+ *
+ * Today shows it on today only.
  *
  * "Not now" puts it away on this device for 30 days; the weight note stays
  * away until the weight has moved that far again. It never shows while the
@@ -107,8 +110,7 @@ export function scanTargetEstimate(nutritionGoal, scanBmr) {
 
 /** The one line: what would change, with the numbers when they are known. */
 export function planNoteWords(kind, nutritionGoal, scanBmr) {
-  if (kind === 'stale') return 'Your details have changed since your target was set.';
-  if (kind === 'weight') return 'Your weight has changed since this plan was made. Update it?';
+  if (kind === 'stale' || kind === 'weight') return 'Your calorie target may be a little out of date. Want me to work it out again?';
   const about = scanTargetEstimate(nutritionGoal, scanBmr);
   return about
     ? `Your body scans suggest a target of about ${fmt(about)} calories.`

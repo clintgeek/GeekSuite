@@ -72,12 +72,22 @@ describe('Today — body data', () => {
     expect(screen.queryByTestId('today-details')).toBeNull();
   });
 
-  it('on a phone the note sits under "What did you eat?", not inside the card above it (overnight 2026-11-29)', async () => {
+  it('on a phone the note sits below the meals, never between the log button and them', async () => {
     setup();
     const banner = await screen.findByTestId('plan-accuracy-banner');
     const button = screen.getByTestId('what-did-you-eat');
     expect(screen.getByTestId('home-hero').contains(banner)).toBe(false);
     expect(Boolean(button.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    const meals = screen.getByTestId('meal-cards');
+    expect(Boolean(meals.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  });
+
+  it('says nothing about the plan on another day', async () => {
+    setup();
+    await screen.findByTestId('plan-accuracy-banner');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous day' }));
+    await screen.findByRole('heading', { name: 'Calories for this day' });
+    expect(screen.queryByTestId('plan-accuracy-banner')).toBeNull();
   });
 
   it('asks about the plan when the 7-day average has moved far from its weight', async () => {
@@ -88,7 +98,7 @@ describe('Today — body data', () => {
     setup({ ng });
     const banner = await screen.findByTestId('plan-accuracy-banner');
     await waitFor(() => expect(banner).toHaveAttribute('data-kind', 'weight'));
-    expect(banner).toHaveTextContent('Your weight has changed since this plan was made. Update it?');
+    expect(banner).toHaveTextContent('Your calorie target may be a little out of date. Want me to work it out again?');
     weightService.getWeightLogs.mockResolvedValue({ data: [] });
   });
 
