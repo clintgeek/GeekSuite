@@ -3,6 +3,11 @@
 How this app is actually built, run and deployed. Paths, ports and commands
 here override any reasonable-looking default.
 
+**2026-12-31 (saved meals shared at home):** `DOCS/STATUS_2026-12.md` section 4c. Who may read and log
+whose saved meals is decided in two places that must agree: `UserSettings.mealSharers` (gateway) and
+`householdAccess.mealSharers` (REST backend). Reading and logging are shared, changing a meal is the
+owner's alone, and a meal a person may not see must answer exactly like a missing one.
+
 **2026-12-31 (the review from Heather's seat):** `DOCS/STATUS_2026-12.md` section 4b. The standing rule it
 leaves: **the app never tells a person she is over, behind or failing.** No "over" tags, warning colours
 for eating, percentages past 100, per-day grades, or "your plan needs". Say what happened and what the

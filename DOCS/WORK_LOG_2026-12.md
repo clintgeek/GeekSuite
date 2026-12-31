@@ -3,6 +3,13 @@
 Shipped work, newest first. Wanted work lives in `SUITE_TODO.md`.
 
 
+## 2026-12-31 — FitnessGeek: saved meals shared at home (apps/fitnessgeek/DOCS/STATUS_2026-12.md 4c)
+
+Chef: "I need saved meals shared." The "Share my saved meals" switch had never done anything. Now the
+people in a household see and can log each other's saved meals, marked with whose they are; only the
+owner can change one. On by default. An unused REST route that looked a meal up without checking its
+owner was scoped on the way.
+
 ## 2026-12-31 — FitnessGeek: reviewed from Heather's seat (apps/fitnessgeek/DOCS/STATUS_2026-12.md 4b)
 
 Chef: "my wife needs to love this app for it to work." A reviewer went through every phone screen as a

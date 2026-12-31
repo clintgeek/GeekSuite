@@ -167,6 +167,9 @@ describe('waiting to send', () => {
   });
 
   it('Remove drops it, so it is never sent; Undo puts it back', async () => {
+    // The queue keeps trying on a timer while it waits. With no signal those
+    // tries fail; a mock that answered them let a slow run send the egg.
+    svc.addFoodToLog.mockImplementation(down);
     await keepEgg();
     const remove = async () => {
       fireEvent.click(await screen.findByRole('button', { name: /Edit Egg/ }));
@@ -181,8 +184,9 @@ describe('waiting to send', () => {
     // signal came back in that instant it would go and then be deleted, which
     // is right, but is not what this test is about.
     await waitFor(() => expect(queue.waitingCount()).toBe(0));
+    const tries = svc.addFoodToLog.mock.calls.length;
     await back();
-    expect(svc.addFoodToLog).not.toHaveBeenCalled();
+    expect(svc.addFoodToLog.mock.calls).toHaveLength(tries);
     expect(svc.deleteFoodLog).not.toHaveBeenCalled();
   });
 
