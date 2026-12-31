@@ -41,6 +41,10 @@ const slot = (target_calories, i) => ({ dayIndex: i, target_calories, protein_g:
 const PLAN = { weekly: [1500, 1500, 1500, 1500, 2400, 2400, 2400].map(slot), day_overrides: [] };
 
 const open = () => render(<MemoryRouter><Reports /></MemoryRouter>);
+// Both disclosures start closed; `tap` opens the one a test is about.
+const tap = async (name) => fireEvent.click(await screen.findByRole('button', { name }));
+const MORE = 'Protein, carbs and more';
+const CLOSE = 'How close to your target';
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -57,11 +61,31 @@ beforeEach(() => {
 afterAll(() => vi.useRealTimers());
 
 describe('the averages', () => {
-  it('leave out today and a day with next to nothing logged, and say so', async () => {
+  it('open on calories alone, with the other averages and the scorecard closed', async () => {
     open();
-    expect(await screen.findByTestId('average-calories')).toHaveTextContent('Calories1,800a day'); // (1500 + 1500 + 2400) / 3
-    expect(screen.getByTestId('average-protein')).toHaveTextContent('150g');
-    expect(screen.getByTestId('report-days-logged')).toHaveTextContent('Average of 3 logged days. Today, and days with under 800 calories logged, don’t count.');
+    expect(await screen.findByTestId('average-calories')).toHaveTextContent('Calories1,800a day');
+    expect(screen.queryByTestId('average-protein')).toBeNull();
+    expect(screen.queryByTestId('days-on-target')).toBeNull();
+    expect(screen.queryByTestId('report-estimates-note')).toBeNull();
+    expect(screen.getByRole('button', { name: MORE })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: CLOSE })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('report-days-logged')).toHaveTextContent(/^Based on the days you logged\.$/);
+    expect(document.body.textContent).not.toMatch(/under 800|short ones|of 3 days/);
+  });
+
+  it('leave out today and a day with next to nothing logged, and say so behind the tap', async () => {
+    open();
+    await tap(MORE);
+    expect(screen.getByTestId('average-calories')).toHaveTextContent('Calories1,800a day'); // (1500 + 1500 + 2400) / 3
+    expect(screen.getByTestId('average-protein')).toHaveTextContent('150g a day');
+    expect(screen.getByTestId('report-days-counted')).toHaveTextContent('Average of 3 logged days. Today, and days with under 800 calories logged, don’t count.');
+  });
+
+  it('stays open across a change of range', async () => {
+    open();
+    await tap(MORE);
+    fireEvent.click(screen.getByRole('button', { name: '30 days' }));
+    expect(await screen.findByTestId('average-protein')).toBeInTheDocument();
   });
 
   it('by meal, today is left out too: the window asked for ends yesterday', async () => {
@@ -69,12 +93,13 @@ describe('the averages', () => {
     const rows = (await screen.findAllByTestId('meal-row')).map((r) => r.textContent);
     expect(reportsService.getOverview).toHaveBeenCalledWith({ days: 6, start: '2026-10-11' });
     expect(rows).toEqual(['Breakfast · 500 cal a day · protein 10g', 'Dinner · 925 cal a day · protein 75g']);
-    expect(screen.getByTestId('meal-days')).toHaveTextContent('Average of 4 logged days before today, short ones included.');
+    expect(screen.getByTestId('meal-days')).toHaveTextContent(/^Based on the days you logged\.$/);
   });
 
   it('say the nutrition is partly estimated', async () => {
     open();
-    expect(await screen.findByTestId('report-estimates-note')).toHaveTextContent(
+    await tap(MORE);
+    expect(screen.getByTestId('report-estimates-note')).toHaveTextContent(
       /^Some of these numbers are our estimates\. Older entries may be missing sodium, sugar or fiber\.$/,
     );
   });
@@ -84,6 +109,8 @@ describe('the averages', () => {
     open();
     expect(await screen.findByTestId('report-days-logged')).toHaveTextContent('No full days to average yet.');
     expect(screen.queryByTestId('average-calories')).toBeNull();
+    expect(screen.queryByRole('button', { name: MORE })).toBeNull();
+    await tap(CLOSE);
     expect(screen.getByTestId('days-on-target')).toHaveTextContent('No full days to count yet.');
   });
 });
@@ -91,6 +118,7 @@ describe('the averages', () => {
 describe('days on target', () => {
   it("grade each day against that day's own target", async () => {
     open();
+    await tap(CLOSE);
     // Against the week's mean, 1,757 +/- 5%, none of the three was a hit.
     expect(await screen.findByTestId('on-target-calories')).toHaveTextContent('3 of 3 days');
     expect(screen.getByTestId('on-target-band')).toHaveTextContent('On target is from 15% under to 5% over that day’s own target.');
@@ -105,6 +133,7 @@ describe('days on target', () => {
       ], {}),
     }));
     open();
+    await tap(CLOSE);
     expect(await screen.findByTestId('on-target-protein')).toHaveTextContent('2 of 3 days');
     expect(screen.getByTestId('on-target-calories')).toHaveTextContent('2 of 3 days');
     expect(screen.getByTestId('on-target-band')).toHaveTextContent('For protein, more is fine: anything from 15% under counts.');
@@ -113,6 +142,7 @@ describe('days on target', () => {
   it('a target changed for one date is used on that date', async () => {
     goalsService.getDerivedMacros.mockResolvedValue({ data: { ...PLAN, day_overrides: [{ ...slot(3000, 4), date: '2026-10-16' }] } });
     open();
+    await tap(CLOSE);
     expect(await screen.findByTestId('on-target-calories')).toHaveTextContent('2 of 3 days');
   });
 
@@ -125,6 +155,7 @@ describe('days on target', () => {
   it('if the plan does not load, it says what it graded against instead', async () => {
     goalsService.getDerivedMacros.mockRejectedValue(new Error('offline'));
     open();
+    await tap(CLOSE);
     // Friday's 2,400 is a miss against the plan's average day.
     expect(await screen.findByTestId('on-target-calories')).toHaveTextContent('2 of 3 days');
     expect(screen.getByTestId('on-target-band')).toHaveTextContent('Couldn’t load each day’s own target');

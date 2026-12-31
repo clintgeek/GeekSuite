@@ -154,9 +154,11 @@ describe('D-10 — tiles', () => {
   it('"Calories 1,715 a day", "Protein 165g a day"', async () => {
     renderReports();
     expect(await screen.findByTestId('average-calories')).toHaveTextContent('Calories1,715a day');
-    expect(screen.getByTestId('average-protein')).toHaveTextContent('Protein165ga day');
+    fireEvent.click(screen.getByRole('button', { name: 'Protein, carbs and more' }));
+    expect(screen.getByTestId('average-protein')).toHaveTextContent('Protein165g a day');
     expect(screen.queryByText(/avg \/ day/i)).toBeNull();
-    expect(screen.getByTestId('report-days-logged')).toHaveTextContent(/^Average of 5 logged days\./);
+    expect(screen.getByTestId('report-days-counted')).toHaveTextContent(/^Average of 5 logged days\./);
+    expect(screen.getByTestId('report-days-logged')).toHaveTextContent(/^Based on the days you logged\.$/);
   });
 });
 
@@ -182,6 +184,7 @@ describe('D-11 — title and empty state', () => {
     expect(screen.queryByTestId('average-calories')).toBeNull();
     expect(screen.queryByTestId('meal-breakdown')).toBeNull();
     expect(screen.queryByTestId('days-on-target')).toBeNull();
+    expect(screen.queryByRole('button', { name: /How close|and more/ })).toBeNull();
     expect(screen.queryByTestId('reports-ai-notes')).toBeNull();
     expect(screen.queryByRole('button', { name: /spreadsheet/ })).toBeNull();
     expect(screen.queryByText('No data found.')).toBeNull();

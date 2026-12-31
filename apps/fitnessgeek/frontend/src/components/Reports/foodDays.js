@@ -1,6 +1,7 @@
 /**
  * Which days Trends > Food counts, and what "on target" means: one rule for
- * the averages, the day cards and "Days on target".
+ * the averages, the day cards and "Days on target" (behind "How close to your
+ * target").
  *
  * A DAY COUNTS ONCE IT IS OVER AND HAS 800 CALORIES LOGGED. Today at 9am with
  * one breakfast, and a day where only a coffee was written down, used to be

@@ -10,6 +10,7 @@ import {
 import { Link as RouterLink } from 'react-router-dom';
 import { GeekErrorState, useToast } from '@geeksuite/ui';
 import Shell from './embeddedShell.jsx';
+import { Disclosure } from '../components/FitnessGoals/PlanResult.jsx';
 import DayRibbon from '../components/Reports/DayRibbon.jsx';
 import { rangeTitleOf } from '../components/Reports/rangeTitle.js';
 import { formatSpan } from '../components/BodyComposition/bodyCompFormat.js';
@@ -68,6 +69,9 @@ const Reports = ({ embedded = false }) => {
   const [finished, setFinished] = useState(null);
   const today = useToday();
   const [exporting, setExporting] = useState(false);
+  // Which of the two closed sections were opened. Held here because a change
+  // of range redraws the card they sit in, and they should stay as they were.
+  const opened = useRef({ more: false, close: false });
   // A range tap mid-load: only the newest request may write to the page.
   const requestRef = useRef(0);
 
@@ -141,6 +145,8 @@ const Reports = ({ embedded = false }) => {
   // Averages and "Days on target" count the same days (foodDays.js).
   const counted = useMemo(() => fullDays(overview?.daily, today), [overview, today]);
   const averageEntries = useMemo(() => averagesOf(counted, METRICS), [counted]);
+  const caloriesAverage = averageEntries.find(([key]) => key === 'calories');
+  const otherAverages = averageEntries.filter(([key]) => key !== 'calories');
   const targetFor = useMemo(() => targetLookup(plan, overview?.targets), [plan, overview]);
   const onTarget = useMemo(() => daysOnTarget(counted, targetFor), [counted, targetFor]);
 
@@ -181,7 +187,6 @@ const Reports = ({ embedded = false }) => {
   const gap = { xs: 3, md: 4 };
   const grid2 = { display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }, gap, alignItems: 'start' };
   const rowSx = (i) => ({ py: 2.5, borderTop: i === 0 ? 0 : (t) => `1px solid ${t.palette.divider}` });
-  const rule = (t) => `1px solid ${t.palette.divider}`;
   const highlights = Array.isArray(trends?.highlights) ? trends.highlights.filter(Boolean) : [];
 
   return (
@@ -251,59 +256,96 @@ const Reports = ({ embedded = false }) => {
             </Box>
           ) : (
             <>
-              {/* How many days the averages are from, and which are left out. */}
-              <Typography data-testid="report-days-logged" variant="body2" sx={{ color: 'text.secondary', lineHeight: 1.5, mb: 3 }}>
-                {counted.length
-                  ? `Average of ${counted.length} logged ${counted.length === 1 ? 'day' : 'days'}. `
-                  : 'No full days to average yet. '}
-                {`Today, and days with under ${FULL_DAY_CALORIES} calories logged, don’t count.`}
+              {/* Calories is the one number on show. The other averages and
+                  "how close" sit behind a tap: eight numbers and a scorecard
+                  were the first thing anyone saw. */}
+              <Typography data-testid="report-days-logged" variant="body2" sx={{ color: 'text.secondary', lineHeight: 1.5 }}>
+                {counted.length ? 'Based on the days you logged.' : 'No full days to average yet.'}
               </Typography>
-              {/* Daily averages — "Calories 1,760 a day", "Protein 162g a day":
-                  headline numbers in a 2 / 3 / 6 column grid, parted by rules
-                  (the left rule of each first column and the top rule of the
-                  first row are clipped by the wrapper). */}
-              <Box sx={{ display: counted.length ? 'block' : 'none', overflow: 'hidden', borderTop: (t) => `1px solid ${t.palette.divider}`, mt: 0 }}>
-                <Box
-                  sx={{
-                    display: 'grid',
-                    gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(3, minmax(0, 1fr))', md: 'repeat(6, minmax(0, 1fr))' },
-                    ml: '-1px',
-                    mt: '-1px',
-                  }}
-                >
-                  {averageEntries.map(([key, value]) => (
-                    <Box
-                      key={key}
-                      data-testid={`average-${key}`}
-                      sx={{ borderTop: rule, borderLeft: rule, px: 3, py: 3, minWidth: 0 }}
-                    >
-                      <Typography sx={{ fontSize: '0.8125rem', fontWeight: 600, color: 'text.secondary', lineHeight: 1.2, mb: 1 }}>
-                        {metricLabels[key] || key}
-                      </Typography>
-                      <Typography
-                        sx={{
-                          fontVariantNumeric: 'tabular-nums',
-                          fontSize: { xs: '1.75rem', sm: '2rem' },
-                          lineHeight: 1,
-                          letterSpacing: '-0.02em',
-                          fontWeight: 700,
-                          color: 'text.primary',
-                        }}
-                      >
-                        {`${commas(value)}${metricUnits[key] || ''}`}
-                      </Typography>
-                      <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary', mt: 1 }}>
-                        a day
-                      </Typography>
-                    </Box>
-                  ))}
+              {caloriesAverage && (
+                <Box data-testid="average-calories" sx={{ py: 3 }}>
+                  <Typography sx={{ fontSize: '0.8125rem', fontWeight: 600, color: 'text.secondary', lineHeight: 1.2, mb: 1 }}>
+                    {metricLabels.calories}
+                  </Typography>
+                  <Typography sx={{ fontVariantNumeric: 'tabular-nums', fontSize: { xs: '1.75rem', sm: '2rem' }, lineHeight: 1, letterSpacing: '-0.02em', fontWeight: 700 }}>
+                    {commas(caloriesAverage[1])}
+                  </Typography>
+                  <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary', mt: 1 }}>
+                    a day
+                  </Typography>
                 </Box>
-              </Box>
-              {counted.length > 0 && (
-                <Typography data-testid="report-estimates-note" variant="body2" sx={{ color: 'text.secondary', lineHeight: 1.5, mt: 3 }}>
-                  Some of these numbers are our estimates. Older entries may be missing sodium, sugar or fiber.
-                </Typography>
               )}
+              <Box sx={{ mt: counted.length ? 0 : 3 }}>
+                {counted.length > 0 && (
+                  <Disclosure
+                    label="Protein, carbs and more"
+                    testId="report-more-toggle"
+                    defaultOpen={opened.current.more}
+                    onToggle={(value) => { opened.current.more = value; }}
+                  >
+                    {otherAverages.map(([key, value], i) => (
+                      <Box
+                        key={key}
+                        data-testid={`average-${key}`}
+                        sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 3, ...rowSx(i) }}
+                      >
+                        <Typography sx={{ fontWeight: 700, fontSize: '1rem' }}>
+                          {metricLabels[key]}
+                        </Typography>
+                        <Typography sx={{ fontVariantNumeric: 'tabular-nums', fontSize: '1rem', whiteSpace: 'nowrap' }}>
+                          {`${commas(value)}${metricUnits[key] || ''}`}
+                          <Box component="span" sx={{ color: 'text.secondary' }}>{' a day'}</Box>
+                        </Typography>
+                      </Box>
+                    ))}
+                    <Typography data-testid="report-days-counted" variant="body2" sx={{ color: 'text.secondary', lineHeight: 1.5, mt: 3 }}>
+                      {`Average of ${counted.length} logged ${counted.length === 1 ? 'day' : 'days'}. Today, and days with under ${FULL_DAY_CALORIES} calories logged, don’t count.`}
+                    </Typography>
+                    <Typography data-testid="report-estimates-note" variant="body2" sx={{ color: 'text.secondary', lineHeight: 1.5, mt: 2 }}>
+                      Some of these numbers are our estimates. Older entries may be missing sodium, sugar or fiber.
+                    </Typography>
+                  </Disclosure>
+                )}
+                <Disclosure
+                  label="How close to your target"
+                  testId="report-close-toggle"
+                  defaultOpen={opened.current.close}
+                  onToggle={(value) => { opened.current.close = value; }}
+                >
+                  <Box data-testid="days-on-target">
+                    <Typography component="h3" sx={{ fontWeight: 700, fontSize: '1rem', mb: 1 }}>
+                      Days on target
+                    </Typography>
+                    {onTarget.length ? onTarget.map(({ metric, hit, of }, i) => (
+                      <Box key={metric} data-testid={`on-target-${metric}`} sx={rowSx(i)}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 3 }}>
+                          <Typography sx={{ fontWeight: 700, fontSize: '1rem' }}>
+                            {metricLabels[metric]}
+                          </Typography>
+                          <Typography sx={{ fontVariantNumeric: 'tabular-nums', fontSize: '0.875rem', color: 'text.secondary', whiteSpace: 'nowrap' }}>
+                            {`${hit} of ${of} days`}
+                          </Typography>
+                        </Box>
+                        <LabelBar
+                          value={(hit / of) * 100}
+                          label={`${metricLabels[metric]}: ${hit} of ${of} days on target`}
+                          height={8}
+                          sx={{ mt: 2, mb: 0 }}
+                        />
+                      </Box>
+                    )) : (
+                      <Typography variant="body2" color="text.secondary">
+                        {hasTarget ? 'No full days to count yet.' : 'Set a daily target and I’ll count the days you hit it.'}
+                      </Typography>
+                    )}
+                    {onTarget.length > 0 && (
+                      <Typography data-testid="on-target-band" variant="body2" sx={{ color: 'text.secondary', lineHeight: 1.5, mt: 2 }}>
+                        {`${plan ? ON_TARGET_WORDS : ON_TARGET_AVERAGE_WORDS} Today, and days with under ${FULL_DAY_CALORIES} calories logged, don’t count.`}
+                      </Typography>
+                    )}
+                  </Box>
+                </Disclosure>
+              </Box>
             </>
           )}
         </LabelPanel>
@@ -343,38 +385,7 @@ const Reports = ({ embedded = false }) => {
                 )}
                 {mealRows.length > 0 && (
                   <Typography data-testid="meal-days" variant="body2" sx={{ color: 'text.secondary', lineHeight: 1.5, mt: 1 }}>
-                    {`Average of ${mealDays} logged ${mealDays === 1 ? 'day' : 'days'} before today, short ones included.`}
-                  </Typography>
-                )}
-              </LabelPanel>
-
-              {/* Days on target */}
-              <LabelPanel title="Days on target" data-testid="days-on-target">
-                {onTarget.length ? onTarget.map(({ metric, hit, of }, i) => (
-                  <Box key={metric} data-testid={`on-target-${metric}`} sx={rowSx(i)}>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 3 }}>
-                      <Typography sx={{ fontWeight: 700, fontSize: '1rem' }}>
-                        {metricLabels[metric]}
-                      </Typography>
-                      <Typography sx={{ fontVariantNumeric: 'tabular-nums', fontSize: '0.875rem', color: 'text.secondary', whiteSpace: 'nowrap' }}>
-                        {`${hit} of ${of} days`}
-                      </Typography>
-                    </Box>
-                    <LabelBar
-                      value={(hit / of) * 100}
-                      label={`${metricLabels[metric]}: ${hit} of ${of} days on target`}
-                      height={8}
-                      sx={{ mt: 2, mb: 0 }}
-                    />
-                  </Box>
-                )) : (
-                  <Typography variant="body2" color="text.secondary">
-                    {hasTarget ? 'No full days to count yet.' : 'Set a daily target and I’ll count the days you hit it.'}
-                  </Typography>
-                )}
-                {onTarget.length > 0 && (
-                  <Typography data-testid="on-target-band" variant="body2" sx={{ color: 'text.secondary', lineHeight: 1.5, mt: 2 }}>
-                    {plan ? ON_TARGET_WORDS : ON_TARGET_AVERAGE_WORDS}
+                    Based on the days you logged.
                   </Typography>
                 )}
               </LabelPanel>

@@ -5,7 +5,7 @@
  * macro fills never once rendered.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 let overview;
@@ -52,7 +52,9 @@ describe('Reports targets and coverage', () => {
   it('says how many logged days the averages are from', async () => {
     overview = { ...base, days_logged: 4, targets: null };
     renderReports();
-    expect(await screen.findByTestId('report-days-logged')).toHaveTextContent(/^Average of 4 logged days\./);
+    expect(await screen.findByTestId('report-days-logged')).toHaveTextContent('Based on the days you logged.');
+    fireEvent.click(screen.getByRole('button', { name: 'Protein, carbs and more' }));
+    expect(screen.getByTestId('report-days-counted')).toHaveTextContent(/^Average of 4 logged days\./);
     expect(screen.queryByTestId('day-status')).toBeNull();
   });
 });
@@ -61,8 +63,9 @@ describe('Reports averages include sodium and net carbs (TRENDS_PLAN D6)', () =>
   it('labels both, with the unit on the number', async () => {
     overview = { ...base, days_logged: 4, targets: null };
     renderReports();
-    expect(await screen.findByTestId('average-sodium')).toHaveTextContent('Sodium2,100mga day');
-    expect(screen.getByTestId('average-net_carbs')).toHaveTextContent('Net carbs130ga day');
+    fireEvent.click(await screen.findByRole('button', { name: 'Protein, carbs and more' }));
+    expect(screen.getByTestId('average-sodium')).toHaveTextContent('Sodium2,100mg a day');
+    expect(screen.getByTestId('average-net_carbs')).toHaveTextContent('Net carbs130g a day');
   });
 });
 

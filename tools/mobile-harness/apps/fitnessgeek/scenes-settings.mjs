@@ -635,8 +635,16 @@ const reports = [
       if (!first) throw new Error('the Food section is not drawn');
       await absent(page.locator('#body-recovery'), 'the 90-day watch section on Food');
       const counted = await (await must(page.locator('[data-testid="report-days-logged"]'), 'days logged line')).innerText();
-      if (!/^Average of 4 logged days\. Today, and days with under 800 calories logged, don’t count\.$/.test(counted.trim())) throw new Error(`days logged line reads "${counted}"`);
-      await must(page.locator('[data-testid="report-estimates-note"]'), 'the line saying some numbers are estimates');
+      if (counted.trim() !== 'Based on the days you logged.') throw new Error(`days logged line reads "${counted}"`);
+      await must(page.locator('[data-testid="average-calories"]'), 'the calories average');
+      // Calories alone: the other averages and the scorecard start closed.
+      await absent(page.locator('[data-testid="average-protein"]'), 'the protein average before its row is opened');
+      await absent(page.locator('[data-testid="days-on-target"]'), 'days on target before its row is opened');
+      for (const id of ['report-more-toggle', 'report-close-toggle']) {
+        const row = await must(page.locator(`[data-testid="${id}"]`), id);
+        if ((await row.first().getAttribute('aria-expanded')) !== 'false') throw new Error(`${id} starts open`);
+        if (((await row.first().boundingBox())?.height || 0) < 44) throw new Error(`${id} is under 44px tall`);
+      }
       await must(page.locator('[data-testid="meal-row"]').first(), 'meal rows');
       await absent(page.locator('[data-testid="ai-note-footer"]'), 'an AI note on Food');
       await assertDownloadAtFoot(page);
@@ -664,14 +672,19 @@ const reports = [
       if (!box || box.x < 0 || box.x + box.width > vw + 0.5) throw new Error(`first day card is cut off (x ${box && Math.round(box.x)}, w ${box && Math.round(box.width)}, view ${vw})`);
     },
   }),
-  // Days on target: counted against each day's own target, with the band in words.
+  // Both closed rows opened: the other averages, then days on target with the band in words.
   stubbed('66b-reports-on-target', {
     ops: OPS, path: '/trends?tab=food',
     async fn(page, h) {
+      await (await must(page.locator('[data-testid="report-more-toggle"]'), '"Protein, carbs and more"')).first().click();
+      await must(page.locator('[data-testid="average-protein"]'), 'the protein average');
+      await must(page.locator('[data-testid="report-estimates-note"]'), 'the line saying some numbers are estimates');
+      await (await must(page.locator('[data-testid="report-close-toggle"]'), '"How close to your target"')).first().click();
       const row = (await (await must(page.locator('[data-testid="on-target-calories"]'), 'calories on target')).innerText()).replace(/\s+/g, ' ').trim();
       if (row !== 'Calories 2 of 4 days') throw new Error(`calories on target reads "${row}"`);
       await must(page.locator('[data-testid="on-target-band"]'), 'the band in words');
-      await scrollToSection(page, h, '[data-testid="meal-breakdown"]', 88);
+      await page.waitForTimeout(400);
+      await scrollToSection(page, h, '[data-testid="report-days-logged"]', 96);
     },
   }),
   // Nothing logged: ONE empty state, in the app's own words, instead of a card each saying so.

@@ -58,12 +58,12 @@ const isUniform = (schedule) => !Array.isArray(schedule) || schedule.length !== 
   || schedule.every((d) => d.calories === schedule[0].calories);
 
 /** A row that opens a section. The whole row is the 48px target. */
-export function Disclosure({ label, children, defaultOpen = false, testId }) {
+export function Disclosure({ label, children, defaultOpen = false, onToggle, testId }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <Box sx={{ borderTop: (t) => `1px solid ${t.palette.divider}` }}>
       <ButtonBase
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => { setOpen(!open); onToggle?.(!open); }}
         aria-expanded={open}
         data-testid={testId}
         sx={{
