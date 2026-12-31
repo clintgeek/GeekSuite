@@ -4,9 +4,31 @@ import { authenticateToken } from '../middleware/auth.js';
 import Meal from '../models/Meal.js';
 import { MEAL_TYPES } from '@geeksuite/schemas/fitnessgeek/meal';
 import logger from '../config/logger.js';
+import FoodItem from '../models/FoodItem.js';
+import { householdMemberIds, foodReadableFilter } from '../services/householdAccess.js';
 
 // Apply authentication to all routes
 router.use(authenticateToken);
+
+// A food may go on a meal only if its owner can read it: a meal is permission
+// to have its foods copied (foodCopies.js). The gateway's meal writes check
+// the same. `held` are ids already on the meal, which may stay.
+const canReadAll = async (items, userId, held = []) => {
+  const kept = new Set(held.map(String));
+  const ids = [...new Set(items.map((item) => String(item.food_item_id)))].filter((id) => !kept.has(id));
+  if (!ids.length) return true;
+  if (!ids.every((id) => /^[0-9a-f]{24}$/i.test(id))) return false;
+  const members = await householdMemberIds(userId);
+  const found = await FoodItem.find({ _id: { $in: ids }, is_deleted: false, ...foodReadableFilter(userId, members) })
+    .select('_id')
+    .lean();
+  return found.length === ids.length;
+};
+
+const foodNotFound = (res) => res.status(404).json({
+  success: false,
+  error: { message: 'Food item not found', code: 'FOOD_NOT_FOUND' }
+});
 
 // GET /api/meals - Get all user's meals
 router.get('/', async (req, res) => {
@@ -133,6 +155,8 @@ router.post('/', async (req, res) => {
       }
     }
 
+    if (!await canReadAll(food_items, userId)) return foodNotFound(res);
+
     // Create meal
     const meal = new Meal({
       user_id: userId,
@@ -239,6 +263,8 @@ router.put('/:id', async (req, res) => {
         }
       }
 
+      const held = (meal.food_items || []).map((item) => item.food_item_id);
+      if (!await canReadAll(food_items, userId, held)) return foodNotFound(res);
       meal.food_items = food_items;
     }
 
