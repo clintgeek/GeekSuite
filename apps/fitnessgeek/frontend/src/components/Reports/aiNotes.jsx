@@ -2,14 +2,14 @@ import React from 'react';
 import { Typography } from '@mui/material';
 
 /**
- * "Notes from the AI" — the one name for what the AI writes, which is one
- * card on Today since 2026-12 (UX review
+ * "A note on your week" — the one name for what the AI writes, which is one
+ * closed row on Today since 2026-12 (UX review
  * 2026-10-17, D-11). Reports and the Home card used four "coach" names
  * between them, and no panel said what it was written from, when, or that
  * it can be wrong. These helpers say all three, the same way everywhere.
  */
 
-export const AI_NOTES_NAME = 'Notes from the AI';
+export const AI_NOTES_NAME = 'A note on your week';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 

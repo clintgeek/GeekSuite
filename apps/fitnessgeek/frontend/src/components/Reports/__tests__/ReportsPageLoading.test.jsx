@@ -56,7 +56,7 @@ describe('Reports — no AI here', () => {
     expect((await screen.findAllByText('a day')).length).toBeGreaterThan(0);
     expect(insightsService.getWeeklyReport).not.toHaveBeenCalled();
     expect(insightsService.getTrendWatch).not.toHaveBeenCalled();
-    expect(screen.queryByText(/Notes from the AI|Written by AI/)).toBeNull();
+    expect(screen.queryByText(/A note on your week|Written by AI/)).toBeNull();
   });
 });
 

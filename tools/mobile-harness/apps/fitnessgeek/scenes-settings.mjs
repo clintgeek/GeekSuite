@@ -736,7 +736,12 @@ const reports = [
     ops: { ...OPS, GetWeeklyInsightReport: WEEKLY },
     path: '/dashboard',
     async fn(page, h) {
-      await (await must(page.getByRole('button', { name: 'This week', exact: true }), 'the This week chip')).click();
+      // One closed row on Today; the chips, the note and Refresh are behind it.
+      const row = await must(page.getByRole('button', { name: 'A note on your week', exact: true }), 'the note row');
+      if ((await row.first().getAttribute('aria-expanded')) !== 'false') throw new Error('the note row starts open');
+      await absent(page.getByRole('button', { name: 'This week', exact: true }), 'a chip before the row is opened');
+      if (((await row.first().boundingBox())?.height || 0) < 44) throw new Error('the note row is under 44px tall');
+      await row.first().click();
       await h.settle(1200);
       const foot = await must(page.locator('[data-testid="ai-note-footer"]'), 'footer line');
       if (!/Written by AI from your last 7 days of food logs/.test(await foot.first().innerText())) throw new Error('footer does not say what it was written from');

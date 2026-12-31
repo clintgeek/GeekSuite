@@ -51,13 +51,14 @@ describe('a governed soft failure reaches the UI as a sentence, not a blank', ()
 
   it('the weekly note shows the gateway\'s message', async () => {
     renderCard();
-    fireEvent.click(screen.getByText('This week'));
+    fireEvent.click(screen.getByRole('button', { name: 'A note on your week' }));
     expect(await screen.findByText(GATEWAY_MESSAGE)).toBeInTheDocument();
     expect(screen.queryByTestId('ai-notes-error')).toBeNull();
   });
 
   it('Ask answers in the thread with the gateway\'s message', async () => {
     renderCard();
+    fireEvent.click(screen.getByRole('button', { name: 'A note on your week' }));
     fireEvent.click(screen.getByText('Ask'));
     fireEvent.change(await screen.findByPlaceholderText(/Ask about your food/), { target: { value: 'how am I doing?' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send your question' }));

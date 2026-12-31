@@ -4,6 +4,7 @@ import {
   Box,
   IconButton,
   Chip,
+  ButtonBase,
   CircularProgress,
   Collapse,
   TextField,
@@ -13,7 +14,6 @@ import { useTheme, alpha } from '@mui/material/styles';
 import {
   Refresh as RefreshIcon,
   ExpandMore as ExpandIcon,
-  ExpandLess as CollapseIcon,
   Send as SendIcon,
   CalendarToday as WeekIcon,
   Chat as ChatIcon,
@@ -200,43 +200,35 @@ const AIInsightsCard = () => {
 
   const accentColor = theme.palette.primary.main;
 
-  // A card that belongs to the dashboard, not a chat widget: a small tinted
-  // mark beside the title, refresh and show/hide on the right, the two
-  // chips, then the note under a hairline when opened.
-  const iconButtonSx = { width: 44, height: 44 };
-  const actions = (
-    <Box sx={{ display: 'flex', gap: 0.25, mr: -1, my: -1 }}>
-      <IconButton
-        onClick={() => loadInsight(activeTab)}
-        disabled={!expanded || loading || activeTab === 'chat'}
-        aria-label={`Refresh ${tabs.find((t) => t.id === activeTab)?.label || 'notes'}`}
-        sx={iconButtonSx}
-      >
-        <RefreshIcon sx={{ fontSize: 20 }} />
-      </IconButton>
-      <IconButton
-        onClick={() => setExpanded(!expanded)}
-        aria-label={expanded ? 'Hide notes from the AI' : 'Show notes from the AI'}
-        aria-expanded={expanded}
-        sx={iconButtonSx}
-      >
-        {expanded ? <CollapseIcon sx={{ fontSize: 22 }} /> : <ExpandIcon sx={{ fontSize: 22 }} />}
-      </IconButton>
-    </Box>
-  );
-
+  // One closed row on Today: commentary nobody asked for stays shut until
+  // somebody does. Opened, it holds the two chips, Refresh, then the note.
   return (
-    <LabelPanel
-      titleComponent="h2"
-      action={actions}
-      title={(
-        <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 2.5 }}>
+    <LabelPanel sx={{ py: expanded ? { xs: 4, sm: 5 } : { xs: 1, sm: 1 } }}>
+      <Box component="h2" sx={{ m: 0 }}>
+        <ButtonBase
+          onClick={() => setExpanded(!expanded)}
+          aria-expanded={expanded}
+          sx={{
+            width: '100%',
+            minHeight: 48,
+            justifyContent: 'flex-start',
+            textAlign: 'left',
+            gap: 2.5,
+            borderRadius: '8px',
+            fontFamily: 'inherit',
+            fontSize: '1.0625rem',
+            fontWeight: 700,
+            color: 'text.primary',
+            '&:focus-visible': { outline: `3px solid ${theme.palette.primary.main}`, outlineOffset: -3 },
+          }}
+        >
           <Box
             component="span"
             aria-hidden
             sx={{
               width: 28,
               height: 28,
+              flexShrink: 0,
               borderRadius: '9px',
               display: 'inline-grid',
               placeItems: 'center',
@@ -246,16 +238,20 @@ const AIInsightsCard = () => {
           >
             <NotesIcon sx={{ fontSize: 16 }} />
           </Box>
-          {AI_NOTES_NAME}
-        </Box>
-      )}
-    >
+          <Box component="span" sx={{ flexGrow: 1, minWidth: 0 }}>{AI_NOTES_NAME}</Box>
+          <ExpandIcon aria-hidden sx={{ fontSize: 22, transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform 150ms' }} />
+        </ButtonBase>
+      </Box>
+
+      <Collapse in={expanded} unmountOnExit>
         {/* The chips: 44px tall wherever a finger is the pointer or the
             screen is phone/tablet sized; 32px only for a mouse from md up. */}
         <Box sx={{
           display: 'flex',
           flexWrap: 'wrap',
           gap: 1.5,
+          alignItems: 'center',
+          pt: 2,
           pb: 0.5,
         }}>
           {tabs.map((tab) => {
@@ -266,7 +262,7 @@ const AIInsightsCard = () => {
                 key={tab.id}
                 icon={<Icon sx={{ fontSize: 16 }} />}
                 label={tab.label}
-                onClick={() => { setActiveTab(tab.id); setExpanded(true); }}
+                onClick={() => setActiveTab(tab.id)}
                 size="small"
                 sx={{
                   fontWeight: 600,
@@ -287,9 +283,16 @@ const AIInsightsCard = () => {
               />
             );
           })}
+          <IconButton
+            onClick={() => loadInsight(activeTab)}
+            disabled={loading || activeTab === 'chat'}
+            aria-label={`Refresh ${tabs.find((t) => t.id === activeTab)?.label || 'notes'}`}
+            sx={{ width: 44, height: 44, ml: 'auto' }}
+          >
+            <RefreshIcon sx={{ fontSize: 20 }} />
+          </IconButton>
         </Box>
 
-        <Collapse in={expanded}>
           <Rule weight="thin" sx={{ mt: 3 }} />
 
           {/* Content Area */}
