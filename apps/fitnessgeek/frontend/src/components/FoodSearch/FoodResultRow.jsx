@@ -220,6 +220,8 @@ const FoodResultRow = ({
         aria-busy={pending || undefined}
         aria-label={asks || (isMeal && isAdded) ? `Choose how much ${name}` : `${isAdded ? 'Add another' : 'Add'} ${name}, ${fmt(calories)} cal`}
         sx={{
+          // ButtonBase takes the browser's button font unless told otherwise.
+          fontFamily: 'inherit',
           flex: 1,
           minWidth: 0,
           display: 'flex',
@@ -322,6 +324,7 @@ const FoodResultRow = ({
           aria-label={`Change the amount of ${name}`}
           data-testid="amount-button"
           sx={{
+            fontFamily: 'inherit',
             flexShrink: 0,
             minHeight: 48,
             pl: 1,

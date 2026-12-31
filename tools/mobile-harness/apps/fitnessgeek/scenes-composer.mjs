@@ -195,6 +195,12 @@ export const scenes = [
       const amount = await must(sheet.getByRole('button', { name: 'Change the amount of Egg' }), '"Change the amount of Egg"');
       await must(sheet.getByTestId('amount-button').filter({ hasText: 'Amount' }), 'the "Amount" word');
       if (!(await amount.isVisible())) throw new Error('the Amount button is not visible');
+      // A button does not take the app's font by itself: these were in Arial.
+      const body = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
+      for (const button of [amount, sheet.getByRole('button', { name: /^Add Egg whites, / })]) {
+        const font = await button.evaluate((el) => getComputedStyle(el).fontFamily);
+        if (font !== body) throw new Error(`a food row button is in ${font}, not ${body}`);
+      }
       await must(sheet.getByTestId('session-ribbon').filter({ hasText: 'Egg added to breakfast' }), 'the ribbon "Egg added to breakfast"');
       await must(sheet.getByTestId('session-done'), 'Done');
       await dismissToasts(page, h);

@@ -292,6 +292,8 @@ export const scenes = [
         await absent(page.locator('[data-testid="what-did-you-eat"]'), '"What did you eat?" beside an inline add box');
       }
       await must(page.locator('[data-testid="today-strip"]'), 'the check-in pills');
+      const fonts = await page.locator('[data-testid="today-strip"] a').evaluateAll((els) => els.map((el) => getComputedStyle(el).fontFamily !== getComputedStyle(document.body).fontFamily));
+      if (!fonts.length || fonts.some(Boolean)) throw new Error('a check-in pill is not in the app’s font');
       await must(page.locator('[data-testid="meal-cards"]'), 'the meals card');
       // On a phone: five tabs in order, and a top bar with no hamburger or app switcher.
       if (h.isPhone) await assertPhoneNav(page);

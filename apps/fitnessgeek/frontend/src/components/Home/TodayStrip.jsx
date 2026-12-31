@@ -35,6 +35,7 @@ export default function TodayStrip({ items = [], sx }) {
             data-testid={`today-strip-${item.id}`}
             data-done={item.done ? 'true' : 'false'}
             sx={{
+              fontFamily: 'inherit',
               display: 'inline-flex',
               alignItems: 'center',
               gap: 0.75,
