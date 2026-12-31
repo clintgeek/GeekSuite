@@ -44,7 +44,9 @@ vi.mock('../../services/weightService.js', () => ({
     getWeightLogs: vi.fn(() => Promise.resolve({ data: [{ log_date: '2026-09-27T00:00:00.000Z', weight_value: 180 }] })),
   },
 }));
-vi.mock('../../services/bpService.js', () => ({ bpService: { getCurrentBP: vi.fn(() => Promise.resolve(null)), getBPLogs: vi.fn(() => Promise.resolve({ data: [] })) } }));
+// One reading from a while back: somebody who does take it, not today.
+const OLD_BP = { data: [{ log_date: '2026-09-01T00:00:00.000Z', systolic: 118, diastolic: 74 }] };
+vi.mock('../../services/bpService.js', () => ({ bpService: { getCurrentBP: vi.fn(() => Promise.resolve(null)), getBPLogs: vi.fn(() => Promise.resolve(OLD_BP)) } }));
 vi.mock('../../services/streakService.js', () => ({ streakService: { getLoginStreak: vi.fn(() => Promise.resolve(null)) } }));
 vi.mock('../../services/settingsService.js', () => ({ settingsService: { getSettings: vi.fn(() => Promise.resolve({ data: {} })) } }));
 vi.mock('../../services/bodyCompService.js', () => ({ bodyCompService: { getSummary: vi.fn(() => Promise.resolve(null)) } }));
@@ -307,6 +309,25 @@ describe('today\'s check-ins', () => {
     await screen.findByRole('checkbox', { name: /Morning medication/ });
     expect(screen.queryByTestId('today-strip-meds')).toBeNull();
     expect(strip.textContent).not.toMatch(/med/i);
+  });
+
+  it('never taken blood pressure: no pill asking and no empty tile', async () => {
+    bpService.getBPLogs.mockResolvedValueOnce({ data: [] });
+    renderHome(experience());
+    const strip = await screen.findByTestId('today-strip');
+    expect(within(strip).queryByTestId('today-strip-bp')).toBeNull();
+    const region = screen.getByRole('region', { name: 'Your numbers' });
+    expect(within(region).queryByText('Blood pressure')).toBeNull();
+    expect(region.textContent).not.toMatch(/No readings yet/);
+  });
+
+  it('a failed blood pressure read is not "never": the tile stays, and does not say there are none', async () => {
+    bpService.getBPLogs.mockRejectedValueOnce(new Error('down'));
+    renderHome(experience());
+    const region = await screen.findByRole('region', { name: 'Your numbers' });
+    expect(within(region).getByText('Blood pressure')).toBeInTheDocument();
+    expect(region).toHaveTextContent('Couldn’t load');
+    expect(region.textContent).not.toMatch(/No readings yet/);
   });
 });
 

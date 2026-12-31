@@ -34,7 +34,9 @@ describe('todayStrip', () => {
   });
 
   it('a read that failed (null) is left out, never offered as "Weigh in +" (review L1)', () => {
-    expect(todayStrip({ weights: null, bloodPressures: [], today: TODAY }).map((i) => i.id)).toEqual(['bp']);
+    expect(todayStrip({ weights: null, bloodPressures: [at('2026-09-20')], today: TODAY }).map((i) => i.id)).toEqual(['bp']);
+    // Never taken one: not asked every day. (No key at all is unknown, and asks.)
+    expect(todayStrip({ weights: [], bloodPressures: [], today: TODAY }).map((i) => i.id)).toEqual(['weight']);
     expect(todayStrip({ weights: [at(TODAY)], bloodPressures: null, today: TODAY }).map((i) => `${i.label} ${i.value}`)).toEqual(['Weighed ✓']);
   });
 });

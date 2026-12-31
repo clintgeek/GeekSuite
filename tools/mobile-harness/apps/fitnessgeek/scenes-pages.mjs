@@ -989,7 +989,7 @@ const firstRunScenes = [
 
   // A brand-new account's Today: no target, no logs, no weights, no meds.
   // Four meals that say "Nothing yet", and nothing about medications.
-  pageScene('57f-today-empty', () => newAccount(), async (page) => {
+  pageScene('57f-today-empty', () => newAccount(), async (page, h) => {
     try { await need(page.locator('#todays-meals'), 'the meals heading'); } catch (e) {
       throw new Error(`${e.message} :: ${(await page.locator('body').innerText()).slice(0, 500).replace(/\n/g, ' | ')}`);
     }
@@ -999,6 +999,10 @@ const firstRunScenes = [
     if (empties !== 4) throw new Error(`expected four "Nothing yet" meals, saw ${empties}`);
     await absent(page.locator('[data-testid="track-meds"]'), '"Track your meds"');
     await absent(page.locator('[data-testid^="med-slot-"]'), 'a medication row with no medications');
+    // Never taken her blood pressure: nothing asks her for it.
+    await absent(page.locator('[data-testid="today-strip-bp"]'), 'a "Blood pressure +" pill for a person with no readings');
+    await absent(page.locator('[data-testid="your-numbers"]').getByText('Blood pressure', { exact: true }), 'an empty blood pressure tile');
+    await scrollToSection(page, h, '[data-testid="your-numbers"]', 88);
   }, { wait: 1800 }),
 ];
 

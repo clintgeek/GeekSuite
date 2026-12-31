@@ -9,13 +9,18 @@ import { rowDay } from './experience.js';
 
 const onDay = (rows, day) => (Array.isArray(rows) ? rows : []).some((row) => rowDay(row) === day);
 
+/** The list was read and holds nothing. A failed or unknown read is not this. */
+export const neverTakenBP = (bloodPressures) => Array.isArray(bloodPressures) && bloodPressures.length === 0;
+
 /**
  * The Today strip's two check-ins.
  *
  * `weights: null` (or `bloodPressures: null`) means the read FAILED and there
  * was nothing from before to show: that check-in is left out rather than
  * offered as "Weigh in +" — a failed read is not an empty day (review L1).
- * An empty array, or no key at all, is a day with none.
+ * An empty array, or no key at all, is a day with none. The one difference:
+ * an empty blood pressure list is a person who has never logged one, and is
+ * not asked every day (neverTakenBP). The Pressure tab is how to start.
  *
  * @param {{weights?: object[]|null, bloodPressures?: object[]|null, today: string}} input
  * @returns {{id: string, label: string, done: boolean, value: string, spoken: string, to: string}[]}
@@ -34,7 +39,7 @@ export function todayStrip({ weights, bloodPressures, today }) {
       spoken: weighed ? 'Weighed today' : 'Weigh in. Not weighed yet today',
       to: weighed ? '/weight' : '/weight?add=1',
     },
-    bloodPressures !== null && {
+    bloodPressures !== null && !neverTakenBP(bloodPressures) && {
       id: 'bp',
       // Never the abbreviation: a new person does not know "BP".
       label: 'Blood pressure',

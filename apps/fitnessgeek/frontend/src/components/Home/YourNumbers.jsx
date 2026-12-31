@@ -2,7 +2,7 @@ import React from 'react';
 import { Box, Typography } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { MetricTile } from '../primitives';
-import { newestReading } from '../../utils/checkIns.js';
+import { neverTakenBP, newestReading } from '../../utils/checkIns.js';
 import { rowDay } from '../../utils/experience.js';
 import { categorizeBP } from '../../utils/bpUtils.js';
 import { bpStageWords } from '../../utils/plainWords.js';
@@ -22,7 +22,8 @@ const oldestFirst = (rows) => [...(Array.isArray(rows) ? rows : [])].sort((a, b)
  *
  * Sparklines come from the same newest-few rows the check-ins already read;
  * fewer than three points draws none. Blood pressure says its status in
- * words, never by colour alone.
+ * words, never by colour alone. Somebody who has never logged a reading gets
+ * no blood pressure tile; a read that failed keeps it, and says so.
  */
 export default function YourNumbers({ stats, checkIns, today, titleSx }) {
   const theme = useTheme();
@@ -41,6 +42,11 @@ export default function YourNumbers({ stats, checkIns, today, titleSx }) {
       : BP_TONE[bpCategory?.tone] ? { label: bpStageWords(bpCategory.stage).label, tone: BP_TONE[bpCategory.tone] } : null;
   const steps = stats.steps.value;
   const streak = Number.isFinite(stats.streak?.value) ? stats.streak.value : null;
+  const showBp = !neverTakenBP(checkIns?.bloodPressures);
+  const bpEmptyWords = checkIns?.bloodPressures === null ? 'Couldn’t load' : 'No readings yet';
+  // A tile that would sit alone in its row takes the whole of it.
+  const beforeStreak = 1 + (showBp ? 1 : 0) + (steps != null ? 1 : 0);
+  const wide = { gridColumn: '1 / -1', minHeight: 0 };
 
   return (
     <Box component="section" aria-labelledby="your-numbers" data-testid="your-numbers">
@@ -53,16 +59,19 @@ export default function YourNumbers({ stats, checkIns, today, titleSx }) {
           caption={stats.weight.caption}
           spark={weightSpark}
           to="/weight"
+          sx={beforeStreak === 1 && streak == null ? wide : undefined}
         />
+        {showBp && (
         <MetricTile
           label="Blood pressure"
           value={bp.systolic ? `${bp.systolic}/${bp.diastolic}` : '—'}
           unit="mmHg"
           status={bpStatus}
-          caption={bp.systolic ? (bpWhen || '') : 'No readings yet'}
+          caption={bp.systolic ? (bpWhen || '') : bpEmptyWords}
           spark={bpSpark}
           to="/blood-pressure"
         />
+        )}
         {/* Steps come from a watch: no count, no tile (a person without a
             watch should not see an empty one every day). */}
         {steps != null && (
@@ -84,7 +93,7 @@ export default function YourNumbers({ stats, checkIns, today, titleSx }) {
             value={streak}
             unit={streak === 1 ? 'day' : 'days'}
             caption="of opening the app"
-            sx={steps == null ? { gridColumn: '1 / -1', minHeight: 0 } : undefined}
+            sx={beforeStreak % 2 === 0 ? wide : undefined}
           />
         )}
       </Box>
