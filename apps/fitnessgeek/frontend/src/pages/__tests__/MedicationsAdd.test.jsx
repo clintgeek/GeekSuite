@@ -155,6 +155,14 @@ describe('the short dialog', () => {
     press('Add');
     expect(await save()).toMatchObject({ med_type: 'supplement', user_indications: ['heart'] });
   });
+
+  it('a reason typed but never added with its own button is saved all the same', async () => {
+    render();
+    await openAdd('Fish oil');
+    press('More');
+    fireEvent.change(screen.getByLabelText('Add what it’s for'), { target: { value: ' cholesterol ' } });
+    expect((await save()).user_indications).toEqual(['cholesterol']);
+  });
 });
 
 describe('the name lookup', () => {
