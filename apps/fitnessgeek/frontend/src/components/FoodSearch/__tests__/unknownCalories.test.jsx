@@ -65,7 +65,10 @@ it('a tap asks for the calories, logs what was typed, and the next tap is one mo
   expect(logIt).toBeDisabled();
   expect(onLogItems).not.toHaveBeenCalled();
 
-  fireEvent.change(within(sheet).getByLabelText('Calories per serving'), { target: { value: '140' } });
+  // A label's 139.6 is taken, and rounded like every calorie here.
+  fireEvent.change(within(sheet).getByLabelText('Calories per serving'), { target: { value: 'lots' } });
+  expect(logIt).toBeDisabled();
+  fireEvent.change(within(sheet).getByLabelText('Calories per serving'), { target: { value: '139.6' } });
   fireEvent.click(logIt);
   await waitFor(() => expect(onLogItems).toHaveBeenCalledTimes(1));
   expect(onLogItems.mock.calls[0][0][0].nutrition).toEqual({ calories_per_serving: 140, protein_grams: 3, carbs_grams: 0, fat_grams: 0 });

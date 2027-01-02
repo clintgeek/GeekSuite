@@ -68,7 +68,10 @@ const ServingSheet = ({ open, food, defaultMealType = 'snack', editing = null, o
   if (!food) return null;
 
   const asksCalories = caloriesUnknown(food);
-  const typedCalories = /^\d+$/.test(calories.trim()) && Number(calories) <= MAX_CALORIES ? Number(calories) : null;
+  // A label may say 45.5: taken, and rounded like every other calorie here.
+  const typedCalories = /^\d+([.,]\d+)?$/.test(calories.trim()) && Number(calories.trim().replace(',', '.')) <= MAX_CALORIES
+    ? Math.round(Number(calories.trim().replace(',', '.')))
+    : null;
   const { nutritionMissing: _, ...known } = food.nutrition || {};
   const nutrition = asksCalories ? { ...known, calories_per_serving: typedCalories } : (food.nutrition || {});
   const serving = {
@@ -119,17 +122,17 @@ const ServingSheet = ({ open, food, defaultMealType = 'snack', editing = null, o
         {asksCalories && (
           <Box data-testid="needs-calories" sx={{ mt: 2, mb: 3 }}>
             <Typography sx={{ fontSize: '1rem', color: 'text.primary', mb: 3 }}>
-              This one doesn’t list its calories. If you know them, type them here.
+              This one doesn’t list its calories. Type them here to log it.
             </Typography>
             <TextField
               fullWidth
               label="Calories per serving"
               value={calories}
               onChange={(e) => setCalories(e.target.value)}
-              inputProps={{ inputMode: 'numeric', autoComplete: 'off' }}
+              inputProps={{ inputMode: 'decimal', autoComplete: 'off' }}
               error={calories !== '' && typedCalories === null}
               helperText={calories !== '' && typedCalories === null
-                ? 'Enter a whole number from 0 to 10,000.'
+                ? 'Enter a number from 0 to 10,000.'
                 : `For one serving${servingText ? ` (${servingText})` : ''}.`}
             />
           </Box>
