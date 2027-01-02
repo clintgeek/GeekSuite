@@ -153,18 +153,28 @@ const DayRibbon = ({ daily = [], targetFor, today, rangeLabel }) => {
   return (
     <LabelPanel
       title={`Each day (${daily.length} logged)`}
-      // The dates sit on the title's own row. As a line of their own under
-      // it they were orphaned at the far right of a desktop card.
+      // The dates sit on the title's own row where there is room. As a line
+      // of their own under it they were orphaned at the far right of a
+      // desktop card; on a phone they pushed the title into "Each day (5 /
+      // logged)", so there they take the line under it.
       action={rangeLabel ? (
         <Typography
           component="span"
           data-testid="day-ribbon-range"
-          sx={{ color: 'text.secondary', fontSize: '0.875rem', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
+          sx={{ display: { xs: 'none', sm: 'inline' }, color: 'text.secondary', fontSize: '0.875rem', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
         >
           {rangeLabel}
         </Typography>
       ) : undefined}
     >
+      {rangeLabel && (
+        <Typography
+          aria-hidden
+          sx={{ display: { xs: 'block', sm: 'none' }, color: 'text.secondary', fontSize: '0.9375rem', fontVariantNumeric: 'tabular-nums', mt: -1, mb: 2 }}
+        >
+          {rangeLabel}
+        </Typography>
+      )}
       <Box
         component="ul"
         // A horizontally scrolling strip must be reachable by keyboard, or its
