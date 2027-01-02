@@ -59,24 +59,26 @@ describe('WeightProgress — pace is measured from the program start', () => {
   const flatBefore = (startYmd, days) =>
     Array.from({ length: days }, (_, i) => ({ log_date: `${ymd(startYmd, -days + i)}T00:00:00.000Z`, weight_value: 222 }));
 
-  it('before the program starts: the plan date, no measured rate, no 2050', () => {
+  const saysNothingAboutPace = () => {
+    expect(screen.getByText(/^Goal 195 lb/)).toBeInTheDocument();
+    expect(screen.queryByTestId('weight-pace')).toBeNull();
+    expect(screen.queryByTestId('weight-projection')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/a week|pace|Lately|20[4-9]\d/);
+  };
+
+  it('before the program starts: the goal, and nothing about pace', () => {
     const start = ymd(today, 7);
     const goal = { enabled: true, startDate: start, goalDate: ymd(start, 180), startWeight: 222, targetWeight: 195, ratePerWeek: -1 };
     render(<WeightProgress weightLogs={flatBefore(today, 60)} goal={goal} currentWeight={222} unit="lbs" />);
-    // No measured pace yet.
-    expect(screen.getByTestId('weight-pace')).toHaveTextContent(/Lately: not measured yet.*Your own pace shows once you start/);
-    expect(screen.getByTestId('weight-projection')).toHaveTextContent(/^To reach 195 lb by .* you’d lose about 1\.\d lb a week\.$/);
-    expect(screen.queryByText(/20[4-9]\d/)).toBeNull();
+    saysNothingAboutPace();
   });
 
-  it('ten days in, after months of flat weigh-ins: still the plan, not a forecast', () => {
+  it('ten days in, after months of flat weigh-ins: still nothing about pace', () => {
     const start = ymd(today, -10);
     const goal = { enabled: true, startDate: start, goalDate: ymd(start, 180), startWeight: 222, targetWeight: 195, ratePerWeek: -1 };
     const program = Array.from({ length: 11 }, (_, i) => ({ log_date: `${ymd(start, i)}T00:00:00.000Z`, weight_value: 222 - 0.15 * i }));
     render(<WeightProgress weightLogs={[...flatBefore(start, 60), ...program]} goal={goal} currentWeight={220.5} unit="lbs" />);
-    expect(screen.getByTestId('weight-pace')).toHaveTextContent(/Lately: not measured yet.*after two weeks of weigh-ins \(4 more days\)/);
-    expect(screen.getByTestId('weight-projection')).toHaveTextContent(/^To reach 195 lb by /);
-    expect(screen.queryByText(/20[4-9]\d/)).toBeNull();
+    saysNothingAboutPace();
   });
 
   it('five weeks in: the rate is the program’s, and the date is a real one', () => {

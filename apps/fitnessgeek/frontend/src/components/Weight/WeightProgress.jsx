@@ -4,7 +4,7 @@ import { Flag as GoalIcon } from '@mui/icons-material';
 import { differenceInWeeks, differenceInDays, parseISO, format } from 'date-fns';
 import { nearDay, shortDay } from '../../utils/dates.js';
 import { localDateString, utcDateString } from '@geeksuite/utils';
-import { programPace, neededPacePerWeek, trendSince, RECENT_PACE_DAYS } from './weightTrend.js';
+import { programPace, trendSince, RECENT_PACE_DAYS } from './weightTrend.js';
 import { LabelPanel, FactRow, LabelBar, Rule } from '../primitives';
 
 const WeightProgress = ({
@@ -256,29 +256,31 @@ const WeightProgress = ({
       <Box sx={{ mt: 3 }}>
         <FactRow name="Started" amount={`${trim1(goal.startWeight)} ${u}`} />
         {/* Which way she has been going, and nothing beside it: "your plan
-            needs 6.6" was a number to owe, not one to aim for. */}
-        <Box data-testid="weight-pace">
-          <FactRow name="Lately:" amount={measured ? latelyWords(insights.currentRate, u) : 'not measured yet'} />
-          {!measured && (
-            <Typography sx={{ color: 'text.secondary', fontSize: '0.8125rem', lineHeight: 1.5, mt: -1, pb: 2 }}>
-              {rateWaitText(insights.pace)}
-            </Typography>
-          )}
-        </Box>
-      </Box>
-
-      <Rule />
-      {/* Where this pace lands, said once and plainly (review D-2). */}
-      <Box data-testid="weight-projection" sx={{ pt: 3 }}>
-        <Typography sx={{ lineHeight: 1.5 }}>
-          {forecast.line}
-        </Typography>
-        {forecast.note && (
-          <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem', lineHeight: 1.5, mt: 0.5 }}>
-            {forecast.note}
-          </Typography>
+            needs 6.6" was a number to owe, not one to aim for. With too few
+            weigh-ins to measure, there is no row at all. */}
+        {measured && (
+          <Box data-testid="weight-pace">
+            <FactRow name="Lately:" amount={latelyWords(insights.currentRate, u)} />
+          </Box>
         )}
       </Box>
+
+      {/* Where this pace lands, said once and plainly (review D-2). */}
+      {forecast && (
+        <>
+          <Rule />
+          <Box data-testid="weight-projection" sx={{ pt: 3 }}>
+            <Typography sx={{ lineHeight: 1.5 }}>
+              {forecast.line}
+            </Typography>
+            {forecast.note && (
+              <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem', lineHeight: 1.5, mt: 0.5 }}>
+                {forecast.note}
+              </Typography>
+            )}
+          </Box>
+        </>
+      )}
 
       {onEditGoal && (
         <Button
@@ -287,7 +289,7 @@ const WeightProgress = ({
           data-testid="weight-change-goal"
           sx={{ minHeight: 44, px: 0, mt: 2, mb: -2, fontWeight: 600, color: 'primary.main', justifyContent: 'flex-start', textAlign: 'left', '&:hover': { bgcolor: 'transparent', textDecoration: 'underline' } }}
         >
-          {forecast.late ? 'Move the date or change the goal' : 'Change goal'}
+          {forecast?.late ? 'Move the date or change the goal' : 'Change goal'}
         </Button>
       )}
     </LabelPanel>
@@ -391,44 +393,28 @@ function latelyWords(perWeek, u) {
   return `${perWeek < 0 ? 'down' : 'up'} ${Math.abs(perWeek).toFixed(1)} ${u} a week`;
 }
 
-/** Why there's no measured rate yet. */
-function rateWaitText(pace) {
-  if (pace?.phase === 'not-started') return `Your own pace shows once you start, ${fmtYmd(pace.startDate)}.`;
-  if (pace?.phase === 'too-few-lately') return 'Your own pace shows after two weigh-ins, a week or more apart, in the last four weeks.';
-  const left = Math.max(1, 14 - (pace?.programDays || 0));
-  return `Your own pace shows after two weeks of weigh-ins (${left} more day${left === 1 ? '' : 's'}).`;
-}
-
 /** A finish further out than this is not named as a month. */
 const FORECAST_MAX_DAYS = 548; // about 18 months
 
 const daysFromToday = (ymd) => Math.round((new Date(`${ymd}T12:00:00`) - new Date(`${todayYmd()}T12:00:00`)) / 86400000);
 
 /**
- * Where the pace lands, in one plain sentence, and (once) what that means
- * against the goal date.
+ * Where the pace lands, in one plain sentence, and a quiet second line when
+ * there is something useful to add. Null until there is a measured pace: from
+ * a few weigh-ins there is nothing true to say.
  *
- * `line` is the sentence; `note` a quiet second line when there is something
- * useful to add; `late` is true when the goal date will be missed at this
- * pace, which is what turns "Change goal" into "Move the date or change the
- * goal". It is information, never a grade: the old card said "Behind plan",
- * "well past your goal date" and "more than twice the plan's length out" to a
- * person who had lost 12 lb.
+ * `late` is true when the goal date comes first at this pace, which turns
+ * "Change goal" into "Move the date or change the goal". It is information,
+ * never a grade: the card says where the pace lands and what the goal date
+ * is, and never how far apart they are or how she is doing.
  */
 function forecastWords(insights, goal, u) {
   const { pace } = insights;
+  if (pace?.phase !== 'measured') return null;
   const goalDay = fmtYmd(utcDateString(goal.goalDate));
   const target = `${trim1(goal.targetWeight)} ${u}`;
-  const needed = neededPacePerWeek(goal);
-  const goalVerb = goal.targetWeight < goal.startWeight ? 'lose' : 'gain';
-  const plan = needed !== null && goal.targetWeight !== goal.startWeight
-    ? `To reach ${target} by ${goalDay} you’d ${goalVerb} about ${needed.toFixed(1)} ${u} a week.`
-    : `Your goal is to stay at ${target}.`;
-
-  if (!pace || pace.phase === 'none') return { line: plan, note: null, late: false };
-  // Not started, or too early to measure: the plan is the forecast. The "Lately"
-  // row above already says when her own pace will show.
-  if (pace.phase !== 'measured') return { line: plan, note: null, late: false };
+  const dateNote = `Your goal date is ${goalDay}. You can move it whenever you like.`;
+  const lately = `Lately your weight has been ${isSteady(pace.slopePerWeek) ? 'holding steady' : `going ${pace.slopePerWeek < 0 ? 'down' : 'up'}`}. Your goal is ${target} by ${goalDay}.`;
 
   if (pace.heading === 'done') return { line: `You’re at your goal of ${target}.`, note: null, late: false };
   if (pace.projectedDate) {
@@ -436,40 +422,18 @@ function forecastWords(insights, goal, u) {
     const when = `At this pace you’d get there around ${whenInWords(pace.projectedDate)}`;
     if (Math.abs(days) <= 7) return { line: `${when}, right about your goal date.`, note: null, late: false };
     if (days > 0) return { line: `${when}, ${gapInWords(days)} ahead of your goal date.`, note: null, late: false };
-    return {
-      line: `${when}, ${gapInWords(days)} after your ${goalDay} goal date.`,
-      note: 'That’s still steady progress. You can move the date whenever you like.',
-      late: true,
-    };
+    return { line: `${when}.`, note: dateNote, late: true };
   }
   if (pace.heading === 'away') {
-    // Past the first weeks: what has happened and what the goal is, no more.
-    if (pace.programDays >= RECENT_PACE_DAYS) {
-      const lately = isSteady(pace.slopePerWeek) ? 'holding steady' : `going ${pace.slopePerWeek < 0 ? 'down' : 'up'}`;
-      return { line: `Lately your weight has been ${lately}. Your goal is ${target} by ${goalDay}.`, note: null, late: false };
-    }
-    return {
-      line: `Your weight hasn’t started moving toward ${target} yet.`,
-      note: 'The first weeks bounce around. Keep weighing in and this will settle.',
-      late: false,
-    };
+    // What has happened and what the goal is, no more.
+    const early = pace.programDays < RECENT_PACE_DAYS;
+    return { line: lately, note: early ? 'The first weeks bounce around. Keep weighing in and this will settle.' : null, late: false };
   }
   // Heading the right way, but landing a long way past the goal date.
-  const far = pace.finishDate && daysFromToday(pace.finishDate) <= FORECAST_MAX_DAYS;
-  if (far) {
-    return {
-      line: `At this pace you’d get there around ${monthName(pace.finishDate)}, ${gapInWords(daysFromToday(pace.finishDate) - daysFromToday(utcDateString(goal.goalDate)))} after your ${goalDay} goal date.`,
-      note: 'That’s still steady progress. You can move the date whenever you like.',
-      late: true,
-    };
+  if (pace.finishDate && daysFromToday(pace.finishDate) <= FORECAST_MAX_DAYS) {
+    return { line: `At this pace you’d get there around ${monthName(pace.finishDate)}.`, note: dateNote, late: true };
   }
-  return {
-    line: pace.heading === 'flat'
-      ? `Your weight is holding steady, so ${goalDay} is likely to come first.`
-      : `At this pace ${target} is more than a year away, so ${goalDay} is likely to come first.`,
-    note: 'A later date or a closer goal may suit you better.',
-    late: true,
-  };
+  return { line: lately, note: 'You can change the goal or its date whenever you like.', late: true };
 }
 
 export default WeightProgress;

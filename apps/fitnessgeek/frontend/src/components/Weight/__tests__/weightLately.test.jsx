@@ -59,13 +59,11 @@ describe('lately', () => {
     ['none in the last four weeks', [log(0, 220), log(20, 217), log(60, 210)]],
     ['one in the last four weeks', [log(0, 220), log(60, 210), log(120, 208)]],
     ['two, 6 days apart', [log(0, 220), log(60, 210), log(120, 208), log(126, 207)]],
-  ])('with %s it is "not measured yet", not "down 1.x lb a week"', (_name, logs) => {
+  ])('with %s it says nothing about pace, not "down 1.x lb a week"', (_name, logs) => {
     const { container } = card(logs, 208);
-    expect(screen.getByTestId('weight-pace')).toHaveTextContent(
-      /^Lately: not measured yetYour own pace shows after two weigh-ins, a week or more apart, in the last four weeks\.$/,
-    );
-    expect(screen.getByTestId('weight-projection')).toHaveTextContent(/^To reach 190 lb by Mar 1, 2027 you’d lose about/);
-    expect(container.textContent).not.toMatch(/At this pace/);
+    expect(screen.queryByTestId('weight-pace')).toBeNull();
+    expect(screen.queryByTestId('weight-projection')).toBeNull();
+    expect(container.textContent).not.toMatch(/pace|a week/);
     expect(buildWeightTrend(logs, { goal: GOAL, today: TODAY }).projection).toBeNull();
   });
 

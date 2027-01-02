@@ -14,7 +14,7 @@ import { createFitnessTheme } from '../../../theme/theme.jsx';
 
 process.env.TZ = 'America/Chicago';
 const { default: WeightProgress } = await import('../WeightProgress.jsx');
-const { neededPacePerWeek, currentAverage } = await import('../weightTrend.js');
+const { currentAverage } = await import('../weightTrend.js');
 
 const GOAL = {
   enabled: true, startWeight: 232, targetWeight: 195,
@@ -97,14 +97,14 @@ describe('the weight goal card', () => {
 
   // Round two: someone down 12 lb read "Behind plan", "Off track" and "well
   // past your goal date". The card no longer grades her: no status tag, and
-  // the missed date is said once, as information, with a way to move it.
-  it('does not scold: no status tag, and the missed date is said once, plainly', () => {
+  // where the pace lands and the goal date are said, and not how far apart.
+  it('does not scold: no status tag, and no count of how late', () => {
     renderCard();
     expect(screen.queryByTestId('weight-status')).toBeNull();
     const text = document.body.textContent;
     expect(text).not.toMatch(/Behind plan|Off track|On track|days behind|well past|twice the plan/i);
-    // Truthful: the date will be missed, and it says so, once.
-    expect(text.match(/after your Dec 1 goal date/g)).toHaveLength(1);
+    expect(text).not.toMatch(/after your|steady progress|months? after/);
+    expect(screen.getByTestId('weight-projection')).toHaveTextContent('Your goal date is Dec 1. You can move it whenever you like.');
     expect(screen.getByRole('button', { name: 'Move the date or change the goal' })).toBeInTheDocument();
   });
 
@@ -135,8 +135,7 @@ describe('the weight goal card', () => {
       }));
       renderCard({ goal, weightLogs: late, currentWeight: 219.9 });
       const projection = screen.getByTestId('weight-projection');
-      expect(projection).toHaveTextContent(/^At this pace you’d get there around [A-Z][a-z]+ 2027, about \d+ months after your Dec 1 goal date\./);
-      expect(projection).toHaveTextContent('That’s still steady progress.');
+      expect(projection).toHaveTextContent(/^At this pace you’d get there around [A-Z][a-z]+ 2027\. ?Your goal date is Dec 1\./);
       expect(document.body.textContent).not.toMatch(/well past|twice the plan/);
     } finally {
       vi.setSystemTime(new Date('2026-10-17T12:00:00-05:00'));
@@ -150,10 +149,10 @@ describe('the weight goal card', () => {
     expect(window.getComputedStyle(row).color).not.toMatch(/rgba\(.*, 0\.\d+\)/); // not alpha grey
   });
 
-  it('the projection is in words, against the goal date', () => {
+  it('the projection is in words, with the goal date beside it', () => {
     renderCard();
     const projection = screen.getByTestId('weight-projection');
-    expect(projection).toHaveTextContent(/^At this pace you’d get there around (early|mid|late) [A-Z][a-z]+( 2027)?, about \d+ (weeks?|months?) after your Dec 1 goal date\./);
+    expect(projection).toHaveTextContent(/^At this pace you’d get there around (early|mid|late) [A-Z][a-z]+( 2027)?\. ?Your goal date is Dec 1\./);
   });
 });
 
@@ -187,10 +186,6 @@ describe('one basis for "now" (D-3)', () => {
       { log_date: '2026-10-16T00:00:00.000Z', weight_value: 218.7 },
     ];
     expect(currentAverage(rows)).toBeCloseTo((220 + 221 + 218.7) / 3, 5);
-  });
-
-  it("neededPacePerWeek is the dates' pace", () => {
-    expect(neededPacePerWeek(GOAL)).toBeCloseTo(37 / (166 / 7), 5);
   });
 
   // A person who weighs in but never set a goal opened this card to "No

@@ -376,24 +376,6 @@ export function currentAverage(logs = []) {
 }
 
 /**
- * The pace the goal's DATES need, unit/week, unsigned: start to target over
- * start to goal date — the goal line on the chart. Not `ratePerWeek`, which
- * is what was asked for when the plan was made and can disagree with the
- * dates (review D-2: "Goal 1.0 lb/week" beside a goal line needing 1.5).
- * Null without both dates and weights.
- */
-export function neededPacePerWeek(goal) {
-  const start = goal ? utcDateString(goal.startDate) : '';
-  const end = goal ? utcDateString(goal.goalDate) : '';
-  const from = Number(goal?.startWeight);
-  const to = Number(goal?.targetWeight);
-  if (!start || !end || !Number.isFinite(from) || !Number.isFinite(to)) return null;
-  const weeks = (dayOf(end) - dayOf(start)) / 7;
-  if (!(weeks > 0)) return null;
-  return Math.abs(to - from) / weeks;
-}
-
-/**
  * The trend in words (review L25): how far the 7-day average has
  * moved since a start. With a goal the start is the goal's (its date and
  * weight, the same numbers as "12.1 of 37 lb lost"); without one, the first
