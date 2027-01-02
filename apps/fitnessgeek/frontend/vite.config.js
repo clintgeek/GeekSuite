@@ -138,29 +138,14 @@ export default defineConfig({
             }
           },
           {
+            // Nor is any other answer kept here. This was NetworkFirst with a
+            // five-minute cache: on a slow connection a reload got the answer
+            // from before the last write as a normal 200 (a write does not
+            // clear it), and a medication already ticked came back as an
+            // empty box. What the app needs with no signal it keeps itself,
+            // one store per person (src/offline/device.js).
             urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'fitnessgeek-api',
-              networkTimeoutSeconds: 5,
-              expiration: {
-                maxEntries: 100,
-                maxAgeSeconds: 60 * 5
-              },
-              plugins: [
-                {
-                  // A shop's Wi-Fi answers with its own sign-in page, 200 and
-                  // HTML. Kept as the API's answer it would be served back for
-                  // five minutes after the signal returned. Declining the
-                  // write still hands the response to the page.
-                  cacheWillUpdate: async ({ response }) => {
-                    if (!response || response.status !== 200) return null;
-                    const type = response.headers.get('content-type') || '';
-                    return type.includes('json') ? response : null;
-                  }
-                }
-              ]
-            }
+            handler: 'NetworkOnly'
           },
           {
             urlPattern: ({ request }) => request.destination === 'image',

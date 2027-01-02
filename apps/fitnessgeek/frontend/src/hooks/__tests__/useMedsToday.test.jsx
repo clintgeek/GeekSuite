@@ -205,16 +205,21 @@ describe('ticks that could not be read', () => {
     expect(medsService.log).not.toHaveBeenCalled();
   });
 
-  it('a failed re-read on the same day keeps the ticks already read', async () => {
-    medsService.getLogsByDate.mockResolvedValueOnce([tick('m1', 'morning'), tick('m2', 'morning')]);
+  // Was "keeps the ticks already read": the untick may have been saved with
+  // its answer lost, so what was read before it is no longer known to be true.
+  it('a failed re-read on the same day is unknown too, never the earlier ticks', async () => {
+    medsService.getLogsByDate.mockResolvedValueOnce([]);
     medsService.log.mockRejectedValue(new Error('offline'));
     render();
-    expect(await morning()).toHaveAttribute('aria-checked', 'true');
+    await morning();
     medsService.getLogsByDate.mockRejectedValueOnce(new Error('offline'));
     await tap(await morning());
-    await screen.findByRole('alert');
-    await waitFor(() => expect(medsService.getLogsByDate).toHaveBeenCalledTimes(2));
-    // The untick did not save, so it is still ticked.
+    const row = await screen.findByText('Couldn’t check if this is ticked. Tap to try again.', { selector: '[data-testid="med-slot-morning"] *' });
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    // Read again: it had been saved, and the old complaint is gone.
+    medsService.getLogsByDate.mockResolvedValueOnce([tick('m1', 'morning'), tick('m2', 'morning')]);
+    await tap(row);
     expect(await morning()).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

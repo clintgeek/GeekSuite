@@ -20,6 +20,8 @@ import { useToday } from './useToday.js';
  *
  * `unknown`: the day's ticks could not be read. An empty box would say "not
  * taken" and invite a second dose, so callers show "couldn't check" instead.
+ * Ticks read earlier don't stand in for it: a write whose answer was lost may
+ * have changed them since.
  */
 const asArray = (value) => (Array.isArray(value) ? value : Array.isArray(value?.data) ? value.data : []);
 
@@ -31,7 +33,6 @@ export function useMedsToday(dateArg) {
   const [logs, setLogs] = useState([]);
   // The day the held dose logs were READ for (null: no good read yet).
   const [logsFor, setLogsFor] = useState(null);
-  const logsForRef = useRef(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(null);
   // { slot, message }: the row it belongs under.
@@ -39,6 +40,8 @@ export function useMedsToday(dateArg) {
   const [version, setVersion] = useState(0);
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
+  // Asked for by her: what went wrong before is no longer the news.
+  const retry = useCallback(() => { setError(null); reload(); }, [reload]);
 
   useEffect(() => {
     if (!tickable) {
@@ -53,12 +56,9 @@ export function useMedsToday(dateArg) {
       if (m.status === 'fulfilled') setMeds(asArray(m.value));
       if (l.status === 'fulfilled') {
         setLogs(asArray(l.value));
-        logsForRef.current = date;
         setLogsFor(date);
-      } else if (logsForRef.current !== date) {
-        // Another day's ticks (or none) are not this day's: unknown.
+      } else {
         setLogs([]);
-        logsForRef.current = null;
         setLogsFor(null);
       }
       setLoading(false);
@@ -117,7 +117,7 @@ export function useMedsToday(dateArg) {
     }
   }, [date, reload]);
 
-  return { slots, date, loading, unknown, saving, error, toggleSlot, reload };
+  return { slots, date, loading, unknown, saving, error, toggleSlot, reload: retry };
 }
 
 export default useMedsToday;

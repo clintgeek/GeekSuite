@@ -26,7 +26,7 @@ const quickly = (promise, fallback) => {
   ]).finally(() => clearTimeout(timer));
 };
 
-/** The worker keeps answers for five minutes, without knowing whose they are. */
+/** Until 2027-01 the worker kept API answers, whoever's they were. A phone updated since may still hold them. */
 const dropWorkerAnswers = () => {
   try { globalThis.caches?.delete('fitnessgeek-api')?.catch?.(() => {}); } catch { /* no Cache API */ }
 };
@@ -37,8 +37,8 @@ export function openDevice(userId) {
   if (id === current.userId) return current.copy;
   const before = current;
   current = { userId: id, copy: id ? createSavedCopy({ app: appFor(id), userId: id }) : null };
+  dropWorkerAnswers();
   if (before.copy) {
-    dropWorkerAnswers();
     Promise.resolve(before.copy.close()).catch(() => {});
   }
   if (id) Promise.resolve(requestPersistence()).catch(() => {});
