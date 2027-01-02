@@ -263,10 +263,10 @@ const Today = () => {
   const uncountedWords = uncounted ? `${uncounted} not counted yet` : '';
   // "Add what you ate" would be wrong with something in the list.
   const lead = offerTarget ? 'A daily target makes losing a little easier.' : uncounted && !eaten ? '' : sentence.detail;
-  const detailText = [`${lead}${
-    // No tally on a day gone by (the meals are right there), nor after the
-    // over sentence, which ends as a sentence.
-    known.logs && mealsLogged > 0 && selectedDate >= today && !(isToday && sentence.state === 'over') ? ` · ${mealsLogged} ${mealsLogged === 1 ? 'meal' : 'meals'} logged` : ''}`, uncountedWords].filter(Boolean).join(' · ').replace(/^ · /, '');
+  // No tally on a day gone by (the meals are right there), nor after the
+  // over sentence, which ends as a sentence.
+  const tally = known.logs && mealsLogged > 0 && selectedDate >= today && !(isToday && sentence.state === 'over')
+    ? `${mealsLogged} ${mealsLogged === 1 ? 'meal' : 'meals'} logged` : '';
   const daylight = daylightFor(hour, theme.palette.mode);
   const greeting = `${greetingFor(hour)}${displayName ? `, ${displayName}` : ''}`;
   const strip = todayStrip({
@@ -434,7 +434,7 @@ const Today = () => {
       eaten={eaten}
       goal={goal}
       headline={sentence.headline}
-      detail={detailText}
+      detail={[lead, tally, uncountedWords].filter(Boolean)}
       problem={problemBlock || null}
       targetNote={changedTargetWords({ ...dayData.dayTarget, day: selectedDate, today })}
       wash={isToday ? daylight.wash : null}

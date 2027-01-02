@@ -11,6 +11,27 @@ import { WIZARD_ROUTE } from '../Dashboard/PlanAccuracyBanner.jsx';
 
 export const DETAILS_OPEN_KEY = 'fg.today.details.v1';
 
+const DOT_WIDTH = '14px';
+
+/**
+ * "1,680 eaten of 2,340 · 2 meals logged", each part kept whole: one that
+ * doesn't fit goes to its own line (a phone) instead of leaving "logged"
+ * alone on one. Every dot hangs in a margin the parent clips at the left
+ * edge, so a part that starts a line starts without its dot.
+ */
+function DetailParts({ parts }) {
+  return (
+    <Box sx={{ ml: `-${DOT_WIDTH}` }}>
+      {parts.map((part, i) => (
+        <Box component="span" key={part} data-testid="detail-part" sx={{ display: 'inline-block', maxWidth: '100%', position: 'relative', pl: DOT_WIDTH }}>
+          {i > 0 && <Box component="span" sx={{ position: 'absolute', left: 0, whiteSpace: 'pre' }}>{' · '}</Box>}
+          {part}
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
 /**
  * "What is left" (DOCS/ONE_APP_PLAN.md §1.2): the calorie ring and the
  * sentence. The ring is the budget at a glance (how much of the target is
@@ -27,6 +48,9 @@ export const DETAILS_OPEN_KEY = 'fg.today.details.v1';
  * `problem` replaces the ring and the sentence when the day couldn't be read:
  * a failed read is never drawn as an empty day (review L1). The target at the
  * top right is the way to the calorie plan.
+ *
+ * `detail` is the line under the sentence: a string, or its parts
+ * (["1,680 eaten of 2,340", "2 meals logged"]).
  *
  * `targetNote` says the day's number was changed by hand, under the target it
  * is about.
@@ -120,8 +144,8 @@ export default function WhatIsLeft({
             <Typography data-testid="calories-sentence" sx={{ fontSize: { xs: '1.0625rem', sm: '1.1875rem' }, fontWeight: 600, lineHeight: 1.3 }}>
               {headline}
             </Typography>
-            <Typography sx={{ mt: 1, fontSize: '0.9375rem', color: 'text.secondary', lineHeight: 1.4 }}>
-              {detail}
+            <Typography component="div" sx={{ mt: 1, fontSize: '0.9375rem', color: 'text.secondary', lineHeight: 1.4, overflow: 'hidden' }}>
+              <DetailParts parts={[detail].flat().filter(Boolean)} />
             </Typography>
           </Box>
         </Box>

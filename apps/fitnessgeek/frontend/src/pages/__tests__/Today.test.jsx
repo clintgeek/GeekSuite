@@ -137,6 +137,10 @@ describe('what is left, in words', () => {
     expect(screen.queryByText('Amount left today')).toBeNull();
     expect(document.body.textContent.match(/660/g)).toHaveLength(2);
     expect(screen.getByTestId('home-hero')).toHaveTextContent('1,680 eaten of 2,340 · 2 meals logged');
+    // Each part wraps whole: "logged" is never left alone on a line.
+    const parts = within(screen.getByTestId('home-hero')).getAllByTestId('detail-part');
+    expect(parts).toHaveLength(2);
+    for (const part of parts) expect(part).toHaveStyle({ display: 'inline-block' });
     // No day-of-year counter, no receipt number.
     expect(document.body.textContent).not.toMatch(/\d+\/36[56]|NO\./);
   });
