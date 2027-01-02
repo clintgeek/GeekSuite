@@ -59,6 +59,13 @@ describe('AIInsightsCard: what is behind the row', () => {
     expect(screen.queryByText(/^(Advice|Patterns|This morning|Today)$/)).toBeNull();
   });
 
+  it('a question can be no longer than the gateway takes', () => {
+    renderCard();
+    open();
+    fireEvent.click(screen.getByText('Ask'));
+    expect(screen.getByPlaceholderText('Ask about your food or weight…')).toHaveAttribute('maxlength', '4000');
+  });
+
   it('a note says it was written from 7 days of FOOD logs, when, and that it can be wrong', async () => {
     insightsService.getWeeklyReport.mockResolvedValueOnce({
       ok: true, type: 'weekly_report', content: 'Eat more beans.', generatedAt: new Date().toISOString(), context: { days: 7 },

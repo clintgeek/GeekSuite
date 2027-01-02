@@ -357,6 +357,8 @@ const AIInsightsCard = () => {
                     value={chatMessage}
                     onChange={(e) => setChatMessage(e.target.value)}
                     onKeyPress={(e) => e.key === 'Enter' && handleSendChat()}
+                    // The gateway refuses a longer one (CHAT_TEXT_MAX).
+                    inputProps={{ maxLength: 4000 }}
                     disabled={chatLoading}
                     sx={{
                       '& .MuiOutlinedInput-root': {
