@@ -304,7 +304,7 @@ const GET_DERIVED_MACROS = gql`
       todayIndex
       calories { daily weekly_schedule }
       fixed { protein_g fat_g protein_kcal fat_kcal }
-      rules { goal_weight_lbs protein_g_per_lb fat_g_per_lb protein_basis protein_g_per_lb_lean lean_mass_lb keto net_carb_limit_g calorie_target_mode activity_eatback_fraction activity_eatback_cap_kcal }
+      rules { goal_weight_lbs protein_g_per_lb fat_g_per_lb protein_basis protein_g_per_lb_lean lean_mass_lb keto calorie_target_mode activity_eatback_fraction activity_eatback_cap_kcal }
       today { dayIndex base_calories activity_add_kcal target_calories protein_g fat_g carbs_g }
       weekly { dayIndex base_calories activity_add_kcal target_calories protein_g fat_g carbs_g }
       day_overrides { date dayIndex base_calories activity_add_kcal target_calories protein_g fat_g carbs_g }
