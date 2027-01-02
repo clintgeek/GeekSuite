@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Button,
   FormControl,
@@ -26,6 +26,7 @@ import PremiumDialog from '../primitives/PremiumDialog.jsx';
 import DateField from '../primitives/DateField.jsx';
 import { thumbSaveProps } from '../BloodPressure/thumbSave.jsx';
 import { useUndoToast } from '../FoodSearch/undoToast.jsx';
+import { newIdempotencyKey } from '../FoodSearch/idempotency.js';
 import { dayName, mealOnDayShort, shortDate, weekday } from './dayWords.js';
 import { WHOLE_DAY, copySummary, plural } from './copyWords.js';
 
@@ -101,6 +102,10 @@ const CopyMealDialog = ({ open, onClose, currentDate, onCopyComplete, prefill = 
   const [copyingKey, setCopyingKey] = useState(null);
   const [shortcutFoods, setShortcutFoods] = useState({});
   const [error, setError] = useState('');
+  // The id of each copy that has not been answered yes, by what it copies. A
+  // copy whose answer was lost may be in the log already; sent again under
+  // the same id, the gateway answers with the rows it made the first time.
+  const unanswered = useRef(new Map());
 
   // Form state
   const [fromDate, setFromDate] = useState(currentDate);
@@ -205,6 +210,8 @@ const CopyMealDialog = ({ open, onClose, currentDate, onCopyComplete, prefill = 
   const runCopy = async ({ fromDate, toDate, fromMealType, toMealType, fromUserId, ownerWord, key = null }) => {
     if (copying) return;
     const fromMealWords = fromMealType === WHOLE_DAY ? 'whole day' : mealWord(fromMealType);
+    const choice = JSON.stringify([fromDate, toDate, fromMealType, fromMealType === WHOLE_DAY ? '' : toMealType || '', fromUserId || '']);
+    if (!unanswered.current.has(choice)) unanswered.current.set(choice, newIdempotencyKey());
     try {
       setCopying(true);
       setCopyingKey(key);
@@ -216,8 +223,10 @@ const CopyMealDialog = ({ open, onClose, currentDate, onCopyComplete, prefill = 
         toDate,
         wholeDay ? null : fromMealType,
         wholeDay ? null : (toMealType || null),
-        fromUserId || null
+        fromUserId || null,
+        { clientId: unanswered.current.get(choice) }
       );
+      unanswered.current.delete(choice);
 
       // The gateway answers with the new log rows (`[{ id }]`).
       const ids = (Array.isArray(response) ? response : [])
@@ -240,6 +249,8 @@ const CopyMealDialog = ({ open, onClose, currentDate, onCopyComplete, prefill = 
       onClose();
     } catch (err) {
       setError(errorMessage(err, 'Couldn’t copy that. Try again.'));
+      // It may have been copied all the same: show the day as it is now.
+      onCopyComplete?.(toDate);
     } finally {
       setCopying(false);
       setCopyingKey(null);

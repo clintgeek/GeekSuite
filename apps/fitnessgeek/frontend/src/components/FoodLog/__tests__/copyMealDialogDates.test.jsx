@@ -101,7 +101,7 @@ describe('CopyMealDialog targets the real adjacent calendar day', () => {
 
     fireEvent.click(screen.getAllByTestId('copy-shortcut')[0]);
 
-    await waitFor(() => expect(fitnessGeekService.copyMeal).toHaveBeenCalledWith(YESTERDAY, CURRENT_DATE, 'dinner', 'dinner', null));
+    await waitFor(() => expect(fitnessGeekService.copyMeal).toHaveBeenCalledWith(YESTERDAY, CURRENT_DATE, 'dinner', 'dinner', null, { clientId: expect.any(String) }));
   });
 
   it('"Everything from …" reads the day before and writes the day on screen, never tomorrow', async () => {
@@ -113,7 +113,7 @@ describe('CopyMealDialog targets the real adjacent calendar day', () => {
 
     fireEvent.click(screen.getByText(/^Everything from /));
 
-    await waitFor(() => expect(fitnessGeekService.copyMeal).toHaveBeenCalledWith(YESTERDAY, CURRENT_DATE, null, null, null));
-    expect(fitnessGeekService.copyMeal).not.toHaveBeenCalledWith(expect.anything(), TOMORROW, expect.anything(), expect.anything(), expect.anything());
+    await waitFor(() => expect(fitnessGeekService.copyMeal).toHaveBeenCalledWith(YESTERDAY, CURRENT_DATE, null, null, null, { clientId: expect.any(String) }));
+    expect(fitnessGeekService.copyMeal).toHaveBeenCalledTimes(1);
   });
 });

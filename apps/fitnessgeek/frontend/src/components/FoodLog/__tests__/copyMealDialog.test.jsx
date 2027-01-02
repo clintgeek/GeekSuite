@@ -49,6 +49,7 @@ const chefsThursday = [
   { id: 'c4', log_date: THURSDAY, meal_type: 'lunch' },
 ];
 
+const SOME_ID = { clientId: expect.any(String) };
 const phone = (on) => {
   window.matchMedia = (query) => ({
     matches: on, media: query, onchange: null,
@@ -149,7 +150,7 @@ describe('Copy a meal — Copy, then Undo', () => {
     await screen.findByText(/\(3 foods\)/);
 
     fireEvent.click(screen.getByRole('button', { name: /^copy$/i, hidden: true }));
-    await waitFor(() => expect(svc.copyMeal).toHaveBeenCalledWith(THURSDAY, TODAY, 'dinner', null, 'chef'));
+    await waitFor(() => expect(svc.copyMeal).toHaveBeenCalledWith(THURSDAY, TODAY, 'dinner', null, 'chef', SOME_ID));
     expect(await screen.findByText('Copied to today’s dinner ✓ · 3 foods')).toBeInTheDocument();
     expect(onCopyComplete).toHaveBeenCalledWith(TODAY);
     expect(onClose).toHaveBeenCalled();
@@ -208,7 +209,7 @@ describe('Copy a meal — the likely ones first, one tap each', () => {
     const onCopyComplete = vi.fn();
     renderRows({ prefill: FROM_DINNER, onClose, onCopyComplete });
     fireEvent.click(screen.getAllByTestId('copy-shortcut')[0]);
-    await waitFor(() => expect(svc.copyMeal).toHaveBeenCalledWith(THURSDAY, TODAY, 'dinner', 'dinner', null));
+    await waitFor(() => expect(svc.copyMeal).toHaveBeenCalledWith(THURSDAY, TODAY, 'dinner', 'dinner', null, SOME_ID));
     expect(svc.copyMeal).toHaveBeenCalledTimes(1);
     expect(await screen.findByText('Copied to today’s dinner ✓ · 3 foods')).toBeInTheDocument();
     expect(onCopyComplete).toHaveBeenCalledWith(TODAY);
@@ -218,7 +219,7 @@ describe('Copy a meal — the likely ones first, one tap each', () => {
   it('one tap copies a household member’s meal from the day on screen', async () => {
     renderRows({ prefill: FROM_DINNER });
     fireEvent.click(await screen.findByText('Chef’s dinner today'));
-    await waitFor(() => expect(svc.copyMeal).toHaveBeenCalledWith(TODAY, TODAY, 'dinner', 'dinner', 'chef'));
+    await waitFor(() => expect(svc.copyMeal).toHaveBeenCalledWith(TODAY, TODAY, 'dinner', 'dinner', 'chef', SOME_ID));
   });
 
   it('a second tap while it copies does not copy twice', async () => {
@@ -242,6 +243,34 @@ describe('Copy a meal — the likely ones first, one tap each', () => {
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getAllByTestId('copy-shortcut')[0]).not.toBeDisabled();
+  });
+
+  it('a copy whose answer was lost goes again under the same id, and the day is read again', async () => {
+    const onCopyComplete = vi.fn();
+    const row = (i) => screen.getAllByTestId('copy-shortcut')[i];
+    const ids = () => svc.copyMeal.mock.calls.map((c) => c[5]?.clientId);
+    const fails = async (i) => {
+      svc.copyMeal.mockRejectedValueOnce(new Error('timeout'));
+      const n = onCopyComplete.mock.calls.length;
+      fireEvent.click(row(i));
+      await waitFor(() => expect(onCopyComplete).toHaveBeenCalledTimes(n + 1));
+      await waitFor(() => expect(row(i)).not.toBeDisabled());
+    };
+    svc.getLogsForDate.mockImplementation(async (day) => [{ id: 'a', log_date: day, meal_type: 'dinner', food_item: { name: 'Ribeye' } }]);
+    renderRows({ prefill: FROM_DINNER, onCopyComplete });
+    await fails(0);
+    expect(onCopyComplete).toHaveBeenLastCalledWith(TODAY);
+    // Another choice is another copy; going back to the first is still the first.
+    await fails(1);
+    fireEvent.click(row(0));
+    await screen.findByText('Copied to today’s dinner ✓ · 3 foods');
+    expect(ids()[0]).toBeTruthy();
+    expect(ids()[1]).not.toBe(ids()[0]);
+    expect(ids()[2]).toBe(ids()[0]);
+    // Answered: the next one is a new wish.
+    fireEvent.click(row(0));
+    await waitFor(() => expect(svc.copyMeal).toHaveBeenCalledTimes(4));
+    expect(ids()[3]).not.toBe(ids()[0]);
   });
 
   it('"Something else" opens the full form, already set to that meal', async () => {
