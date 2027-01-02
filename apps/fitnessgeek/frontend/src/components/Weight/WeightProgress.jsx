@@ -410,7 +410,8 @@ const daysFromToday = (ymd) => Math.round((new Date(`${ymd}T12:00:00`) - new Dat
  */
 function forecastWords(insights, goal, u) {
   const { pace } = insights;
-  if (pace?.phase !== 'measured') return null;
+  // No slope is no pace, whatever the phase says: nothing true to say yet.
+  if (pace?.phase !== 'measured' || !Number.isFinite(pace.slopePerWeek)) return null;
   const goalDay = fmtYmd(utcDateString(goal.goalDate));
   const target = `${trim1(goal.targetWeight)} ${u}`;
   const dateNote = `Your goal date is ${goalDay}. You can move it whenever you like.`;
