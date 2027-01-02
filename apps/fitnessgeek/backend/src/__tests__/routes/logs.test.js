@@ -160,18 +160,18 @@ describe('GET /api/logs/household/:memberId/:date (household sharing gate)', () 
   });
 });
 
-describe('POST /api/logs/copy (cross-user copy gate)', () => {
-  test('cannot copy from a user outside your household', async () => {
-    UserSettings.getOrCreate.mockResolvedValue({ household: { household_id: 'H1' } });
-    UserSettings.findOne.mockResolvedValue({ household: { household_id: 'H2' } });
-
+// `from_user_id` went from the body into the query, so `{"$in": [own, victim]}`
+// copied a stranger's log. Nothing called the route (the app copies through the
+// gateway), so it is gone rather than patched.
+describe('POST /api/logs/copy', () => {
+  test('no longer exists', async () => {
     const res = await request(buildApp())
       .post('/api/logs/copy')
       .set('x-test-user', OWNER)
-      .send({ from_date: '2026-01-01', to_date: '2026-01-02', from_user_id: OTHER });
+      .send({ from_date: '2026-01-01', to_date: '2026-01-02', from_user_id: { $in: [OWNER, OTHER] } });
 
-    expect(res.status).toBe(403);
-    expect(res.body.error.code).toBe('NOT_SAME_HOUSEHOLD');
+    expect(res.status).toBe(404);
+    expect(UserSettings.findOne).not.toHaveBeenCalled();
     expect(FoodLog.find).not.toHaveBeenCalled();
   });
 });
@@ -221,61 +221,5 @@ describe('GET /api/logs/household (member list) is not shadowed by GET /:id', ()
 
     expect(res.status).toBe(200);
     expect(FoodLog.findOne).toHaveBeenCalledWith({ _id: 'log1', user_id: OWNER });
-  });
-});
-
-// ---------------------------------------------------------------------------
-// POST /copy — a source log whose catalog row was hard-deleted populates to
-// null. Reading `._id` off it threw mid-loop, so ONE orphan turned the whole
-// copy into a 500 and left the rows created before it behind.
-// ---------------------------------------------------------------------------
-describe('POST /api/logs/copy skips logs whose food row is gone', () => {
-  test('copies the healthy logs and ignores the orphan', async () => {
-    const saved = [];
-    FoodLog.mockImplementation(function (doc) {
-      Object.assign(this, doc);
-      this.save = jest.fn().mockImplementation(() => {
-        const row = { ...doc, _id: `new${saved.length}` };
-        saved.push(row);
-        return Promise.resolve(row);
-      });
-    });
-    FoodLog.find
-      .mockReturnValueOnce({
-        populate: jest.fn().mockResolvedValue([
-          { food_item_id: { _id: 'food1' }, meal_type: 'lunch', servings: 1, nutrition: {} },
-          { food_item_id: null, meal_type: 'lunch', servings: 2, nutrition: {} },
-        ]),
-      })
-      .mockReturnValueOnce({ populate: jest.fn().mockResolvedValue(saved) });
-
-    const res = await request(buildApp())
-      .post('/api/logs/copy')
-      .set('x-test-user', OWNER)
-      .send({ from_date: '2026-01-01', to_date: '2026-01-02' });
-
-    expect(res.status).toBe(201);
-    expect(saved).toHaveLength(1);
-    expect(saved[0].food_item_id).toBe('food1');
-  });
-
-  test('a source day of nothing BUT orphans is a 404, not a 201 of zero rows', async () => {
-    FoodLog.mockImplementation(function (doc) {
-      Object.assign(this, doc);
-      this.save = jest.fn().mockResolvedValue(doc);
-    });
-    FoodLog.find.mockReturnValueOnce({
-      populate: jest.fn().mockResolvedValue([
-        { food_item_id: null, meal_type: 'lunch', servings: 1, nutrition: {} },
-      ]),
-    });
-
-    const res = await request(buildApp())
-      .post('/api/logs/copy')
-      .set('x-test-user', OWNER)
-      .send({ from_date: '2026-01-01', to_date: '2026-01-02' });
-
-    expect(res.status).toBe(404);
-    expect(res.body.error.code).toBe('NO_LOGS_FOUND');
   });
 });
