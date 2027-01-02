@@ -50,6 +50,9 @@ const MACROS = ['protein_grams', 'carbs_grams', 'fat_grams'];
 const TRACE = ['fiber_grams', 'sugar_grams', 'sodium_mg'];
 const NO_NUTRITION = { calories_per_serving: 0, protein_grams: 0, carbs_grams: 0, fat_grams: 0 };
 const SERVING_STEP = 0.25;
+// The schema's limits. Saved outside them, an entry fails when its day is copied.
+const MIN_SERVINGS = 0.1;
+const MAX_SERVINGS = 100;
 const MEAL_TYPES = ['breakfast', 'lunch', 'dinner', 'snack'];
 const REAL_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -199,7 +202,9 @@ const EditLogDialog = ({
   }, [log]); // eslint-disable-line react-hooks/exhaustive-deps -- reset only when a different entry opens
 
   const servingsCount = toNumber(servings);
-  const servingsOk = Number.isFinite(servingsCount) && servingsCount > 0;
+  const servingsOk = (servingsCount >= MIN_SERVINGS && servingsCount <= MAX_SERVINGS)
+    // An older entry may be outside them; its meal or day can still be changed.
+    || (servingsCount > 0 && servingsCount === initialServings);
   const typedTotal = toNumber(totalCalories);
   const totalOk = Number.isFinite(typedTotal) && typedTotal >= 0 && typedTotal <= MAX_CALORIES * (servingsOk ? servingsCount : 1);
   const perServingOk = Number(nutrition.calories_per_serving) >= 0 && Number(nutrition.calories_per_serving) <= MAX_CALORIES;
@@ -253,9 +258,9 @@ const EditLogDialog = ({
     setServings(next);
   };
 
-  /** − / +: a quarter serving at a time, never below a quarter. */
+  /** − / +: a quarter serving at a time, never below a quarter or above the most there can be. */
   const stepServings = (delta) => {
-    changeServings(String(Math.max(SERVING_STEP, round((Number.isFinite(servingsCount) ? servingsCount : 0) + delta, 2))));
+    changeServings(String(Math.min(MAX_SERVINGS, Math.max(SERVING_STEP, round((Number.isFinite(servingsCount) ? servingsCount : 0) + delta, 2)))));
   };
 
   const changeTotal = (next, source = 'total') => {
@@ -377,11 +382,12 @@ const EditLogDialog = ({
             if (PARTIAL_NUMBER.test(next)) changeServings(next);
           }}
           error={servings !== '' && !servingsOk}
+          helperText={servings !== '' && !servingsOk ? `Servings can be from ${MIN_SERVINGS} to ${MAX_SERVINGS}.` : undefined}
           disabled={busy}
           inputProps={{ inputMode: 'decimal', autoComplete: 'off', style: { textAlign: 'center', fontWeight: 700 } }}
           sx={{ flex: 1, minWidth: 0 }}
         />
-        <IconButton onClick={() => stepServings(SERVING_STEP)} disabled={busy} aria-label="More servings" sx={stepButton}>
+        <IconButton onClick={() => stepServings(SERVING_STEP)} disabled={busy || servingsCount >= MAX_SERVINGS} aria-label="More servings" sx={stepButton}>
           <PlusIcon />
         </IconButton>
       </Box>

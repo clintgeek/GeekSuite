@@ -377,3 +377,44 @@ describe('EditLogDialog: the note', () => {
     expect(screen.getByLabelText('Notes (optional)')).toHaveValue('');
   });
 });
+
+/** The schema's own limits: an entry outside them fails when its day is copied. */
+describe('EditLogDialog: how many servings it takes', () => {
+  const open = (servings) => {
+    const onSave = vi.fn();
+    render(withTheme(<EditLogDialog open onClose={vi.fn()} onSave={onSave} log={{ id: 'l1', servings, meal_type: 'lunch', log_date: '2026-10-15', food_item: { name: 'Soup', nutrition: { calories_per_serving: 10 } } }} />));
+    return onSave;
+  };
+  const type = (value) => fireEvent.change(screen.getByLabelText('Servings'), { target: { value } });
+  const save = () => screen.getByRole('button', { name: /^save$/i });
+  const SAYS = 'Servings can be from 0.1 to 100.';
+
+  it.each(['0.05', '0', '100.5', '440'])('not %s: it says what it can be, and Save waits', (value) => {
+    open(1);
+    type(value);
+    expect(screen.getByText(SAYS)).toBeInTheDocument();
+    expect(save()).toBeDisabled();
+  });
+
+  it.each(['0.1', '100'])('%s is fine', (value) => {
+    const onSave = open(1);
+    type(value);
+    expect(screen.queryByText(SAYS)).toBeNull();
+    fireEvent.click(save());
+    expect(onSave).toHaveBeenCalledWith('l1', { servings: Number(value) });
+  });
+
+  it('+ stops at 100', () => {
+    open(99.9);
+    fireEvent.click(screen.getByRole('button', { name: 'More servings' }));
+    expect(screen.getByLabelText('Servings')).toHaveValue('100');
+    expect(screen.getByRole('button', { name: 'More servings' })).toBeDisabled();
+  });
+
+  it('an older entry outside the limits can still have its meal put right', () => {
+    const onSave = open(120);
+    expect(screen.queryByText(SAYS)).toBeNull();
+    expect(save()).toBeEnabled();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+});
