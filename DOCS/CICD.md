@@ -10,7 +10,8 @@ live under `.github/workflows/` and deploys are pull-based.
 > the shared `datageek_network`. Watchtower runs on the box
 > (`docker/watchtower/` mirrors it) polling every 5 min, anonymous public
 > pulls, 0 failures. A push to `main` now builds, publishes, and
-> auto-deploys within ~5 min. **Remaining, optional:** enable branch
+> auto-deploys within ~5 min (since 2027-01-01, after CI passes: see
+> "Release waits for CI"). **Remaining, optional:** enable branch
 > protection requiring the CI checks (all green now), and eventually
 > retire `build.sh`'s deploy codepath (kept for now as break-glass — note
 > the `--no-deploy` flag was never needed since CI builds in-workflow, not
@@ -26,10 +27,27 @@ live under `.github/workflows/` and deploys are pull-based.
 
 ---
 
+## Release waits for CI (2027-01-01)
+
+`release.yml` no longer triggers on `push`. It runs on `workflow_run` when the `CI` workflow
+completes on `main`, and publishes only if that run **succeeded** and came from a push to this
+repository. `main` takes direct pushes with no required checks, so this is the gate: a red suite
+publishes nothing.
+
+- Every checkout in the release is pinned to the commit CI tested (`workflow_run.head_sha`), and
+  that SHA is in the run's name (`release <sha>`). The diff base for "which images changed" is read
+  from the last successful release's name, so commits whose CI was red, cancelled or skipped are
+  built by the next green one.
+- `workflow_run` takes the workflow file from the default branch.
+- `workflow_dispatch` is unchanged and does **not** wait for CI. A one-app dispatch is never used as
+  a diff base. A blank one builds what changed since the last full release, as before.
+- Only `CI` gates. The mobile harness does not: it is much slower and it is advisory for releases.
+- Re-running an old CI run does not republish old code once something newer has been released.
+
 ## Docs-only commits (added 2026-09-02)
 
-Both `ci.yml` and `release.yml` carry `paths-ignore` for `**/*.md`, `DOCS/**`, `**/DOCS/**` and
-`LICENSE`, so documentation-only pushes neither run CI nor rebuild/redeploy the twelve images.
+`ci.yml` carries `paths-ignore` for `**/*.md`, `DOCS/**`, `**/DOCS/**` and `LICENSE`, so
+documentation-only pushes do not run CI, and with no CI run there is no release.
 Caveat: if `main` is ever protected with required status checks, a docs-only PR will show no
 checks at all and GitHub will block the merge — either exempt docs PRs, or add a no-op job that
 always runs. Until protection is enabled this is moot.
@@ -148,8 +166,8 @@ server. The server authenticates to GHCR to pull (read-only token).
 ### Workflow: `.github/workflows/release.yml`
 
 Triggered on:
-- `push` → `main`
-- `workflow_dispatch` (manual re-release of a specific commit)
+- `workflow_run`: `CI` completed successfully for a push to `main` (see "Release waits for CI")
+- `workflow_dispatch` (manual publish of one app, or of what changed)
 
 Jobs:
 1. **`build-and-publish`** — matrix over the suite apps (same list as
@@ -165,9 +183,9 @@ Jobs:
      - Layer cache via `cache-from: type=gha` + `cache-to: type=gha`
    - Needs `permissions: { packages: write, contents: read }` on the
      job so `GITHUB_TOKEN` can push.
-2. **Changed-only vs full-matrix**: for `push` we publish all apps.
-   For a manual `workflow_dispatch` we accept an `app` input and
-   publish just that one.
+2. **Changed-only vs full-matrix**: only the apps changed since the last
+   successful release are built (`tools/ci-affected.mjs`). For a manual
+   `workflow_dispatch` with an `app` input, just that one.
 
 ### Watchtower setup on the production box
 

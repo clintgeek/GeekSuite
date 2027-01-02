@@ -1,17 +1,27 @@
 name: Release images
+# The commit this run publishes goes in the run's name. A workflow_run run's
+# own head SHA is whatever main's head was when it started, not the commit CI
+# tested, so the matrix job below reads the name to find its diff base.
+run-name: >-
+  ${{ github.event.inputs.app && format('release one app: {0}', github.event.inputs.app) || format('release {0}', github.event.workflow_run.head_sha || github.sha) }}
 
-# Tier 3.3 (DOCS/CICD.md): publish suite images to GHCR on every main
-# commit. The production box pulls via Watchtower — no inbound CI access.
+# Tier 3.3 (DOCS/CICD.md): publish suite images to GHCR for every main
+# commit that passes CI. The production box pulls via Watchtower — no inbound
+# CI access, and no branch protection: this trigger is the only thing between
+# a red test suite and production.
 
 on:
-  push:
+  # Runs when ci.yml ("CI") finishes; the jobs go ahead only if it passed.
+  # There is no paths-ignore here (workflow_run has none): ci.yml skips
+  # documentation-only pushes, so they start no release. Any commit CI did not
+  # run for, cancelled, or failed is picked up by the next green run, because
+  # the matrix diffs from the last successful release. The mobile harness does
+  # not gate releases.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
-    # Documentation-only commits must not rebuild and redeploy eight images.
-    paths-ignore:
-      - '**/*.md'
-      - 'DOCS/**'
-      - '**/DOCS/**'
-      - 'LICENSE'
+  # Manual publish. Does not wait for CI.
   workflow_dispatch:
     inputs:
       app:
@@ -24,19 +34,33 @@ permissions:
   packages: write
   actions: read
 
+# One release per branch at a time. A run that will publish nothing (CI red or
+# cancelled) gets a group of its own: GitHub keeps only one pending run per
+# group, so it would otherwise push a waiting green release out of the queue.
 concurrency:
-  group: release-${{ github.ref }}
+  group: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && format('release-skip-{0}', github.run_id) || format('release-{0}', github.event.workflow_run.head_branch || github.ref_name) }}
   cancel-in-progress: false
 
 jobs:
   matrix:
     name: resolve app matrix
+    # For workflow_run: CI passed, and it was a push to this repository (a
+    # pull request from a fork's `main` branch also matches the branch filter
+    # above, and must never be built with a token that can publish). Skipping
+    # this job skips the build, and the run does not count as successful.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       apps: ${{ steps.set.outputs.apps }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - id: set
         # The dispatch input reaches the shell as an env var, never spliced
         # into the script, and must name an app that has a Dockerfile
@@ -44,6 +68,7 @@ jobs:
         env:
           APP_INPUT: ${{ github.event.inputs.app }}
           GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
         run: |
           if [ -n "$APP_INPUT" ]; then
             if ! printf '%s' "$APP_INPUT" | grep -Eq '^[a-z0-9-]+$' || { [ ! -f "apps/$APP_INPUT/Dockerfile" ] && [ "$APP_INPUT" != mailgeek-inbox ]; }; then
@@ -52,11 +77,23 @@ jobs:
             fi
             echo "apps=$(jq -cn --arg a "$APP_INPUT" '[$a]')" >> "$GITHUB_OUTPUT"
           else
-            # Only the images this push can have changed: an image COPYs its
+            # Only the images these commits can have changed: an image COPYs its
             # own app, packages/ and the root manifests, nothing else
             # (tools/ci-affected.mjs). Measured from the last GREEN release
             # run, so a failed or cancelled run's apps are built by the next.
-            base=$(gh run list --workflow release.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // ""' || true)
+            # The commit a run published is in its name (see run-name); runs
+            # from before that used headSha. A one-app dispatch published only
+            # that app, so it is never a base.
+            base=$(gh run list --workflow release.yml --branch main --status success --limit 20 --json headSha,displayTitle --jq '[.[] | select(.displayTitle | startswith("release one app:") | not) | (.displayTitle | capture("^release (?<s>[0-9a-f]{40})$").s) // .headSha] | first // ""' || true)
+            # Re-running an old CI run must not put old code back on :latest.
+            if [ "$EVENT" = workflow_run ] && [ -n "$base" ]; then
+              order=$(gh api "repos/$GITHUB_REPOSITORY/compare/$base...$(git rev-parse HEAD)" --jq .status || true)
+              if [ "$order" = behind ]; then
+                echo "::notice::a newer commit ($base) is already released; publishing nothing"
+                echo "apps=[]" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
             affected=$(node tools/ci-affected.mjs --for release --base "$base" | sed -n 's/^apps=//p')
             # Apps with root-level Dockerfiles (mirror build.sh APPS)
             apps=$(for d in apps/*/Dockerfile; do basename "$(dirname "$d")"; done | jq -R . | jq -sc --argjson hit "$affected" '[.[] | select(. as $a | $hit | index($a))]')
@@ -80,6 +117,8 @@ jobs:
         app: ${{ fromJson(needs.matrix.outputs.apps) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
