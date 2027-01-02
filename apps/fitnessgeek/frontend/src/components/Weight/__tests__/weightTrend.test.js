@@ -3,8 +3,8 @@
  *
  * The old projection took the last four logs whatever their span; two
  * readings a day apart set the finish date. Now: no projection until the logs
- * span 14 days, and when there is one it follows the slope of the 7-day
- * means over the last 28 days.
+ * span 14 days, and when there is one it follows the slope of the weigh-ins
+ * over the last 28 days.
  */
 import { describe, it, expect } from 'vitest';
 
@@ -56,8 +56,8 @@ describe('buildWeightTrend', () => {
   });
 
   it('draws no projection before the logs span 14 days', () => {
-    expect(buildWeightTrend(logs(14), { goal: GOAL }).projection).toBeNull(); // 13-day span
-    expect(buildWeightTrend(logs(15), { goal: GOAL }).projection).not.toBeNull(); // 14-day span
+    expect(buildWeightTrend(logs(14), { goal: GOAL, today: day(13) }).projection).toBeNull(); // 13-day span
+    expect(buildWeightTrend(logs(15), { goal: GOAL, today: day(14) }).projection).not.toBeNull(); // 14-day span
   });
 
   it('draws no projection without a goal', () => {
@@ -66,8 +66,9 @@ describe('buildWeightTrend', () => {
 
   it('projects from the smoothed slope, not the last readings', () => {
     // Last reading is a +1.5 water day; the true trend is -0.2 lb/day.
-    const m = buildWeightTrend(logs(40), { goal: GOAL });
-    expect(m.projection.slopePerWeek).toBeCloseTo(-1.4, 1);
+    const m = buildWeightTrend(logs(40), { goal: GOAL, today: day(39) });
+    // ±0.1: the alternating water noise leaves a little residual.
+    expect(Math.abs(m.projection.slopePerWeek + 1.4)).toBeLessThan(0.1);
     // Starts at the latest 7-day mean, not the latest (noisy) reading.
     expect(m.projection.points[0].y).toBe(m.trend[m.trend.length - 1].y);
     expect(m.projection.points[0].y).not.toBe(m.readings[m.readings.length - 1].y);
@@ -78,7 +79,7 @@ describe('buildWeightTrend', () => {
   });
 
   it('is off track when the trend points away from the target', () => {
-    const m = buildWeightTrend(logs(30, { perDay: 0.1 }), { goal: GOAL });
+    const m = buildWeightTrend(logs(30, { perDay: 0.1 }), { goal: GOAL, today: day(29) });
     expect(m.projection.onTrack).toBe(false);
     expect(m.projection.points[1].x).toBe('2026-12-31');
   });

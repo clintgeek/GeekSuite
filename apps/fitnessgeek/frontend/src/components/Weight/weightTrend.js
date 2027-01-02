@@ -14,8 +14,8 @@
  *                  what "trailing" means), one point per calendar day;
  *   - `projection` — from `programPace` (below): only once the PROGRAM has
  *                  two weeks of weigh-ins, from the least-squares slope of
- *                  every weigh-in since the program started, extended from
- *                  the latest 7-day mean toward the goal date.
+ *                  its last 28 days of them, extended from the latest 7-day
+ *                  mean toward the goal date.
  *                  It stops where it reaches the target.
  *
  * THE PROGRAM IS THE WINDOW (Chef, 2026-10-14: "seeing 2050 as a projection
@@ -37,6 +37,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The PROGRAM's weigh-ins must span this many days before a pace is measured. */
 export const PROJECTION_MIN_SPAN_DAYS = 14;
+/**
+ * The pace is "lately": program weigh-ins from this many days, today included.
+ * Fitted to the whole program, twelve weeks of losing said "down 1.0 lb a
+ * week" to someone six weeks into gaining.
+ */
+export const RECENT_PACE_DAYS = 28;
+/** ...and those weigh-ins must span this many days to be a pace at all. */
+const RECENT_PACE_MIN_SPAN_DAYS = 7;
 /**
  * A projected finish later than this many plan-lengths past the start is not
  * shown as a date — "June 2050" is a division by a near-zero early slope, not
@@ -132,18 +140,18 @@ function dailyMeans(points) {
 }
 
 /**
- * How the PROGRAM is going, measured from its start — the one rule the chart
+ * How the PROGRAM is going lately, never from before its start — the one rule the chart
  * and the progress cards share.
  *
  * @param {Array<{log_date: string, weight_value: number}>} logs
  * @param {{enabled?: boolean, startDate: any, goalDate: any, startWeight: number, targetWeight: number}|null} goal
  * @param {{today?: string}} [opts] `today` as YYYY-MM-DD (tests); defaults to the UTC calendar day
  * @returns {{
- *   phase: 'none'|'not-started'|'too-early'|'measured',
+ *   phase: 'none'|'not-started'|'too-early'|'too-few-lately'|'measured',
  *   startDate: string|null, goalDate: string|null,
  *   programDays: number,          // days of weigh-ins inside the program so far
  *   trend: Array<{x: string, y: number}>,   // 7-day means of program weigh-ins only
- *   slopePerWeek: number|null,    // signed, unit/week, since the start
+ *   slopePerWeek: number|null,    // signed, unit/week, over the last RECENT_PACE_DAYS
  *   projectedDate: string|null,   // YYYY-MM-DD the trend reaches the target
  *   heading: 'toward'|'away'|'flat'|'done'|null,
  *   onTrack: boolean|null,        // projected on or before the goal date
@@ -171,10 +179,15 @@ export function programPace(logs = [], goal = null, { today } = {}) {
   const programDays = program.length ? dayOf(program[program.length - 1].x) - dayOf(program[0].x) : 0;
   if (programDays < PROJECTION_MIN_SPAN_DAYS) return { ...out, phase: 'too-early', programDays, trend };
 
-  // Pace = least-squares slope through every program weigh-in. Not through
+  const since = dayOf(todayYmd) - RECENT_PACE_DAYS;
+  const recent = program.filter((p) => dayOf(p.x) > since);
+  const recentDays = recent.length ? dayOf(recent[recent.length - 1].x) - dayOf(recent[0].x) : 0;
+  if (recentDays < RECENT_PACE_MIN_SPAN_DAYS) return { ...out, phase: 'too-few-lately', programDays, trend };
+
+  // Pace = least-squares slope through those weigh-ins. Not through
   // the 7-day means: near the start those average fewer days, which biases
   // the slope; water noise in the raw readings cancels out in the fit.
-  const slope = slopeOf(program.map((p) => [dayOf(p.x), p.y]));
+  const slope = slopeOf(recent.map((p) => [dayOf(p.x), p.y]));
   const measured = { ...out, phase: 'measured', programDays, trend };
   if (slope === null) return measured;
 

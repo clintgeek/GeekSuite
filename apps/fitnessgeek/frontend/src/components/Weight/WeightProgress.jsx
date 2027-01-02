@@ -4,7 +4,7 @@ import { Flag as GoalIcon } from '@mui/icons-material';
 import { differenceInWeeks, differenceInDays, parseISO, format } from 'date-fns';
 import { nearDay, shortDay } from '../../utils/dates.js';
 import { localDateString, utcDateString } from '@geeksuite/utils';
-import { programPace, neededPacePerWeek, trendSince } from './weightTrend.js';
+import { programPace, neededPacePerWeek, trendSince, RECENT_PACE_DAYS } from './weightTrend.js';
 import { LabelPanel, FactRow, LabelBar, Rule } from '../primitives';
 
 const WeightProgress = ({
@@ -66,9 +66,9 @@ const WeightProgress = ({
     // PACE IS THE PROGRAM'S (weightTrend.js `programPace`, Chef 2026-10-14).
     // This used to be "the last 6 weeks of logs", whatever the goal said —
     // before a program, or early in one, that measured the flat weight of
-    // life before it, and remaining ÷ ~0 projected "2050". Now: weigh-ins on
-    // or after the start date only; no rate and no forecast until two weeks
-    // of them; and a forecast more than two plan-lengths out is not printed
+    // life before it, and remaining ÷ ~0 projected "2050". Now: the last 28
+    // days of weigh-ins, on or after the start date only; no rate and no
+    // forecast until the program has two weeks of them; and a forecast more than two plan-lengths out is not printed
     // as a date.
     const remainingWeight = Math.abs(goal.targetWeight - currentWeight);
     const pace = programPace(weightLogs, goal);
@@ -385,14 +385,16 @@ function trendWords({ change, since }, u) {
 }
 
 /** "down 1.3 lb a week", "up 0.4 lb a week", or "holding steady". */
+const isSteady = (perWeek) => Math.abs(perWeek) < 0.1;
 function latelyWords(perWeek, u) {
-  if (Math.abs(perWeek) < 0.1) return 'holding steady';
+  if (isSteady(perWeek)) return 'holding steady';
   return `${perWeek < 0 ? 'down' : 'up'} ${Math.abs(perWeek).toFixed(1)} ${u} a week`;
 }
 
 /** Why there's no measured rate yet. */
 function rateWaitText(pace) {
   if (pace?.phase === 'not-started') return `Your own pace shows once you start, ${fmtYmd(pace.startDate)}.`;
+  if (pace?.phase === 'too-few-lately') return 'Your own pace shows after two weigh-ins, a week or more apart, in the last four weeks.';
   const left = Math.max(1, 14 - (pace?.programDays || 0));
   return `Your own pace shows after two weeks of weigh-ins (${left} more day${left === 1 ? '' : 's'}).`;
 }
@@ -441,6 +443,11 @@ function forecastWords(insights, goal, u) {
     };
   }
   if (pace.heading === 'away') {
+    // Past the first weeks: what has happened and what the goal is, no more.
+    if (pace.programDays >= RECENT_PACE_DAYS) {
+      const lately = isSteady(pace.slopePerWeek) ? 'holding steady' : `going ${pace.slopePerWeek < 0 ? 'down' : 'up'}`;
+      return { line: `Lately your weight has been ${lately}. Your goal is ${target} by ${goalDay}.`, note: null, late: false };
+    }
     return {
       line: `Your weight hasn’t started moving toward ${target} yet.`,
       note: 'The first weeks bounce around. Keep weighing in and this will settle.',
