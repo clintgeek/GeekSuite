@@ -113,7 +113,7 @@ const EMPTY_DATA = {
   },
   stats: {
     weight: { value: '—', unit: '', caption: '' },
-    bloodPressure: { systolic: null, diastolic: null, trend: null, trendValue: '' },
+    bloodPressure: { systolic: null, diastolic: null },
     steps: { value: null, trend: null, trendValue: '' },
     streak: { value: null },
   },
@@ -224,10 +224,6 @@ export function useDayData({ day, today, onError }) {
         const keep = (isOk, fresh, old, empty) => (isOk ? fresh : sameDay ? old : empty);
         // A target the plan didn't give is no target (0), not a made-up one.
         const goal = num(targets?.target_calories ?? targets?.calories ?? payload?.calories?.daily) ?? 0;
-        let bpTrend = 'normal';
-        let bpTrendValue = '';
-        if (bp && (bp.systolic >= 140 || bp.diastolic >= 90)) { bpTrend = 'up'; bpTrendValue = 'High'; }
-        else if (bp && (bp.systolic < 90 || bp.diastolic < 60)) { bpTrend = 'down'; bpTrendValue = 'Low'; }
         const freshMacros = {
           protein: { current: summary?.totals?.protein_grams || 0, goal: num(targets?.protein_g ?? payload?.fixed?.protein_g) ?? 0 },
           carbs: { current: summary?.totals?.carbs_grams || 0, goal: num(targets?.carbs_g) ?? 0 },
@@ -242,7 +238,7 @@ export function useDayData({ day, today, onError }) {
           stats: {
             weight: weight || prev.stats.weight,
             bloodPressure: bp
-              ? { systolic: bp.systolic, diastolic: bp.diastolic, trend: bpTrend, trendValue: bpTrendValue }
+              ? { systolic: bp.systolic, diastolic: bp.diastolic }
               : prev.stats.bloodPressure,
             // Steps belong to today. A read that answered with no count is no
             // count; a failed one keeps today's last count, and never carries

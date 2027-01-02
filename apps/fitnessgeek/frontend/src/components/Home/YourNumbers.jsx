@@ -4,7 +4,7 @@ import { useTheme } from '@mui/material/styles';
 import { MetricTile } from '../primitives';
 import { neverTakenBP, newestReading } from '../../utils/checkIns.js';
 import { rowDay } from '../../utils/experience.js';
-import { categorizeBP } from '../../utils/bpUtils.js';
+import { BP_STAGES, categorizeBP } from '../../utils/bpUtils.js';
 import { bpStageWords } from '../../utils/plainWords.js';
 
 // Steps are drawn against the number Home always compared with. It is not a
@@ -37,8 +37,11 @@ export default function YourNumbers({ stats, checkIns, today, titleSx }) {
     return new Date(y, m - 1, d, 12).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   })();
   const bpCategory = bp.systolic ? categorizeBP(bp.systolic, bp.diastolic, theme.palette.mode) : null;
+  // The word is the Blood pressure page's. "Low" only where that page would
+  // say Normal: 138/58 is high, whatever its bottom number.
+  const bpLow = bpCategory?.stage === BP_STAGES.NORMAL && (bp.systolic < 90 || bp.diastolic < 60);
   const bpStatus = !bp.systolic ? null
-    : bp.trendValue === 'Low' ? { label: 'Low', tone: 'warning' }
+    : bpLow ? { label: 'Low', tone: 'warning' }
       : BP_TONE[bpCategory?.tone] ? { label: bpStageWords(bpCategory.stage).label, tone: BP_TONE[bpCategory.tone] } : null;
   const steps = stats.steps.value;
   const streak = Number.isFinite(stats.streak?.value) && stats.streak.value > 0 ? stats.streak.value : null;
