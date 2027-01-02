@@ -59,7 +59,9 @@ export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10MB — matches bookgeek's
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_UPLOAD_BYTES },
+  // One file and a handful of text fields is all a share carries. Nobody is
+  // signed in here, so the counts are capped as well as the size.
+  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 10, parts: 12 },
 });
 
 // `any()` rather than `single('file')`, deliberately.
@@ -151,6 +153,10 @@ export function handleShareTargetUploadError(err, req, res, next) {
   if (!err) return next();
   if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
     return redirectTo(res, { error: 'file_too_large' });
+  }
+  if (err instanceof multer.MulterError) {
+    logger.warn({ code: err.code }, 'share-target: refused a POST over the upload limits');
+    return redirectTo(res, { error: 'server_error' });
   }
   logger.error({ err }, 'share-target: multer error');
   return redirectTo(res, { error: 'server_error' });

@@ -30,6 +30,10 @@
 // only pays for opening the zip when the synchronous checks find nothing.
 
 import JSZip from 'jszip';
+import { readZipEntryText } from '../lib/zipRead.js';
+
+// A real export's manifest is about 2 KB.
+const MAX_MANIFEST_BYTES = 1024 * 1024;
 
 const SIGNATURES = [
   {
@@ -129,7 +133,9 @@ function looksLikeZip(buffer) {
  * @param {Buffer} buffer
  * @returns {Promise<string|null>} `XLSX_MIME_TYPE`, or `null` if this isn't
  *   a valid zip, isn't a spreadsheet, or errors while being opened (a
- *   corrupt/truncated upload is "not a valid file," not a 500).
+ *   corrupt/truncated upload is "not a valid file," not a 500). A manifest
+ *   that inflates past `MAX_MANIFEST_BYTES` is null too: this runs on
+ *   unauthenticated uploads (POST /share-target).
  */
 export async function sniffXlsxContentType(buffer) {
   if (!buffer || !Buffer.isBuffer(buffer) || !looksLikeZip(buffer)) return null;
@@ -137,7 +143,7 @@ export async function sniffXlsxContentType(buffer) {
     const zip = await JSZip.loadAsync(buffer);
     const manifest = zip.file('[Content_Types].xml');
     if (!manifest) return null;
-    const manifestXml = await manifest.async('string');
+    const manifestXml = await readZipEntryText(manifest, MAX_MANIFEST_BYTES);
     return manifestXml.includes('spreadsheetml.sheet') ? XLSX_MIME_TYPE : null;
   } catch (error) {
     // A buffer that merely starts with the zip signature but isn't a real,

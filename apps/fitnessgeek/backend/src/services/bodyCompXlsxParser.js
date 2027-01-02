@@ -66,6 +66,7 @@
 // introduces no new version of either into the tree.
 
 import JSZip from 'jszip';
+import { readZipEntryText } from '../lib/zipRead.js';
 import { XMLParser } from 'fast-xml-parser';
 
 /**
@@ -92,6 +93,21 @@ const xmlParser = new XMLParser({
   // "the singular case."
   isArray: (name) => ['row', 'c', 'sheet', 'Relationship'].includes(name),
 });
+
+// Inflated sizes. The real export is about 2.3 KB of worksheet per scan, so
+// 10 MB is some 4,500 scans: a daily weigh-in for twelve years.
+const MAX_PART_BYTES = 10 * 1024 * 1024;
+const MAX_WORKBOOK_BYTES = 12 * 1024 * 1024;
+
+/** A reader for one workbook that caps each part, and all of them together. */
+function partReader() {
+  let left = MAX_WORKBOOK_BYTES;
+  return async (entry) => {
+    const text = await readZipEntryText(entry, Math.min(MAX_PART_BYTES, left));
+    left -= Buffer.byteLength(text);
+    return text;
+  };
+}
 
 /** Always an array: fast-xml-parser hands back a bare object for a lone child even with `isArray` set on some paths reached differently, so callers still guard. */
 function asArray(value) {
@@ -129,21 +145,22 @@ function cellText(cell) {
  * an old cached one) if the vendor's exporter ever changes.
  *
  * @param {JSZip} zip
+ * @param {(entry: object) => Promise<string>} readPart - see `partReader`
  * @returns {Promise<string>} the worksheet part's path inside the zip
  */
-async function resolveFirstSheetPath(zip) {
+async function resolveFirstSheetPath(zip, readPart) {
   const FALLBACK = 'xl/worksheets/sheet1.xml';
 
   const workbookFile = zip.file('xl/workbook.xml');
   const relsFile = zip.file('xl/_rels/workbook.xml.rels');
   if (!workbookFile || !relsFile) return FALLBACK;
 
-  const workbookXml = xmlParser.parse(await workbookFile.async('string'));
+  const workbookXml = xmlParser.parse(await readPart(workbookFile));
   const firstSheet = asArray(workbookXml?.workbook?.sheets?.sheet)[0];
   const rId = firstSheet?.['@_r:id'];
   if (!rId) return FALLBACK;
 
-  const relsXml = xmlParser.parse(await relsFile.async('string'));
+  const relsXml = xmlParser.parse(await readPart(relsFile));
   const relationship = asArray(relsXml?.Relationships?.Relationship).find((r) => r['@_Id'] === rId);
   const target = relationship?.['@_Target'];
   if (!target) return FALLBACK;
@@ -166,18 +183,20 @@ async function resolveFirstSheetPath(zip) {
  * @param {Buffer} buffer - the raw `.xlsx` file bytes.
  * @returns {Promise<Array<Record<string, string>>>} one object per data row
  *   (the header row itself is consumed, never returned as data).
- * @throws {Error} if the buffer isn't a readable zip, or has no worksheet.
+ * @throws {Error} if the buffer isn't a readable zip, has no worksheet, or
+ *   inflates past the caps above.
  */
 export async function parseBodyCompXlsx(buffer) {
   const zip = await JSZip.loadAsync(buffer);
 
-  const sheetPath = await resolveFirstSheetPath(zip);
+  const readPart = partReader();
+  const sheetPath = await resolveFirstSheetPath(zip, readPart);
   const sheetFile = zip.file(sheetPath);
   if (!sheetFile) {
     throw new Error(`bodyCompXlsxParser: worksheet part "${sheetPath}" not found in the workbook`);
   }
 
-  const sheetXml = xmlParser.parse(await sheetFile.async('string'));
+  const sheetXml = xmlParser.parse(await readPart(sheetFile));
   const rows = asArray(sheetXml?.worksheet?.sheetData?.row);
   if (rows.length === 0) return [];
 

@@ -94,6 +94,25 @@ describe('POST /share-target', () => {
     expect(location.searchParams.get('error')).toBe('no_file');
   });
 
+  test('a second file is refused with a redirect, not staged and not a 500', async () => {
+    const res = await request(buildApp())
+      .post('/share-target')
+      .attach('file', REAL_PDF, { filename: 'a.pdf', contentType: 'application/pdf' })
+      .attach('file', REAL_PDF, { filename: 'b.pdf', contentType: 'application/pdf' });
+    expect(res.status).toBe(303);
+    const location = new URL(res.headers.location, 'http://localhost');
+    expect(location.searchParams.get('stagedId')).toBeNull();
+    expect(location.searchParams.get('error')).toBe('server_error');
+  });
+
+  test('a flood of text fields is refused the same way', async () => {
+    const req = request(buildApp()).post('/share-target');
+    for (let i = 0; i < 40; i += 1) req.field(`f${i}`, 'x');
+    const res = await req;
+    expect(res.status).toBe(303);
+    expect(new URL(res.headers.location, 'http://localhost').searchParams.get('error')).toBe('server_error');
+  });
+
   test('is reachable with no auth cookie/header at all — it makes no authenticated write', async () => {
     // No x-test-user header, no cookies. If this were guarded by
     // authenticateToken it would 401; it must not be.
