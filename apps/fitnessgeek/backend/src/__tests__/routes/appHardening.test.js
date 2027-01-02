@@ -1,6 +1,7 @@
 // What the REAL app does before and around every route: operators refused, large
 // bodies refused, a broken async handler answered, and an honest health check.
 import { describe, test, expect, jest } from '@jest/globals';
+import express from 'express';
 import request from 'supertest';
 
 const axios = jest.fn();
@@ -51,5 +52,33 @@ describe('body size', () => {
   });
   test('a large ordinary one is not', async () => {
     expect((await request(app).post('/api/not-a-route').send({ a: 'x'.repeat(500 * 1024) })).status).toBe(404);
+  });
+});
+
+describe('a route handler that rejects', () => {
+  // A router of its own, mounted on a bare app: the patch is on express itself.
+  const build = (handler) => {
+    const router = express.Router();
+    router.get('/', handler);
+    const bare = express();
+    bare.use('/x', router);
+    bare.use((err, _req, res, next) => (res.headersSent ? next(err) : res.status(500).json({ caught: err.message })));
+    return bare;
+  };
+
+  test('answers through the error handler', async () => {
+    const res = await request(build(async () => { throw new Error('boom'); })).get('/x');
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ caught: 'boom' });
+  });
+
+  test('also when it rejects with nothing', async () => {
+    const res = await request(build(() => Promise.reject())).get('/x');
+    expect(res.status).toBe(500);
+  });
+
+  test('a handler that works is untouched', async () => {
+    const res = await request(build(async (_req, r) => r.json({ ok: 1 }))).get('/x');
+    expect(res.body).toEqual({ ok: 1 });
   });
 });

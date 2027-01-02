@@ -6,6 +6,7 @@
 // connect, app.listen, graceful shutdown) and requires this module for the
 // actual app. Behavior here is unchanged from the original server.js.
 
+import './lib/asyncRouteErrors.js'; // a rejected async handler answers 500
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
@@ -320,6 +321,8 @@ app.use('*', (req, res) => {
 // client expects replaced by markup.
 app.use((error, req, res, next) => {
   (req.log || logger).error({ err: error }, 'Unhandled error');
+  // Too late for an answer of our own: express closes the connection.
+  if (res.headersSent) return next(error);
   res.status(error.statusCode || 500).json({
     success: false,
     error: {
