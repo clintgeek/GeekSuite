@@ -131,7 +131,7 @@ const createBPLog = async (req, res) => {
 
     await bpLog.save();
 
-    logger.info(`Created blood pressure log for user ${userId}: ${systolic}/${diastolic}${pulse ? `, pulse: ${pulse}` : ''}`);
+    logger.info(`Created blood pressure log for user ${userId}`);
 
     res.status(201).json({
       success: true,

@@ -48,7 +48,7 @@ router.get('/', async (req, res) => {
       // returned chocolate chips for "pancakes" left no trace to read.
       logger.info({
         userId,
-        query: search,
+        queryLength: String(search).length,
         count: foods.length,
         ms: Date.now() - started,
         decomposed: foods.some(f => f.decomposedFrom) || undefined,
@@ -229,7 +229,7 @@ router.get('/suggest', async (req, res) => {
 
     logger.info({
       userId: req.user.id,
-      query: q,
+      queryLength: String(q).length,
       count: foods.length,
       meals: foods.filter((f) => f.kind === 'meal').length || undefined,
       ms: Date.now() - started,

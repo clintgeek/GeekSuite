@@ -131,7 +131,7 @@ const createWeightLog = async (req, res) => {
 
     await weightLog.save();
 
-    logger.info(`Created weight log for user ${userId}: ${weight_value}`);
+    logger.info(`Created weight log for user ${userId}`);
 
     // Push to Garmin if enabled
     try {

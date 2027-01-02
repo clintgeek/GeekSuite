@@ -108,9 +108,9 @@ export async function receiveShareTarget(req, res) {
           partCount: parts.length,
           fieldNames: parts.map((p) => p?.fieldname),
           partSizes: parts.map((p) => p?.size),
-          textFields: Object.keys(req.body || {}),
-          textFieldValues: Object.fromEntries(
-            Object.entries(req.body || {}).map(([k, v]) => [k, String(v).slice(0, 200)]),
+          // Names and lengths only: the text is whatever the person shared.
+          textFieldLengths: Object.fromEntries(
+            Object.entries(req.body || {}).map(([k, v]) => [k, String(v).length]),
           ),
           contentLength: req.headers['content-length'],
         },
