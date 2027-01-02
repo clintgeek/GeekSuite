@@ -2,7 +2,7 @@
  * Blood-pressure page: deletes can be undone, a delete that deleted nothing
  * is not a success (review B18), and `?add=1` opens the add dialog (Phase 1.8).
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -47,12 +47,17 @@ const { default: BloodPressure } = await import('../BloodPressure.jsx');
 const renderAt = (url = '/blood-pressure') =>
   render(<MemoryRouter initialEntries={[url]}><BloodPressure /></MemoryRouter>);
 
+// The fixtures are 2026 days and the app names the year of any other year, so
+// the clock is held in 2026 (this file failed on 2027-01-01).
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-06-03T17:00:00.000Z'));
   notify.mockReset();
   createBPLog.mockReset().mockResolvedValue({ success: true, data: { ...ROW, id: 'bp-2' } });
   getBPLogs.mockReset().mockResolvedValue({ success: true, data: [ROW] });
   deleteBPLog.mockReset();
 });
+afterEach(() => vi.useRealTimers());
 
 describe('BloodPressure page — delete', () => {
   it('says "Removed …" with an Undo that puts the same reading back', async () => {

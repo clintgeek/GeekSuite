@@ -12,7 +12,7 @@
  * These tests render the real component tree so a regression to a local
  * reimplementation fails here, not just in bpUtils.test.js.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -23,6 +23,14 @@ import AddBPDialog from '../AddBPDialog.jsx';
 import QuickAddBP from '../QuickAddBP.jsx';
 
 const DANGEROUS_READING = { id: 'bp-danger', systolic: 190, diastolic: 70, log_date: '2026-06-01T00:00:00.000Z' };
+
+// The fixtures are 2026 days and the app names the year of any other year, so
+// the clock is held in 2026 (this file failed on 2027-01-01).
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-07-01T17:00:00.000Z'));
+});
+afterEach(() => vi.useRealTimers());
 
 describe('BPLogList — dangerous reading', () => {
   it('190/70 shows Crisis, not Stage 1', () => {

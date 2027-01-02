@@ -155,10 +155,16 @@ const BPReport = ({ bpLogs, onClose }) => {
 
   // Both boundaries are UTC-midnight calendar dates — take the calendar day
   // with `utcDateString`, then say it the app's way: "Mar 1–7".
-  const formatWeekRange = (start, end) => dayRange(utcDateString(start), utcDateString(end));
+  // A span inside one past year says the year once ("Mar 1–7, 2026").
+  const spanWords = (start, end, { withYear = false } = {}) => {
+    const year = start.slice(0, 4);
+    if (end.slice(0, 4) !== year) return dayRange(start, end);
+    const words = dayRange(start, end, start);
+    return withYear || year !== localDateString().slice(0, 4) ? `${words}, ${year}` : words;
+  };
+  const formatWeekRange = (start, end) => spanWords(utcDateString(start), utcDateString(end));
   // The report's own period carries its year: it's a page handed to a doctor.
-  const withYear = (text, ymd) => (/\d{4}/.test(text) ? text : `${text}, ${String(ymd).slice(0, 4)}`);
-  const period = stats ? withYear(dayRange(stats.dateRange.start, stats.dateRange.end), stats.dateRange.end) : '';
+  const period = stats ? spanWords(stats.dateRange.start, stats.dateRange.end, { withYear: true }) : '';
   const madeOn = shortDay(localDateString(), undefined, { withYear: true });
 
   const exportToPDF = async () => {

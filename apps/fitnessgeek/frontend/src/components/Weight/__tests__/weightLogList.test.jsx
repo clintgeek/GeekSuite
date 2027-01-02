@@ -2,7 +2,7 @@
  * WeightLogList — no day-over-day deltas (§0), a source marker for scale
  * rows (F9), and an edit that cannot fail silently.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -13,6 +13,14 @@ const LOGS = [
   { id: 'w2', weight_value: 316.4, log_date: '2026-09-21T00:00:00.000Z', source: 'manual', notes: 'after the gym' },
   { id: 'w3', weight_value: 317.0, log_date: '2026-09-19T00:00:00.000Z', source: 'manual', notes: null },
 ];
+
+// The fixtures are 2026 days and the app names the year of any other year, so
+// the clock is held in 2026 (this file failed on 2027-01-01).
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-10-01T17:00:00.000Z'));
+});
+afterEach(() => vi.useRealTimers());
 
 describe('WeightLogList', () => {
   it('shows no change against the previous entry', () => {

@@ -49,7 +49,11 @@ const { default: Weight } = await import('../Weight.jsx');
 
 const renderAt = (url = '/weight') => render(<MemoryRouter initialEntries={[url]}><Weight /></MemoryRouter>);
 
+// The fixtures are 2026 days and the app names the year of any other year, so
+// the clock is held in 2026 (this file failed on 2027-01-01).
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 9, 17, 12, 0, 0));
   experience = { goal: null };
   notify.mockReset();
   getWeightLogs.mockReset().mockResolvedValue({ success: true, data: LOGS });

@@ -16,7 +16,7 @@
  * These run under TZ=America/Chicago (set below, before the components are
  * imported) so the off-by-one is actually reachable.
  */
-import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
 process.env.TZ = 'America/Chicago';
@@ -104,7 +104,15 @@ const SUNDAY = '2026-03-01T00:00:00.000Z';
 const SATURDAY = '2026-03-07T00:00:00.000Z';
 
 describe('BPReport groups by the UTC calendar week', () => {
-  it('puts a Sunday and the following Saturday in ONE week', () => {
+  afterEach(() => vi.useRealTimers());
+
+  // Seen from 2027 the week used to read "Mar 1, 2026 – Mar 7, 2026".
+  it.each([
+    ['2026-03-10', 'Mar 1–7'],
+    ['2027-01-01', 'Mar 1–7, 2026'],
+  ])('on %s, a Sunday and the following Saturday are ONE week, "%s"', (today, words) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${today}T18:00:00.000Z`));
     render(
       <BPReport
         bpLogs={[
@@ -116,9 +124,19 @@ describe('BPReport groups by the UTC calendar week', () => {
     );
 
     // The phone and desktop layouts each render the range once.
-    expect(screen.getAllByText(/^Mar 1–7(, 2026)?$/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(words).length).toBeGreaterThan(0);
+    // The report's own period always carries its year, once.
+    expect(screen.getAllByText('Mar 1–7, 2026').length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toMatch(/Mar 1, 2026 –/);
     // The bug's tell: the Sunday reading landing in the week starting Feb 22.
     expect(screen.queryByText(/Feb 22/)).toBeNull();
+  });
+
+  it('a week across New Year names both years: "Dec 27, 2026 – Jan 2, 2027"', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-01-01T18:00:00.000Z'));
+    render(<BPReport bpLogs={[{ id: 'a', systolic: 118, diastolic: 76, log_date: '2026-12-30T00:00:00.000Z' }]} onClose={() => {}} />);
+    expect(screen.getAllByText('Dec 27, 2026 – Jan 2, 2027').length).toBeGreaterThan(0);
   });
 
   it('prints the reporting period as calendar days, not raw ISO instants', () => {
