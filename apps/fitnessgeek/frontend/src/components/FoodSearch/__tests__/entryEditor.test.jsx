@@ -140,7 +140,7 @@ describe.each(['strip', 'row'])('opened from the %s', (from) => {
     somethingElse(dialog, 'bisque');
     fireEvent.click(await dialog.findByRole('button', { name: /^Add Bisque|Bisque/ }));
     await waitFor(() => expect(api.replaceLog).toHaveBeenCalledWith('soup', ['pick']));
-    expect(api.addFoodToLog).toHaveBeenCalledWith(expect.objectContaining({ meal_type: 'lunch', log_date: DAY, servings: 1 }));
+    expect(api.addFoodToLog).toHaveBeenCalledWith(expect.objectContaining({ meal_type: 'lunch', log_date: DAY, servings: 1 }), { clientId: expect.any(String) });
     expect(api.describe).not.toHaveBeenCalled();
   });
 
@@ -151,6 +151,33 @@ describe.each(['strip', 'row'])('opened from the %s', (from) => {
     await waitFor(() => expect(api.updateFoodLog).toHaveBeenCalledWith('soup', { calories: 150 }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(reload).toHaveBeenCalled();
+  });
+});
+
+describe('a tapped food or meal whose answer was lost', () => {
+  it.each([
+    ['food', 'addFoodToLog', { id: 'f9', name: 'Bisque', nutrition: { calories_per_serving: 300 } }],
+    ['saved meal', 'addMealToLog', { kind: 'meal', id: 'b9', name: 'Bisque night', nutrition: { calories_per_serving: 190 } }],
+  ])('%s: tapped again it goes under the same id, and after a swap under a new one', async (_, call, hit) => {
+    api.suggest.mockResolvedValue([hit, { id: 'f8', name: 'Bisque lite', nutrition: { calories_per_serving: 100 } }]);
+    const ids = (name) => api[name].mock.calls.map((c) => c[name === 'addMealToLog' ? 4 : 1]?.clientId);
+    api[call].mockRejectedValueOnce(Object.assign(new Error('timed out'), { timeout: true }));
+    const dialog = await start('row');
+    somethingElse(dialog, 'bisque');
+    const pick = async (name) => fireEvent.click(await dialog.findByRole('button', { name }));
+    await pick(new RegExp(`${hit.name}(?! lite)`));
+    expect(await dialog.findByRole('alert')).toBeInTheDocument();
+    // The swap is refused, so what was added is out again: that id is used up.
+    api.replaceLog.mockRejectedValueOnce(Object.assign(new Error('no'), { response: { status: 500 } }));
+    await pick(new RegExp(`${hit.name}(?! lite)`));
+    await waitFor(() => expect(api.deleteFoodLog).toHaveBeenCalled());
+    await waitFor(() => expect(dialog.getByRole('alert')).toBeInTheDocument());
+    await pick(new RegExp(`${hit.name}(?! lite)`));
+    await waitFor(() => expect(ids(call)).toHaveLength(3));
+    const [first, second, third] = ids(call);
+    expect(first).toBeTruthy();
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
   });
 });
 

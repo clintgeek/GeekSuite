@@ -1,8 +1,9 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { useToast } from '@geeksuite/ui';
 import { fitnessGeekService } from '../../services/fitnessGeekService.js';
 import { foodService } from '../../services/foodService.js';
 import { displayName, entryFromLogged } from './entries.js';
+import { newIdempotencyKey } from './idempotency.js';
 import { refreshDay, watchEstimates } from './estimateReview.js';
 import { offerPutBack } from './undoToast.jsx';
 
@@ -15,13 +16,13 @@ async function logInstead(entry, { text, food, key }) {
     return (result?.logged || []).map((row) => entryFromLogged(row, { mealType, date, questions: result.questions }));
   }
   if (food.kind === 'meal' || food.type === 'meal') {
-    const response = await fitnessGeekService.addMealToLog(food._id || food.id, date, mealType, food.requestedQuantity);
+    const response = await fitnessGeekService.addMealToLog(food._id || food.id, date, mealType, food.requestedQuantity, { clientId: key });
     return (response?.data?.logs || []).map((log) => entryFromLog(log, { mealType, date }));
   }
   const servings = Number(food.requestedQuantity) > 0 ? Math.max(0.1, Number(food.requestedQuantity)) : 1;
   const response = await fitnessGeekService.addFoodToLog({
     food_item: food, meal_type: mealType, servings, log_date: date, nutrition: food.nutrition,
-  });
+  }, { clientId: key });
   return response?.data ? [entryFromLog({ servings, nutrition: food.nutrition, food_item_id: food, ...response.data }, { mealType, date })] : [];
 }
 
@@ -43,6 +44,9 @@ function entryFromLog(log, { mealType, date }) {
   };
 }
 
+/** One picked food or meal in place of one entry. */
+const pickOf = (entry, food) => JSON.stringify([entry.logId, food.kind || food.type || 'food', food._id || food.id || [food.name, food.brand], food.requestedQuantity ?? null]);
+
 /**
  * What the entry editor does when it says "Log this instead", for every
  * screen that opens it: Today's rows, the "Just added" strip, the composer's
@@ -57,10 +61,17 @@ function entryFromLog(log, { mealType, date }) {
  */
 export function useEntryEditor({ onSwap } = {}) {
   const { notify, dismiss } = useToast();
+  // The id of each pick that hasn't been answered: tapped again after a lost
+  // answer, it is the same write. (Typed words bring their own key.)
+  const unanswered = useRef(new Map());
 
   /** @param {object} entry the entry as entries.js shapes it */
   const replace = useCallback(async (entry, instead) => {
-    const added = (await logInstead(entry, instead)).filter((row) => row?.logId);
+    const pick = instead.food ? pickOf(entry, instead.food) : null;
+    if (pick && !unanswered.current.has(pick)) unanswered.current.set(pick, newIdempotencyKey());
+    const key = pick ? unanswered.current.get(pick) : instead.key;
+    const added = (await logInstead(entry, { ...instead, key })).filter((row) => row?.logId);
+    unanswered.current.delete(pick);
     if (!added.length) {
       const nothing = new Error('nothing');
       nothing.response = { status: 422 };
