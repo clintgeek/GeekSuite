@@ -27,7 +27,7 @@ jest.unstable_mockModule(mod('../../middleware/auth.js'), () => ({
 
 const { default: shareTargetRoutes } = await import('../../routes/shareTargetRoutes.js');
 const { default: bodyCompRoutes } = await import('../../routes/bodyCompRoutes.js');
-const { __clearAllStagedForTests } = await import('../../services/shareTargetStaging.js');
+const { __clearAllStagedForTests, stageFile } = await import('../../services/shareTargetStaging.js');
 
 function buildApp() {
   const app = express();
@@ -173,5 +173,22 @@ describe('GET /api/body-comp/share-staged/:id', () => {
       .get('/api/body-comp/share-staged/00000000-0000-0000-0000-000000000000')
       .set('x-test-user', 'user-1');
     expect(res.status).toBe(404);
+  });
+
+  // `res.set` throws on a control or non-Latin-1 character, and a throw in this
+  // async handler used to be the end of the process.
+  test.each([
+    ['a control character', 'scan\u0000\u0007.pdf', 'scan__.pdf'],
+    ['a line break', 'a\r\nSet-Cookie: x.pdf', 'a__Set-Cookie: x.pdf'],
+    ['another alphabet', 'отчёт "1"\\.pdf', '_____ _1__.pdf'],
+    ['half an emoji', 'scan\ud83d.pdf', 'scan_.pdf'],
+  ])('a name with %s is handed over safely', async (_name, originalName, ascii) => {
+    const id = stageFile({ buffer: REAL_PDF, mimeType: 'application/pdf', originalName });
+    const res = await request(buildApp()).get(`/api/body-comp/share-staged/${id}`).set('x-test-user', 'user-1').timeout(3000);
+    expect(res.status).toBe(200);
+    const header = res.headers['content-disposition'];
+    expect(header).toContain(`filename="${ascii}"`);
+    const encoded = header.match(/filename\*=UTF-8''([A-Za-z0-9%._~!-]+)$/)[1];
+    expect(decodeURIComponent(encoded)).toMatch(/\.pdf$/);
   });
 });

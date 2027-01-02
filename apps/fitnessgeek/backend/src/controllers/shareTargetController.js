@@ -163,6 +163,18 @@ export function handleShareTargetUploadError(err, req, res, next) {
 }
 
 /**
+ * The name came from whoever shared the file, and a header may only hold
+ * printable Latin-1: node throws on anything else. So: an ASCII stand-in, plus
+ * the real name percent-encoded (RFC 5987) for a client that reads it.
+ */
+function inlineDisposition(name) {
+  const clean = String(name).toWellFormed().replace(/[\u0000-\u001f\u007f]/g, '_').slice(0, 255).toWellFormed();
+  const ascii = clean.replace(/[^\x20-\x7e]|["\\]/g, '_');
+  const encoded = encodeURIComponent(clean).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `inline; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+}
+
+/**
  * GET /api/body-comp/share-staged/:id
  * Authenticated (requires a real session) — this is the app claiming a
  * staged file for itself, single-use.
@@ -179,8 +191,7 @@ export async function getStagedShareFile(req, res) {
   res.set('Content-Type', entry.mimeType);
   res.set('Cache-Control', 'no-store');
   if (entry.originalName) {
-    const safeName = String(entry.originalName).replace(/[\r\n"]/g, '_');
-    res.set('Content-Disposition', `inline; filename="${safeName}"`);
+    res.set('Content-Disposition', inlineDisposition(entry.originalName));
   }
   return res.status(200).send(entry.buffer);
 }
