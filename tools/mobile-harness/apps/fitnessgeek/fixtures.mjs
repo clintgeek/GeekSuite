@@ -414,6 +414,9 @@ export const FOODS = [
 
 export const OPS = {
   GetFitnessUserSettings: { fitnessUserSettings: SETTINGS },
+  // Whose session the gateway sees (offline/sessionOwner.js). The same person
+  // `/api/me` names in lib/net.mjs, or the queue holds its food back.
+  GetFitnessSessionOwner: { fitnessUserSettings: { user_id: 'u1' } },
   UpdateFitnessUserSettings: { updateFitnessUserSettings: { __typename: 'FitnessUserSettings', id: 'us1', theme: 'dark' } },
   GetFoodLogs: foodLogsFor(FOOD_LOGS, HISTORY),
   GetFoodLogActivity: { foodLogs: FOOD_LOGS.map((l) => ({ __typename: 'FoodLog', id: l.id, log_date: l.log_date })) },
