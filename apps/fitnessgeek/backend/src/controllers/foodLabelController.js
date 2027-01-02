@@ -32,7 +32,7 @@ const refuse = (res, status, code, message, extra = {}) =>
 
 export const labelPhotoMiddleware = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_LABEL_BYTES, files: 1 },
+  limits: { fileSize: MAX_LABEL_BYTES, files: 1, fields: 10, fieldNestingDepth: 0, fieldArrayIndexLimit: 0 },
 }).single('file');
 
 /** multer's own refusals, in words. */

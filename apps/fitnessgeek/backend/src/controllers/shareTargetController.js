@@ -61,7 +61,13 @@ const upload = multer({
   storage: multer.memoryStorage(),
   // One file and a handful of text fields is all a share carries. Nobody is
   // signed in here, so the counts are capped as well as the size.
-  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 10, parts: 12 },
+  // Field names are plain words too (title, text, url). A bracketed name
+  // is refused before anything is built from it: `a[500000000]` used to make
+  // a half-billion-slot array out of a 200-byte request.
+  limits: {
+    fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 10, parts: 12,
+    fieldNameSize: 100, fieldNestingDepth: 0, fieldArrayIndexLimit: 0,
+  },
 });
 
 // `any()` rather than `single('file')`, deliberately.
@@ -110,7 +116,7 @@ export async function receiveShareTarget(req, res) {
           partSizes: parts.map((p) => p?.size),
           // Names and lengths only: the text is whatever the person shared.
           textFieldLengths: Object.fromEntries(
-            Object.entries(req.body || {}).map(([k, v]) => [k, String(v).length]),
+            Object.entries(req.body || {}).map(([k, v]) => [k, typeof v === 'string' ? v.length : typeof v]),
           ),
           contentLength: req.headers['content-length'],
         },

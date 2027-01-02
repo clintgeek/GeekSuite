@@ -123,6 +123,24 @@ describe('POST /share-target', () => {
   });
 });
 
+describe('POST /share-target field names', () => {
+  // Nobody is signed in on this route. A text field named `a[500000000]` made
+  // the body parser build a half-billion-slot array, and the "carried no file"
+  // log line then stringified it: seconds of a frozen process per request.
+  test.each(['a[100000000]', 'a[0]', 'a[b]', 'a[]'])('refuses a field named %s without building anything from it', async (name) => {
+    const started = Date.now();
+    const res = await request(buildApp()).post('/share-target').field(name, 'x');
+    expect(res.status).toBe(303);
+    expect(new URL(res.headers.location, 'http://localhost').searchParams.get('error')).toBe('server_error');
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  test('plain share fields (title, text, url) with no file still answer no_file', async () => {
+    const res = await request(buildApp()).post('/share-target').field('title', 'Scan').field('text', 'hello').field('url', 'https://example.com');
+    expect(new URL(res.headers.location, 'http://localhost').searchParams.get('error')).toBe('no_file');
+  });
+});
+
 describe('GET /api/body-comp/share-staged/:id', () => {
   test('requires authentication', async () => {
     const stageRes = await request(buildApp())

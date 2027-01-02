@@ -21,7 +21,7 @@ export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10MB — matches bookgeek's
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_UPLOAD_BYTES },
+  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 10, fieldNestingDepth: 0, fieldArrayIndexLimit: 0 },
 });
 
 export const bodyCompUploadMiddleware = upload.single('file');
