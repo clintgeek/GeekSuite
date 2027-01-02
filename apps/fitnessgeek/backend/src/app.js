@@ -181,7 +181,13 @@ app.use(rejectOperators);
 app.use(cookieParser());
 
 // Attach request ID and structured logger to every request
-const httpLogger = createHttpLogger(logger);
+// The query string stays out of it: it holds food searches, barcodes and, on
+// the way back from Google, a sign-in code.
+const httpLogger = createHttpLogger(logger, {
+  serializers: {
+    req: ({ query, ...req }) => ({ ...req, url: (req.url || '').split('?')[0] }),
+  },
+});
 app.use((req, res, next) => {
   httpLogger(req, res);
   res.setHeader('X-Request-Id', req.id);
