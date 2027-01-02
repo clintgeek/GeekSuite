@@ -19,3 +19,8 @@ overrides:
 # This restores the pre-v10 behavior for the workspace while we audit the list.
 dangerouslyAllowAllBuilds: true
 
+
+# Under packages/ because every Dockerfile copies that folder before it installs,
+# and pnpm refuses to install when a patch named here is missing.
+patchedDependencies:
+    garmin-connect@1.6.2: packages/patches/garmin-connect@1.6.2.patch

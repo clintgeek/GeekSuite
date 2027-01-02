@@ -1,0 +1,53 @@
+diff --git a/dist/common/HttpClient.js b/dist/common/HttpClient.js
+index 7933f7ba1896fa22b4f5c54685ba0447d8a7e93c..ae97dab1ed919c9ac4cbed936dfdc07af8ebc448 100644
+--- a/dist/common/HttpClient.js
++++ b/dist/common/HttpClient.js
+@@ -68,6 +68,26 @@ var OAUTH_CONSUMER_URL = 'https://thegarth.s3.amazonaws.com/oauth_consumer.json'
+ //  refresh token
+ var isRefreshing = false;
+ var refreshSubscribers = [];
++// GeekSuite patch: a refresh that fails, or never answers, must still clear
++// `isRefreshing` and answer the calls waiting on it. It is shared by every client.
++var REFRESH_TIMEOUT_MS = 10000;
++function refreshToken(client) {
++    var timer;
++    var deadline = new Promise(function (_, reject) {
++        timer = setTimeout(function () { return reject(new Error('token refresh did not answer')); }, REFRESH_TIMEOUT_MS);
++    });
++    return Promise.race([client.refreshOauth2Token(), deadline]).catch(function (err) {
++        var waiting = refreshSubscribers;
++        refreshSubscribers = [];
++        waiting.forEach(function (subscriber) {
++            return subscriber(null, new Error('token refresh failed: ' + (err && err.message)));
++        });
++        throw err;
++    }).finally(function () {
++        clearTimeout(timer);
++        isRefreshing = false;
++    });
++}
+ var HttpClient = /** @class */ (function () {
+     function HttpClient(url) {
+         var _this = this;
+@@ -90,9 +110,9 @@ var HttpClient = /** @class */ (function () {
+                         _b.label = 1;
+                     case 1:
+                         _b.trys.push([1, 3, , 4]);
+-                        return [4 /*yield*/, new Promise(function (resolve) {
+-                                refreshSubscribers.push(function (token) {
+-                                    resolve(token);
++                        return [4 /*yield*/, new Promise(function (resolve, reject) {
++                                refreshSubscribers.push(function (token, err) {
++                                    err ? reject(err) : resolve(token);
+                                 });
+                             })];
+                     case 2:
+@@ -107,7 +127,7 @@ var HttpClient = /** @class */ (function () {
+                         originalRequest._retry = true;
+                         isRefreshing = true;
+                         console.log('interceptors: refreshOauth2Token start');
+-                        return [4 /*yield*/, this.refreshOauth2Token()];
++                        return [4 /*yield*/, refreshToken(this)];
+                     case 5:
+                         _b.sent();
+                         console.log('interceptors: refreshOauth2Token end');

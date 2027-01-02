@@ -10,6 +10,11 @@ overrides:
   react: ^18.3.1
   react-dom: ^18.3.1
 
+patchedDependencies:
+  garmin-connect@1.6.2:
+    hash: 861a9d2997d84d76aa7991f62500dd79cb77ddb9d3450040a1bf65adb2f2e517
+    path: packages/patches/garmin-connect@1.6.2.patch
+
 importers:
 
   .: {}
@@ -106,7 +111,7 @@ importers:
         version: 7.5.1(express@4.22.1)
       garmin-connect:
         specifier: ^1.4.1
-        version: 1.6.2
+        version: 1.6.2(patch_hash=861a9d2997d84d76aa7991f62500dd79cb77ddb9d3450040a1bf65adb2f2e517)
       graphql:
         specifier: ^16.13.1
         version: 16.13.1
@@ -481,7 +486,7 @@ importers:
         version: 5.3.4
       garmin-connect:
         specifier: ^1.6.2
-        version: 1.6.2
+        version: 1.6.2(patch_hash=861a9d2997d84d76aa7991f62500dd79cb77ddb9d3450040a1bf65adb2f2e517)
       influx:
         specifier: ^5.11.0
         version: 5.12.0
@@ -19848,7 +19853,7 @@ snapshots:
 
   functions-have-names@1.2.3: {}
 
-  garmin-connect@1.6.2:
+  garmin-connect@1.6.2(patch_hash=861a9d2997d84d76aa7991f62500dd79cb77ddb9d3450040a1bf65adb2f2e517):
     dependencies:
       app-root-path: 3.1.0
       axios: 1.13.5
