@@ -43,6 +43,14 @@ const sameSchedule = (a, b) => a.kind === b.kind
   && [...a.days].sort().join() === [...b.days].sort().join()
   && [...a.times].sort().join() === [...b.times].sort().join();
 
+/** The same medication: name (however typed), strength and schedule. */
+export const sameMedication = (a, b) => {
+  const text = (value) => String(value ?? '').trim().toLowerCase();
+  return text(a.display_name) === text(b.display_name)
+    && text(a.strength) === text(b.strength)
+    && sameSchedule(scheduleOf(a), scheduleOf(b));
+};
+
 /**
  * Add an entry that applied up to (not including) `until`. A second change on
  * the same day adds nothing: the days before it are already accounted for.

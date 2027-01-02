@@ -38,7 +38,7 @@ import mealModule from '@geeksuite/schemas/fitnessgeek/meal';
 import derivationModule from '@geeksuite/schemas/fitnessgeek/bodyCompositionDerivation';
 import { leanMassFor, loadBodyCompScans, toBodyCompPoint } from './bodyCompPoints.js';
 import medicationSchemaModule from '@geeksuite/schemas/fitnessgeek/medication';
-import { isCalendarDay, pastSchedulesAfterEdit, pastSchedulesAfterRestart, scheduleProblem } from './medicationSchedule.js';
+import { isCalendarDay, pastSchedulesAfterEdit, pastSchedulesAfterRestart, sameMedication, scheduleProblem } from './medicationSchedule.js';
 import { historyQuery, validateChat, validateClientId, validateDays, validateExperienceInput, validateFitnessMealsArgs, validateLogRange, validateParseFoodEntryArgs, validatePushSubscription, validateReminders } from './validation.js';
 import reminderService, { reminderPrefs } from './reminderService.js';
 import { runAIFeature } from '../../services/aiFeatureRunner.js';
@@ -339,6 +339,9 @@ const isGuess = (food, sent, inline) =>
     || perServing(sent) === perServing(food.nutrition)
     || (inline?.source === 'ai' && perServing(sent) === perServing(inline.nutrition))
   );
+
+/** Within this, adding the same medication again is the same add. */
+const MED_RETRY_MS = 2 * 60 * 1000;
 
 /** A calendar day sent by the device, or a refusal. */
 const medicationDay = (raw) => {
@@ -2301,7 +2304,11 @@ export const resolvers = {
       if (!user) throw new Error('Unauthorized');
       const problem = scheduleProblem(input);
       if (problem) throw userError(problem);
-      return new Medication({ ...input, user_id: user.id }).save();
+      // Saved again because the first answer was lost: the one already there.
+      const justAdded = await Medication.find({
+        user_id: user.id, deleted_at: null, stopped_on: null, created_at: { $gte: new Date(Date.now() - MED_RETRY_MS) },
+      });
+      return justAdded.find((med) => sameMedication(med, input)) || new Medication({ ...input, user_id: user.id }).save();
     },
     updateFitnessMedication: async (_, { id, input, as_of }, { user }) => {
       if (!user) throw new Error('Unauthorized');
