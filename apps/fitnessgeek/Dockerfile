@@ -41,6 +41,12 @@ COPY --from=build /app/apps/fitnessgeek/frontend/dist ./public
 # (services/bodyCompUploadStorage.js); everything else stays root-owned and
 # read-only to it.
 RUN mkdir -p data/body-comp-uploads && chown -R node:node data
+# COPY keeps the modes of the checkout it was built from. A checkout whose
+# folders are owner-only (this repo's are on the server and on Zephy; a fresh
+# CI clone's are not) gave an image whose `node` user could not read src/, and
+# the container died at start with "Cannot find module src/server.js".
+# Readable by everyone, writable by nobody but root.
+RUN chmod -R a+rX /app/packages /app/apps/fitnessgeek/backend /app/package.json /app/pnpm-workspace.yaml
 USER node
 
 EXPOSE 3001
