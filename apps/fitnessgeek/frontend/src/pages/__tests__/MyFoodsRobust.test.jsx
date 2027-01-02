@@ -6,7 +6,7 @@
  * yet" under an error toast.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import MyFoods from '../MyFoods';
 
 let hook;
@@ -97,5 +97,21 @@ describe('New food', () => {
     expect(save).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'Granola' } });
     expect(save).toBeEnabled();
+  });
+});
+
+describe('Editing a food with unknown nutrients', () => {
+  it('a new calorie number goes out alone: what was never known is not sent as 0', async () => {
+    const updateFood = vi.fn(async () => true);
+    hook = base({ updateFood, foods: [{ id: 'a', name: 'Chili', serving_size: 1, serving_unit: 'cup', nutrition: { calories_per_serving: 400, protein_grams: 30, fiber_grams: null, sugar_grams: null } }] });
+    render(<MyFoods embedded />);
+    fireEvent.click(screen.getByRole('button', { name: /edit chili/i }));
+    fireEvent.change(await screen.findByLabelText(/^Calories/), { target: { value: '420' } });
+    const fiber = screen.getByLabelText(/^Fiber/);
+    fireEvent.change(fiber, { target: { value: '5' } });
+    fireEvent.change(fiber, { target: { value: '' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^save/i })); });
+    expect(updateFood.mock.calls[0][0]).toBe('a');
+    expect(updateFood.mock.calls[0][1].nutrition).toEqual({ calories_per_serving: 420 });
   });
 });
