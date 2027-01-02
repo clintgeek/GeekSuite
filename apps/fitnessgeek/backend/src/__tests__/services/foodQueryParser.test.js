@@ -217,3 +217,32 @@ describe('amounts, as people type them', () => {
     expect(parseFragment(text)).toMatchObject({ searchText, servings, unit });
   });
 });
+
+describe('"and" in a dish\'s name or an amount (the describe box\'s rules)', () => {
+  // [typed, [[searched for, servings, unit], …]]
+  test.each([
+    // One food.
+    ['mac and cheese', [['mac and cheese', 1, null]]],
+    ['2 cups mac & cheese', [['mac & cheese', 2, 'cup']]],
+    ['rice and beans', [['rice and beans', 1, null]]],
+    ['fish and chips', [['fish and chips', 1, null]]],
+    ['half and half', [['half and half', 1, null]]],
+    ['2 tbsp half and half', [['half and half', 2, 'tbsp']]],
+    ['a turkey and cheese sandwich', [['turkey and cheese sandwich', 1, null]]],
+    ['one and a half bagels', [['bagels', 1.5, null]]],
+    ['a bagel and a half', [['bagel', 1.5, null]]],
+    ['2 and 1/2 cups rice', [['rice', 2.5, 'cup']]],
+    ['a cup and a half of rice', [['rice', 1.5, 'cup']]],
+    ['two thirds cup oats', [['oats', 2 / 3, 'cup']]],
+    // More than one.
+    ['eggs and toast', [['eggs', 1, null], ['toast', 1, null]]],
+    ['bacon and eggs', [['bacon', 1, null], ['eggs', 1, null]]],
+    ['coffee and a half bagel', [['coffee', 1, null], ['bagel', 0.5, null]]],
+    ['mac and cheese and peas', [['mac and cheese', 1, null], ['peas', 1, null]]],
+    ['coffee with half and half', [['coffee', 1, null], ['half and half', 1, null]]],
+    ['one and a half bagels with cream cheese', [['bagels', 1.5, null], ['cream cheese', 1, null]]]
+  ])('%s', (query, expected) => {
+    const found = parseFoodQuery(query).fragments.map((f) => [f.searchText, f.servings, f.unit]);
+    expect(found).toEqual(expected.map(([text, n, unit]) => [text, expect.closeTo(n, 2), unit]));
+  });
+});

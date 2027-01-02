@@ -61,7 +61,7 @@ const COMPOUND = new RegExp(
 );
 
 /** Split on the "and"s between foods, never on one inside a dish's name. */
-function splitOnAnd(text) {
+export function splitOnAnd(text) {
   return text
     .replace(COMPOUND, (name) => name.replace(/\s/g, '_'))
     .split(AND_SPLIT)
@@ -121,7 +121,7 @@ const AMOUNT_PHRASES = [
   [new RegExp(`(?<![\\w./-])a\\s+(third|fourth|eighth)(?=\\s+(?:of|${MEASURE})\\b)${OF_A}`, 'g'), (_, part) => partOf(part)]
 ];
 
-const HALF_AND_HALF = 'half-and-half';
+export const HALF_AND_HALF = 'half-and-half';
 
 /**
  * Put an amount said in several words into the one form `parseFragment` reads
@@ -129,7 +129,7 @@ const HALF_AND_HALF = 'half-and-half';
  * separator. "one and a half bagels" was logged as half a bagel and a food
  * called "one".
  */
-function joinAmounts(normalized) {
+export function joinAmounts(normalized) {
   // A cream, not two halves: hyphenated so its first word isn't an amount.
   let text = normalized.replace(/\bhalf (?:and|&) half\b/g, HALF_AND_HALF);
   for (const [phrase, amount] of AMOUNT_PHRASES) text = text.replace(phrase, amount);

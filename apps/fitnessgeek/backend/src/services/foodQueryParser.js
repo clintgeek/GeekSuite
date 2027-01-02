@@ -22,6 +22,9 @@
  */
 
 import { normalizeUnit, toBase } from './unitConversion.js';
+// The two files import each other; neither may use the other's exports while
+// loading, only inside functions.
+import { HALF_AND_HALF, joinAmounts, splitOnAnd } from './mealDescriptionParser.js';
 
 /** Quantity words that can lead a fragment. */
 const WORD_QUANTITIES = {
@@ -106,7 +109,7 @@ const DISH_NOUNS = new Set([
 
 /** Separators the person wrote. Only these split a query. */
 const COMMA_SPLIT = /\s*[,;]\s*|\s*\/\s*(?![0-9])/;
-const CONJUNCTION_SPLIT = /\s+(?:and|with|plus|w\/|&|\+)\s+/;
+const WITH_SPLIT = /\s+(?:with|w\/)\s+/;
 
 /** Lowercase, collapse whitespace, normalise the punctuation people type. */
 export function normalizeQuery(raw) {
@@ -209,17 +212,18 @@ export function endsWithDishNoun(text) {
 /**
  * Split a normalised query into the fragments the person actually separated.
  * Commas first; then conjunctions, but never inside a fragment that names a
- * dish.
+ * dish ("a turkey and cheese sandwich", "mac and cheese") or inside an amount
+ * ("one and a half bagels"). Those last two are the describe box's own rules.
  */
 function splitFragments(normalized) {
-  const byComma = normalized.split(COMMA_SPLIT).map((p) => p.trim()).filter(Boolean);
+  const byComma = joinAmounts(normalized).split(COMMA_SPLIT).map((p) => p.trim()).filter(Boolean);
   const out = [];
   for (const piece of byComma) {
     if (endsWithDishNoun(piece)) {
       out.push(piece);
       continue;
     }
-    const byConjunction = piece.split(CONJUNCTION_SPLIT).map((p) => p.trim()).filter(Boolean);
+    const byConjunction = piece.split(WITH_SPLIT).flatMap(splitOnAnd).map((p) => p.trim()).filter(Boolean);
     out.push(...(byConjunction.length ? byConjunction : [piece]));
   }
   return out;
@@ -347,7 +351,8 @@ export function parseFragment(fragment) {
     kept.push(word);
   }
 
-  const searchText = kept.join(' ').trim();
+  // Hyphenated by `joinAmounts` so its first word isn't read as an amount.
+  const searchText = kept.join(' ').replaceAll(HALF_AND_HALF, 'half and half').trim();
   if (!searchText) return null;
 
   return {
