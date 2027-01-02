@@ -15,6 +15,7 @@ const TODAY = '2026-10-16';
 const down = () => Promise.reject(Object.assign(new Error('x'), { networkError: new TypeError('Failed to fetch') }));
 const getMe = vi.fn();
 vi.mock('@geeksuite/auth', () => ({ getMe: (...a) => getMe(...a), loginRedirect: vi.fn(), useAuth: () => ({ user: { id: 'u1' } }), csrfHeaders: () => ({}) }));
+vi.mock('../../offline/sessionOwner.js', () => ({ gatewayUser: async () => (await getMe())?.id ?? null }));
 vi.mock('../../services/foodService.js', () => ({ foodService: { describe: vi.fn(), getFavorites: vi.fn(() => Promise.resolve([])) } }));
 vi.mock('../../services/apiService.js', () => ({ apiService: { get: vi.fn(() => Promise.resolve({ data: [] })) } }));
 vi.mock('../../services/fitnessGeekService.js', () => ({

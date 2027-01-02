@@ -16,8 +16,9 @@
  *   night's dinner sent at breakfast is still last night's dinner.
  *
  *   HERS. The list is one person's (offline/device.js), and before a pass the
- *   session is asked who it belongs to: the suite's sign-in is shared, so the
- *   cookie may be somebody else's by the time there is a signal.
+ *   session is asked who it belongs to (the backend's and the gateway's): the
+ *   suite's sign-in is shared, so the cookie may be somebody else's by the
+ *   time there is a signal.
  *
  *   A REFUSAL IS SAID. An answer that can never become a yes takes the entry
  *   off the list and leaves a notice (`getNotices`). Any other server trouble
@@ -32,6 +33,7 @@ import { userKeyOf } from '../utils/experience.js';
 import logger from '../utils/logger.js';
 import { device, deviceUser, onDeviceChange, recall, remember } from './device.js';
 import { isUnreachable, knownOffline, reach, wasCancelled } from './unreachable.js';
+import { gatewayUser } from './sessionOwner.js';
 import { changeRows, clientIdOf, isLocalId, localIdOf, rowsFor } from './waitingRows.js';
 
 export { isLocalId };
@@ -206,12 +208,16 @@ async function checkOwner() {
   const owner = deviceUser();
   if (q.owner.id === owner && Date.now() - q.owner.at < OWNER_CHECK_MS) return;
   let me;
+  let gateway;
   try {
     me = await getMe();
+    // `/api/me` goes by this app's own token, the gateway by the shared
+    // cookie. They can be two people (sessionOwner.js), and both take food.
+    gateway = me && await gatewayUser();
   } catch {
     throw keepAndStop();
   }
-  if (!me || String(userKeyOf(me)) !== owner) throw keepForSignIn();
+  if (!me || String(userKeyOf(me)) !== owner || gateway !== owner) throw keepForSignIn();
   q.owner = { id: owner, at: Date.now() };
 }
 

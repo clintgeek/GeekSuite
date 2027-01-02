@@ -19,6 +19,9 @@ vi.mock('../../services/fitnessGeekService.js', () => ({ fitnessGeekService: {
 } }));
 vi.mock('../../services/foodService.js', () => ({ foodService: { describe: (...a) => describe_(...a) } }));
 vi.mock('@geeksuite/auth', () => ({ getMe: (...a) => getMe(...a) }));
+// Whose session a write would go in under; unless a test says otherwise, the one /api/me names.
+const gatewayUser = vi.fn();
+vi.mock('../sessionOwner.js', () => ({ gatewayUser: () => gatewayUser() }));
 
 const { openDevice, forgetDevice, device } = await import('../device.js');
 const { reach, notOurAnswer } = await import('../unreachable.js');
@@ -49,6 +52,7 @@ const seen = () => getView().entries.flatMap((e) => e.rows).map((r) => `${r.food
 
 beforeEach(async () => {
   getMe.mockResolvedValue({ id: 'u1' });
+  gatewayUser.mockImplementation(async () => (await getMe())?.id ?? null);
   addFoodToLog.mockImplementation(async (input) => landed('s1', input));
   deleteFoodLog.mockResolvedValue({ success: true });
   updateFoodLog.mockResolvedValue({ success: true });
@@ -402,6 +406,23 @@ describe('whose entries they are', () => {
     await goOnline();
     expect(addFoodToLog).not.toHaveBeenCalled();
     expect(waitingCount()).toBe(1);
+  });
+
+  it('nor does one where only the gateway knows it: that is who the write would be', async () => {
+    await logOrKeep(egg());
+    gatewayUser.mockResolvedValue('u2');
+    await goOnline();
+    expect(addFoodToLog).not.toHaveBeenCalled();
+    expect(waitingCount()).toBe(1);
+    // Couldn't ask: kept, not guessed.
+    gatewayUser.mockRejectedValue(new Error('x'));
+    await reopen();
+    await sendNow();
+    expect(addFoodToLog).not.toHaveBeenCalled();
+    gatewayUser.mockResolvedValue('u1');
+    await reopen();
+    await goOnline();
+    expect(addFoodToLog).toHaveBeenCalledTimes(1);
   });
 
   it('nobody signed in: a write behaves as it always has', async () => {
