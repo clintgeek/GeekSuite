@@ -26,6 +26,7 @@ import { shortDay } from '../utils/dates.js';
 import logger from '../utils/logger.js';
 import { errorMessage } from '../utils/errorMessage.js';
 import { isBPDuplicate } from '../components/BloodPressure/bpTimeUtils.js';
+import { inLastDays } from '../components/BloodPressure/bpStats.js';
 
 // Charts and the report are lazy: between them they pulled Nivo (line + pie,
 // ~530 kB raw), Recharts with its Redux/immer tail (~400 kB raw) and — through
@@ -65,29 +66,7 @@ const BloodPressure = () => {
   const getBestTimeRange = (data) => {
     if (!data || data.length === 0) return 'all';
 
-    const sortedData = [...data].sort((a, b) => new Date(b.log_date) - new Date(a.log_date));
-    const mostRecentDate = new Date(sortedData[0].log_date);
-
-    const ranges = [
-      { key: '30', days: 30 },
-      { key: '365', days: 365 },
-      { key: 'all', days: Infinity }
-    ];
-
-    for (const range of ranges) {
-      const cutoffDate = new Date(mostRecentDate.getTime() - (range.days * 24 * 60 * 60 * 1000));
-      const filteredCount = data.filter(item => {
-        if (range.key === 'all') return true;
-        const logDate = new Date(item.log_date);
-        return logDate >= cutoffDate;
-      }).length;
-
-      if (filteredCount >= 2) {
-        return range.key;
-      }
-    }
-
-    return 'all';
+    return ['30', '365'].find((range) => inLastDays(data, Number(range)).length >= 2) || 'all';
   };
 
   const [timeRangeState, setTimeRangeState] = useState(() => getBestTimeRange(bpLogs));
@@ -104,28 +83,8 @@ const BloodPressure = () => {
   const filteredBPLogs = useMemo(() => {
     if (!bpLogs || bpLogs.length === 0) return [];
 
-    const sortedData = [...bpLogs].sort((a, b) => new Date(b.log_date) - new Date(a.log_date));
-    const mostRecentDate = new Date(sortedData[0].log_date);
-
-    const ranges = {
-      '7': 7,
-      '30': 30,
-      '365': 365,
-      'all': Infinity
-    };
-
-    const daysToSubtract = ranges[timeRangeState];
-    const cutoffDate = new Date(mostRecentDate.getTime() - (daysToSubtract * 24 * 60 * 60 * 1000));
-
-    const filtered = bpLogs
-      .filter(item => {
-        if (timeRangeState === 'all') return true;
-        const logDate = new Date(item.log_date);
-        return logDate >= cutoffDate;
-      })
-      .sort((a, b) => new Date(a.log_date) - new Date(b.log_date));
-
-    return filtered;
+    // Counted back from today, as the averages beside it are (BPInsights).
+    return timeRangeState === 'all' ? bpLogs : inLastDays(bpLogs, Number(timeRangeState));
   }, [bpLogs, timeRangeState]);
 
   const handleTimeRangeChange = (newRange) => {

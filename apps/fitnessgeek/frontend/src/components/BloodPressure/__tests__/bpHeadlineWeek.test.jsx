@@ -125,6 +125,13 @@ describe('the donut', () => {
 });
 
 describe('the BP page order', () => {
+  // The page's ranges count back from today, so today has to be the fixtures'.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-17T18:00:00-05:00'));
+  });
+  afterAll(() => vi.useRealTimers());
+
   it('puts the range toggle above the donut', async () => {
     vi.resetModules();
     vi.doMock('../../../services/bpService.js', () => ({ bpService: { getBPLogs: vi.fn(() => Promise.resolve({ success: true, data: LOGS })), getCurrentBP: vi.fn() } }));
