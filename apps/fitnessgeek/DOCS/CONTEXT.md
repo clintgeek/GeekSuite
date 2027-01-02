@@ -3,8 +3,42 @@
 How this app is actually built, run and deployed. Paths, ports and commands
 here override any reasonable-looking default.
 
-**2027-01-01 (production-readiness review):** release images now wait for CI; the container runs as `node`
-with a memory limit; `INFLUX_OWNER_USER_ID` gates watch data; `/api/health` answers 503 when Mongo is down.
+**2027-01-01 (production-readiness review):** five reviews, then six fix streams. What changes how you
+work on this app:
+
+- **Release images wait for CI** (`release.yml` runs on `workflow_run`). A red suite does not ship. The
+  "Protect main" ruleset no longer asks for a pull request; it only refuses force-pushes and deletion.
+- **The container runs as `node`** with `mem_limit: 1g`. Compose and env changes still need
+  `docker compose up -d fitnessgeek`.
+- **`INFLUX_OWNER_USER_ID` gates all InfluxDB watch data.** Unset means nobody reads it, the owner included.
+- **`/api/health` answers 503 when Mongo is down.** The JSON body limit is 1 MB. A request with a `# FitnessGeek — Project Context
+
+How this app is actually built, run and deployed. Paths, ports and commands
+here override any reasonable-looking default.
+
+ key in
+  its body or query is a 400. A rejected async handler answers 500; it no longer kills the process.
+- **`POST /api/logs/copy` and `POST /api/foods` are deleted** (nothing called them; both leaked across
+  users). Every mention of them below is history.
+- **The service worker does not cache `/api/`** (`NetworkOnly`). What the app wants offline it keeps itself
+  in `offline/`. A cached tick read once showed a taken medication as not taken.
+- **Whose session is it?** `offline/sessionOwner.js` asks the gateway on open and on return to the app, and
+  reloads if the answer is not the person the app believes is signed in. Queued food is sent only when
+  `/api/me` and the gateway both name its owner. Sign-out needs the server's answer (`offline/signOut.js`).
+- **Copy meal and "It was something else" carry a `clientId`** like every other food write.
+- **Edits in the gateway run validators** (`runValidators: true` on the six `findOneAndUpdate` edits).
+- **Garmin:** `garmin-connect` is patched (`packages/patches/`, listed in `pnpm-workspace.yaml`); gateway
+  Garmin calls have a 15 s deadline; new credentials clear the stored tokens, on both writers.
+- **Reminders:** a push has a 10 s timeout and a sweep a 50 s one.
+- **Food numbers:** Open Food Facts servings come from one function (`readOpenFoodFactsProduct`); USDA
+  energy is picked by nutrient id; a counted branded item is estimated unless the catalog serving is a
+  count. **The USDA dataset list goes out double-encoded on purpose**: the live API refuses the tidy form
+  (see the comment in `foodApiService.js`).
+- **Blood pressure:** a reading has no time only when `measured_at` is UTC midnight of its own `log_date`.
+  Pass the row to the time helpers, not the instant.
+- **Weight:** "Lately" and the forecast use the last 28 days.
+- Test counts on 2027-01-01 are under "Commands". The gateway's suites share one database: run them with
+  one worker.
 
 **2026-12-31 (saved meals shared at home):** `DOCS/STATUS_2026-12.md` section 4c. Who may read and log
 whose saved meals is decided in two places that must agree: `UserSettings.mealSharers` (gateway) and

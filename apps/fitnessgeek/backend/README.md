@@ -66,7 +66,6 @@ The API will be available at `http://localhost:3001`
 ### Food Items
 - `GET /api/foods` - Search and retrieve foods
 - `GET /api/foods/:id` - Get single food item
-- `POST /api/foods` - Create custom food
 - `PUT /api/foods/:id` - Update food item
 - `DELETE /api/foods/:id` - Soft delete food item
 
@@ -220,7 +219,6 @@ The token must contain:
 | `PORT` | Server port | `3001` |
 | `NODE_ENV` | Environment | `development` |
 | `MONGODB_URI` | MongoDB connection string | Required |
-| `JWT_SECRET` | JWT secret (must match baseGeek) | Required |
 | `LOG_LEVEL` | Logging level | `info` |
 | `CORS_ORIGINS` | Allowed CORS origins | `http://localhost:3000,http://localhost:5173` |
 
@@ -339,7 +337,6 @@ For detailed API documentation, see the individual route files or run the server
    - Check network connectivity
 
 2. **JWT Token Invalid**
-   - Ensure JWT_SECRET matches baseGeek
    - Check token format in Authorization header
    - Verify token hasn't expired
 
