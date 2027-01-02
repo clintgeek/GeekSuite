@@ -100,6 +100,13 @@ describe('editing the entry', () => {
     expect((await edit(await guess(), { nutrition: { ...RAMEN, calories_per_serving: 400 } })).estimated).toBe(false);
   });
 
+  test('edited to 0, it is 0 in the day\'s total too, not its food\'s calories', async () => {
+    const log = await guess({ nutrition: { calories_per_serving: 90 } });
+    expect(await edit(log, { calories: 0 })).toMatchObject({ estimated: false, nutrition: { calories_per_serving: 0 } });
+    const { dailySummary } = await ok('query { dailySummary(date: "2026-10-15") { totals { calories } } }');
+    expect(dailySummary.totals.calories).toBe(0);
+  });
+
   test('servings, meal and notes, or the same calories, leave it a guess', async () => {
     const log = await guess();
     expect(await edit(log, { servings: 2, meal_type: 'dinner', notes: 'late' })).toMatchObject({ estimated: true, servings: 2 });

@@ -1385,6 +1385,23 @@ describe('the DailySummary recompute (the shared updateFromLogs)', () => {
     expect(meals.lunch.calories).toBe(100);
   });
 
+  // Every stored leaf defaults to 0, so all zeros is "never written" on old
+  // rows, and "a person said 0" only where the entry says a person set it.
+  const ZEROS = { calories_per_serving: 0, protein_grams: 0, carbs_grams: 0, fat_grams: 0, fiber_grams: 0, sugar_grams: 0, sodium_mg: 0 };
+  test.each([
+    ['all zeros, set by a person', { nutrition: ZEROS, estimated: false }, 0],
+    ['all zeros, never written', { nutrition: ZEROS }, 100],
+    ['all zeros, null', { nutrition: ZEROS, estimated: null }, 100],
+    ['all zeros, a guess', { nutrition: ZEROS, estimated: true }, 100],
+    ['nothing stored, set by a person', { estimated: false }, 100],
+    ['0 calories and some protein', { nutrition: { ...ZEROS, protein_grams: 4 } }, 0],
+    ['its own number', { nutrition: { ...ZEROS, calories_per_serving: 70 } }, 70],
+  ])('which numbers count: %s', (_name, over, calories) => {
+    const { totals, meals } = summarizeFoodLogs([log(over)]);
+    expect(totals.calories).toBe(calories);
+    expect(meals.lunch.calories).toBe(calories);
+  });
+
   test('a missing or zero servings count means one', () => {
     expect(summarizeFoodLogs([log({ servings: 0 })]).totals.calories).toBe(100);
     expect(summarizeFoodLogs([log({ servings: undefined })]).totals.calories).toBe(100);

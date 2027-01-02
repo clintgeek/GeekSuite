@@ -235,13 +235,15 @@ function emptyMealBreakdown() {
  * Behaviours that are shipped and deliberate, on both sides:
  *
  *   - **The log's own `nutrition` snapshot is the source when it carries any
- *     number; otherwise the populated catalog row.** (2026-10-16. Until then
+ *     number, or when a person set it (`estimated: false`); otherwise the
+ *     populated catalog row.** (2026-10-16. Until then
  *     this read the catalog row only, so an edited log's calories — the
  *     describe-and-log judge's correction, and the food-log edit's calorie
  *     override — showed on the Food Log row and never on the Home ring.)
  *     Every snapshot leaf defaults to 0, so an all-zero snapshot means "never
  *     written" and falls back to the food; a real zero-calorie food is zero
- *     either way. A log with neither contributes NOTHING — it is skipped
+ *     either way. The exception is an entry a person edited down to 0: the
+ *     gateway marks it `estimated: false`, and its zeros are its numbers. A log with neither contributes NOTHING — it is skipped
  *     whole, not counted as zero-with-a-multiplier.
  *   - **`servings || 1`**, so a missing or zero serving count means one.
  *   - **`net_carbs_grams` is derived per log and floored per log**:
@@ -272,7 +274,8 @@ function summarizeFoodLogs(logs) {
     const multiplier = log.servings || 1;
 
     const snapshot = log.nutrition;
-    const hasSnapshot = !!snapshot && SNAPSHOT_KEYS.some((k) => Number(snapshot[k]) > 0);
+    const hasSnapshot = !!snapshot
+      && (log.estimated === false || SNAPSHOT_KEYS.some((k) => Number(snapshot[k]) > 0));
 
     // Skip if neither the log nor its food carries nutrition
     if (!hasSnapshot && (!food || !food.nutrition)) {
