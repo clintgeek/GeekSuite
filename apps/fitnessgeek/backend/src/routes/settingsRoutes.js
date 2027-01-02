@@ -35,6 +35,9 @@ function sanitizeSettings(doc) {
     sanitized.garmin = { ...sanitized.garmin };
     sanitized.garmin.password_set = !!sanitized.garmin.password;
     delete sanitized.garmin.password;
+    // The OAuth pair is as good as the password: it signs in on its own.
+    delete sanitized.garmin.oauth1_token;
+    delete sanitized.garmin.oauth2_token;
   }
   return sanitized;
 }
@@ -142,9 +145,21 @@ router.put('/', validate({ body: settingsUpdateSchema }), async (req, res) => {
     // (apps/basegeek/packages/api/src/graphql/fitnessgeek/resolvers.js).
     const $set = flattenForSet(validUpdateData);
 
+    const update = Object.keys($set).length ? { $set } : { $setOnInsert: { user_id: userId } };
+
+    // A new password or another account makes the stored Garmin tokens wrong,
+    // and a stored pair is always used before the password. Forget them in the
+    // same write so the next Garmin call signs in again.
+    const newPassword = $set['garmin.password'] !== undefined;
+    const newUsername = $set['garmin.username'];
+    if (newPassword || (newUsername !== undefined
+      && newUsername !== (await UserSettings.findOne({ user_id: userId }))?.garmin?.username)) {
+      update.$unset = { 'garmin.oauth1_token': 1, 'garmin.oauth2_token': 1 };
+    }
+
     const settings = await UserSettings.findOneAndUpdate(
       { user_id: userId },
-      Object.keys($set).length ? { $set } : { $setOnInsert: { user_id: userId } },
+      update,
       { upsert: true, new: true }
     );
 

@@ -188,6 +188,7 @@ describe('PUT /api/settings write shape', () => {
 
   test('a Garmin write in the same body as an ordinary field survives — one $set, dot paths', async () => {
     UserSettings.findOneAndUpdate.mockResolvedValue(okDoc());
+    UserSettings.findOne.mockResolvedValue({ garmin: { username: 'me@example.com' } });
 
     const res = await request(buildApp())
       .put('/api/settings')
@@ -287,5 +288,54 @@ describe('PUT /api/settings write shape', () => {
     expect(res.status).toBe(200);
     // An empty $set is a MongoDB error; the upsert falls back to $setOnInsert.
     expect(capturedUpdate()).toEqual({ $setOnInsert: { user_id: OWNER } });
+  });
+});
+
+// A Garmin token IS the sign-in: whoever holds it reads the account without the
+// password. And while an old pair is stored it is what every call uses, so a
+// corrected password or a different account never took effect.
+describe('the stored Garmin tokens', () => {
+  const TOKENS = { oauth1_token: { oauth_token: 'tok-one' }, oauth2_token: { access_token: 'tok-two' } };
+  const doc = (garmin = {}) => ({ user_id: OWNER, toObject: () => ({ user_id: OWNER, garmin: { enabled: true, username: 'me@example.com', ...TOKENS, ...garmin } }) });
+  const put = async (body, storedUsername = 'me@example.com') => {
+    UserSettings.findOneAndUpdate.mockReset().mockResolvedValue(doc());
+    UserSettings.findOne.mockReset().mockResolvedValue({ garmin: { username: storedUsername } });
+    const res = await request(buildApp()).put('/api/settings').set('x-test-user', OWNER).send(body);
+    expect(res.status).toBe(200);
+    return { res, update: UserSettings.findOneAndUpdate.mock.calls[0][1] };
+  };
+  const BOTH = { 'garmin.oauth1_token': 1, 'garmin.oauth2_token': 1 };
+
+  test('never leave in the answer to a read', async () => {
+    UserSettings.getOrCreate.mockResolvedValue(doc());
+    const res = await request(buildApp()).get('/api/settings').set('x-test-user', OWNER);
+    expect(res.body.data.garmin).toEqual({ enabled: true, username: 'me@example.com', password_set: false });
+  });
+
+  test('nor in the answer to a save', async () => {
+    const { res } = await put({ theme: 'dark' });
+    expect(JSON.stringify(res.body)).not.toMatch(/tok-one|tok-two|oauth/);
+  });
+
+  test('a new password forgets them, in the same single update', async () => {
+    const { update } = await put({ garmin: { enabled: true, username: 'me@example.com', password: 'new' } });
+    expect(update.$unset).toEqual(BOTH);
+    expect(update.$set['garmin.password']).toBe('new');
+    expect(Object.keys(update).sort()).toEqual(['$set', '$unset']);
+  });
+
+  test('a different account forgets them', async () => {
+    const { update } = await put({ garmin: { enabled: true, username: 'other@example.com' } });
+    expect(update.$unset).toEqual(BOTH);
+  });
+
+  test('the same account saved again keeps them', async () => {
+    const { update } = await put({ garmin: { enabled: false, username: 'me@example.com' }, theme: 'dark' });
+    expect(update).not.toHaveProperty('$unset');
+  });
+
+  test('a save that is not about Garmin keeps them', async () => {
+    const { update } = await put({ theme: 'dark' });
+    expect(update).not.toHaveProperty('$unset');
   });
 });
