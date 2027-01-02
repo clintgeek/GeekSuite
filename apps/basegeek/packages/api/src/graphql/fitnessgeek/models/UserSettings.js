@@ -44,12 +44,21 @@ userSettingsSchema.statics.getOrCreate = async function(userId) {
   }
 };
 
-// Static method to update user settings
+// Static method to update user settings. New Garmin credentials end the old
+// session: the saved tokens would go on being used in their place.
 userSettingsSchema.statics.updateSettings = async function(userId, updateData) {
   requireUser(userId);
+  let newCredentials = updateData?.['garmin.password'] !== undefined;
+  if (!newCredentials && updateData?.['garmin.username'] !== undefined) {
+    const now = await this.findOne({ user_id: userId }).select('garmin.username').lean();
+    newCredentials = (now?.garmin?.username || '') !== (updateData['garmin.username'] || '');
+  }
+  const stale = newCredentials
+    ? ['garmin.oauth1_token', 'garmin.oauth2_token'].filter((path) => updateData[path] === undefined)
+    : [];
   // An empty $set is a MongoDB error, so fall back to a plain upsert.
   const update = Object.keys(updateData || {}).length
-    ? { $set: updateData }
+    ? { $set: updateData, ...(stale.length ? { $unset: Object.fromEntries(stale.map((path) => [path, 1])) } : {}) }
     : { $setOnInsert: { user_id: userId } };
   const settings = await this.findOneAndUpdate(
     { user_id: userId },

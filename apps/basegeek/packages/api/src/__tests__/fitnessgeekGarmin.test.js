@@ -68,6 +68,29 @@ afterAll(async () => {
   if (mongoose.connection.readyState !== 0) await mongoose.disconnect();
 });
 
+describe('new credentials replace the session', () => {
+  const save = (garmin) => M.updateFitnessUserSettings(null, { input: { garmin } }, ctx);
+
+  test.each([
+    ['a password', { enabled: true, username: 'me@example.com', password: 'next' }],
+    ['another username', { enabled: true, username: 'other@example.com' }],
+  ])('%s clears both tokens and keeps the rest', async (_, garmin) => {
+    await connect();
+    await save(garmin);
+    const after = await stored();
+    expect(after.oauth1_token).toBeUndefined();
+    expect(after.oauth2_token).toBeUndefined();
+    expect(after.username).toBe(garmin.username);
+    expect(after.password).toBe(garmin.password || 'pw');
+  });
+
+  test('the same username keeps them', async () => {
+    await connect();
+    await save({ enabled: true, username: 'me@example.com' });
+    expect((await stored()).oauth2_token).toEqual(OLD2);
+  });
+});
+
 describe('a saved session Garmin no longer accepts', () => {
   test.each([['one read', () => Q.garminActivities(null, {}, ctx)], ['a day', () => Q.garminDaily(null, { date: '2026-12-28' }, ctx)]])(
     '%s signs in again, once, and keeps the new session', async (_, read) => {
