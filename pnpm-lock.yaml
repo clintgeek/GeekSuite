@@ -79,7 +79,7 @@ importers:
         version: 2.17.2
       axios:
         specifier: ^1.6.0
-        version: 1.13.5
+        version: 1.23.0
       bcrypt:
         specifier: ^5.1.1
         version: 5.1.1
@@ -233,7 +233,7 @@ importers:
         version: 13.3.0
       axios:
         specifier: ^1.8.4
-        version: 1.13.5
+        version: 1.23.0
       date-fns:
         specifier: ^4.1.0
         version: 4.1.0
@@ -315,7 +315,7 @@ importers:
         version: link:../../../packages/user
       axios:
         specifier: ^1.7.7
-        version: 1.13.5
+        version: 1.23.0
       better-sqlite3:
         specifier: ^11.8.1
         version: 11.10.0
@@ -393,7 +393,7 @@ importers:
         version: 5.18.0(@emotion/react@11.14.0(@types/react@19.2.14)(react@18.3.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.2.14)(react@18.3.1))(@types/react@19.2.14)(react@18.3.1))(@types/react@19.2.14)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       axios:
         specifier: ^1.7.2
-        version: 1.13.5
+        version: 1.23.0
       epubjs:
         specifier: ^0.3.93
         version: 0.3.93
@@ -463,7 +463,7 @@ importers:
         version: link:../../../packages/utils
       axios:
         specifier: ^1.13.2
-        version: 1.13.5
+        version: 1.23.0
       bcryptjs:
         specifier: ^2.4.3
         version: 2.4.3
@@ -617,7 +617,7 @@ importers:
         version: 0.99.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       axios:
         specifier: ^1.10.0
-        version: 1.13.5
+        version: 1.23.0
       date-fns:
         specifier: ^4.1.0
         version: 4.1.0
@@ -714,7 +714,7 @@ importers:
         version: link:../../../packages/utils
       axios:
         specifier: ^1.12.2
-        version: 1.13.5
+        version: 1.23.0
       cookie-parser:
         specifier: ^1.4.6
         version: 1.4.7
@@ -796,7 +796,7 @@ importers:
         version: 5.18.0(@emotion/react@11.14.0(@types/react@19.2.14)(react@18.3.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.2.14)(react@18.3.1))(@types/react@19.2.14)(react@18.3.1))(@types/react@19.2.14)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       axios:
         specifier: ^1.7.2
-        version: 1.13.5
+        version: 1.23.0
       framer-motion:
         specifier: ^11.2.10
         version: 11.18.2(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -927,7 +927,7 @@ importers:
         version: 5.18.0(@emotion/react@11.14.0(@types/react@19.2.14)(react@18.3.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.2.14)(react@18.3.1))(@types/react@19.2.14)(react@18.3.1))(@types/react@19.2.14)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       axios:
         specifier: ^1.7.2
-        version: 1.13.5
+        version: 1.23.0
       graphql:
         specifier: ^16.10.0
         version: 16.13.2
@@ -1061,7 +1061,7 @@ importers:
         version: 2.4.6(@types/react-dom@18.3.7(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       axios:
         specifier: ^1.7.2
-        version: 1.13.5
+        version: 1.23.0
       graphql:
         specifier: ^16.10.0
         version: 16.13.2
@@ -1333,7 +1333,7 @@ importers:
         version: 5.18.0(@emotion/react@11.14.0(@types/react@19.2.14)(react@18.3.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.2.14)(react@18.3.1))(@types/react@19.2.14)(react@18.3.1))(@types/react@19.2.14)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       axios:
         specifier: ^1.13.5
-        version: 1.13.5
+        version: 1.23.0
       graphql:
         specifier: ^16.13.2
         version: 16.13.2
@@ -1391,7 +1391,7 @@ importers:
         version: link:../../../packages/user
       axios:
         specifier: ^1.13.2
-        version: 1.13.5
+        version: 1.23.0
       bcryptjs:
         specifier: ^2.4.3
         version: 2.4.3
@@ -1491,7 +1491,7 @@ importers:
         version: 2.4.6(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       axios:
         specifier: ^1.8.4
-        version: 1.13.5
+        version: 1.23.0
       graphql:
         specifier: ^16.13.0
         version: 16.13.0
@@ -1634,7 +1634,7 @@ importers:
         version: link:../../../packages/user
       axios:
         specifier: ^1.6.0
-        version: 1.13.5
+        version: 1.23.0
       bcryptjs:
         specifier: ^2.4.3
         version: 2.4.3
@@ -1746,7 +1746,7 @@ importers:
         version: 6.20.4(@mui/material@5.18.0(@emotion/react@11.14.0(@types/react@18.3.28)(react@18.3.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@18.3.28)(react@18.3.1))(@types/react@18.3.28)(react@18.3.1))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mui/system@7.3.8(@emotion/react@11.14.0(@types/react@18.3.28)(react@18.3.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@18.3.28)(react@18.3.1))(@types/react@18.3.28)(react@18.3.1))(@types/react@18.3.28)(react@18.3.1))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       axios:
         specifier: ^1.6.0
-        version: 1.13.5
+        version: 1.23.0
       date-fns:
         specifier: ^2.30.0
         version: 2.30.0
@@ -1928,7 +1928,7 @@ importers:
         version: 13.3.0
       axios:
         specifier: ^1.7.2
-        version: 1.13.5
+        version: 1.23.0
       graphql:
         specifier: ^16.10.0
         version: 16.13.2
@@ -1989,7 +1989,7 @@ importers:
         version: link:../../../packages/user
       axios:
         specifier: ^1.6.7
-        version: 1.13.5
+        version: 1.23.0
       cors:
         specifier: ^2.8.5
         version: 2.8.6
@@ -2065,7 +2065,7 @@ importers:
         version: 8.27.0(@emotion/react@11.14.0(@types/react@18.3.28)(react@18.3.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@18.3.28)(react@18.3.1))(@types/react@18.3.28)(react@18.3.1))(@mui/material@5.18.0(@emotion/react@11.14.0(@types/react@18.3.28)(react@18.3.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@18.3.28)(react@18.3.1))(@types/react@18.3.28)(react@18.3.1))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mui/system@7.3.8(@emotion/react@11.14.0(@types/react@18.3.28)(react@18.3.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@18.3.28)(react@18.3.1))(@types/react@18.3.28)(react@18.3.1))(@types/react@18.3.28)(react@18.3.1))(@types/react@18.3.28)(date-fns@4.1.0)(dayjs@1.11.23)(luxon@3.7.2)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       axios:
         specifier: ^1.8.4
-        version: 1.13.5
+        version: 1.23.0
       date-fns:
         specifier: ^4.1.0
         version: 4.1.0
@@ -2409,7 +2409,7 @@ importers:
     dependencies:
       axios:
         specifier: '>=1'
-        version: 1.13.5
+        version: 1.23.0
       express:
         specifier: '>=4'
         version: 4.22.3
@@ -6716,9 +6716,6 @@ packages:
     resolution: {integrity: sha512-UzGt8zg7Ny8djbYMhxl2zuEevVa7r2gJjYY5Lwr1xM7+XU2nd6CkIWFTVcCIbAP63vSz71NaVyyuSk9lHKcy0A==}
     engines: {node: '>=4'}
 
-  axios@1.13.5:
-    resolution: {integrity: sha512-cz4ur7Vb0xS4/KUN0tPWe44eqxrIu31me+fbang3ijiNscE129POzipJJA6zniq2C/Z6sJCjMimjS8Lc/GAs8Q==}
-
   axios@1.23.0:
     resolution: {integrity: sha512-S/cGPf+AbgUwF3JU0/oGMEcYCKIcO7srHhHN+Y72g1cP/3pk/S0a7jF8plEXjc+d4QxmTshmK3m7tvSYnEYuCQ==}
 
@@ -8162,10 +8159,6 @@ packages:
   foreground-child@3.3.1:
     resolution: {integrity: sha512-gIXjKqtFuWEgzFRJA9WCQeSJLZDjgJUOMCMzxtvFq/37KojM1BFGufqsCy0r4qSQmYLsZYMeyRqzIWOMup03sw==}
     engines: {node: '>=14'}
-
-  form-data@4.0.5:
-    resolution: {integrity: sha512-8RipRLol37bNs2bhoV67fiTEvdTrbMUYcFTiy3+wuuOnUog2QBHCZWXDRijWQfAkhBj2Uf5UnVaiWwA5vdd82w==}
-    engines: {node: '>= 6'}
 
   form-data@4.0.7:
     resolution: {integrity: sha512-ih1mhUKO67ZUiadFzRnVmvt++G5h/Cvz2+NBUrxB9ll8z89J3sTnvxRWFXPNttCUE0+XYUnWm8zrBx2xJ89J5g==}
@@ -10316,9 +10309,6 @@ packages:
   proxy-addr@2.0.8:
     resolution: {integrity: sha512-5nnx0yGyVUcY6t9RnWcARWtwT9F1D8O9rt08htPvnd49W1IgZtmLkhu9WfMzQj1cFxjHIO6connUNVW5k7AVyQ==}
     engines: {node: '>= 0.10'}
-
-  proxy-from-env@1.1.0:
-    resolution: {integrity: sha512-D+zkORCbA9f1tdWRK0RaCR3GPv50cMxcrz4X8k5LTSUD1Dkw47mKJEZQNunItRTkWwgtaUSo1RVFRIG9ZXiFYg==}
 
   pstree.remy@1.1.8:
     resolution: {integrity: sha512-77DZwxQmxKnu3aR542U+X8FypNzbfJ+C5XQDk3uWjWxn6151aIMGthWYRXTqT1E5oJvg+ljaa2OJi+VfvCOQ8w==}
@@ -17929,14 +17919,6 @@ snapshots:
 
   axe-core@4.13.0: {}
 
-  axios@1.13.5:
-    dependencies:
-      follow-redirects: 1.15.11(debug@4.4.3)
-      form-data: 4.0.5
-      proxy-from-env: 1.1.0
-    transitivePeerDependencies:
-      - debug
-
   axios@1.23.0:
     dependencies:
       follow-redirects: 1.16.3(debug@4.4.3)
@@ -19766,14 +19748,6 @@ snapshots:
       cross-spawn: 7.0.6
       signal-exit: 4.1.0
 
-  form-data@4.0.5:
-    dependencies:
-      asynckit: 0.4.0
-      combined-stream: 1.0.8
-      es-set-tostringtag: 2.1.0
-      hasown: 2.0.4
-      mime-types: 2.1.35
-
   form-data@4.0.7:
     dependencies:
       asynckit: 0.4.0
@@ -19870,15 +19844,16 @@ snapshots:
   garmin-connect@1.6.2(patch_hash=861a9d2997d84d76aa7991f62500dd79cb77ddb9d3450040a1bf65adb2f2e517):
     dependencies:
       app-root-path: 3.1.0
-      axios: 1.13.5
+      axios: 1.23.0
       crypto: 1.0.1
-      form-data: 4.0.5
+      form-data: 4.0.7
       lodash: 4.17.23
       luxon: 3.7.2
       oauth-1.0a: 2.2.6
       qs: 6.15.0
     transitivePeerDependencies:
       - debug
+      - supports-color
 
   gauge@3.0.2:
     dependencies:
@@ -22496,8 +22471,6 @@ snapshots:
       forwarded: 0.2.0
       ipaddr.js: 1.9.1
 
-  proxy-from-env@1.1.0: {}
-
   pstree.remy@1.1.8: {}
 
   pump@3.0.3:
@@ -23584,7 +23557,7 @@ snapshots:
       cookiejar: 2.1.4
       debug: 4.4.3(supports-color@5.5.0)
       fast-safe-stringify: 2.1.1
-      form-data: 4.0.5
+      form-data: 4.0.7
       formidable: 3.5.4
       methods: 1.1.2
       mime: 2.6.0
