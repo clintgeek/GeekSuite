@@ -1,0 +1,19 @@
+[Unit]
+Description=Run the GameGeek export when Heroic's or Steam's library changes
+
+[Path]
+PathChanged=%h/.config/heroic/store_cache/legendary_library.json
+PathChanged=%h/.config/heroic/store_cache/gog_library.json
+PathChanged=%h/.config/heroic/store_cache/nile_library.json
+PathChanged=%h/.config/heroic/legendaryConfig/legendary/installed.json
+PathChanged=%h/.config/heroic/gog_store/installed.json
+PathChanged=%h/.config/heroic/nile_config/nile/installed.json
+PathChanged=%h/.config/heroic/sideload_apps/library.json
+PathChanged=%h/.local/share/Steam/steamapps
+PathChanged=%h/.local/share/faugus-launcher/games.json
+PathChanged=%h/.config/faugus-launcher/gog/installed.json
+PathChanged=%h/.config/faugus-launcher/legendary/installed.json
+Unit=gamegeek-export.service
+
+[Install]
+WantedBy=default.target

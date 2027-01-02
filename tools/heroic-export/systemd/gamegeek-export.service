@@ -1,0 +1,9 @@
+[Unit]
+Description=Write GameGeek's library file from Heroic and Steam
+
+[Service]
+Type=oneshot
+# Launchers write their files in bursts: let them settle. Changes that land
+# while this runs are folded into the one run.
+ExecStartPre=/usr/bin/sleep 30
+ExecStart=/usr/bin/node %h/Projects/GeekSuite/tools/heroic-export/export.mjs

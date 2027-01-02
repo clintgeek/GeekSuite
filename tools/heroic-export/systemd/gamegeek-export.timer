@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the GameGeek export at sign-in and once a day
+
+[Timer]
+OnStartupSec=3min
+OnCalendar=daily
+Persistent=true
+Unit=gamegeek-export.service
+
+[Install]
+WantedBy=timers.target
