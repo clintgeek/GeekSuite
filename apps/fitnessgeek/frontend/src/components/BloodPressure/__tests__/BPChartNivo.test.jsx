@@ -13,8 +13,8 @@
  * point set to prove it renders real, finite `r` values for the real series
  * only — never NaN, and never for the reference-band series.
  */
-import { describe, it, expect, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, within } from '@testing-library/react';
 
 let capturedProps;
 vi.mock('@nivo/line', () => ({
@@ -25,6 +25,21 @@ vi.mock('@nivo/line', () => ({
 }));
 
 import BPChartNivo, { thinTicks, TICK_MIN_GAP } from '../BPChartNivo.jsx';
+
+// The labels carry a year when a reading isn't from this one.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-15T18:00:00.000Z'));
+});
+afterEach(() => vi.useRealTimers());
+
+const series = (id) => capturedProps.data.find((s) => s.id === id).data;
+const labelOf = (x) => capturedProps.axisBottom.format(x);
+// What tapping the nth systolic point says.
+const tipAt = (i) => {
+  const { container } = render(capturedProps.tooltip({ point: { data: series('Systolic')[i] } }));
+  return within(container);
+};
 
 const sampleData = [
   { log_date: '2026-08-01', systolic: '122', diastolic: '80' },
@@ -136,6 +151,11 @@ describe('BPChartNivo — date labels never touch', () => {
     expect(thinTicks(['Nov 1'], 0)).toEqual(['Nov 1']);
   });
 
+  it('labels a day once however many of its readings are ticks', () => {
+    const day = (key) => key.slice(0, 2);
+    expect(thinTicks(['d1-am', 'd1-pm', 'd2-am', 'd2-pm'], 800, TICK_MIN_GAP, day)).toEqual(['d1-pm', 'd2-pm']);
+  });
+
   it('hands the chart thinned, level labels (unmeasured, it assumes a phone)', () => {
     const data = Array.from({ length: 14 }, (_, i) => ({
       log_date: `2026-11-${String(i + 1).padStart(2, '0')}`, systolic: '122', diastolic: '80',
@@ -143,6 +163,41 @@ describe('BPChartNivo — date labels never touch', () => {
     render(<BPChartNivo data={data} />);
     expect(capturedProps.axisBottom.tickRotation).toBe(0);
     expect(capturedProps.axisBottom.tickValues.length).toBeLessThanOrEqual(5);
-    expect(capturedProps.axisBottom.tickValues.at(-1)).toBe('Nov 14');
+    expect(labelOf(capturedProps.axisBottom.tickValues.at(-1))).toBe('Nov 14');
+  });
+});
+
+describe('BPChartNivo — every reading is its own point', () => {
+  const row = (id, ymd, hour, systolic, diastolic) => ({
+    id, systolic, diastolic, log_date: `${ymd}T00:00:00.000Z`, measured_at: `${ymd}T${hour}:00:00.000Z`,
+  });
+
+  it('150/95 in the morning and 122/78 that evening are two points, and the evening one says 122/78, not 150/95', () => {
+    render(<BPChartNivo data={[row('pm', '2026-10-13', '23', 122, 78), row('am', '2026-10-13', '13', 150, 95)]} />);
+    const points = series('Systolic');
+    // In the order they were taken.
+    expect(points.map((p) => p.y)).toEqual([150, 122]);
+    expect(new Set(points.map((p) => p.x)).size).toBe(2);
+    expect(capturedProps.axisBottom.tickValues.map(labelOf)).toEqual(['Oct 13']);
+
+    const evening = tipAt(1);
+    expect(evening.getByText('122')).toBeInTheDocument();
+    expect(evening.getByText('78')).toBeInTheDocument();
+    expect(evening.queryByText('150')).toBeNull();
+    expect(evening.getByText(/^Oct 13, \d+:00\sPM$/)).toBeInTheDocument();
+    expect(tipAt(0).getByText('150')).toBeInTheDocument();
+  });
+
+  it('Oct 13 of two years is "Oct 13, 2025" and "Oct 13, 2026", not one merged "Oct 13"', () => {
+    render(<BPChartNivo data={[row('new', '2026-10-13', '13', 122, 78), row('old', '2025-10-13', '13', 150, 95)]} />);
+    const points = series('Systolic');
+    expect(points.map((p) => labelOf(p.x))).toEqual(['Oct 13, 2025', 'Oct 13, 2026']);
+    expect(tipAt(1).getByText('122')).toBeInTheDocument();
+  });
+
+  it('readings with no id, or the same instant, still get a point each', () => {
+    const bare = { log_date: '2026-10-13T00:00:00.000Z', systolic: 150, diastolic: 95 };
+    render(<BPChartNivo data={[bare, { ...bare, systolic: 122 }]} />);
+    expect(new Set(series('Systolic').map((p) => p.x)).size).toBe(2);
   });
 });

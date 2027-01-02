@@ -6,38 +6,52 @@ import {
   useMediaQuery,
 } from '@mui/material';
 import { ResponsiveLine } from '@nivo/line';
-import { displayCalendarDate } from '@geeksuite/utils';
+import { localDateString } from '@geeksuite/utils';
 import { LabelPanel, buildChartTheme } from '../primitives';
+import { shortDay } from '../../utils/dates.js';
+import { readingDay } from './bpStats.js';
+import { formatLocalTime } from './bpTimeUtils.js';
 
 const MARGIN = { top: 12, right: 28, bottom: 40, left: 36 };
 /** Room one date label needs ("Nov 25" at 11px, and air beside it). */
 export const TICK_MIN_GAP = 56;
+/** The same for a label with its year ("Nov 25, 2026"), and the room its half needs at the right edge. */
+const YEAR_TICK_MIN_GAP = 88;
+const YEAR_MARGIN_RIGHT = 40;
 /** The plot width assumed until the chart has been measured: a phone's. */
 const UNMEASURED_WIDTH = 240;
 
 /**
  * Which dates get a label, so two labels never touch at any width.
  *
- * The x scale is a POINT scale: the dates sit evenly across the plot, one per
- * day that has a reading. The old picker chose a count from the span of days
- * alone, never the width, and then always appended the last date, which is
- * how "Nov 25" and "Nov 27" came to be printed on top of each other on a
- * desktop (review, round three). This one works from the width: a fixed step,
- * big enough that neighbours are at least `minGap` apart, counted back from
- * the newest date, so the newest is always labelled and nothing is appended.
+ * The x scale is a POINT scale: the readings sit evenly across the plot. The
+ * old picker chose a count from the span of days alone, never the width, and
+ * then always appended the last date, which is how "Nov 25" and "Nov 27" came
+ * to be printed on top of each other on a desktop (review, round three). This
+ * one works from the width: a fixed step, big enough that neighbours are at
+ * least `minGap` apart, counted back from the newest date, so the newest is
+ * always labelled and nothing is appended.
+ * A day with several readings is labelled once.
  *
  * @param {string[]} dates the x values in order (repeats allowed)
  * @param {number} plotWidth the plot's inner width in px
  * @param {number} [minGap]
+ * @param {(x: string) => string} [labelOf] the label an x value is given
  * @returns {string[]}
  */
-export function thinTicks(dates, plotWidth, minGap = TICK_MIN_GAP) {
+export function thinTicks(dates, plotWidth, minGap = TICK_MIN_GAP, labelOf = (x) => x) {
   const unique = [...new Set(Array.isArray(dates) ? dates : [])];
   if (unique.length <= 1) return unique;
   const between = (plotWidth > 0 ? plotWidth : UNMEASURED_WIDTH) / (unique.length - 1);
   const step = Math.max(1, Math.ceil(minGap / between));
-  const out = [];
-  for (let i = unique.length - 1; i >= 0; i -= step) out.unshift(unique[i]);
+  let last = unique.length - 1;
+  const out = [unique[last]];
+  for (let i = last - step; i >= 0; i -= 1) {
+    if (last - i >= step && labelOf(unique[i]) !== labelOf(unique[last])) {
+      out.unshift(unique[i]);
+      last = i;
+    }
+  }
   return out;
 }
 
@@ -75,8 +89,8 @@ const BPChartNivo = ({ data }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(data && data.length)]);
 
-  const { chartData, dates } = useMemo(() => {
-    if (!data || data.length === 0) return { chartData: [], dates: [] };
+  const { chartData, byX, hasYears } = useMemo(() => {
+    if (!data || data.length === 0) return { chartData: [], byX: new Map(), hasYears: false };
 
     const sortedData = [...data]
       .filter((item) => {
@@ -85,63 +99,67 @@ const BPChartNivo = ({ data }) => {
         const date = new Date(item.log_date);
         return !isNaN(s) && !isNaN(d) && !isNaN(date.getTime());
       })
-      .sort((a, b) => new Date(a.log_date) - new Date(b.log_date))
-      .map((item) => ({
-        // `log_date` is a CALENDAR date stored at UTC midnight, not an
-        // instant — plain `toLocaleDateString()` reads that UTC midnight in
-        // the browser's own zone, which is the previous day for anyone west
-        // of UTC. `displayCalendarDate` forces `timeZone: 'UTC'` so the x-axis
-        // label and tooltip (which reuses this `date` field via `point.data.x`)
-        // show the day the reading was actually logged.
-        date: displayCalendarDate(item.log_date, 'en-US', {
-          month: 'short',
-          day: 'numeric',
-        }),
+      .map((item) => ({ item, day: readingDay(item), at: new Date(item.measured_at || item.log_date).getTime() }))
+      // The day it counts for, then when it was taken.
+      .sort((a, b) => (a.day === b.day ? a.at - b.at : a.day < b.day ? -1 : 1));
+    // Every date carries its year once one of them isn't from this year.
+    const withYear = sortedData.some(({ day }) => day.slice(0, 4) !== localDateString().slice(0, 4));
+    const readings = sortedData.map(({ item, day }, i) => {
+      const date = shortDay(day, undefined, { withYear });
+      const time = formatLocalTime(item);
+      return {
+        // EVERY READING IS ITS OWN X. The scale is a point scale, which puts
+        // equal x values in one place: with the date as x, a day's second
+        // reading sat on its first and showed its numbers.
+        x: `${item.id || item._id || item.measured_at || day}#${i}`,
+        date,
+        when: time ? `${date}, ${time}` : date,
         systolic: parseFloat(item.systolic),
         diastolic: parseFloat(item.diastolic),
-        fullDate: item.log_date,
-      }));
+      };
+    });
 
     const lines = [
       // Reference bands first so they sit under the data lines
       {
         id: 'Stage 1 (140)',
         color: theme.palette.error.main,
-        data: sortedData.map((item) => ({ x: item.date, y: 140 })),
+        data: readings.map((item) => ({ x: item.x, y: 140 })),
       },
       {
         id: 'Elevated (130)',
         color: theme.palette.warning.main,
-        data: sortedData.map((item) => ({ x: item.date, y: 130 })),
+        data: readings.map((item) => ({ x: item.x, y: 130 })),
       },
       {
         id: 'Normal (120)',
         color: theme.palette.success.main,
-        data: sortedData.map((item) => ({ x: item.date, y: 120 })),
+        data: readings.map((item) => ({ x: item.x, y: 120 })),
       },
       // Data lines on top
       {
         id: 'Systolic',
         color: systolicColor,
-        data: sortedData.map((item) => ({ x: item.date, y: item.systolic })),
+        data: readings.map((item) => ({ x: item.x, y: item.systolic })),
       },
       {
         id: 'Diastolic',
         color: diastolicColor,
-        data: sortedData.map((item) => ({ x: item.date, y: item.diastolic })),
+        data: readings.map((item) => ({ x: item.x, y: item.diastolic })),
       },
     ];
 
     return {
       chartData: lines,
-      dates: sortedData.map((item) => item.date),
+      byX: new Map(readings.map((item) => [item.x, item])),
+      hasYears: withYear,
     };
   }, [data, systolicColor, diastolicColor, theme]);
 
-  const tickValues = useMemo(
-    () => thinTicks(dates, chartWidth ? chartWidth - MARGIN.left - MARGIN.right : 0),
-    [dates, chartWidth],
-  );
+  const margin = hasYears ? { ...MARGIN, right: YEAR_MARGIN_RIGHT } : MARGIN;
+  const plotWidth = chartWidth ? chartWidth - margin.left - margin.right : 0;
+  const tickLabel = (x) => byX.get(x)?.date ?? '';
+  const tickValues = thinTicks([...byX.keys()], plotWidth, hasYears ? YEAR_TICK_MIN_GAP : TICK_MIN_GAP, tickLabel);
 
   if (chartData.length === 0) {
     return (
@@ -196,7 +214,7 @@ const BPChartNivo = ({ data }) => {
           theme={chartTheme}
           role="img"
           ariaLabel="Systolic and diastolic blood pressure over time"
-          margin={MARGIN}
+          margin={margin}
           xScale={{ type: 'point' }}
           yScale={{ type: 'linear', min: 60, max: 180, stacked: false }}
           axisTop={null}
@@ -208,6 +226,7 @@ const BPChartNivo = ({ data }) => {
             // ones were harder to read.
             tickRotation: 0,
             tickValues,
+            format: tickLabel,
           }}
           axisLeft={{
             tickSize: 0,
@@ -236,13 +255,8 @@ const BPChartNivo = ({ data }) => {
           curve="monotoneX"
           crosshairType="cross"
           tooltip={({ point }) => {
-            // Find systolic & diastolic for this x
-            const systolic = chartData
-              .find((s) => s.id === 'Systolic')
-              ?.data.find((d) => d.x === point.data.x)?.y;
-            const diastolic = chartData
-              .find((s) => s.id === 'Diastolic')
-              ?.data.find((d) => d.x === point.data.x)?.y;
+            // The tapped reading's own numbers, whichever line was tapped.
+            const { systolic, diastolic, when } = byX.get(point?.data?.x) || {};
 
             return (
               <Box
@@ -266,7 +280,7 @@ const BPChartNivo = ({ data }) => {
                     display: 'block',
                   }}
                 >
-                  {point?.data?.x || '—'}
+                  {when || '—'}
                 </Typography>
                 {systolic != null && (
                   <Box

@@ -19,7 +19,7 @@
  * Runs under TZ=America/Chicago (set below, before the component is
  * imported) so the off-by-one is actually reachable.
  */
-import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { render } from '@testing-library/react';
 
 process.env.TZ = 'America/Chicago';
@@ -39,16 +39,19 @@ const FEB_26 = '2026-02-26T00:00:00.000Z';
 
 describe('BPChartNivo labels points with the calendar day they were given', () => {
   beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-03-01T18:00:00.000Z'));
     // Sanity: the environment really is west of UTC, or none of this proves
     // anything.
     expect(new Date(FEB_26).getDate()).toBe(25);
   });
 
+  afterAll(() => vi.useRealTimers());
+
   it('labels the Feb 26 reading "Feb 26", not "Feb 25"', () => {
     render(<BPChartNivo data={[{ log_date: FEB_26, systolic: 118, diastolic: 76 }]} />);
 
     const systolicSeries = capturedProps.data.find((s) => s.id === 'Systolic');
-    expect(systolicSeries.data[0].x).toBe('Feb 26');
-    expect(systolicSeries.data[0].x).not.toBe('Feb 25');
+    expect(capturedProps.axisBottom.format(systolicSeries.data[0].x)).toBe('Feb 26');
   });
 });
