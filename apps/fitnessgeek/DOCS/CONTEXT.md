@@ -3,6 +3,29 @@
 How this app is actually built, run and deployed. Paths, ports and commands
 here override any reasonable-looking default.
 
+**2027-01-02 (second wave, after the review shipped):**
+
+- **Deployed 2027-01-02:** the first wave is live. `INFLUX_OWNER_USER_ID` is set on the server and
+  `JWT_SECRET` / `JWT_REFRESH_SECRET` are gone from FitnessGeek's `.env.production`. Watchtower polls every
+  5 minutes and recreates the gateway and apps together at the end of one sweep, not gateway-first: an app
+  query that selects a NEW gateway field must be pushed after the gateway's own push has gone live.
+- **Uploads refuse bracketed field names** (`fieldNestingDepth: 0`, `fieldArrayIndexLimit: 0` on all three
+  multer handlers, multer 2.x). A field named `a[500000000]` on the signed-out share route used to freeze
+  the process. A new upload field must be a plain word.
+- **Dependencies:** mongoose 8.24.15 runs on the mongodb 6.22 driver through an override in
+  `pnpm-workspace.yaml` (mongoose declares `~6.20.0`); drop the override when mongoose 8 allows 6.22.
+  Left for planned majors: zod 4, react-router 7, mongodb driver 7 (its open advisory needs
+  `mongodb+srv://`, which nothing here uses). `@nivo/line` imports `lodash` without declaring it and
+  resolves it through pnpm's hoisting; after an incremental install a missing hoisted link shows up as
+  "failed to resolve lodash/uniqueId.js" in `vite build`: a clean install fixes it.
+- **An entry a person edited to 0 calories counts as 0** in the day's total (`estimated: false` makes the
+  stored zeros its numbers). All-zero entries without that flag still fall back to the catalog.
+- **A food with no calories on file** (`calories_per_serving == null`) says "calories not listed" and the
+  serving sheet asks for the number; it is never logged as 0 by a tap.
+- **The search box and the describe box share one splitter** (`mealDescriptionParser.js` exports it;
+  the two files import each other, function-level only).
+- **The weight card** says nothing about pace until one is measured and never says how late a goal is.
+
 **2027-01-01 (production-readiness review):** five reviews, then six fix streams. What changes how you
 work on this app:
 
