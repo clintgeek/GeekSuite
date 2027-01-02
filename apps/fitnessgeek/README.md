@@ -68,7 +68,6 @@ above.
 | Variable | Description |
 |---|---|
 | `MONGODB_URI` | Shared suite MongoDB connection string |
-| `JWT_SECRET` | Suite-wide JWT signing secret (shared with basegeek) |
 | `BASEGEEK_URL` | URL of basegeek service (e.g. `https://basegeek.clintgeek.com`) |
 | `VITE_BASEGEEK_URL` | Same, injected into frontend build |
 | `VITE_API_URL` | Frontend-facing API base URL (e.g. `https://fitnessgeek.clintgeek.com/api`) |

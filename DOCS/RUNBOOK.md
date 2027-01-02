@@ -50,7 +50,7 @@ SSO/static-file shell (see `DOCS/CONTEXT.md` and each app's own `CONTEXT.md`).
 | basegeek | `basegeek.clintgeek.com` | `basegeek` | `ghcr.io/clintgeek/basegeek:latest` | 8987→8987 | none in compose; app serves `GET /api/health` | Vite 5 + React (`packages/ui`) | Node + Express (`packages/api`) |
 | bookgeek | `bookgeek.clintgeek.com` | `bookgeek` | `ghcr.io/clintgeek/bookgeek:latest` | 1800→1800 | `wget --spider http://localhost:1800/api/health` | Vite + React + Tailwind + shadcn/ui (`web/`) | Node + Express (`api/`), `node:20-alpine` in `Dockerfile` — `apps/bookgeek/DOCS/CONTEXT.md`'s runtime line was corrected to node:20 2026-09-05 (`70eb36e`); no longer contradicts the shipped image |
 | todogeek | `todogeek.clintgeek.com` | `todogeek` | `ghcr.io/clintgeek/todogeek:latest` | 5005→5005 | `wget --spider http://127.0.0.1:5005/` (root, not `/api/health`, though that route exists) | Vite + React + MUI 7 | Node + Express, thin — SSO proxy + `/api/me` + `/api/health` + static only; all task/habit/collection data is gateway-owned |
-| fitnessgeek | `fitnessgeek.clintgeek.com` (+ `food.`) | `fitnessgeek` | `ghcr.io/clintgeek/fitnessgeek:latest` | 4080→3001 | none in compose; app serves `GET /health` and `GET /api/health` | Vite + React | Node + Express — hybrid: verifies JWT locally with shared `JWT_SECRET` (see `DOCS/SSO_OVERVIEW.md`) as well as proxying auth to basegeek |
+| fitnessgeek | `fitnessgeek.clintgeek.com` (+ `food.`) | `fitnessgeek` | `ghcr.io/clintgeek/fitnessgeek:latest` | 4080→3001 | none in compose; app serves `GET /health` and `GET /api/health` | Vite + React | Node + Express — proxies auth to basegeek and has every token validated there; holds no `JWT_SECRET` |
 | flockgeek | `flockgeek.clintgeek.com` | `flockgeek` | `ghcr.io/clintgeek/flockgeek:latest` | 5001→5001 | none in compose; app serves `GET /api/health` | Vite + React | Node + Express — owns its own Mongoose models (birds, egg production, meat runs) directly, not fully gateway-owned |
 | notegeek | `notegeek.clintgeek.com` (+ `notes.`) | `notegeek` | `ghcr.io/clintgeek/notegeek:latest` | 9988→9988 | `wget --spider http://localhost:9988/` (root) | Vite + React | Node + Express — **two auth middlewares** (legacy Bearer-only + local DB, and a newer cookie-first one); see `DOCS/SSO_OVERVIEW.md` §NoteGeek |
 | startgeek | `start.clintgeek.com` (canonical since 2026-09-05; `startgeek.clintgeek.com` 301-redirects there) | `startgeek` | `ghcr.io/clintgeek/startgeek:latest` | 3000→3000 | `node -e "fetch('http://localhost:3000')…"` | Vite 5 + React + Tailwind 3, standalone npm app (no pnpm workspace deps by design — see `TODO_ORDER.md` #5) | none — static build served by `serve` |
@@ -90,10 +90,8 @@ of each app's backend source. Names only — no values were read or printed.
 - **todogeek**: `DB_URI`, `JWT_SECRET`, `BASEGEEK_URL`/`BASE_GEEK_URL`, `GATEWAY_URL`, `PORT`,
   `APP_NAME`, `CORS_ORIGINS`, `LOG_LEVEL`, `NODE_ENV` — VAPID keys are **not** local; they live
   in basegeek's env (`DOCS/REMINDERS.md`)
-- **fitnessgeek**: `MONGODB_URI`, `JWT_SECRET` (verified locally; `JWT_REFRESH_SECRET` is
-  **not** read anywhere in this backend, despite appearing in its `.env.production` —
-  DEPLOY.md "Shared secrets across apps" already documents it as basegeek-only, this list
-  was just out of step with that), `BASEGEEK_URL`/`BASE_GEEK_URL`,
+- **fitnessgeek**: `MONGODB_URI` (no `JWT_SECRET` or `JWT_REFRESH_SECRET`:
+  tokens are validated by basegeek, and neither belongs in this container's `.env.production`), `BASEGEEK_URL`/`BASE_GEEK_URL`,
   `REDIS_URL`, `KEY_VAULT_SECRET` (basegeek's value, copied by line — encrypts the Garmin
   password, added 2026-09-05, see `DEPLOY.md` "Shared secrets across apps"), `AI_GEEK_API_KEY`,
   `USDA_API_KEY`, `NUTRITIONIX_APP_ID`, `NUTRITIONIX_API_KEY`,

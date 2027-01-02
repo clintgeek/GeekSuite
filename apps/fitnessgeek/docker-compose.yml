@@ -21,7 +21,7 @@ services:
     networks:
       - datageek_network
 
-    # All runtime env (MONGODB_URI, JWT_SECRET, JWT_REFRESH_SECRET, BASEGEEK_URL,
+    # All runtime env (MONGODB_URI, BASEGEEK_URL,
     # REDIS_URL, AI_GEEK_API_KEY, the food-provider keys, INFLUXDB_*, KEY_VAULT_SECRET,
     # etc.) is loaded from .env.production by env_file.
     # Don't list those vars here as ${VAR} substitutions — that pulls from docker
