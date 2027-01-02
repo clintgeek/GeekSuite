@@ -7,6 +7,7 @@ import FoodLog from '../models/FoodLog.js';
 import UserSettings from '../models/UserSettings.js';
 import logger from '../config/logger.js';
 import unifiedFoodService from '../services/unifiedFoodService.js';
+import { isRowId } from '../services/foodLogSwap.js';
 import recipeParseService, { MAX_RECIPE_TEXT } from '../services/recipeParseService.js';
 import {
   labelPhotoMiddleware, handleLabelPhotoError, readFoodLabel, saveLabelFood, markLabelLogged
@@ -120,7 +121,8 @@ router.get('/favorites', async (req, res) => {
 
     const foods = await FoodItem.find({
       _id: { $in: settings.favorite_foods },
-      is_deleted: false
+      is_deleted: false,
+      ...foodCatalogVisibilityFilter(userId)
     }).lean();
     // This person's corrected numbers, where they have any.
     const versions = await foodCorrections.versionsFor(FoodItem, userId, foods.map(f => f._id));
@@ -152,6 +154,19 @@ router.post('/favorites/:foodId', async (req, res) => {
   try {
     const userId = req.user.id;
     const { foodId } = req.params;
+
+    // Only a food this person can read. One they can't answers as missing.
+    const readable = isRowId(foodId) && await FoodItem.exists({
+      _id: foodId,
+      is_deleted: false,
+      ...foodCatalogVisibilityFilter(userId)
+    });
+    if (!readable) {
+      return res.status(404).json({
+        success: false,
+        error: { message: 'Food item not found', code: 'FOOD_NOT_FOUND' }
+      });
+    }
 
     await UserSettings.findOneAndUpdate(
       { user_id: userId },
