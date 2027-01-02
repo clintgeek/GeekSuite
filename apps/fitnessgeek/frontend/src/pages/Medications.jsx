@@ -148,6 +148,8 @@ function SuggestionChips({ suggestions, userTags, onChange }) {
   );
 }
 
+const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
 export default function Medications() {
   // useToday, not a date read at render: "Stopped yesterday" follows the day.
   const today = useToday();
@@ -167,7 +169,9 @@ export default function Medications() {
   const [busy, setBusy] = useState(null);
   const [formError, setFormError] = useState(null);
   const [selected, setSelected] = useState(null);
-  const [details, setDetails] = useState(null);
+  const [drugDetails, setDetails] = useState(null);
+  // Counts the lookups: an answer is used only while it is the latest one's.
+  const lookupRef = useRef(0);
   const [myMeds, setMyMeds] = useState([]);
   const [editingMed, setEditingMed] = useState(null);
 
@@ -179,6 +183,13 @@ export default function Medications() {
   const [userTags, setUserTags] = useState([]);
   const [newTag, setNewTag] = useState('');
   const [medType, setMedType] = useState('rx');
+
+  // The drug code and what was looked up by it belong to one name: the one
+  // picked, or the one the medication had. Under another name they are
+  // another drug's.
+  const codedName = selected ? tidyDrugName(selected.name) : editingMed?.display_name;
+  const sameDrug = Boolean(codedName) && sameName(displayName, codedName);
+  const details = sameDrug ? drugDetails : null;
 
   // Refill tracking (days supply, days left, run-out) was removed on
   // 2026-09-27, and the dose history, "taken N of M days" and the tick list on
@@ -216,14 +227,15 @@ export default function Medications() {
     setFormError(null);
     setSelected(c);
     setDisplayName(tidyDrugName(c?.name));
+    setDetails(null);
+    const lookup = ++lookupRef.current;
     try {
       // `getDetails()` resolves to { ingredient, strengths, atcClasses, epcClasses, suggested }.
       const d = await medsService.getDetails(c.rxcui);
-      setDetails(d || { strengths: [], suggested: [] });
+      if (lookup === lookupRef.current) setDetails(d);
     } catch (_) {
-      setDetails({ strengths: [], suggested: [] });
+      // Only suggestions; the form works without them.
     }
-    setEditingMed(null);
   };
 
   // 1 to 6 days picked is "some days"; none, or all seven, is every day.
@@ -233,14 +245,14 @@ export default function Medications() {
     display_name: displayName || selected?.name || '',
     is_supplement: false,
     med_type: medType,
-    rxcui: (selected?.rxcui || editingMed?.rxcui) || null,
-    ingredient_name: details?.ingredient?.name || editingMed?.ingredient_name || null,
+    rxcui: (sameDrug && (selected?.rxcui || editingMed?.rxcui)) || null,
+    ingredient_name: (sameDrug && (details?.ingredient?.name || editingMed?.ingredient_name)) || null,
     strength: strength.trim() || null,
     // In the day's order, whatever order they were tapped in.
     times_of_day: asNeeded ? [] : MED_SLOTS.map(({ slot }) => slot).filter((slot) => timesOfDay.includes(slot)),
     schedule_kind: asNeeded ? 'as_needed' : someDays ? 'some_days' : 'daily',
     schedule_days: someDays ? WEEKDAYS.map(({ value }) => value).filter((d) => scheduleDays.includes(d)) : [],
-    suggested_indications: details?.suggested || editingMed?.suggested_indications || [],
+    suggested_indications: (sameDrug && (details?.suggested || editingMed?.suggested_indications)) || [],
     user_indications: userTags,
   });
 
@@ -282,6 +294,7 @@ export default function Medications() {
   };
 
   const cancelEdit = () => {
+    lookupRef.current += 1;
     setFormError(null);
     setSelected(null);
     setEditingMed(null);
@@ -369,11 +382,12 @@ export default function Medications() {
     setUserTags(m.user_indications || []);
     setMedType(m.med_type || 'rx');
     setMoreOpen(false);
-    setDetails({ strengths: [], suggested: [] });
+    setDetails(null);
+    const lookup = ++lookupRef.current;
     if (m.rxcui) {
       try {
         const d = await medsService.getDetails(m.rxcui);
-        if (d) setDetails(d);
+        if (d && lookup === lookupRef.current) setDetails(d);
       } catch (_) {
         // The strengths are only suggestions; the form works without them.
       }

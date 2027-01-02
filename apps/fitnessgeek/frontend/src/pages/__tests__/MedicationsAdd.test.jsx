@@ -291,3 +291,77 @@ describe('drug names read like a person wrote them', () => {
     expect(tidyDrugName('Vitamin D')).toBe('Vitamin D');
   });
 });
+
+// A slow lookup used to land on whatever was open by then, and saving wrote
+// one medication's drug details onto another.
+describe('the drug details saved are this medication’s own', () => {
+  const METFORMIN = { id: 'm2', display_name: 'Metformin', med_type: 'rx', strength: null, rxcui: '6809', ingredient_name: 'metformin', suggested_indications: ['diabetes'], times_of_day: ['morning'], user_indications: [] };
+  const LISINOPRIL = { ...MED, ingredient_name: 'lisinopril', suggested_indications: ['hypertension'] };
+  const open = async (name) => fireEvent.click(await screen.findByRole('button', { name: `Edit ${name}` }));
+  const press = async (name) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+  const typeName = (value) => fireEvent.change(screen.getByLabelText('What’s it called?'), { target: { value } });
+  const sent = () => medsService.update.mock.calls.at(-1);
+
+  it('a lookup that answers after another one was opened is dropped', async () => {
+    medsService.list.mockResolvedValue([LISINOPRIL, METFORMIN]);
+    let answer;
+    medsService.getDetails.mockImplementation((code) => (code === '29046' ? new Promise((resolve) => { answer = resolve; }) : Promise.reject(new Error('down'))));
+    render();
+    await open('Lisinopril');
+    await press('Cancel');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await open('Metformin');
+    await act(async () => { answer({ ingredient: { name: 'lisinopril' }, strengths: [], suggested: ['hypertension'] }); });
+    await press('Save');
+    expect(sent()).toEqual(['m2', expect.objectContaining({ rxcui: '6809', ingredient_name: 'metformin', suggested_indications: ['diabetes'] })]);
+  });
+
+  it('a pick whose details come late does not close the edit opened since', async () => {
+    medsService.list.mockResolvedValue([METFORMIN]);
+    medsService.search.mockResolvedValue([{ rxcui: '29046', name: 'Lisinopril' }]);
+    let answer;
+    medsService.getDetails.mockImplementation((code) => (code === '29046' ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve(null)));
+    render();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a medication' }));
+    typeName('lisin');
+    fireEvent.click(await screen.findByRole('listitem'));
+    await press('Cancel');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await open('Metformin');
+    await act(async () => { answer({ ingredient: { name: 'lisinopril' }, strengths: [], suggested: [] }); });
+    expect(screen.getByRole('dialog')).toHaveTextContent('Edit medication');
+    await press('Save');
+    expect(sent()[1]).toMatchObject({ rxcui: '6809', ingredient_name: 'metformin' });
+  });
+
+  it('a different name is a different drug: the old code and details are not kept', async () => {
+    medsService.list.mockResolvedValue([LISINOPRIL]);
+    medsService.getDetails.mockResolvedValue({ ingredient: { name: 'lisinopril' }, strengths: [], suggested: ['hypertension'] });
+    render();
+    await open('Lisinopril');
+    typeName('Losartan');
+    await press('Save');
+    expect(sent()[1]).toMatchObject({ display_name: 'Losartan', rxcui: null, ingredient_name: null, suggested_indications: [] });
+  });
+
+  it('typed back, or only spelled differently, it is still the same one', async () => {
+    medsService.list.mockResolvedValue([LISINOPRIL]);
+    render();
+    await open('Lisinopril');
+    typeName('Losartan');
+    typeName('lisinopril ');
+    await press('Save');
+    expect(sent()[1]).toMatchObject({ rxcui: '29046', ingredient_name: 'lisinopril' });
+  });
+
+  it('a new one renamed after the pick does not carry the pick’s code', async () => {
+    medsService.search.mockResolvedValue([{ rxcui: '29046', name: 'Lisinopril' }]);
+    render();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a medication' }));
+    typeName('lisin');
+    fireEvent.click(await screen.findByRole('listitem'));
+    typeName('Fish oil');
+    await press('Save');
+    expect(medsService.save).toHaveBeenCalledWith(expect.objectContaining({ display_name: 'Fish oil', rxcui: null }));
+  });
+});
