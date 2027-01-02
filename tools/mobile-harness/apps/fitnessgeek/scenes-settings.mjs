@@ -610,7 +610,7 @@ const WHEN = at(0, 9, 40);
 const WEEKLY = {
   fitnessInsightsWeeklyReport: {
     type: 'weekly_report', generatedAt: WHEN, context: { days: 7 },
-    content: 'You stayed close to your target on most days this week.\n\n- Protein averaged 162 g, a little under the 178 g goal.\n- Thursday ran over, at about 1,980 cal.\n- Breakfast was the steadiest meal.\n\nA second serving of vegetables at dinner would help with fiber.',
+    content: 'You stayed close to your target on most days this week.\n\n- Protein averaged 162 g, a little under the 178 g goal.\n- Thursday was your biggest day, at about 1,980 cal.\n- Breakfast was the steadiest meal.\n\nA second serving of vegetables at dinner would help with fiber.',
   },
 };
 const BASE_OVERVIEW = OPS.GetFoodReportOverview.fitnessFoodReportOverview;
