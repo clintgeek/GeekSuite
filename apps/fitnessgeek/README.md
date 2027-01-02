@@ -8,7 +8,7 @@ assists with meal suggestions and food search.
 
 ## Main features
 
-- **Food log** — search USDA, Nutritionix, OpenFoodFacts, and local DB; log meals by type; AI-powered composite query parsing
+- **Food log** — search USDA, FatSecret, OpenFoodFacts, and local DB; log meals by type; AI-powered composite query parsing
 - **Weight tracking** — daily log, goal setting, trend charts
 - **Macro tracking** — standard calorie-first or keto net-carb-first mode with mode-aware dashboard hero
 - **Medications** — add/edit medications, a daily "did you take them?" checklist, PDF export (refill tracking removed 2026-09-27)
@@ -21,19 +21,23 @@ assists with meal suggestions and food search.
 
 ## Quick start (dev)
 
+Node 20. Install once, at the repo root (a `pnpm` workspace):
+
+```bash
+pnpm install
+```
+
 **Backend:**
 ```bash
 cd apps/fitnessgeek/backend
-cp env.example .env        # fill in real values
-npm install
-npm run dev                # nodemon on port 3001
+cp ../env.example .env     # fill in real values
+PORT=5002 pnpm start       # the port Vite proxies /api to
 ```
 
 **Frontend:**
 ```bash
 cd apps/fitnessgeek/frontend
-npm install
-npm run dev                # Vite dev server, proxies /api → localhost:3001
+pnpm run dev               # Vite on 5173; /api → localhost:5002, /graphql → localhost:3002
 ```
 
 Dev note: BaseGeek issues cookies scoped to `.clintgeek.com`. In dev mode
@@ -63,38 +67,18 @@ above.
 
 ---
 
-## Required env vars
+## Env vars
 
-| Variable | Description |
-|---|---|
-| `MONGODB_URI` | Shared suite MongoDB connection string |
-| `BASEGEEK_URL` | URL of basegeek service (e.g. `https://basegeek.clintgeek.com`) |
-| `VITE_BASEGEEK_URL` | Same, injected into frontend build |
-| `VITE_API_URL` | Frontend-facing API base URL (e.g. `https://fitnessgeek.clintgeek.com/api`) |
-| `REDIS_URL` | Redis connection URL for caching |
-| `CORS_ORIGINS` | Comma-separated allowed origins (falls back to hardcoded list if unset) |
-| `INFLUXDB_HOST` | InfluxDB host |
-| `INFLUXDB_PORT` | InfluxDB port (default 8086) |
-| `INFLUXDB_USERNAME` | InfluxDB username |
-| `INFLUXDB_PASSWORD` | InfluxDB password |
-| `INFLUXDB_DATABASE` | InfluxDB database name |
-| `USDA_API_KEY` | USDA FoodData Central API key |
-| `NUTRITIONIX_APP_ID` | Nutritionix app ID |
-| `NUTRITIONIX_API_KEY` | Nutritionix API key |
-| `FATSECRET_CLIENT_ID` | FatSecret OAuth2 client ID |
-| `FATSECRET_CLIENT_SECRET` | FatSecret OAuth2 client secret |
-| `CALORIENINJAS_API_KEY` | CalorieNinjas API key (optional fallback) |
-| `LOG_LEVEL` | Pino log level (default `info`) |
-| `NODE_ENV` | `production` or `development` |
-
-See `env.example` for the full template.
+[`env.example`](env.example) is the full list, with what each one does. The
+ones it cannot run without are `MONGODB_URI` and `KEY_VAULT_SECRET`.
 
 ---
 
 ## Architecture
 
 fitnessgeek is a single Docker image: Node.js backend (Express, ES modules,
-port 3001) with a React+Vite frontend served by nginx. The backend talks to
+port 3001) that also serves the built React+Vite frontend (published on host
+port 4080). The backend talks to
 basegeek via GraphQL (`@geeksuite/api-client`) for cross-app domain data and
 directly via REST for auth proxy, AI, and Garmin OAuth. MongoDB is the
 primary store, shared with the suite via `MONGODB_URI`. Redis caches food
@@ -112,10 +96,8 @@ See `DOCS/` for deeper topics.
 | Integration | Purpose | Key env var(s) |
 |---|---|---|
 | **USDA FoodData Central** | Raw ingredient nutrition data | `USDA_API_KEY` |
-| **Nutritionix** | Branded food search | `NUTRITIONIX_APP_ID`, `NUTRITIONIX_API_KEY` |
 | **OpenFoodFacts** | Barcodes, international products (no key required) | — |
 | **FatSecret** | Restaurant and branded foods | `FATSECRET_CLIENT_ID`, `FATSECRET_CLIENT_SECRET` |
-| **CalorieNinjas** | Natural language fallback (10k/month free) | `CALORIENINJAS_API_KEY` |
 | **Garmin Connect** | Activity, steps, sleep via OAuth | Garmin credentials stored in user settings |
 
 ---

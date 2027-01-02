@@ -3,6 +3,9 @@
 How this app is actually built, run and deployed. Paths, ports and commands
 here override any reasonable-looking default.
 
+**2027-01-01 (production-readiness review):** release images now wait for CI; the container runs as `node`
+with a memory limit; `INFLUX_OWNER_USER_ID` gates watch data; `/api/health` answers 503 when Mongo is down.
+
 **2026-12-31 (saved meals shared at home):** `DOCS/STATUS_2026-12.md` section 4c. Who may read and log
 whose saved meals is decided in two places that must agree: `UserSettings.mealSharers` (gateway) and
 `householdAccess.mealSharers` (REST backend). Reading and logging are shared, changing a meal is the
@@ -33,8 +36,8 @@ meal-for-the-hour bands (`utils/plainWords.js`) no longer match the server's.
 - **Harness:** the app's phone store is emptied on every page load unless the scene sets
   `fg-harness-keep`. Scene ids must start with a digit some CI shard names (0-3, 4, 5, 6, 7-9).
 - **After adding a workspace dependency, run `pnpm install` in the checkout you gate in.**
-- The test counts under "Commands" below are from September. On 2026-12-31: frontend 197 files and
-  1,792 tests, backend 84 suites and 1,202 tests.
+- The test counts of that day: frontend 197 files and 1,792 tests, backend 84 suites and 1,202 tests.
+  Current counts are under "Commands".
 
 **2026-12-30 (the second wave, first half):** the full account is `DOCS/STATUS_2026-12.md`. What changes
 how you work on this app:
@@ -509,9 +512,8 @@ model from `@geeksuite/schemas/fitnessgeek/userSettings`, which is where the
 encryption lives — so both must decode with the same key or Garmin login breaks
 in whichever process has the wrong one.
 
-The repo's root `DEPLOY.md` still carries a "`KEY_VAULT_SECRET` | basegeek only
-| Never share across apps" row. **That row is out of date as of 2026-09-05** —
-fitnessgeek and basegeek now share it. Copy basegeek's existing value into
+The repo's root `DEPLOY.md` ("Shared secrets across apps") says the same:
+fitnessgeek and basegeek share it. Copy basegeek's existing value into
 fitnessgeek's `.env.production`; do not generate a new one.
 
 ---
@@ -660,7 +662,7 @@ above landed. Idempotent, prints counts only, never a value.
 
 # 2. Deploy. Both images must come from the same commit, because
 #    packages/schemas changed and both apps consume it.
-#    (Push to main → CI builds the matrix → Watchtower; or ./build.sh)
+#    (Push to main → CI passes → release publishes → Watchtower.)
 
 # 3. Verify the app booted (a missing key exits 1 with a named message)
 docker logs --tail 20 fitnessgeek
@@ -684,6 +686,8 @@ password undecryptable; users would have to re-enter them. It is a one-way door
 
 ## Commands
 
+Node 20 is required (as in CI and the image).
+
 ```bash
 # from the repo root
 pnpm install                                   # links workspace:* deps
@@ -691,17 +695,25 @@ pnpm install                                   # links workspace:* deps
 # backend (dev)
 cd apps/fitnessgeek/backend && npm run dev     # nodemon, port 3001
 
-# backend tests — 18 suites / 321 tests, hermetic (no Mongo, no Redis, no network)
+# backend tests — 85 suites / 1,216 tests (2027-01-01), hermetic (no Mongo, no Redis, no network)
 cd apps/fitnessgeek/backend && npm test
 
-# frontend tests — 9 files / 61 tests. vitest + RTL, jsdom.
+# frontend tests — 199 files / 1,835 tests (2027-01-01). vitest + RTL, jsdom.
 # Config is vitest.config.js, NOT vite.config.js
 cd apps/fitnessgeek/frontend && pnpm test
+
+# gateway tests for this app — 26 suites / 617 tests (2027-01-01)
+cd apps/basegeek/packages/api && pnpm test -- fitnessgeek
 
 # build the production image exactly as CI does (repo root as context)
 docker build -f apps/fitnessgeek/Dockerfile . -t fitnessgeek-local
 
-# deploy (see root DEPLOY.md and DOCS/CICD.md)
+# DEPLOY is a push to main: CI passes, release.yml publishes, Watchtower pulls
+# (DOCS/CICD.md).
+
+# EMERGENCY / LOCAL BUILD ONLY. A locally built image has no RepoDigest, so
+# Watchtower silently stops updating the container until someone runs
+# `docker compose pull fitnessgeek && docker compose up -d fitnessgeek`.
 ./build.sh fitnessgeek
 ```
 
@@ -1036,8 +1048,8 @@ set and is the quicker check.
   the cross-origin ZXing script. Neither was a substitute for the server-side
   404 — the guard makes a poisoned response uncacheable, it does not make the
   asset load; the 404 above is the actual cure.
-- **`/health` and `/api/health`** both answer, unauthenticated. No Docker
-  `HEALTHCHECK` is defined for this service.
+- **`/health` and `/api/health`** both answer, unauthenticated. The Dockerfile has
+  no `HEALTHCHECK`; `docker-compose.yml` defines one against `/api/health`.
 - **`KEY_VAULT_SECRET` is shared with basegeek**, and `packages/schemas` is now
   a *behavioural* dependency, not just a field list — a change there changes how
   both apps write to Mongo. Deploy the two from the same commit.
