@@ -192,8 +192,9 @@ export default function QuickPicks({
             maxWidth: '100%',
             minWidth: 0,
             '& .MuiChip-label': { px: 1.25, fontSize: '0.875rem', fontWeight: 700 },
-            '& .MuiChip-icon': { color: 'text.primary' },
-            ...(starred ? { '& .MuiChip-icon': { color: 'warning.main', fontSize: 18 } } : {}),
+            // The chip's own icon margins (5px, then -6px) assume its 12px label
+            // padding; with this chip's 5px the fork ran into the first letter.
+            '& .MuiChip-icon': { color: starred ? 'warning.main' : 'text.primary', fontSize: 18, ml: '10px', mr: 0 },
             '@media (hover: hover)': { '&:hover': { bgcolor: theme.palette.action.hover } },
           }}
         />
