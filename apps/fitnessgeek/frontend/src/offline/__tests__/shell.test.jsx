@@ -57,16 +57,30 @@ describe('whose phone it is', () => {
 });
 
 describe('signing out with food waiting', () => {
-  it('asks first, and clears the phone only when told to', async () => {
+  const out = () => new Response(JSON.stringify({ code: 'LOGOUT_SUCCESS' }), { status: 200, headers: { 'content-type': 'application/json' } });
+  const STILL_IN = 'Couldn’t sign out: no connection. You’re still signed in.';
+  let ask;
+  let say;
+  beforeEach(async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => out()));
+    ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    say = vi.spyOn(window, 'alert').mockImplementation(() => {});
     openDevice('u1');
+    await waitFor(() => expect(queue.getView().ready).toBe(true));
+  });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); ask.mockRestore(); say.mockRestore(); });
+
+  it('asks first, and clears the phone only when told to', async () => {
     cut();
     await keepOne();
-    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    ask.mockReturnValue(false);
     expect(await maySignOut()).toBe(false);
     expect(ask).toHaveBeenCalledWith('1 food entry hasn’t been sent yet. Signing out now loses it. Sign out anyway?');
+    expect(fetch).not.toHaveBeenCalled();
     expect(queue.waitingCount()).toBe(1);
     ask.mockReturnValue(true);
     expect(await maySignOut()).toBe(true);
+    expect(fetch).toHaveBeenCalledWith('/api/auth/logout', expect.objectContaining({ method: 'POST', credentials: 'include' }));
     expect(device()).toBeNull();
     openDevice('u1');
     await waitFor(() => expect(queue.getView().ready).toBe(true));
@@ -74,7 +88,34 @@ describe('signing out with food waiting', () => {
     ask.mockClear();
     expect(await maySignOut()).toBe(true);
     expect(ask).not.toHaveBeenCalled();
-    ask.mockRestore();
+    expect(say).not.toHaveBeenCalled();
+  });
+
+  // Only the server can take the sign-in cookies away. Saying "signed out"
+  // without it left the next person online in this person's account.
+  it.each([
+    ['no signal', async () => { throw new TypeError('Failed to fetch'); }],
+    ['a server that is not there', async () => new Response('{}', { status: 502 })],
+    ['a shop’s sign-in page', async () => new Response('<html></html>', { status: 200, headers: { 'content-type': 'text/html' } })],
+  ])('%s: still signed in, said plainly, and nothing is lost', async (_, answer) => {
+    cut();
+    await keepOne();
+    fetch.mockImplementation(answer);
+    expect(await maySignOut()).toBe(false);
+    expect(say).toHaveBeenCalledWith(STILL_IN);
+    expect(deviceUser()).toBe('u1');
+    expect(queue.waitingCount()).toBe(1);
+  });
+
+  it('a server that never answers is given 8 seconds, and a second tap meanwhile is the same sign-out', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    fetch.mockImplementation(() => new Promise(() => {}));
+    const both = Promise.all([maySignOut(), maySignOut()]);
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(await both).toEqual([false, false]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(say).toHaveBeenCalledTimes(1);
+    expect(deviceUser()).toBe('u1');
   });
 });
 

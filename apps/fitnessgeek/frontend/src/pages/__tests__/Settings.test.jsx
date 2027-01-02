@@ -126,8 +126,11 @@ describe('Settings — what the page holds', () => {
     expect(screen.getByRole('heading', { name: 'How it looks' })).toBeInTheDocument();
     expect(screen.getAllByTestId('household')).toHaveLength(1);
     expect(await screen.findByTestId('account-email')).toHaveTextContent('heather@example.com');
+    // Nobody is signed out until the server says so (offline/signOut.js).
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"code":"LOGOUT_SUCCESS"}', { status: 200 })));
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     await waitFor(() => expect(logout).toHaveBeenCalled());
+    vi.unstubAllGlobals();
     expect(document.getElementById('you')).not.toBeNull();
   });
 });
