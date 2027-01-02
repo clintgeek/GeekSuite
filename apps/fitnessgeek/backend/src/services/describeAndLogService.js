@@ -1114,7 +1114,8 @@ export async function logDescription(text, { userId, date, hour, mealType, clien
 
   logger.info({
     userId,
-    text: parsed.normalized,
+    // What someone ate is theirs; the log gets its size.
+    textLength: parsed.normalized.length,
     entries: parsed.entries.length,
     logged: logged.length,
     skipped: skipped.length,

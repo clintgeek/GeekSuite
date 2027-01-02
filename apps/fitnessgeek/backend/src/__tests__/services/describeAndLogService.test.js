@@ -83,6 +83,8 @@ jest.unstable_mockModule(mod('../../services/unifiedFoodService.js'), () => ({
   default: { search: unifiedSearch }
 }));
 
+const { default: logger } = await import('../../config/logger.js');
+const logInfo = jest.spyOn(logger, 'info');
 const { logDescription, findInHistory, reviewLoggedEntries, usableRange } = await import('../../services/describeAndLogService.js');
 
 const estimated = (index, name, calories, extra = {}) => ({
@@ -557,6 +559,14 @@ describe('the amount he said', () => {
       expect((await run(said)).logged[0]).toMatchObject({ source: 'estimate', estimated: true, loggedServings: 1, calories: 777 });
     });
   });
+});
+
+test('the log line says how much was described, not what', async () => {
+  logInfo.mockClear();
+  await run('a very private milkshake');
+  const [fields] = logInfo.mock.calls.find(([, message]) => message === 'Described meal logged');
+  expect(fields).toMatchObject({ textLength: 'a very private milkshake'.length, entries: 1 });
+  expect(JSON.stringify(logInfo.mock.calls)).not.toMatch(/milkshake/);
 });
 
 describe('a guess is stored as a guess', () => {
