@@ -245,14 +245,14 @@ export const flattenSettingsUpdate = (input, prefix = '', out = {}) => {
  *
  *   - `food_item.id` (or `food_item_id`) that casts to an ObjectId → an
  *     existing row; look it up.
- *   - anything else with a `food_item` → `FoodItem.findOrCreate`, which
+ *   - anything else with a `food_item` → `FoodItem.findOrCreateReadable`, which
  *     dedupes on `barcode`, then `(source, source_id)`, then `(name, brand)`
  *     and otherwise creates a GLOBAL row (`user_id: null`).
  *
- * Unlike REST, the resolved row is then put through `findAccessible`: the
- * dedupe queries above are deliberately unscoped (that is how a global row is
- * shared), so without this a crafted `(name, brand)` could hand back another
- * user's PRIVATE custom food and populate it into the response.
+ * The dedupe looks only at rows the caller can read, so a crafted
+ * `(name, brand)` can't hand back another user's PRIVATE custom food, and one
+ * that happens to match doesn't get in the way. The resolved row still goes
+ * through `findAccessible`, as every other id does.
  */
 /** A GraphQLError a person can read, with a machine code beside it. */
 const userError = (message, code = 'BAD_USER_INPUT') => new GraphQLError(message, { extensions: { code } });
@@ -593,7 +593,7 @@ const resolveLogFoodItem = async (input, userId) => {
     // (USDA, OpenFoodFacts, barcodes) stay global and shared.
     const created = doc.source === 'ai'
       ? await FoodItem.findOrCreateOwned(doc, userId)
-      : await FoodItem.findOrCreate(doc, userId);
+      : await FoodItem.findOrCreateReadable(doc, userId);
     const accessible = created && await FoodItem.findAccessible(created._id, userId);
     if (!accessible) throw new Error('Food item not found');
     return accessible;

@@ -11,9 +11,8 @@
  *   1. `addFoodLog` accepts a whole `food_item` and runs REST's
  *      `FoodItem.findOrCreate` dedupe — barcode, then `(source, source_id)`,
  *      then `(name, brand)` — creating a GLOBAL row otherwise.
- *   2. Whatever that resolves to still passes the catalog accessibility
- *      check, so the unscoped dedupe queries cannot hand back another user's
- *      private food (a hole REST actually has).
+ *   2. That dedupe looks only at rows the caller can read, so it neither
+ *      hands back another user's private food nor is blocked by one.
  *   3. `updateFoodLog` is a partial patch: a servings-only edit works on a
  *      log whose food has since been soft-deleted.
  *   4. `logMeal` stamps the `Added from meal: <name>` provenance caption.
@@ -274,25 +273,39 @@ describe('addFoodLog — findOrCreate', () => {
     expect(await FoodLog.countDocuments({ user_id: BOB })).toBe(0);
   });
 
-  test('accessibility is enforced on the row findOrCreate resolves to', async () => {
-    // REST's dedupe queries are unscoped, so a crafted (name, brand) can match
-    // another user's PRIVATE food. The gateway re-checks and refuses.
-    await makeFood({ name: 'secret shake', brand: 'acme' });
-    await expect(
-      M.addFoodLog(
-        null,
-        {
-          input: {
-            log_date: '2026-03-01',
-            meal_type: 'snack',
-            servings: 1,
-            food_item: searchResult({ id: 'off_1', name: 'secret shake', brand: 'acme', source: 'openfoodfacts', source_id: undefined }),
-          },
+  test('another user\'s private food neither comes back nor gets in the way', async () => {
+    // Same name and brand as ALICE's private food: BOB gets the catalog row.
+    const alices = await makeFood({ name: 'secret shake', brand: 'acme' });
+    const log = await M.addFoodLog(
+      null,
+      {
+        input: {
+          log_date: '2026-03-01',
+          meal_type: 'snack',
+          servings: 1,
+          food_item: searchResult({ id: 'off_1', name: 'secret shake', brand: 'acme', source: 'openfoodfacts', source_id: undefined }),
         },
-        ctx(BOB)
-      )
-    ).rejects.toThrow('Food item not found');
-    expect(await FoodLog.countDocuments({ user_id: BOB })).toBe(0);
+      },
+      ctx(BOB)
+    );
+    expect(String(log.food_item_id._id)).not.toBe(String(alices._id));
+    expect(log.food_item_id.user_id).toBeNull();
+  });
+
+  test('a barcode on a private food of somebody else\'s: the food is logged, as the logger\'s own, once', async () => {
+    await FoodItem.init(); // the unique barcode index
+    const alices = await makeFood({ name: 'her bar', barcode: '0123456789012' });
+    const add = (meal_type) => M.addFoodLog(
+      null,
+      { input: { log_date: '2026-03-01', meal_type, servings: 1, food_item: searchResult({ barcode: '0123456789012' }) } },
+      ctx(BOB)
+    );
+    const first = await add('lunch');
+    expect(String(first.food_item_id._id)).not.toBe(String(alices._id));
+    expect(first.food_item_id).toMatchObject({ user_id: BOB, source: 'usda' });
+    expect(first.food_item_id.barcode).toBeUndefined();
+    expect(String((await add('dinner')).food_item_id._id)).toBe(String(first.food_item_id._id));
+    expect((await FoodItem.findById(alices._id)).barcode).toBe('0123456789012');
   });
 
   test('an AI result never resolves to another user\'s private food either', async () => {

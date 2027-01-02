@@ -1329,6 +1329,7 @@ describe('ownership guards stayed app-side (statics policy)', () => {
       'findAccessibleMany',
       'findOrCreate',
       'findOrCreateOwned',
+      'findOrCreateReadable', // the same scope, for a catalog food being logged
       'search',
     ]);
     // The shared module attaches no statics at all.
@@ -1366,9 +1367,9 @@ describe('ownership guards stayed app-side (statics policy)', () => {
   });
 
   test('the accessibility re-check is the resolver’s, not the static’s', () => {
-    // The gateway's deliberate divergence from REST (79b1b57): the dedupe
-    // queries are unscoped, so `resolveLogFoodItem` puts the resolved row
-    // through `findAccessible` afterwards. That lives in resolvers.js. If
+    // The gateway's deliberate divergence from REST (79b1b57):
+    // `resolveLogFoodItem` puts the resolved row through `findAccessible`
+    // afterwards. That lives in resolvers.js. If
     // somebody moves it into the static, every caller pays a second query and
     // this assertion is what makes them say so.
     expect(String(FoodItemGraphQL.schema.statics.findOrCreate)).not.toContain('findAccessible');

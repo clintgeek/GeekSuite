@@ -86,12 +86,18 @@ describe('a food she cannot read, named by itself, is still refused', () => {
   test.each([
     ['addFoodLog by food_item_id', () => addLog({ food_item_id: String(shake._id) })],
     ['addFoodLog by food_item.id', () => addLog({ food_item: { id: String(shake._id), name: 'x', nutrition: { calories_per_serving: 1 } } })],
-    ['addFoodLog by its name and brand', () => addLog({ food_item: { id: 'usda_1', name: 'Protein shake', brand: 'Acme', serving_size: 1, serving_unit: 'cup', nutrition: { calories_per_serving: 1 }, source: 'usda' } })],
     ['addFitnessMeal', () => M.addFitnessMeal(null, { input: { name: 'Grab', meal_type: 'lunch', food_items: [{ food_item_id: String(shake._id), servings: 1 }] } }, ctx())],
     ['updateFitnessMeal', () => M.updateFitnessMeal(null, { id: String(mine._id), input: { name: 'Grab', meal_type: 'lunch', food_items: [{ food_item_id: String(shake._id), servings: 1 }] } }, ctx())],
   ])('%s', async (_, attempt) => {
     expect(await refusal(attempt())).toBe('Food item not found');
     expect(await FoodLog.countDocuments({})).toBe(0);
+    expect(await copyCount()).toBe(0);
+  });
+
+  test('a catalog food with its name and brand is logged as the catalog food', async () => {
+    const logged = await addLog({ food_item: { id: 'usda_1', name: 'Protein shake', brand: 'Acme', serving_size: 1, serving_unit: 'cup', nutrition: { calories_per_serving: 1 }, source: 'usda' } });
+    expect(String(logged.food_item_id._id)).not.toBe(String(shake._id));
+    expect(logged.food_item_id.user_id).toBeNull();
     expect(await copyCount()).toBe(0);
   });
 

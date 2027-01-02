@@ -70,6 +70,16 @@ foodItemSchema.statics.findAccessibleMany = async function(ids, userId, options)
   return this.find({ _id: { $in: valid }, ...(await readScope(userId, options)) });
 };
 
+/** The dedupe ladder, over the rows this person can read: global or theirs. */
+const findVisible = async (Model, foodData, userId) => {
+  const visible = foodCatalogVisibilityFilter(userId);
+  for (const rung of foodItemDedupeFilters(foodData)) {
+    const existing = await Model.findOne({ $and: [rung.filter, visible] });
+    if (existing) return existing;
+  }
+  return null;
+};
+
 // Static method to find or create food item.
 //
 // The DEDUPE LADDER IS SHARED — barcode, then (source, source_id), then
@@ -81,18 +91,35 @@ foodItemSchema.statics.findAccessibleMany = async function(ids, userId, options)
 // divergence in it would fork the catalog quietly rather than throw.
 //
 // NO OWNERSHIP GUARD HERE, ON PURPOSE. The ladder's queries are unscoped —
-// that is how a global row gets shared — so `resolveLogFoodItem` in
-// resolvers.js puts the resolved row through `findAccessible` afterwards,
-// which is what stops a crafted (name, brand) handing back another user's
-// private custom food. That re-check is the gateway's divergence from REST and
-// it lives in the resolver; moving it in here would double the query for every
-// caller and change what this static returns.
+// that is how a global row gets shared — so it can hand back another user's
+// private food. Logging uses `findOrCreateReadable` below instead; this one is
+// kept as REST's twin (the parity suite compares them).
 foodItemSchema.statics.findOrCreate = async function findOrCreate(foodData, userId = null) {
   // `userId` is accepted and ignored — shipped behaviour on both sides. A row
   // minted here is always global (`user_id: null`); `addFitnessFood` is the
   // path that mints a private custom food.
   void userId;
   return findOrCreateFoodItem(this, foodData);
+};
+
+// `findOrCreate` for a food somebody is logging: each rung looks only at rows
+// that person can read (global or their own). Unscoped, it found a stranger's
+// private food with the same barcode or name, and the catalog food could not be
+// logged. A row minted here is global, with one exception: the barcode belongs
+// to a private row the caller can't read. Barcodes are unique, so the caller
+// gets a row of their own without it.
+foodItemSchema.statics.findOrCreateReadable = async function findOrCreateReadable(foodData, userId) {
+  requireUser(userId);
+  const existing = await findVisible(this, foodData, userId);
+  if (existing) return existing;
+  try {
+    return await new this(newFoodItemAttrs(foodData)).save();
+  } catch (err) {
+    if (err?.code !== 11000) throw err;
+    // Or somebody saved the same catalog food a moment ago: then it is that one.
+    return await findVisible(this, foodData, userId)
+      || new this({ ...newFoodItemAttrs(foodData), barcode: undefined, user_id: String(userId) }).save();
+  }
 };
 
 // Find or create a food the CALLER owns (C5, 2026-10-16). Used for a tapped AI
@@ -105,11 +132,8 @@ foodItemSchema.statics.findOrCreate = async function findOrCreate(foodData, user
 // not, are left exactly as they are.
 foodItemSchema.statics.findOrCreateOwned = async function findOrCreateOwned(foodData, userId) {
   requireUser(userId);
-  const visible = foodCatalogVisibilityFilter(userId);
-  for (const rung of foodItemDedupeFilters(foodData)) {
-    const existing = await this.findOne({ $and: [rung.filter, visible] });
-    if (existing) return existing;
-  }
+  const existing = await findVisible(this, foodData, userId);
+  if (existing) return existing;
   return new this({ ...newFoodItemAttrs(foodData), user_id: String(userId) }).save();
 };
 
