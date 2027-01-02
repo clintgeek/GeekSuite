@@ -486,7 +486,7 @@ build will fail.
 | **Name** | `KEY_VAULT_SECRET` |
 | **Format** | exactly 64 hexadecimal characters (32 bytes). `openssl rand -hex 32` |
 | **Used for** | AES-256-GCM encryption of `garmin.password` at rest, via `@geeksuite/crypto-vault` |
-| **Declared in** | `backend/env.example` (name and format only — never a value) |
+| **Declared in** | `apps/fitnessgeek/env.example` (name and format only — never a value) |
 
 Fail-at-boot rather than degrade-with-a-warning is deliberate: Garmin is a core
 feature here (the dashboard summary card, the activity page, sleep, the weight

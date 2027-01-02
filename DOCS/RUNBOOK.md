@@ -94,12 +94,11 @@ of each app's backend source. Names only — no values were read or printed.
   tokens are validated by basegeek, and neither belongs in this container's `.env.production`), `BASEGEEK_URL`/`BASE_GEEK_URL`,
   `REDIS_URL`, `KEY_VAULT_SECRET` (basegeek's value, copied by line — encrypts the Garmin
   password, added 2026-09-05, see `DEPLOY.md` "Shared secrets across apps"), `AI_GEEK_API_KEY`,
-  `USDA_API_KEY`, `NUTRITIONIX_APP_ID`, `NUTRITIONIX_API_KEY`,
-  `OPENFOODFACTS_API_URL`, `CALORIENINJAS_API_KEY`, `FATSECRET_CLIENT_ID`,
+  `USDA_API_KEY`, `FATSECRET_CLIENT_ID`,
   `FATSECRET_CLIENT_SECRET`, `INFLUXDB_HOST`, `INFLUXDB_PORT`, `INFLUXDB_USERNAME`,
   `INFLUXDB_PASSWORD`, `INFLUXDB_DATABASE`, `INFLUXDB_PROTOCOL`, `LOCAL_AUTH_COOKIE_DOMAIN`,
-  `MAX_SANITY_RESULTS`, `USER_PREFERENCE_LIMIT`, `LOG_LEVEL`, `PORT`, `NODE_ENV`, `APP_NAME`,
-  `CORS_ORIGINS`
+  `LOG_LEVEL`, `PORT`, `NODE_ENV`, `APP_NAME`,
+  `CORS_ORIGINS` — the full list with purposes is `apps/fitnessgeek/env.example`
 - **flockgeek**: `MONGODB_URI`, `JWT_SECRET`, `BASEGEEK_URL`, `CORS_ORIGIN`, `SEED_OWNER_ID`,
   `PORT`, `APP_NAME`, `LOG_LEVEL`, `NODE_ENV`
 - **notegeek**: `DB_URI`, `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRE`/`JWT_EXPIRES_IN`,
