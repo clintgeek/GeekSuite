@@ -96,6 +96,7 @@ describe('createLogger redaction', () => {
       'req.headers["set-cookie"]',
       'res.headers["set-cookie"]',
       'req.headers["x-api-key"]',
+      'req.headers["x-csrf-token"]',
       'req.body.password',
       'req.body.apiKey',
     ]);
@@ -269,5 +270,73 @@ describe('createLogger err serializer — axios rejections', () => {
     expect(out.response.headers).toBeUndefined();
     expect(serializeError('a string')).toBe('a string');
     expect(serializeError(null)).toBe(null);
+  });
+});
+
+describe('createHttpLogger request logging', () => {
+  let server;
+
+  afterEach(() => {
+    server?.close();
+  });
+
+  async function request(path, { headers, handler } = {}) {
+    const { stream, lines } = makeCollector();
+    const httpLogger = createHttpLogger(createLogger({ pretty: false, destination: stream }));
+    server = http.createServer((req, res) => {
+      httpLogger(req, res);
+      // What Express puts there; the logger must not write its values either.
+      req.query = Object.fromEntries(new URL(req.url, 'http://x').searchParams);
+      if (handler) handler(req, res);
+      res.end('ok');
+    });
+    await new Promise((resolve) => server.listen(0, resolve));
+    await new Promise((resolve, reject) => {
+      const { port } = server.address();
+      http
+        .get({ host: '127.0.0.1', port, path, headers }, (res) => {
+          res.resume();
+          res.on('end', resolve);
+        })
+        .on('error', reject);
+    });
+    return { lines, raw: JSON.stringify(lines) };
+  }
+
+  it('redacts the CSRF token header', async () => {
+    const { lines, raw } = await request('/api/x', { headers: { 'x-csrf-token': 'CSRFVALUE' } });
+    expect(lines[0].req.headers['x-csrf-token']).toBe('[Redacted]');
+    expect(raw).not.toContain('CSRFVALUE');
+  });
+
+  it('logs the path without its query string, and the parameter names only', async () => {
+    const { lines, raw } = await request('/api/google-health/callback?code=OAUTHCODE&state=OAUTHSTATE&state=AGAIN');
+    expect(lines[0].req.url).toBe('/api/google-health/callback');
+    expect(lines[0].req.query).toEqual(['code', 'state']);
+    expect(raw).not.toMatch(/OAUTHCODE|OAUTHSTATE|AGAIN/);
+  });
+
+  it('drops query strings from the Referer and Location headers too', async () => {
+    const { lines, raw } = await request('/api/x', {
+      headers: { referer: 'https://example.test/search?q=REFERERVALUE' },
+      handler: (req, res) => res.setHeader('location', 'https://example.test/auth?state=LOCATIONVALUE'),
+    });
+    expect(lines[0].req.headers.referer).toBe('https://example.test/search');
+    expect(lines[0].res.headers.location).toBe('https://example.test/auth');
+    expect(raw).not.toMatch(/REFERERVALUE|LOCATIONVALUE/);
+  });
+
+  it('keeps the err serializer on req.log, so an axios rejection leaks no token there', async () => {
+    const err = new Error('Request failed with status code 401');
+    err.config = { method: 'get', url: 'https://example.test/me', headers: { Authorization: 'Bearer SUPERSECRETJWT' } };
+    err.request = { _header: 'Authorization: Bearer SUPERSECRETJWT' };
+    const { lines, raw } = await request('/api/x', {
+      handler: (req) => req.log.error({ err }, 'call failed'),
+    });
+    expect(raw).not.toContain('SUPERSECRETJWT');
+    const failed = lines.find((l) => l.msg === 'call failed');
+    expect(failed.err.type).toBe('Error');
+    expect(failed.err.config).toEqual({ method: 'get', url: 'https://example.test/me' });
+    expect(failed.req?.url ?? '/api/x').toBe('/api/x');
   });
 });

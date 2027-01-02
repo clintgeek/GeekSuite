@@ -38,6 +38,7 @@ const REDACT_PATHS = [
   'req.headers["set-cookie"]',
   'res.headers["set-cookie"]',
   'req.headers["x-api-key"]',
+  'req.headers["x-csrf-token"]',
   'req.body.password',
   'req.body.apiKey',
 ];
@@ -109,7 +110,11 @@ function summarizeResponse(response) {
 function serializeError(err) {
   if (!err || typeof err !== 'object') return err;
 
-  const base = pino.stdSerializers.err(err);
+  return stripTransport(pino.stdSerializers.err(err));
+}
+
+/** The second half of serializeError, for an error pino has already serialized. */
+function stripTransport(base) {
   if (!base || typeof base !== 'object') return base;
 
   // `request` is a whole ClientRequest tree: raw request line and headers in
@@ -120,6 +125,40 @@ function serializeError(err) {
   if ('response' in base) base.response = summarizeResponse(base.response);
 
   return base;
+}
+
+/* ---------------------------------------------------------------------------
+ * Query strings
+ *
+ * A query string is where search words and one-time secrets travel (an OAuth
+ * callback's `?code=&state=`), so the request log keeps the path and the
+ * parameter NAMES, never the values.
+ * -------------------------------------------------------------------------*/
+
+const withoutQuery = (url) => (typeof url === 'string' ? url.split(/[?#]/)[0] : url);
+
+const queryNames = (url) => {
+  const at = typeof url === 'string' ? url.indexOf('?') : -1;
+  return at < 0 ? [] : [...new Set(new URLSearchParams(url.slice(at + 1)).keys())];
+};
+
+/** `headers` with the query stripped from `name`. Never mutates the original. */
+const stripHeader = (headers, name) =>
+  headers && typeof headers[name] === 'string'
+    ? { ...headers, [name]: withoutQuery(headers[name]) }
+    : headers;
+
+// Both receive what pino's standard serializers produced.
+function serializeRequest(req) {
+  req.query = queryNames(req.url);
+  req.url = withoutQuery(req.url);
+  req.headers = stripHeader(req.headers, 'referer');
+  return req;
+}
+
+function serializeResponse(res) {
+  res.headers = stripHeader(res.headers, 'location');
+  return res;
 }
 
 /** Paths that log at all only on error, to keep uptime probes out of the noise. */
@@ -189,7 +228,7 @@ function createLogger({ name, level, pretty, destination } = {}) {
  *   override wins over the defaults below).
  */
 function createHttpLogger(logger, opts = {}) {
-  const { quietPaths, ...pinoHttpOpts } = opts;
+  const { quietPaths, serializers, ...pinoHttpOpts } = opts;
   const quiet = new Set(quietPaths || DEFAULT_QUIET_PATHS);
 
   return pinoHttp({
@@ -199,6 +238,15 @@ function createHttpLogger(logger, opts = {}) {
       ignore: (req) => quiet.has((req.url || '').split('?')[0]),
     },
     ...pinoHttpOpts,
+    // pino-http puts its own serializers on the child logger, replacing the
+    // logger's: `err` has to be named again or `req.log.error({ err })` would
+    // write an axios error's tokens.
+    serializers: {
+      req: serializeRequest,
+      res: serializeResponse,
+      err: stripTransport,
+      ...serializers,
+    },
   });
 }
 
