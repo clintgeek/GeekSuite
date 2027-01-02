@@ -19,3 +19,9 @@ test('onClose runs every cleanup the old handler did', () => {
   expect(onClose).toContain('mongoose.disconnect');
   expect(onClose).toContain('redisClient.disconnect()');
 });
+
+test('server.js installs the crash handlers before anything else runs', () => {
+  const start = src.slice(src.indexOf('async function start()'));
+  expect(start.indexOf('installCrashHandlers(logger)')).toBeGreaterThan(-1);
+  expect(start.indexOf('installCrashHandlers(logger)')).toBeLessThan(start.indexOf('assertKeyVaultSecret(logger)'));
+});

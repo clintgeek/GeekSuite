@@ -6,6 +6,7 @@ import logger from './config/logger.js';
 // Imported before ./app.js only for readability — app.js runs dotenv.config()
 // at import time, so process.env is populated by the time start() runs.
 import { assertKeyVaultSecret } from './config/keyVault.js';
+import { installCrashHandlers } from './lib/crashHandlers.js';
 import { warnIfInfluxHasNoOwner } from './lib/influxOwner.js';
 import app from './app.js';
 import { startBodyCompFolderImport } from './services/bodyCompFolderImportService.js';
@@ -15,6 +16,8 @@ const PORT = process.env.PORT || 3001;
 
 // Boot sequence
 async function start() {
+  installCrashHandlers(logger);
+
   // Refuse to boot without the key that decrypts the Garmin password.
   // Garmin is a core feature here, so a missing key is a broken app, not a
   // degraded one — see src/config/keyVault.js for the reasoning.
