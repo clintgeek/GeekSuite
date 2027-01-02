@@ -1,5 +1,5 @@
 import React from 'react';
-import { Box } from '@mui/material';
+import { Box, Typography } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { FactColumnHead, FactRow, LabelBar } from '../primitives';
 import NetCarbMeter from '../Dashboard/NetCarbMeter.jsx';
@@ -35,12 +35,7 @@ function BudgetRow({ label, current = 0, goal = 0, unit = 'g', note, testid, col
         sx={{ py: 0, pb: 0.5 }}
         name={label}
         amount={`${fmt(cur)} ${unit}`}
-        of={unit === 'g' && (tgt > 0 || note) ? (
-          <>
-            {tgt > 0 ? `of ${fmt(tgt)}` : null}
-            {note && <span data-testid={testid}>{tgt > 0 ? ' · ' : ''}{note}</span>}
-          </>
-        ) : null}
+        of={unit === 'g' && tgt > 0 ? `of ${fmt(tgt)}` : null}
         percent={percentOf(cur, tgt)}
       />
       <LabelBar
@@ -49,6 +44,13 @@ function BudgetRow({ label, current = 0, goal = 0, unit = 'g', note, testid, col
         height={6}
         sx={{ my: 0, mt: 1 }}
       />
+      {/* Where the target came from, on a line of its own: beside the
+          numbers it broke mid-phrase on a phone ("from your body / scans"). */}
+      {note && (
+        <Typography data-testid={testid} sx={{ fontSize: '0.875rem', color: 'text.secondary', lineHeight: 1.4, mt: 1.5 }}>
+          Target {note}
+        </Typography>
+      )}
     </Box>
   );
 }
