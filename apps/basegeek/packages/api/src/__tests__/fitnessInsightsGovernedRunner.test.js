@@ -111,12 +111,23 @@ describe.each(CASES)('%s is governed', (_name, call, feature) => {
   });
 });
 
-test('the insight prompt itself is unchanged: the morning brief still sends its one user turn', async () => {
+test('every insight is told how to write: plainly, and never grading her; its own user turn is unchanged', async () => {
   await Q.fitnessInsightsMorningBrief(null, {}, ctx);
   const { messages } = runAIFeature.mock.calls[0][0];
-  expect(messages).toHaveLength(1);
-  expect(messages[0].content).toMatch(/^You are a friendly health coach\. Generate a morning brief based on yesterday's data:\n\{/);
-  expect(messages[0].content).toMatch(/Keep it under 100 words\.$/);
+  expect(messages).toHaveLength(2);
+  expect(messages[0].role).toBe('system');
+  expect(messages[0].content).toMatch(/never grade it/);
+  expect(messages[0].content).toMatch(/Do not say she went over, exceeded/);
+  expect(messages[1].role).toBe('user');
+  expect(messages[1].content).toMatch(/^You are a friendly health coach\. Generate a morning brief based on yesterday's data:\n\{/);
+  expect(messages[1].content).toMatch(/Keep it under 100 words\.$/);
+});
+
+test('chat carries the same voice in its one system turn, after the data', async () => {
+  await M.fitnessInsightsChat(null, { message: 'how was my week?', history: [] }, ctx);
+  const { messages } = runAIFeature.mock.calls.at(-1)[0];
+  expect(messages.filter(m => m.role === 'system')).toHaveLength(1);
+  expect(messages[0].content).toMatch(/USER HEALTH DATA[\s\S]*never grade it/);
 });
 
 test('chat keeps only user/assistant string turns from client history, the last 20', async () => {

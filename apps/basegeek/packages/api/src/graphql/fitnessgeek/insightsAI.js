@@ -34,6 +34,32 @@ export const CHAT_HISTORY_TURNS = 20;
 export const UNAVAILABLE_MESSAGE = "The assistant isn't available right now.";
 
 /**
+ * How every insight is written, whatever it is about. Until 2027-01-02 the
+ * prompts said only "you are a friendly health coach", and the model wrote
+ * what coaches write: "Thursday ran over", "you exceeded your target". The app
+ * itself never tells a person she is over, behind or failing; its AI note
+ * must not be the one place that does.
+ */
+export const INSIGHT_VOICE = [
+  'How to write this:',
+  '- You are writing to one person about her own food, weight and health. She reads it on her phone.',
+  '- Plain everyday words and short sentences. No jargon, no headings, no tables, no emoji. At most three short bullet points.',
+  '- Warm and matter-of-fact, like a friend who is good with numbers.',
+  '- Say what happened; never grade it. Do not say she went over, exceeded, overate, failed, slipped, was bad, fell behind, or should have done anything. A day with more food is a day with more food: give the number and move on.',
+  '- Do not praise in a way that makes other days sound like failures. No "good job", no "keep it up".',
+  '- At most one small idea, offered as something she could try if she likes. Never an instruction.',
+  '- Only use numbers that are in the data. If there is little data, say so in one sentence and stop.',
+  '- Do not diagnose, do not mention BMI, do not advise on medication. If a blood pressure reading looks very high, say it is worth checking with a doctor.',
+].join('\n');
+
+/** The messages with the voice in their system turn (added when there is none). */
+export function withVoice(messages = []) {
+  const [first, ...rest] = messages;
+  if (first?.role === 'system') return [{ ...first, content: `${first.content}\n\n${INSIGHT_VOICE}` }, ...rest];
+  return [{ role: 'system', content: INSIGHT_VOICE }, ...messages];
+}
+
+/**
  * Client-sent chat history, reduced to what a chat history is: user and
  * assistant turns with string content, the last few. `ChatMessageInput.role`
  * is a free String, so without this a client could slip in a second system
@@ -66,7 +92,7 @@ export async function runInsight({
     app: 'fitnessgeek',
     feature,
     userId,
-    messages,
+    messages: withVoice(messages),
     need: INSIGHT_NEED,
     timeoutMs: INSIGHT_TIMEOUT_MS,
     maxCallsPerDay,
