@@ -42,6 +42,100 @@ const SEGMENT_SPLIT = /\s*[,;]\s*|\s+then\s+/;
 /** Inside one segment: what separates two standalone foods. */
 const AND_SPLIT = /\s+(?:and|plus|&|\+)\s+/;
 
+/**
+ * Dishes whose own name has an "and" in it. Short on purpose: a pair belongs
+ * here only when people order it as one thing. "2 slices of bacon and eggs" is
+ * still two foods, because the slices are only the bacon's.
+ */
+const COMPOUND_NAMES = [
+  ['mac', 'cheese'], ['macaroni', 'cheese'], ['peanut butter', 'jelly'], ['pb', 'j'],
+  ['fish', 'chips'], ['salt', 'pepper'], ['biscuits', 'gravy'], ['rice', 'beans'],
+  ['chips', 'salsa'], ['surf', 'turf'], ['franks', 'beans'], ['cookies', 'cream'],
+  ['pork', 'beans'], ['bread', 'butter'], ['sweet', 'sour'], ['chicken', 'waffles'],
+  ['shrimp', 'grits'], ['ham', 'cheese'], ['bacon', 'eggs']
+];
+const COMPOUND = new RegExp(
+  `(?<![\\w-])(?<!\\b(?:slices?|strips?|pieces?|rashers?)\\s(?:of\\s)?(?=bacon))(${
+    COMPOUND_NAMES.map(([a, b]) => `${a}\\s(?:and|&)\\s${b}`).join('|')})(?![\\w-])`,
+  'g'
+);
+
+/** Split on the "and"s between foods, never on one inside a dish's name. */
+function splitOnAnd(text) {
+  return text
+    .replace(COMPOUND, (name) => name.replace(/\s/g, '_'))
+    .split(AND_SPLIT)
+    .map((part) => part.replace(/_(and|&)_/g, ' $1 ').replace('peanut_butter', 'peanut butter'));
+}
+
+// ── Amounts said in words ──────────────────────────────────────────────
+
+const WHOLE_WORDS = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6,
+  seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12
+};
+const PART_WORDS = { half: 2, halve: 2, third: 3, quarter: 4, fourth: 4, eighth: 8 };
+const WHOLE = `(?<![\\w./-])(\\d{1,3}|${Object.keys(WHOLE_WORDS).join('|')})`;
+const wholeOf = (word) => (/^an?$/.test(word) ? 1 : WHOLE_WORDS[word] ?? Number(word));
+
+/** "a half", "one third", "three quarters", "3/4"; never a quarter pounder. */
+const PART = '((?:(?:an?|one)[\\s-])?(?:half|third|quarter|fourth|eighth)'
+  + '|(?:two|three|five|seven|[2357])[\\s-](?:thirds|quarters|fourths|eighths)|\\d+\\/\\d+)(?![\\w-]|\\s+pounders?\\b)';
+
+/** `PART` as "n/d". */
+function partOf(said) {
+  if (said.includes('/')) return said;
+  const words = said.split(/[\s-]/);
+  const top = words.length > 1 ? wholeOf(words[0]) : 1;
+  return `${top}/${PART_WORDS[words.at(-1).replace(/s$/, '')]}`;
+}
+
+const COUNT = `an?|\\d{1,3}|${Object.keys(WHOLE_WORDS).join('|')}`;
+/** Units that are amounts by themselves: "a cup and a half coffee". */
+const MEASURE = '(?:cups?|tbsp|tablespoons?|tsp|teaspoons?|oz|ounces?|lbs?|pounds?|liters?|litres?)';
+const PORTION = '(?:slices?|pieces?|servings?|bowls?|plates?|glass(?:es)?|cans?|bottles?|bars?|scoops?|handfuls?|packs?|sticks?)';
+/** Where a food's words stop, so that "a bagel and a half" is known to be over. */
+const FOOD_ENDS = '(?=\\s*(?:$|[,;])|\\s+(?:and|plus|&|with|then|for|at|as|on|from|last|this|today|tonight|yesterday|\\d+\\s*k?cal)\\b)';
+/** "of a" after a fraction: "two thirds of a cup" is "2/3 cup". */
+const OF_A = '(?:\\s+of)?(?:\\s+(?:an?|the))?(?=\\s)';
+
+const AMOUNT_PHRASES = [
+  // "a dozen and a half eggs", "two dozen and a half"
+  [new RegExp(`(?<![\\w./-])(?:(${COUNT})\\s+)?dozen\\s+and\\s+a\\s+half(?:\\s+of)?(?=\\s)`, 'g'),
+    (_, n) => String(12 * (wholeOf(n || 'a') + 0.5))],
+  // "one and a half bagels", "2 and 1/2 cups rice"
+  [new RegExp(`${WHOLE}\\s+(?:and|&)\\s+${PART}${OF_A}`, 'g'), (_, n, part) => `${wholeOf(n)} ${partOf(part)}`],
+  // "a cup and a half of rice", "a slice and a half of pizza". Not "a coffee
+  // and a half of a bagel", nor "coffee 12 oz and a half bagel".
+  [new RegExp(`(?<![\\w./-])(${COUNT})\\s+(${MEASURE}|${PORTION})\\s+and\\s+a\\s+half(?=\\s+of\\s+(?!(?:an?|the|my)\\b))`, 'g'),
+    (_, n, unit) => `${wholeOf(n)} 1/2 ${unit}`],
+  [new RegExp(`(?<=^|[,;]\\s*|\\band\\s+)(${COUNT})\\s+(${MEASURE})\\s+and\\s+a\\s+half(?=\\s+(?!of\\b))`, 'g'),
+    (_, n, unit) => `${wholeOf(n)} 1/2 ${unit}`],
+  // "a bagel and a half", "a cup of rice and a half"
+  [new RegExp(`(?<![\\w./-])(${COUNT})\\s+((?!and\\b|with\\b|half\\b)[a-z-]+(?:\\s+(?!and\\b|with\\b|plus\\b)[a-z-]+){0,3})\\s+and\\s+a\\s+half${FOOD_ENDS}`, 'g'),
+    (_, n, food) => `${wholeOf(n)} 1/2 ${food}`],
+  // "two thirds cup oats", "three-quarters of a cup", "one third cup"
+  [new RegExp(`(?<![\\w./-])((?:two|three|five|seven|[2357])[\\s-](?:thirds|quarters|fourths|eighths)|one[\\s-](?:half|third|quarter|fourth|eighth))(?!-|\\s+pounders?\\b)${OF_A}`, 'g'),
+    (_, part) => partOf(part)],
+  // "a third of a pizza", "a third cup": "a third taco" is the one after two.
+  [new RegExp(`(?<![\\w./-])a\\s+(third|fourth|eighth)(?=\\s+(?:of|${MEASURE})\\b)${OF_A}`, 'g'), (_, part) => partOf(part)]
+];
+
+const HALF_AND_HALF = 'half-and-half';
+
+/**
+ * Put an amount said in several words into the one form `parseFragment` reads
+ * ("one and a half" becomes "1 1/2"), before any "and" is taken for a
+ * separator. "one and a half bagels" was logged as half a bagel and a food
+ * called "one".
+ */
+function joinAmounts(normalized) {
+  // A cream, not two halves: hyphenated so its first word isn't an amount.
+  let text = normalized.replace(/\bhalf (?:and|&) half\b/g, HALF_AND_HALF);
+  for (const [phrase, amount] of AMOUNT_PHRASES) text = text.replace(phrase, amount);
+  return text;
+}
+
 /** What introduces a component clause rather than another dish. */
 const WITH_SPLIT = /\s+(?:with|w\/|topped\s+with|smothered\s+in|covered\s+in)\s+/;
 
@@ -143,8 +237,8 @@ function extractMeal(segment) {
 function splitComponents(text) {
   return text
     .split(SEGMENT_SPLIT)
-    .flatMap((part) => part.split(AND_SPLIT))
-    .map((part) => normalizeQuery(part))
+    .flatMap((part) => splitOnAnd(part))
+    .map((part) => normalizeQuery(part).replaceAll(HALF_AND_HALF, 'half and half'))
     .filter(Boolean);
 }
 
@@ -193,7 +287,7 @@ function cutAtCalories(text) {
     if (open.length) out.push({ text: open.join(' and '), stated });
     open = [];
   };
-  for (const piece of text.split(AND_SPLIT)) {
+  for (const piece of splitOnAnd(text)) {
     const { text: food, calories, each } = takeCalories(piece);
     const stated = calories == null ? null : { calories, each };
     if (stated && (!food || !piece.startsWith(food))) {
@@ -238,7 +332,7 @@ export function parseMealDescription(text, options = {}) {
 
   const chosenMeal = MEAL_TYPES.has(options.mealType) ? options.mealType : null;
   const fallbackMeal = chosenMeal || mealFromHour(options.hour);
-  const segments = joinCalories(normalized.split(SEGMENT_SPLIT).map((s) => s.trim()).filter(Boolean));
+  const segments = joinCalories(joinAmounts(normalized).split(SEGMENT_SPLIT).map((s) => s.trim()).filter(Boolean));
 
   const entries = [];
   // A meal stated once carries forward: "breakfast: eggs, toast, coffee".
@@ -313,18 +407,19 @@ export function parseMealDescription(text, options = {}) {
     // Anything before `with` may still be two standalone foods
     // ("eggs and toast with butter" — the butter is on the toast).
     // With a number for all of it, it stays one entry.
-    const dishes = stated ? [dishText] : dishText.split(AND_SPLIT).map((d) => d.trim()).filter(Boolean);
+    const dishes = stated ? [dishText] : splitOnAnd(dishText).map((d) => d.trim()).filter(Boolean);
 
     dishes.forEach((dish, index) => {
       const fragment = parseFragment(dish);
       if (!fragment) return;
+      const name = fragment.searchText.replaceAll(HALF_AND_HALF, 'half and half');
 
       // Components attach to the LAST dish before the `with`.
       const mine = index === dishes.length - 1 ? components : [];
 
       entries.push({
-        description: describeEntry(fragment.searchText, mine),
-        dish: fragment.searchText,
+        description: describeEntry(name, mine),
+        dish: name,
         components: mine,
         servings: fragment.servings,
         unit: fragment.unit,

@@ -219,3 +219,66 @@ describe('a day word covers the whole description (L6)', () => {
     expect(r.entries[0].mealType).toBe(r.entries[1].mealType);
   });
 });
+
+// "and" inside an amount, or inside the name of one dish, is not a separator.
+describe('"and" that does not separate foods', () => {
+  const amounts = (text) => parse(text).map((e) => [e.dish, Math.round(e.servings * 1000) / 1000, e.unit]);
+
+  test.each([
+    // Amounts: before, "one" ×1 and "bagels" ×0.5.
+    ['one and a half bagels', [['bagels', 1.5, null]]],
+    ['2 and 1/2 cups rice', [['rice', 2.5, 'cup']]],
+    ['two and a half cups of rice', [['rice', 2.5, 'cup']]],
+    ['one and one half cups rice', [['rice', 1.5, 'cup']]],
+    ['a cup and a half of rice', [['rice', 1.5, 'cup']]],
+    ['2 cups and a half of rice', [['rice', 2.5, 'cup']]],
+    ['a bagel and a half', [['bagel', 1.5, null]]],
+    ['a slice and a half of pizza for lunch', [['pizza', 1.5, 'slice']]],
+    ['three and a quarter cups oats', [['oats', 3.25, 'cup']]],
+    ['one and a third cups milk', [['milk', 1.333, 'cup']]],
+    ['one and three quarters cups milk', [['milk', 1.75, 'cup']]],
+    ['a dozen and a half eggs', [['eggs', 18, null]]],
+    ['two thirds cup oats', [['oats', 0.667, 'cup']]],
+    ['two-thirds of a cup of oats', [['oats', 0.667, 'cup']]],
+    ['three quarters cup oats', [['oats', 0.75, 'cup']]],
+    ['one third cup oats', [['oats', 0.333, 'cup']]],
+    ['a third of a pizza', [['pizza', 0.333, null]]],
+    ['one and a half bagels and a coffee', [['bagels', 1.5, null], ['coffee', 1, null]]],
+    // One dish whose name has an "and" in it.
+    ['mac and cheese', [['mac and cheese', 1, null]]],
+    ['2 cups mac & cheese', [['mac & cheese', 2, 'cup']]],
+    ['half and half', [['half and half', 1, null]]],
+    ['2 tbsp half and half', [['half and half', 2, 'tbsp']]],
+    ['a peanut butter and jelly sandwich', [['peanut butter and jelly sandwich', 1, null]]],
+    ['fish and chips and a coke', [['fish and chips', 1, null], ['coke', 1, null]]],
+    ['a burger and mac and cheese', [['burger', 1, null], ['mac and cheese', 1, null]]],
+    ['rice and beans', [['rice and beans', 1, null]]],
+    ['sweet and sour chicken', [['sweet and sour chicken', 1, null]]],
+    ['bacon and eggs for breakfast', [['bacon and eggs', 1, null]]],
+    // Still two foods.
+    ['eggs and toast', [['eggs', 1, null], ['toast', 1, null]]],
+    ['a burger and fries and a coke', [['burger', 1, null], ['fries', 1, null], ['coke', 1, null]]],
+    ['two eggs and a half bagel', [['eggs', 2, null], ['bagel', 0.5, null]]],
+    ['two slices of toast and a half avocado', [['toast', 2, 'slice'], ['avocado', 0.5, null]]],
+    ['a coffee and a half of a bagel', [['coffee', 1, null], ['a bagel', 0.5, null]]],
+    ['a cup and a half coffee', [['coffee', 1.5, 'cup']]],
+    ['coffee 12 oz and a half bagel', [['coffee 12 oz', 1, null], ['bagel', 0.5, null]]],
+    ['2 slices of bacon and eggs', [['bacon', 2, 'slice'], ['eggs', 1, null]]],
+    ['2 eggs and 3 slices of bacon', [['eggs', 2, null], ['bacon', 3, 'slice']]],
+    ['rice and chicken', [['rice', 1, null], ['chicken', 1, null]]],
+    ['goldfish and chips', [['goldfish', 1, null], ['chips', 1, null]]],
+    // Names and ordinals, not fractions.
+    ['2 quarter pounders and fries', [['quarter pounders', 2, null], ['fries', 1, null]]],
+    ['a quarter pounder', [['quarter pounder', 1, null]]],
+    ['a third taco', [['third taco', 1, null]]]
+  ])('%s', (text, expected) => {
+    expect(amounts(text)).toEqual(expected);
+  });
+
+  test('a dish with "and" in its name can be a topping, and can carry its calories', () => {
+    expect(parse('a burger with mac and cheese and bacon')[0].components).toEqual(['mac and cheese', 'bacon']);
+    const [entry, ...rest] = parse('mac and cheese 450 cal');
+    expect(rest).toEqual([]);
+    expect(entry).toMatchObject({ dish: 'mac and cheese', statedCalories: 450 });
+  });
+});
