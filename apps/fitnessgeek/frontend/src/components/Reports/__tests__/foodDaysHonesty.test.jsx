@@ -121,7 +121,7 @@ describe('days on target', () => {
     await tap(CLOSE);
     // Against the week's mean, 1,757 +/- 5%, none of the three was a hit.
     expect(await screen.findByTestId('on-target-calories')).toHaveTextContent('3 of 3 days');
-    expect(screen.getByTestId('on-target-band')).toHaveTextContent('On target is from 15% under to 5% over that day’s own target.');
+    expect(screen.getByTestId('on-target-band')).toHaveTextContent('A day counts when it’s close to its own target: no more than 15% below it or 5% above.');
   });
 
   it('going well over on protein is not a missed day; going well over on calories is', async () => {
@@ -136,7 +136,7 @@ describe('days on target', () => {
     await tap(CLOSE);
     expect(await screen.findByTestId('on-target-protein')).toHaveTextContent('2 of 3 days');
     expect(screen.getByTestId('on-target-calories')).toHaveTextContent('2 of 3 days');
-    expect(screen.getByTestId('on-target-band')).toHaveTextContent('For protein, more is fine: anything from 15% under counts.');
+    expect(screen.getByTestId('on-target-band')).toHaveTextContent('For protein, more is fine: anything from 15% below counts.');
   });
 
   it('a target changed for one date is used on that date', async () => {

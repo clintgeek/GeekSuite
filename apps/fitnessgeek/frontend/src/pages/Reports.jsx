@@ -20,7 +20,7 @@ import {
   TrendingUp as TrendingUpIcon,
 } from '@mui/icons-material';
 import {
-  averagesOf, daysOnTarget, fullDays, FULL_DAY_CALORIES, ON_TARGET_AVERAGE_WORDS, ON_TARGET_WORDS, targetLookup,
+  averagesOf, daysOnTarget, fullDays, FULL_DAY_CALORIES, onTargetWords, targetLookup,
 } from '../components/Reports/foodDays.js';
 import { useToday } from '../hooks/useToday.js';
 import { goalsService } from '../services/goalsService.js';
@@ -340,7 +340,7 @@ const Reports = ({ embedded = false }) => {
                     )}
                     {onTarget.length > 0 && (
                       <Typography data-testid="on-target-band" variant="body2" sx={{ color: 'text.secondary', lineHeight: 1.5, mt: 2 }}>
-                        {`${plan ? ON_TARGET_WORDS : ON_TARGET_AVERAGE_WORDS} Today, and days with under ${FULL_DAY_CALORIES} calories logged, don’t count.`}
+                        {`${onTargetWords(onTarget.map((row) => row.metric), Boolean(plan))} Today, and days with under ${FULL_DAY_CALORIES} calories logged, don’t count.`}
                       </Typography>
                     )}
                   </Box>

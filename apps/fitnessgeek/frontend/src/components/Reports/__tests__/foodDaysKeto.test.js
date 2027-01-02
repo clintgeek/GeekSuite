@@ -4,7 +4,7 @@
  * missed a 20 g limit, and so did a day of 8 g.
  */
 import { describe, it, expect } from 'vitest';
-import { daysOnTarget, targetLookup } from '../foodDays.js';
+import { daysOnTarget, onTargetWords, targetLookup } from '../foodDays.js';
 
 // Lazy keto: the plan's carbs ARE the net-carb limit.
 const slot = (i, carbs_g) => ({ dayIndex: i, target_calories: 1800, protein_g: 120, fat_g: 138, carbs_g });
@@ -26,6 +26,13 @@ describe('days on target, keto', () => {
 
   it('uses the plan’s own limit when the plan says it: 22 net of 20 is a miss though the split allows 23', () => {
     expect(score(planOf({ keto: true, net_carb_limit_g: 20 }, 23), day(22, 0)).net_carbs).toBe('0 of 1');
+  });
+
+  it('the caption says what each row on screen counts, and never "over"', () => {
+    const limit = 'For net carbs, any amount up to your limit counts.';
+    expect(onTargetWords(['calories', 'protein', 'net_carbs', 'fat'])).toContain(limit);
+    expect(onTargetWords(['calories', 'protein', 'carbs', 'fat'])).not.toContain('net carbs');
+    for (const own of [true, false]) expect(onTargetWords(['protein', 'net_carbs'], own)).not.toMatch(/\bover\b/);
   });
 
   it('off keto nothing changes: total carbs, 15% under to 5% over', () => {

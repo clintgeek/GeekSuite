@@ -16,9 +16,23 @@ export const FULL_DAY_CALORIES = 800;
 
 /** The band for "on target", as shares of the day's own target. */
 export const ON_TARGET = Object.freeze({ low: 0.85, high: 1.05 });
-export const ON_TARGET_WORDS = 'On target is from 15% under to 5% over that day’s own target. For protein, more is fine: anything from 15% under counts.';
-/** The same, when the days' own targets couldn't be read. */
-export const ON_TARGET_AVERAGE_WORDS = 'Couldn’t load each day’s own target, so these use your plan’s average day, from 15% under to 5% over. For protein, anything from 15% under counts.';
+const ROW_WORDS = {
+  protein: 'For protein, more is fine: anything from 15% below counts.',
+  net_carbs: 'For net carbs, any amount up to your limit counts.',
+};
+
+/**
+ * What counts as on target, for the rows on screen: `isOnTarget` in words.
+ * `ownTargets` is false when the days' own targets couldn't be read.
+ */
+export function onTargetWords(metrics, ownTargets = true) {
+  return [
+    ownTargets
+      ? 'A day counts when it’s close to its own target: no more than 15% below it or 5% above.'
+      : 'Couldn’t load each day’s own target, so these use your plan’s average day. A day counts when it’s no more than 15% below that or 5% above.',
+    ...metrics.map((metric) => ROW_WORDS[metric]).filter(Boolean),
+  ].join(' ');
+}
 
 /**
  * Days on target: the band, except that going over on protein is not a miss,
