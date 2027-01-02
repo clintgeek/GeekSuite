@@ -25,6 +25,13 @@ here override any reasonable-looking default.
 - **The search box and the describe box share one splitter** (`mealDescriptionParser.js` exports it;
   the two files import each other, function-level only).
 - **The weight card** says nothing about pace until one is measured and never says how late a goal is.
+- **Every AI note carries one voice instruction** (`INSIGHT_VOICE` in the gateway's `insightsAI.js`, added by
+  `withVoice` inside `runInsight`): plain words, never grading her day, no "over". A new insight gets it
+  for free; do not write a prompt that argues with it.
+- **Polish pass, from the harness screenshots:** a just-added food's calories sit under its name; the
+  protein target's source is a line under its bar; the Trends date range sits under "Each day" on a phone;
+  Save keeps a medication reason typed without Add. To look at screens side by side, paste harness
+  screenshots into one image with PIL (no ImageMagick on Zephy).
 
 **2027-01-01 (production-readiness review):** five reviews, then six fix streams. What changes how you
 work on this app:
