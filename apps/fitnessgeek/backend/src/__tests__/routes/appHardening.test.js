@@ -1,8 +1,9 @@
 // What the REAL app does before and around every route: operators refused, large
 // bodies refused, a broken async handler answered, and an honest health check.
-import { describe, test, expect, jest } from '@jest/globals';
+import { describe, test, expect, jest, afterEach } from '@jest/globals';
 import express from 'express';
 import request from 'supertest';
+import mongoose from 'mongoose';
 
 const axios = jest.fn();
 axios.get = jest.fn();
@@ -80,5 +81,24 @@ describe('a route handler that rejects', () => {
   test('a handler that works is untouched', async () => {
     const res = await request(build(async (_req, r) => r.json({ ok: 1 }))).get('/x');
     expect(res.body).toEqual({ ok: 1 });
+  });
+});
+
+describe.each(['/health', '/api/health'])('GET %s', (path) => {
+  const database = (readyState) => Object.defineProperty(mongoose.connection, 'readyState', { value: readyState, configurable: true });
+  afterEach(() => { delete mongoose.connection.readyState; });
+
+  test('200 ok while MongoDB is connected', async () => {
+    database(1);
+    const res = await request(app).get(path);
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('ok');
+  });
+
+  test.each([0, 2, 3])('503 degraded when it is not (state %i)', async (state) => {
+    database(state);
+    const res = await request(app).get(path);
+    expect(res.status).toBe(503);
+    expect(res.body.status).toBe('degraded');
   });
 });

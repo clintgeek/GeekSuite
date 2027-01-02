@@ -11,6 +11,7 @@ import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import axios from 'axios';
+import mongoose from 'mongoose';
 import dotenv from 'dotenv';
 import { createHttpLogger } from '@geeksuite/logger';
 import path from 'path';
@@ -187,10 +188,12 @@ app.use((req, res, next) => {
   next();
 });
 
-// Health check endpoint
+// Health check endpoint. Without MongoDB nothing here works, so that is a 503;
+// Redis is optional and its absence is not.
 const healthHandler = (req, res) => {
-  res.status(200).json({
-    status: 'ok',
+  const healthy = mongoose.connection.readyState === 1;
+  res.status(healthy ? 200 : 503).json({
+    status: healthy ? 'ok' : 'degraded',
     timestamp: new Date().toISOString(),
     environment: process.env.NODE_ENV || 'development',
     version: '1.0.0'
@@ -200,10 +203,8 @@ app.get('/health', healthHandler);
 // basegeek's Home page health proxy defaults every app's healthEndpoint to
 // `/api/health` (every other app answers there); this app historically only
 // answered at `/health`. Same handler, registered before the SPA catch-all
-// and with no auth in front of it. `/health` stays — no docker/compose
-// healthcheck references either path today (checked Dockerfile and
-// docker-compose*.yml — no HEALTHCHECK is defined for this service at all),
-// but removing a previously-public path isn't this change's job.
+// and with no auth in front of it. docker-compose.yml's healthcheck also asks
+// `/api/health`, so a lost database shows the container as unhealthy.
 app.get('/api/health', healthHandler);
 
 // Circuit breaker stats for the external food/fitness APIs (USDA,
