@@ -11,7 +11,7 @@ import recipeParseService, { MAX_RECIPE_TEXT } from '../services/recipeParseServ
 import {
   labelPhotoMiddleware, handleLabelPhotoError, readFoodLabel, saveLabelFood, markLabelLogged
 } from '../controllers/foodLabelController.js';
-import { foodItemDedupeFilters, foodCatalogVisibilityFilter } from '@geeksuite/schemas/fitnessgeek/foodItem';
+import { foodCatalogVisibilityFilter } from '@geeksuite/schemas/fitnessgeek/foodItem';
 
 // Apply authentication to all routes
 router.use(authenticateToken);
@@ -383,123 +383,6 @@ router.get('/:id', async (req, res) => {
       error: {
         message: 'Failed to retrieve food item',
         code: 'FOOD_RETRIEVAL_ERROR'
-      }
-    });
-  }
-});
-
-// POST /api/foods - Create new food item
-router.post('/', async (req, res) => {
-  try {
-    const userId = req.user.id;
-    const {
-      name,
-      brand,
-      barcode,
-      nutrition,
-      serving,
-      source,
-      source_id
-    } = req.body;
-
-    // Validate required fields
-    if (!name || !nutrition || !nutrition.calories_per_serving) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          message: 'Name and calories are required',
-          code: 'VALIDATION_ERROR'
-        }
-      });
-    }
-
-    // Check if food already exists.
-    //
-    // Q41 (2026-09-06): this used to be its own two-rung, non-sequential
-    // ladder (`if (barcode) ... else if (source && source_id) ...`, no
-    // `(name, brand)` rung at all) — a THIRD, subtly different copy of the
-    // dedupe logic `findOrCreateFoodItem` already shares between this app and
-    // basegeek's gateway. It now walks the same shared rungs
-    // (`foodItemDedupeFilters`), in the same order, so a duplicate is caught
-    // exactly the same way here as everywhere else that writes this
-    // collection — including the previously-missing `(name, brand)` rung, and
-    // no longer skipping the `source`/`source_id` rung just because a
-    // (non-matching) barcode was also supplied.
-    //
-    // What still differs, deliberately: a row THIS route creates is
-    // user-owned (`user_id: userId`, below) — a private custom food — where
-    // `findOrCreateFoodItem`'s creation branch always mints a global row
-    // (`user_id: null`). Folding the CREATE step in as well would make every
-    // custom food typed here instantly visible to every other user through
-    // the catalog's global-row visibility rule, which is a privacy change,
-    // not a refactor — reported, not decided here. See
-    // DOCS/FITNESSGEEK_MODEL_CONSOLIDATION.md §12 follow-up #2.
-    let existingFood = null;
-    for (const rung of foodItemDedupeFilters({ barcode, source, source_id, name, brand })) {
-      existingFood = await FoodItem.findOne(rung.filter);
-      if (existingFood) break;
-    }
-
-    if (existingFood) {
-      logger.info({
-        userId,
-        foodId: existingFood._id,
-        barcode: barcode || null,
-        source: source || null
-      }, 'Food item already exists');
-
-      return res.json({
-        success: true,
-        data: existingFood,
-        message: 'Food item already exists'
-      });
-    }
-
-    // Create new food item
-    const foodItem = new FoodItem({
-      name,
-      brand,
-      barcode,
-      nutrition: {
-        calories_per_serving: nutrition.calories_per_serving,
-        protein_grams: nutrition.protein_grams || 0,
-        carbs_grams: nutrition.carbs_grams || 0,
-        fat_grams: nutrition.fat_grams || 0,
-        fiber_grams: nutrition.fiber_grams || 0,
-        sugar_grams: nutrition.sugar_grams || 0,
-        sodium_mg: nutrition.sodium_mg || 0
-      },
-      serving: {
-        size: serving?.size || 100,
-        unit: serving?.unit || 'g'
-      },
-      source: source || 'custom',
-      source_id,
-      user_id: userId // Custom foods belong to the user
-    });
-
-    const savedFood = await foodItem.save();
-
-    logger.info({
-      userId,
-      foodId: savedFood._id,
-      name: savedFood.name,
-      source: savedFood.source
-    }, 'Food item created');
-
-    res.status(201).json({
-      success: true,
-      data: savedFood,
-      message: 'Food item created successfully'
-    });
-
-  } catch (error) {
-    logger.error({ err: error }, 'Error creating food item:');
-    res.status(500).json({
-      success: false,
-      error: {
-        message: 'Failed to create food item',
-        code: 'FOOD_CREATION_ERROR'
       }
     });
   }
