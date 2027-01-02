@@ -115,11 +115,13 @@ const METRIC = {
   ml: ['ml', 1], cl: ['ml', 10], dl: ['ml', 100], l: ['ml', 1000]
 };
 /** "12.5", "12,5" and "1 1/2"; never the 4 of "1/4" or the tail of a longer number. */
-const AMOUNT = '(?<![\\d.,/])(\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d+(?:[.,]\\d+)?)';
+const AMOUNT = '(?<![\\d.,/])(\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?(?!\\d)|\\d+(?:[.,]\\d+)?)';
 const METRIC_AMOUNT = new RegExp(`(?:(?<![\\d.,/])(\\d+)\\s*[x×]\\s*)?${AMOUNT}\\s*(${Object.keys(METRIC).sort((a, b) => b.length - a.length).join('|')})(?![a-z])`, 'i');
 const OUNCES = new RegExp(`${AMOUNT}\\s*(fl\\.?\\s*|fluid\\s+)?(?:oz|ounces?)(?![a-z])`, 'i');
 
-const readAmount = (text) => text.replace(',', '.').split(/\s+/)
+/** "1,000" and "1,000.5" are thousands; "12,5" is a decimal comma. */
+const THOUSANDS = /^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/;
+const readAmount = (text) => (THOUSANDS.test(text) ? text.replace(/,/g, '') : text.replace(',', '.')).split(/\s+/)
   .reduce((sum, part) => {
     const [top, bottom] = part.split('/').map(Number);
     return sum + (bottom === undefined ? top : top / bottom);

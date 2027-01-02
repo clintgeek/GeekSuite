@@ -32,8 +32,8 @@ here override any reasonable-looking default.
 - **Reminders:** a push has a 10 s timeout and a sweep a 50 s one.
 - **Food numbers:** Open Food Facts servings come from one function (`readOpenFoodFactsProduct`); USDA
   energy is picked by nutrient id; a counted branded item is estimated unless the catalog serving is a
-  count. **The USDA dataset list goes out double-encoded on purpose**: the live API refuses the tidy form
-  (see the comment in `foodApiService.js`).
+  count. The USDA dataset list must arrive with its parentheses encoded exactly once; measure from the
+  production container before changing it (USDA's public DEMO_KEY answers differently from a real key).
 - **Blood pressure:** a reading has no time only when `measured_at` is UTC midnight of its own `log_date`.
   Pass the row to the time helpers, not the instant.
 - **Weight:** "Lately" and the forecast use the last 28 days.

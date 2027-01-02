@@ -29,6 +29,12 @@ import logger from '../config/logger.js';
 
 const STAGE_TTL_MS = 5 * 60 * 1000; // 5 minutes — generous for "share, then the app opens"
 const MAX_STAGED_ENTRIES = 50; // small deployment; bounds worst-case memory if sweeps fall behind
+// Anyone can reach this route without signing in, and fifty 10 MB files is
+// half the container's memory. Three full-size scans waiting at once is far
+// more than a household shares in five minutes.
+export const MAX_STAGED_BYTES = 30 * 1024 * 1024;
+
+const stagedBytes = () => { let n = 0; for (const e of staged.values()) n += e.buffer?.length || 0; return n; };
 
 const staged = new Map();
 
@@ -59,6 +65,13 @@ export function stageFile({ buffer, mimeType, originalName }) {
     const oldestId = staged.keys().next().value;
     if (oldestId !== undefined) staged.delete(oldestId);
     logger.warn({ maxEntries: MAX_STAGED_ENTRIES }, 'shareTargetStaging: evicted oldest entry, staging area at capacity');
+  }
+
+  // Oldest out first until the new file fits under the byte limit.
+  const incoming = buffer?.length || 0;
+  while (staged.size > 0 && stagedBytes() + incoming > MAX_STAGED_BYTES) {
+    staged.delete(staged.keys().next().value);
+    logger.warn({ maxBytes: MAX_STAGED_BYTES }, 'shareTargetStaging: evicted oldest entry, staging area at its byte limit');
   }
 
   const id = crypto.randomUUID();

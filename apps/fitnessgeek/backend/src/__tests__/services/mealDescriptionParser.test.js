@@ -254,7 +254,6 @@ describe('"and" that does not separate foods', () => {
     ['a burger and mac and cheese', [['burger', 1, null], ['mac and cheese', 1, null]]],
     ['rice and beans', [['rice and beans', 1, null]]],
     ['sweet and sour chicken', [['sweet and sour chicken', 1, null]]],
-    ['bacon and eggs for breakfast', [['bacon and eggs', 1, null]]],
     // Still two foods.
     ['eggs and toast', [['eggs', 1, null], ['toast', 1, null]]],
     ['a burger and fries and a coke', [['burger', 1, null], ['fries', 1, null], ['coke', 1, null]]],
@@ -264,6 +263,8 @@ describe('"and" that does not separate foods', () => {
     ['a cup and a half coffee', [['coffee', 1.5, 'cup']]],
     ['coffee 12 oz and a half bagel', [['coffee 12 oz', 1, null], ['bagel', 0.5, null]]],
     ['2 slices of bacon and eggs', [['bacon', 2, 'slice'], ['eggs', 1, null]]],
+    ['bacon and eggs for breakfast', [['bacon', 1, null], ['eggs', 1, null]]],
+    ['2 slices of turkey bacon and eggs', [['turkey bacon', 2, 'slice'], ['eggs', 1, null]]],
     ['2 eggs and 3 slices of bacon', [['eggs', 2, null], ['bacon', 3, 'slice']]],
     ['rice and chicken', [['rice', 1, null], ['chicken', 1, null]]],
     ['goldfish and chips', [['goldfish', 1, null], ['chips', 1, null]]],

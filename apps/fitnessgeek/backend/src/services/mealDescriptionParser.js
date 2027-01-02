@@ -44,15 +44,15 @@ const AND_SPLIT = /\s+(?:and|plus|&|\+)\s+/;
 
 /**
  * Dishes whose own name has an "and" in it. Short on purpose: a pair belongs
- * here only when people order it as one thing. "2 slices of bacon and eggs" is
- * still two foods, because the slices are only the bacon's.
+ * here only when people order it as one thing. "bacon and eggs" is not here:
+ * it is two foods with two amounts ("2 slices of turkey bacon and eggs").
  */
 const COMPOUND_NAMES = [
   ['mac', 'cheese'], ['macaroni', 'cheese'], ['peanut butter', 'jelly'], ['pb', 'j'],
   ['fish', 'chips'], ['salt', 'pepper'], ['biscuits', 'gravy'], ['rice', 'beans'],
   ['chips', 'salsa'], ['surf', 'turf'], ['franks', 'beans'], ['cookies', 'cream'],
   ['pork', 'beans'], ['bread', 'butter'], ['sweet', 'sour'], ['chicken', 'waffles'],
-  ['shrimp', 'grits'], ['ham', 'cheese'], ['bacon', 'eggs']
+  ['shrimp', 'grits'], ['ham', 'cheese']
 ];
 const COMPOUND = new RegExp(
   `(?<![\\w-])(?<!\\b(?:slices?|strips?|pieces?|rashers?)\\s(?:of\\s)?(?=bacon))(${

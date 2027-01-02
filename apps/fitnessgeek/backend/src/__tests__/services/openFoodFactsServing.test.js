@@ -108,3 +108,12 @@ test('answers cached before the fix are not read again', async () => {
   await foodApiService.searchFoods('Peanut butter', 20);
   expect(keys).toEqual(['food:search:v2:peanut butter:20']);
 });
+
+describe('a comma in the amount', () => {
+  test('"1,000 g" is a thousand grams, not one', () => {
+    expect(openFoodFactsServingSize({ serving_size: '1,000 g' })).toEqual({ size: 1000, unit: 'g' });
+  });
+  test('"12,5 g" is still twelve and a half', () => {
+    expect(openFoodFactsServingSize({ serving_size: '12,5 g' })).toEqual({ size: 12.5, unit: 'g' });
+  });
+});
