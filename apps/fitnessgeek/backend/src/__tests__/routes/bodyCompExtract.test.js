@@ -332,6 +332,41 @@ describe('POST /api/body-comp/uploads/:id/accept', () => {
     expect(doc.measured_at.toISOString()).toBe('2026-09-16T08:01:00.000Z');
   });
 
+  test('a candidate cannot choose whose record it lands in, or how it is labelled', async () => {
+    const id = await seedUpload('user-1');
+    BodyComposition.create.mockResolvedValue({ _id: 'saved-doc-id' });
+
+    const res = await request(buildApp())
+      .post(`/api/body-comp/uploads/${id}/accept`)
+      .set('x-test-user', 'user-1')
+      .send({
+        candidate: {
+          ...SCAN,
+          left_arm: { ...SCAN.left_arm, extra: 1 },
+          userId: 'victim',
+          _id: '64b000000000000000000001',
+          source: 'manual',
+          log_date: '2001-01-01',
+          notes: 'planted',
+          device: { name: 'planted' },
+          created_at: '2001-01-01',
+        },
+        printed: PRINTED,
+        measuredAt: '2026-09-16T08:01:00Z',
+      });
+
+    expect(res.status).toBe(201);
+    const [doc] = BodyComposition.create.mock.calls[0];
+    expect(doc).toEqual({
+      ...SCAN,
+      userId: 'user-1',
+      measured_at: new Date('2026-09-16T08:01:00Z'),
+      log_date: new Date('2026-09-16T00:00:00Z'),
+      source: expect.stringMatching(/^arboleaf_/),
+      extraction: { validation_passed: true, confidence: null, method: 'aiGeek:bodyCompExtract' },
+    });
+  });
+
   test('the server refuses a primary-suspect mismatch, even though the client never claimed it was safe', async () => {
     const id = await seedUpload('user-1');
     // Bone mass feeds muscle mass AND its own percentage, and nothing else

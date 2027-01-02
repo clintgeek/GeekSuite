@@ -73,6 +73,35 @@ export async function readOwnedUpload(id, userId) {
   return { ok: true, upload };
 }
 
+// The measurements a scan carries, and nothing else. On `.../accept` the
+// candidate is the request body, so it is copied field by field: whose row this
+// is, where it came from and how it was checked are the server's to say.
+const MEASUREMENT_FIELDS = [
+  'weight_value',
+  'body_fat_mass_lb',
+  'body_water_l',
+  'protein_lb',
+  'bone_mass_lb',
+  'skeletal_muscle_lb',
+  'subcutaneous_fat_lb',
+  'visceral_fat_index',
+  'height_cm',
+];
+const SEGMENTS = ['left_arm', 'right_arm', 'trunk', 'left_leg', 'right_leg'];
+const SEGMENT_FIELDS = ['muscle_lb', 'fat_lb'];
+
+const pick = (from, keys) => Object.fromEntries(
+  keys.filter((key) => from?.[key] !== undefined).map((key) => [key, from[key]]),
+);
+
+function measurementsFrom(candidate) {
+  const row = pick(candidate, MEASUREMENT_FIELDS);
+  for (const segment of SEGMENTS) {
+    if (candidate[segment]) row[segment] = pick(candidate[segment], SEGMENT_FIELDS);
+  }
+  return row;
+}
+
 /**
  * Persist a candidate as a `BodyComposition` row, translating the one
  * expected failure mode (the `(userId, measured_at)` dedupe collision, §7)
@@ -102,13 +131,13 @@ async function saveBodyComposition({ userId, candidate, measuredAt, mimeType, ex
 
   try {
     const saved = await BodyComposition.create({
-      userId,
-      ...candidate,
+      ...measurementsFrom(candidate),
       measured_at: measuredAt,
       log_date: logDate,
       source: mimeType === 'application/pdf' ? 'arboleaf_pdf' : 'arboleaf_image',
       extraction,
       ...(notes ? { notes } : {}),
+      userId,
     });
     return { ok: true, status: 'saved', bodyComposition: saved };
   } catch (error) {
