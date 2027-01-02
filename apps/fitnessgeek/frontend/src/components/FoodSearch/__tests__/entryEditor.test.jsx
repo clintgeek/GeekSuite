@@ -154,6 +154,29 @@ describe.each(['strip', 'row'])('opened from the %s', (from) => {
   });
 });
 
+describe('Remove, when the answer to it was lost', () => {
+  const remove = async () => {
+    const dialog = await start('row');
+    await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Remove Chicken soup' })); });
+  };
+
+  it('a food that is already gone is removed', async () => {
+    api.deleteFoodLog.mockRejectedValue(new Error('Food log not found'));
+    await remove();
+    expect(await screen.findByText('Removed Chicken soup')).toBeInTheDocument();
+    expect(screen.queryByText(/Couldn’t remove|not found/)).toBeNull();
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it('any other failure says so, and the day is read again to show which it was', async () => {
+    api.deleteFoodLog.mockRejectedValue(Object.assign(new Error('timed out'), { name: 'TimeoutError' }));
+    await remove();
+    expect(await screen.findByText('That took too long. Try again.')).toBeInTheDocument();
+    expect(screen.queryByText('Removed Chicken soup')).toBeNull();
+    expect(reload).toHaveBeenCalled();
+  });
+});
+
 describe('a tapped food or meal whose answer was lost', () => {
   it.each([
     ['food', 'addFoodToLog', { id: 'f9', name: 'Bisque', nutrition: { calories_per_serving: 300 } }],

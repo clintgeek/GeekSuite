@@ -8,6 +8,11 @@ import { caloriesOf, nutritionOf, servingsOf } from '../FoodLog/amount.js';
 import { useEntryEditor } from '../FoodSearch/useEntryEditor.js';
 import { rowToRestore } from './restoreRow.js';
 
+/** "There is no such entry" to a delete: it went, and that answer was lost. */
+const alreadyGone = (error) => error?.response?.status === 404
+  || error?.graphQLErrors?.[0]?.extensions?.code === 'NOT_FOUND'
+  || /^Food log not found/.test(error?.message || '');
+
 /**
  * Changing what is already logged on Today: edit an entry, put something
  * else in its place, remove it (with Undo), and save a meal's entries as a
@@ -102,9 +107,13 @@ export function useLogEditing({ logs, day, today, reloadFood, logItems, onRemove
       const response = await fitnessGeekService.deleteFoodLog(logId);
       if (response && response.success === false) throw new Error(response.message || 'Not removed');
     } catch (error) {
-      console.error('Failed to remove food log:', error);
-      notify(errorMessage(error, 'Couldn’t remove that. Try again.'), { tone: 'error' });
-      return;
+      if (!alreadyGone(error)) {
+        console.error('Failed to remove food log:', error);
+        notify(errorMessage(error, 'Couldn’t remove that. Try again.'), { tone: 'error' });
+        // It may have gone all the same: show the day as it is now.
+        await reloadFood?.();
+        return;
+      }
     }
     onRemoved?.(logId);
     await reloadFood?.();
