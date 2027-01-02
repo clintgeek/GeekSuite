@@ -574,17 +574,18 @@ export const scenes = [
   }),
 
   // ── 48  Signed out, and every describe outcome ────────────────────────
-  // A 401 that survives one refresh: "Please sign in again." and a Sign in
-  // button under the box, her words kept.
+  // A 401 that survives one refresh. Since 2027-01-01 her words are not left
+  // in a box the sign-in redirect would throw away: they are kept on the
+  // phone like food that found no signal, and Today says they are waiting
+  // for a sign-in, with the button.
   sheetScene('48-signed-out', {
     meal: 'lunch', suggest: soupSuggest, describe: 401,
     fn: async (page, h, sheet) => {
       await typeInto(sheet, SOUP, h, 400);
       await sheet.getByTestId('log-it').click();
-      await h.settle(1800);
-      await must(sheet.getByText('You’re signed out. Sign in again.'), 'the signed-out line');
-      await must(sheet.getByTestId('sign-in-again'), 'the Sign in button');
-      if ((await sheet.getByLabel('Tell me what you ate').inputValue()) !== SOUP) throw new Error('her words should still be in the box');
+      await h.settle(2500);
+      await must(page.getByTestId('waiting-sign-in'), 'Today saying food is waiting for a sign-in');
+      await must(page.getByTestId('waiting-sign-in').getByRole('button'), 'the Sign in button');
     },
   }),
   // Two rows, two meals: the sheet closes and each meal carries its own
