@@ -53,8 +53,13 @@ describe('MacroStrip rows', () => {
     expect(rowOf('Net carbs')).toHaveTextContent(/Net carbs 16 g of 20.*Close to your limit.*80%$/);
   });
 
-  it('keto: past the cap says "Past your limit", with no percent over 100', () => {
-    renderStrip({ mode: 'keto', netCarbsConsumed: 73, netCarbLimit: 20 });
-    expect(rowOf('Net carbs').textContent).toBe('Net carbs 73 g of 20Past your limit');
+  it.each([
+    [20, 'Net carbs 20 g of 20100%', 'Past your limit · 100%'],
+    [20.4, 'Net carbs 20 g of 20100%', 'Past your limit'],
+    [19.6, 'Net carbs 20 g of 20100%', 'Close to your limit · 98%'],
+    [73, 'Net carbs 73 g of 20', 'Past your limit'],
+  ])('keto: %s g net of 20 reads "%s", where it read "%s"', (netCarbsConsumed, words) => {
+    renderStrip({ mode: 'keto', netCarbsConsumed, netCarbLimit: 20 });
+    expect(rowOf('Net carbs').textContent).toBe(words);
   });
 });

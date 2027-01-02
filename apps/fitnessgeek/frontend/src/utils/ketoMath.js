@@ -45,11 +45,12 @@ export function ketoMacroGrams(calories, split) {
 
 /**
  * Returns keto status based on net carbs vs limit.
- * Returns: 'in_range' | 'approaching' | 'over'
+ * Returns: 'in_range' | 'approaching' | 'reached' (at the limit or past it:
+ * the app never tells a person she is over, so nothing tells the two apart)
  */
 export function ketoStatus(netCarbsConsumed, limitG = 20) {
   const pct = netCarbsConsumed / limitG;
-  if (pct >= 1)   return 'over';
+  if (pct >= 1)   return 'reached';
   if (pct >= 0.7) return 'approaching';
   return 'in_range';
 }
