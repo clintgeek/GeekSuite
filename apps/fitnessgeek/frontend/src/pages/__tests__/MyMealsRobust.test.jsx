@@ -68,6 +68,19 @@ describe('My meals: the states of the read', () => {
     expect(screen.queryByText('Couldn’t load your meals')).toBeNull();
   });
 
+  it('says which it was: no answer, or an answer with a problem', async () => {
+    getMeals.mockRejectedValueOnce(Object.assign(new Error('x'), { graphQLErrors: [{ message: 'Internal server error' }] }));
+    renderPage();
+    const card = await screen.findByTestId('my-meals-failed');
+    expect(card).toHaveTextContent('FitnessGeek had a problem loading your meals. Try again.');
+    expect(card).not.toHaveTextContent(/connection/i);
+
+    getMeals.mockRejectedValueOnce(Object.assign(new Error('x'), { networkError: new TypeError('Failed to fetch') }));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Can’t reach FitnessGeek right now')).toBeInTheDocument();
+    expect(screen.queryByText(/had a problem/)).toBeNull();
+  });
+
   it('a failed re-read with the list still on screen is said in a toast', async () => {
     getMeals.mockResolvedValueOnce([{ id: 'm1', name: 'Taco night', food_items: [] }, { id: 'm2', name: 'Soup night', food_items: [] }]);
     getMeals.mockRejectedValueOnce(new Error('boom'));

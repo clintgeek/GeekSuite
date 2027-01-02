@@ -28,6 +28,7 @@ import { useUndoToast } from '../components/FoodSearch/undoToast.jsx';
 import { useFoodLogging } from '../hooks/useFoodLogging.js';
 import { forgetRecentLogs } from '../hooks/useRecentLogs.js';
 import { useToday } from '../hooks/useToday.js';
+import { isUnreachable } from '../offline/unreachable.js';
 import { errorMessage } from '../utils/errorMessage.js';
 import { WAITING_TOO } from '../components/FoodSearch/composerText.js';
 import { addedMessage, fmt, friendlyDay, mealLabel } from '../utils/plainWords.js';
@@ -83,8 +84,9 @@ const MyMeals = ({ embedded = false }) => {
   const fullScreen = useGeekDialogFullScreen();
   const [meals, setMeals] = useState([]);
   const [loading, setLoading] = useState(true);
-  // A failed read is its own state, never "No meals saved yet".
-  const [loadFailed, setLoadFailed] = useState(false);
+  // A failed read is its own state, never "No meals saved yet": 'unreachable'
+  // (no signal, no server) or 'server' (it answered, with a problem).
+  const [loadFailed, setLoadFailed] = useState(null);
   // What the list holds now, for `loadMeals` to read after it has waited.
   const mealsOnScreen = useRef(meals);
   mealsOnScreen.current = meals;
@@ -126,12 +128,12 @@ const MyMeals = ({ embedded = false }) => {
       // One null in the list used to take the page to the error boundary
       // (`m.name.toLowerCase()`): only real rows are kept.
       setMeals((Array.isArray(data) ? data : []).filter((m) => m && typeof m === 'object'));
-      setLoadFailed(false);
+      setLoadFailed(null);
     } catch (e) {
       // After a save or a delete the list on screen is still right enough to
       // keep, so a toast says the re-read failed; with nothing on screen the
       // page itself says so, and once is enough.
-      setLoadFailed(true);
+      setLoadFailed(isUnreachable(e) ? 'unreachable' : 'server');
       if (mealsOnScreen.current.length) notify(errorMessage(e, 'Couldn’t load your meals. Try again.'), { tone: 'error' });
     } finally {
       setLoading(false);
@@ -353,8 +355,10 @@ const MyMeals = ({ embedded = false }) => {
       ) : loadFailed && meals.length === 0 ? (
         <EmptyState
           icon={FailedIcon}
-          title="Couldn’t load your meals"
-          copy="Nothing is lost. Check your connection and try again."
+          title={loadFailed === 'unreachable' ? 'Can’t reach FitnessGeek right now' : 'Couldn’t load your meals'}
+          copy={loadFailed === 'unreachable'
+            ? 'Your meals are safe. Try again in a moment.'
+            : 'FitnessGeek had a problem loading your meals. Try again.'}
           action={<Button variant="contained" onClick={loadMeals}>Try again</Button>}
           data-testid="my-meals-failed"
         />
