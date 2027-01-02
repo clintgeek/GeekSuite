@@ -3,6 +3,7 @@ import { Box, Button, CircularProgress, TextField, Typography } from '@mui/mater
 import PremiumDialog from '../primitives/PremiumDialog.jsx';
 import { foodService } from '../../services/foodService.js';
 import { formatServing } from '../../utils/units.js';
+import { caloriesUnknown } from '../FoodSearch/entries.js';
 
 const kcal = (food) => Math.round(Number(food?.nutrition?.calories_per_serving) || 0);
 
@@ -108,6 +109,8 @@ const IngredientPicker = ({ open, onClose, onPick, title = 'Add an ingredient' }
           >
             <Button
               fullWidth
+              // No calories on file: in a recipe it would count as 0.
+              disabled={caloriesUnknown(food)}
               onClick={() => onPick(food)}
               sx={{
                 justifyContent: 'space-between',
@@ -126,7 +129,7 @@ const IngredientPicker = ({ open, onClose, onPick, title = 'Add an ingredient' }
                 </Typography>
               </Box>
               <Typography sx={{ fontWeight: 700, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
-                {kcal(food).toLocaleString('en-US')} cal
+                {caloriesUnknown(food) ? 'calories not listed' : `${kcal(food).toLocaleString('en-US')} cal`}
               </Typography>
             </Button>
           </Box>

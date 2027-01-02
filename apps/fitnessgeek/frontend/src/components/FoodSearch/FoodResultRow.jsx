@@ -10,7 +10,7 @@ import { useTheme } from '@mui/material/styles';
 import { netCarbs as calcNetCarbs } from '../../utils/ketoMath';
 import { formatServing } from '../../utils/units.js';
 import { fmt, grams } from '../../utils/plainWords.js';
-import { displayName } from './entries.js';
+import { caloriesUnknown, displayName } from './entries.js';
 import { portionWords } from '../Meals/MealPortion.jsx';
 
 
@@ -81,6 +81,9 @@ const WIDE_ROW = '@container (min-width: 800px)';
  * turned into servings of this food. The corner says "Amount" instead of
  * "+ Add", because a tap opens the serving sheet rather than logging a guess.
  *
+ * A food with no calories on file says "calories not listed" where the number
+ * goes, never "0 cal"; its tap opens the serving sheet, which asks for them.
+ *
  * A saved meal (`kind: 'meal'` from suggest, CONTRACTS-DONE C6) is a row too,
  * with its whole-meal calories. A tap adds all of it; once added, its "Amount"
  * (or another tap) asks how much of it instead of adding it all again.
@@ -123,7 +126,9 @@ const FoodResultRow = ({
   const isMeal = food?.kind === 'meal' || food?.type === 'meal';
   const name = displayName(food?.name);
 
-  const nutrition = (isMeal ? (food?.nutrition || food?.totalNutrition) : food?.nutrition) || {};
+  // Once added, the calories she typed for it are what the row shows.
+  const unknown = caloriesUnknown(food) && !added?.nutrition;
+  const nutrition = (isMeal ? (food?.nutrition || food?.totalNutrition) : (added?.nutrition || food?.nutrition)) || {};
   const servings = Number(food?.requestedQuantity) > 0 ? Number(food.requestedQuantity) : 1;
   const calories = round((nutrition.calories_per_serving || 0) * servings);
   const protein = round((nutrition.protein_grams || 0) * servings, 1);
@@ -146,7 +151,7 @@ const FoodResultRow = ({
   const from = isMeal ? food?.shared_by : null;
   const detail = isMeal
     ? [from ? `From ${from}` : 'Saved meal', portionWords(servings) || null, count ? `${count} food${count === 1 ? '' : 's'}` : null]
-    : [displayName(food?.brand), servingText, servings !== 1 ? `×${servings}` : null];
+    : [displayName(food?.brand), servingText, servings !== 1 ? `×${servings}` : null, unknown ? 'calories not listed' : null];
   const isAdded = Boolean(added);
   const asks = Boolean(food?.amountToConfirm && !isMeal && !isAdded);
   const canAdjust = Boolean(isAdded && onAdjust);
@@ -173,7 +178,7 @@ const FoodResultRow = ({
   const spoken = from ? `${name}, from ${from}` : name;
   const tap = () => { if (!inert) onTap?.(food); };
   // Labelled, never "P 18 · C 8 · F 10 g" (shared decision 2026-11-27).
-  const macros = isMeal ? null : `Protein ${grams(protein)}g · ${carbLabel} ${grams(carbValue)}g · Fat ${grams(fat)}g`;
+  const macros = isMeal || unknown ? null : `Protein ${grams(protein)}g · ${carbLabel} ${grams(carbValue)}g · Fat ${grams(fat)}g`;
 
   // The row's right-hand corner: the calories over the one word that says
   // what a tap here does. The same box before and after an add, so nothing
@@ -193,9 +198,11 @@ const FoodResultRow = ({
         opacity: disabled && !pending ? 0.6 : 1,
       }}
     >
-      <Box component="span" data-testid="food-row-calories" sx={{ fontSize: '0.9375rem', fontWeight: 700, color: 'text.primary', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', lineHeight: 1.3 }}>
-        {fmt(calories)} cal
-      </Box>
+      {!unknown && (
+        <Box component="span" data-testid="food-row-calories" sx={{ fontSize: '0.9375rem', fontWeight: 700, color: 'text.primary', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', lineHeight: 1.3 }}>
+          {fmt(calories)} cal
+        </Box>
+      )}
       <Box component="span" aria-hidden sx={{ color: primary, fontSize: '0.875rem', fontWeight: 700, lineHeight: 1.3, minHeight: '1.3em', whiteSpace: 'nowrap' }}>
         {word}
       </Box>
@@ -221,7 +228,7 @@ const FoodResultRow = ({
         onClick={tap}
         aria-disabled={inert || undefined}
         aria-busy={pending || undefined}
-        aria-label={asks || (isMeal && isAdded) ? `Choose how much ${spoken}` : `${isAdded ? 'Add another' : 'Add'} ${spoken}, ${fmt(calories)} cal`}
+        aria-label={asks || (isMeal && isAdded) ? `Choose how much ${spoken}` : `${isAdded ? 'Add another' : 'Add'} ${spoken}, ${unknown ? 'calories not listed' : `${fmt(calories)} cal`}`}
         sx={{
           // ButtonBase takes the browser's button font unless told otherwise.
           fontFamily: 'inherit',

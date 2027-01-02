@@ -10,7 +10,7 @@ import { amountToServings } from '../../utils/recipeMath.js';
 import { convertAmount, formatServing, usLogUnits } from '../../utils/units.js';
 import { useBackToClose } from './useBackToClose.js';
 import { bottomSheetProps } from './bottomSheet.js';
-import { displayName } from './entries.js';
+import { caloriesUnknown, displayName } from './entries.js';
 import { cal, macroLine, mealLabel } from '../../utils/plainWords.js';
 
 const MEAL_TYPES = ['breakfast', 'lunch', 'dinner', 'snack'];
@@ -18,6 +18,7 @@ const round = (v, p = 1) => Math.round((Number(v) || 0) * 10 ** p) / 10 ** p;
 const STEP = { serving: 0.25, oz: 0.5, 'fl oz': 1, cup: 0.25 };
 // What a person can be part-way through typing: "", "0", "0.", ".5", "1.25".
 const PARTIAL_NUMBER = /^\d*[.,]?\d*$/;
+const MAX_CALORIES = 10000;
 const parseAmount = (raw) => Number.parseFloat(String(raw ?? '').replace(',', '.'));
 
 /**
@@ -36,12 +37,16 @@ const parseAmount = (raw) => Number.parseFloat(String(raw ?? '').replace(',', '.
  * from it when it's used, and Log it waits for an amount above zero. It is a
  * text box with a decimal keypad rather than `type="number"`, because a
  * number input reports "" for a half-typed "0." and that is the same bug.
+ *
+ * A food with no calories on file is asked for them here, as the barcode
+ * scanner does: Log it waits for a number, so it can't go in as 0.
  */
 const ServingSheet = ({ open, food, defaultMealType = 'snack', editing = null, onClose, onConfirm }) => {
   const theme = useTheme();
   const [amount, setAmount] = useState('1');
   const [unit, setUnit] = useState('serving');
   const [mealType, setMealType] = useState(defaultMealType);
+  const [calories, setCalories] = useState('');
 
   // EDITING (UX review 2026-11, B2): the food is already in the log this
   // sitting, so the sheet opens on what was logged, says "Change Egg", and
@@ -54,6 +59,7 @@ const ServingSheet = ({ open, food, defaultMealType = 'snack', editing = null, o
     setAmount(String(editingServings ?? (requested > 0 ? requested : 1)));
     setUnit('serving');
     setMealType(defaultMealType);
+    setCalories('');
   }, [open, food, defaultMealType, editingServings]);
 
   // Back closes this sheet, not the page (and not the add sheet under it).
@@ -61,7 +67,10 @@ const ServingSheet = ({ open, food, defaultMealType = 'snack', editing = null, o
 
   if (!food) return null;
 
-  const nutrition = food.nutrition || {};
+  const asksCalories = caloriesUnknown(food);
+  const typedCalories = /^\d+$/.test(calories.trim()) && Number(calories) <= MAX_CALORIES ? Number(calories) : null;
+  const { nutritionMissing: _, ...known } = food.nutrition || {};
+  const nutrition = asksCalories ? { ...known, calories_per_serving: typedCalories } : (food.nutrition || {});
   const serving = {
     size: food.serving?.size ?? food.serving_size,
     unit: food.serving?.unit ?? food.serving_unit
@@ -71,7 +80,7 @@ const ServingSheet = ({ open, food, defaultMealType = 'snack', editing = null, o
   const parsed = parseAmount(amount);
   const hasAmount = Number.isFinite(parsed) && parsed > 0;
   const servings = hasAmount ? (amountToServings(parsed, unit, serving) || 0) : 0;
-  const canLog = hasAmount && servings > 0;
+  const canLog = hasAmount && servings > 0 && (!asksCalories || typedCalories !== null);
   const stepBy = STEP[unit] || 0.25;
   const step = (delta) => setAmount((prev) => {
     const current = parseAmount(prev);
@@ -106,6 +115,24 @@ const ServingSheet = ({ open, food, defaultMealType = 'snack', editing = null, o
               ? `One serving of this is ${servingText}.`
               : 'This food doesn’t say how big a serving is.'}
           </Typography>
+        )}
+        {asksCalories && (
+          <Box data-testid="needs-calories" sx={{ mt: 2, mb: 3 }}>
+            <Typography sx={{ fontSize: '1rem', color: 'text.primary', mb: 3 }}>
+              This one doesn’t list its calories. If you know them, type them here.
+            </Typography>
+            <TextField
+              fullWidth
+              label="Calories per serving"
+              value={calories}
+              onChange={(e) => setCalories(e.target.value)}
+              inputProps={{ inputMode: 'numeric', autoComplete: 'off' }}
+              error={calories !== '' && typedCalories === null}
+              helperText={calories !== '' && typedCalories === null
+                ? 'Enter a whole number from 0 to 10,000.'
+                : `For one serving${servingText ? ` (${servingText})` : ''}.`}
+            />
+          </Box>
         )}
         {units.length > 0 && (
           <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1.5, mt: 2 }}>
@@ -188,7 +215,7 @@ const ServingSheet = ({ open, food, defaultMealType = 'snack', editing = null, o
             fontFamily: "inherit"
           }}
         >
-          <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{cal(total('calories_per_serving'))}</Typography>
+          <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{nutrition.calories_per_serving == null ? '' : cal(total('calories_per_serving'))}</Typography>
           <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem' }}>
             {macroLine({ protein: total('protein_grams', 1), carbs: total('carbs_grams', 1), fat: total('fat_grams', 1) })}
           </Typography>
@@ -202,7 +229,7 @@ const ServingSheet = ({ open, food, defaultMealType = 'snack', editing = null, o
           disabled={!canLog}
           // On a phone the action fills the rest of the row, under the thumb.
           sx={{ minHeight: { xs: 52, sm: 44 }, minWidth: 96, flex: { xs: 1, sm: 'none' }, fontWeight: 700, boxShadow: 'none' }}
-          onClick={() => { if (canLog) onConfirm?.({ ...food, servings: round(servings, 3) }, mealType); }}
+          onClick={() => { if (canLog) onConfirm?.({ ...food, ...(asksCalories ? { nutrition } : {}), servings: round(servings, 3) }, mealType); }}
         >
           {editing ? 'Save' : 'Log it'}
         </Button>

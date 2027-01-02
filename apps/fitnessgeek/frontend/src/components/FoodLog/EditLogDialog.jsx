@@ -36,7 +36,7 @@ import {
   Remove as MinusIcon,
   Add as PlusIcon
 } from '@mui/icons-material';
-import { displayName, portionChoices } from '../FoodSearch/entries.js';
+import { caloriesUnknown, displayName, portionChoices } from '../FoodSearch/entries.js';
 import { changedWords, entryCal, reviewOf } from './estimateWords.js';
 import { personalNote } from './entryNote.js';
 import RememberNumber from './RememberNumber.jsx';
@@ -527,7 +527,9 @@ const EditLogDialog = ({
                   describeAvailable
                   busy={busy}
                   dense
-                  onPick={(picked) => replaceWith({ food: picked })}
+                  onPick={(picked) => (caloriesUnknown(picked)
+                    ? setError('That one doesn’t list its calories. Tap Log this instead and I’ll work them out, or pick another.')
+                    : replaceWith({ food: picked }))}
                 />
               )}
               <Link component="button" type="button" underline="hover" disabled={busy} onClick={() => { setInstead(false); setError(null); }} sx={{ ...link, mt: 2 }}>

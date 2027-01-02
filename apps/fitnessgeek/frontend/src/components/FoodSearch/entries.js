@@ -14,6 +14,15 @@ export const identityOf = (food) => {
 };
 
 /**
+ * A food found with no calories on file (USDA and Open Food Facts both have
+ * some). Unknown, which is not 0: it is shown without a number, and logged
+ * only once somebody has typed one.
+ */
+export const caloriesUnknown = (food) => Boolean(food)
+  && food.kind !== 'meal' && food.type !== 'meal'
+  && (food.nutrition?.nutritionMissing === true || food.nutrition?.calories_per_serving == null);
+
+/**
  * "Egg ×2": the name with its amount when the amount isn't one (L4). Home,
  * the toast and the result card all said "Egg" for two eggs, so nothing
  * confirmed what she did and the safe-looking move was to add another.

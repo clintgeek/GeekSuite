@@ -12,7 +12,7 @@ import QuickPicks from './QuickPicks';
 import EntryList from './EntryList.jsx';
 import EntryEditor from './EntryEditor.jsx';
 import MealPortionSheet from '../Meals/MealPortion.jsx';
-import { identityOf, displayName, entryAfterReview, entryFromLogged, swapEntries, withAmount, sittingWhat } from './entries.js';
+import { caloriesUnknown, identityOf, displayName, entryAfterReview, entryFromLogged, swapEntries, withAmount, sittingWhat } from './entries.js';
 import { onEstimateReviewed } from './estimateReview.js';
 import { changedWords } from '../FoodLog/estimateWords.js';
 import SignInButton, { isSignedOutMessage } from './SignInButton.jsx';
@@ -482,7 +482,7 @@ const FoodComposer = ({
     }
     setAddedByKey((prev) => ({
       ...prev,
-      [key]: { logIds: ids, servings: count, name: food.name, mealType: target, date: day },
+      [key]: { ...prev[key], logIds: ids, servings: count, name: food.name, mealType: target, date: day },
     }));
     if (!removed) sayError(null, `Couldn’t remove the earlier ${prior.name}. Delete it from the log.`);
     return true;
@@ -511,7 +511,7 @@ const FoodComposer = ({
     if (key && (written?.ok ?? 0) > 0 && (single ? ids.length === 1 : meal && ids.length > 0)) {
       setAddedByKey((prev) => ({
         ...prev,
-        [key]: { logIds: ids, servings: Number(item.portion ?? (meal ? 1 : item.servings)) || 1, name: item.name, mealType, date: day, whole: meal },
+        [key]: { logIds: ids, servings: Number(item.portion ?? (meal ? 1 : item.servings)) || 1, name: item.name, mealType, date: day, whole: meal, ...(item.typedCalories ? { nutrition: item.nutrition } : {}) },
       }));
     }
   }, [onUpdateLog, priorFor, setServings, logFoods, mealType, day]);
@@ -548,17 +548,25 @@ const FoodComposer = ({
     return pickOne({ ...item, type: 'meal', portion, servings: portion }, key, { quiet: !chipToasts });
   }, [pickOne, chipToasts]);
 
-  const handlePick = useCallback((food, key) => {
+  /** A food with no calories on file, carrying the ones she typed for it this sitting. */
+  const withTyped = useCallback((food) => {
+    const typedFor = caloriesUnknown(food) ? addedRef.current[identityOf(food)]?.nutrition : null;
+    return typedFor ? { ...food, nutrition: typedFor, typedCalories: true } : food;
+  }, []);
+
+  const handlePick = useCallback((picked, key) => {
+    const food = withTyped(picked);
     // She typed a weight this food can't be measured in ("150 g" of something
     // sold by the cup). Ask how much rather than log a guess; once it is in
     // the log, another tap is another serving, as on any row.
-    if (food.amountToConfirm && !priorFor(key)) {
+    // The same when its calories aren't on file: it must not go in as 0.
+    if ((food.amountToConfirm && !priorFor(key)) || caloriesUnknown(food)) {
       setAdjusting(food);
       return undefined;
     }
     const servings = Number(food.requestedQuantity) > 0 ? Number(food.requestedQuantity) : 1;
     return pickOne({ ...food, servings, ...(isSavedMeal(food) && servings !== 1 ? { portion: servings } : {}) }, key);
-  }, [pickOne, priorFor]);
+  }, [pickOne, priorFor, withTyped]);
 
   /**
    * The quick picks: one food is a pick like a row; several go as one gesture.
@@ -1239,7 +1247,7 @@ const FoodComposer = ({
         pendingKey={pendingKey}
         added={addedByKey}
         onPick={handlePick}
-        onAdjust={(food) => (isSavedMeal(food) ? setPortioning({ key: identityOf(food), item: food }) : setAdjusting(food))}
+        onAdjust={(food) => (isSavedMeal(food) ? setPortioning({ key: identityOf(food), item: food }) : setAdjusting(withTyped(food)))}
         onCreateFood={onCreateFood}
       />
 
@@ -1272,6 +1280,8 @@ const FoodComposer = ({
         onConfirm={async (food, m) => {
           setAdjusting(null);
           const key = identityOf(food);
+          // She typed the calories: kept for the next tap on the same row.
+          const typedFor = food.typedCalories || caloriesUnknown(adjusting) ? { nutrition: food.nutrition } : {};
           if (await changeAmount(key, food, m)) return;
           const written = await logFoods([food], m, key);
           const ids = written?.perItem?.[0] || written?.logIds || [];
@@ -1279,7 +1289,7 @@ const FoodComposer = ({
           if (key && food.kind !== 'meal' && (written?.ok ?? 0) > 0 && ids.length === 1) {
             setAddedByKey((prev) => ({
               ...prev,
-              [key]: { logIds: ids, servings: Number(food.servings) || 1, name: food.name, mealType: m, date: day },
+              [key]: { logIds: ids, servings: Number(food.servings) || 1, name: food.name, mealType: m, date: day, ...typedFor },
             }));
           }
         }}
