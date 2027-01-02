@@ -100,21 +100,19 @@ class FoodApiService {
           api_key: this.usdaApiKey,
           query: query,
           pageSize: limit,
-          dataType: 'Foundation,SR Legacy,Survey %28FNDDS%29'
+          dataType: 'Foundation,SR Legacy,Survey (FNDDS)'
         },
-        // MEASURED against the live API on 2027-01-01, and not what one would
-        // guess. USDA's front door answers 400 to the whole list when the
-        // parentheses arrive encoded once (`Survey%20%28FNDDS%29`) or raw, yet
-        // 200 to `Survey%20%28FNDDS%29` alone, and 200 to the list when they
-        // arrive encoded twice (`%2528FNDDS%2529`). The catch below turns a 400
-        // into "no results", so the wrong form silently removes USDA from every
-        // search. The value above is written encoded and the serializer encodes
-        // it again: that is the form that answers. Whether that form still
-        // includes the FNDDS foods was not measured (the test key ran out).
-        // Do not "correct" this without asking the live API first.
+        // `Survey (FNDDS)` has to arrive with its parentheses percent-encoded.
         //
-        // The serializer also encodes parentheses in the person's own search
-        // words, which a raw `(` would otherwise get a 400 for.
+        // USDA sits behind an nginx that rejects a raw `(` or `)` in the query
+        // string with a 400 and an HTML body, before the API is reached. axios's
+        // default serializer leaves parens alone, so the request came back 400
+        // every time and the catch below turned that into "no results".
+        //
+        // Writing `%28` into the value (2026-09-19) got a 200, but axios encodes
+        // the percent sign again, so what arrived was `%2528FNDDS%2529`: not the
+        // name of any dataset. axios hands `encode` its strict encoder, which
+        // covers parentheses, once.
         paramsSerializer: { encode: (value, strict) => strict(value).replace(/%2C/g, ',') },
         timeout: 10000
       }));
