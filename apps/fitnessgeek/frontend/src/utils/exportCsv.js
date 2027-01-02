@@ -21,7 +21,7 @@ const oldestFirst = (rows) => [...(Array.isArray(rows) ? rows : [])]
 export const bpReadingsCsv = (logs) => toCsv([
   ['Date', 'Time', 'Systolic (mmHg)', 'Diastolic (mmHg)', 'Pulse (bpm)', 'Note'],
   ...oldestFirst(logs).map((l) => [
-    utcDateString(l.log_date), splitInstantToLocal(l.measured_at).time, l.systolic, l.diastolic, l.pulse || '', l.notes,
+    utcDateString(l.log_date), splitInstantToLocal(l).time, l.systolic, l.diastolic, l.pulse || '', l.notes,
   ]),
 ]);
 

@@ -10,7 +10,7 @@ import { MEAL_ORDER, mealColors } from '../../theme/theme.jsx';
 import { mealLabel, mealWord } from '../../utils/plainWords.js';
 import { Surface } from '../primitives';
 import FoodLogItem from '../FoodLog/FoodLogItem.jsx';
-import { caloriesOf } from '../FoodLog/amount.js';
+import { caloriesOf, exactCaloriesOf } from '../FoodLog/amount.js';
 import { logsByMeal, mealRuns } from './mealGroups.js';
 import MealLogGroup from './MealLogGroup.jsx';
 import MedSlotRow from './MedSlotRow.jsx';
@@ -46,7 +46,9 @@ function MealCard({ mealType, logs = [], onAdd, onEdit, onCopy, onSaveMeal, just
   const MealIcon = MEAL_ICON[mealType] || CookieIcon;
   const label = mealLabel(mealType);
   const meal = mealWord(mealType);
-  const total = logs.reduce((sum, log) => sum + caloriesOf(log), 0);
+  // Added up first and rounded once, as the ring is: rounding each row
+  // first left the card a calorie or two away from the day's total.
+  const total = Math.round(logs.reduce((sum, log) => sum + exactCaloriesOf(log), 0));
   // A meal that couldn't be read is unknown ("—"), never "Nothing yet".
   // Words still waiting to be worked out are unknown too: they leave the
   // total at "so far", or "—" when they are all there is.

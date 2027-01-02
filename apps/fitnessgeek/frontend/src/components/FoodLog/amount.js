@@ -38,6 +38,7 @@ export const servingsOf = (log) => {
 };
 
 /** What the entry comes to, in whole calories. */
-export const caloriesOf = (log) => Math.round((Number(nutritionOf(log).calories_per_serving) || 0) * servingsOf(log));
+export const exactCaloriesOf = (log) => (Number(nutritionOf(log).calories_per_serving) || 0) * servingsOf(log);
+export const caloriesOf = (log) => Math.round(exactCaloriesOf(log));
 
 export default amountLabel;
