@@ -20,8 +20,13 @@ export const ON_TARGET_WORDS = 'On target is from 15% under to 5% over that day�
 /** The same, when the days' own targets couldn't be read. */
 export const ON_TARGET_AVERAGE_WORDS = 'Couldn’t load each day’s own target, so these use your plan’s average day, from 15% under to 5% over. For protein, anything from 15% under counts.';
 
-/** Days on target: the band, except that going over on protein is not a miss. */
+/**
+ * Days on target: the band, except that going over on protein is not a miss,
+ * and keto's net carbs are a limit: anything up to it counts (in the whole
+ * grams Today shows).
+ */
 export function isOnTarget(metric, amount, target) {
+  if (metric === 'net_carbs') return Math.round(amount) <= target;
   if (metric === 'protein') return amount / target >= ON_TARGET.low;
   return inBand(amount, target);
 }
@@ -55,10 +60,19 @@ const PLAN_KEYS = { calories: 'target_calories', protein: 'protein_g', carbs: 'c
  * `(ymd, metric) → target`: the plan's own number for that date (its one-day
  * change, or its weekday). Fiber has one flat target. Without the plan, the
  * report's flat targets (the plan's average day) stand in for every day.
+ *
+ * On keto the carb target is the net-carb limit, so it is net carbs that have
+ * a target and total carbs that have none.
  */
 export function targetLookup(derived, flat) {
   const planned = Array.isArray(derived?.weekly) && derived.weekly.length === 7;
+  const keto = planned && Boolean(derived.rules?.keto);
   return (ymd, metric) => {
+    if (metric === (keto ? 'carbs' : 'net_carbs')) return null;
+    if (metric === 'net_carbs') {
+      const limit = Number(derived.rules.net_carb_limit_g ?? targetsForDate(derived, ymd)?.carbs_g);
+      return limit > 0 ? limit : null;
+    }
     const own = planned && PLAN_KEYS[metric] ? targetsForDate(derived, ymd)?.[PLAN_KEYS[metric]] : flat?.[metric];
     return Number(own) > 0 ? Number(own) : null;
   };
@@ -66,7 +80,7 @@ export function targetLookup(derived, flat) {
 
 /** `[{ metric, hit, of }]` for every metric with a target on some counted day. */
 export function daysOnTarget(days, targetFor) {
-  return [...Object.keys(PLAN_KEYS), 'fiber'].flatMap((metric) => {
+  return ['calories', 'protein', 'carbs', 'net_carbs', 'fat', 'fiber'].flatMap((metric) => {
     const graded = days.map((d) => [Number(d[metric]) || 0, targetFor(d.date, metric)]).filter(([, target]) => target);
     return graded.length ? [{ metric, hit: graded.filter(([amount, target]) => isOnTarget(metric, amount, target)).length, of: graded.length }] : [];
   });
