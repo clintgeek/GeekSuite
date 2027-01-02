@@ -14,7 +14,10 @@
  *     have always said "Food item not found", "Unauthorized", "You are not
  *     part of a household" — written for a person, and the frontend shows it.
  *     It passes through too, unless its text looks internal.
- *   - Anything else — a mongoose CastError / ValidationError, a
+ *   - A mongoose ValidationError about a value the person sent is answered as
+ *     BAD_USER_INPUT, in words (`badValue`). One about a path they never send
+ *     (an owner id, say) is our bug and is masked like the rest.
+ *   - Anything else — a mongoose CastError, a
  *     MongoServerError, an AxiosError from the model provider, a TypeError
  *     from a bug — is logged here, whole, and the client gets one plain
  *     sentence with code INTERNAL_SERVER_ERROR.
@@ -45,9 +48,58 @@ export function isInternalError(err) {
   return INTERNAL_TEXT.test(text);
 }
 
-/** The error to throw in place of `err`: itself, or the masked sentence. */
+/** What a person calls each value they can send, by the last part of its path. */
+const FIELD_NAMES = {
+  weight_value: 'Weight',
+  log_date: 'The date',
+  measured_at: 'The time',
+  notes: 'Notes',
+  name: 'Name',
+  display_name: 'Name',
+  size: 'Serving size',
+  unit: 'Serving unit',
+  servings: 'Servings',
+  calories_per_serving: 'Calories',
+  protein_grams: 'Protein',
+  carbs_grams: 'Carbs',
+  fat_grams: 'Fat',
+  fiber_grams: 'Fiber',
+  sugar_grams: 'Sugar',
+  sodium_mg: 'Sodium',
+  meal_type: 'Meal',
+  med_type: 'Type',
+  times_of_day: 'Time of day',
+  days_supply: 'Days of supply',
+  supply_start_date: 'The start date',
+  dose_value: 'Dose',
+  systolic: 'The top number',
+  diastolic: 'The bottom number',
+  pulse: 'Pulse',
+};
+
+/** A ValidationError in words, or null when it isn't about a value the person sent. */
+function badValue(err) {
+  if (err?.name !== 'ValidationError') return null;
+  for (const [path, { kind, properties = {} }] of Object.entries(err.errors || {})) {
+    // 'food_items.0.servings' and 'times_of_day.0' both end in their name.
+    const field = FIELD_NAMES[path.split('.').filter((part) => !/^\d+$/.test(part)).pop()];
+    if (!field) continue;
+    const limit = (n) => Number(n).toLocaleString('en-US');
+    if (kind === 'min') return `${field} must be at least ${limit(properties.min)}.`;
+    if (kind === 'max') return `${field} must be at most ${limit(properties.max)}.`;
+    if (kind === 'maxlength') return `${field} can be at most ${limit(properties.maxlength)} characters.`;
+    if (kind === 'required') return `${field} can’t be empty.`;
+    if (kind === 'enum') return `That ${field.toLowerCase()} isn’t one of the choices.`;
+    return `${field} doesn’t look right.`;
+  }
+  return null;
+}
+
+/** The error to throw in place of `err`: itself, what was wrong in words, or the masked sentence. */
 export function maskError(err, where) {
   if (!isInternalError(err)) return err;
+  const problem = badValue(err);
+  if (problem) return new GraphQLError(problem, { extensions: { code: 'BAD_USER_INPUT' } });
   logger.error({ err, resolver: where }, '[fitnessgeek] resolver error (masked for the client)');
   return new GraphQLError(INTERNAL_MESSAGE, { extensions: { code: 'INTERNAL_SERVER_ERROR' } });
 }

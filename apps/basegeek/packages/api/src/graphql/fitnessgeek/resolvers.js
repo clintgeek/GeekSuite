@@ -1993,7 +1993,7 @@ export const resolvers = {
       if (input?.weight_value !== undefined) update.source = 'manual';
       // Calendar day at UTC midnight, as REST's PUT normalizes it.
       if (input?.log_date != null) update.log_date = toUtcMidnight(input.log_date);
-      const w = await Weight.findOneAndUpdate({ _id: id, userId: user.id }, update, { new: true });
+      const w = await Weight.findOneAndUpdate({ _id: id, userId: user.id }, update, { new: true, runValidators: true });
       if (!w) throw new Error('Weight record not found');
       return w;
     },
@@ -2064,6 +2064,7 @@ export const resolvers = {
       // Numbers a person typed over a guess are theirs: the food stops being an
       // estimate, so logging it again is not marked as one.
       const typed = Object.keys(update).filter((k) => k.startsWith('nutrition.'));
+      let outranked = null;
       if (recipe || typed.length) {
         const current = await FoodItem.findOne({ _id: id, user_id: user.id });
         const changed = current && (recipe || typed.some((k) => update[k] !== (current.nutrition?.[k.slice('nutrition.'.length)] ?? null)));
@@ -2077,16 +2078,18 @@ export const resolvers = {
             || (serving_unit != null && serving_unit !== current.serving?.unit);
           if (newServing) update.$unset = { corrected_from: 1 };
           else if (update['nutrition.calories_per_serving'] != null) update.corrected_from = correctedFrom(current, current.nutrition);
-          // Editing the food itself outranks an earlier correction of it.
-          await FoodItem.updateMany({ user_id: user.id, version_of: current._id, is_deleted: false }, { is_deleted: true });
+          outranked = current._id;
         }
       }
       const food = await FoodItem.findOneAndUpdate(
         { _id: id, user_id: user.id },
         update,
-        { new: true }
+        { new: true, runValidators: true }
       );
       if (!food) throw new Error('Food item not found or unauthorized');
+      // Editing the food itself outranks an earlier correction of it. Only once
+      // the edit is in: a refused one changes nothing.
+      if (outranked) await FoodItem.updateMany({ user_id: user.id, version_of: outranked, is_deleted: false }, { is_deleted: true });
       return food;
     },
     deleteFitnessFood: async (_, { id }, { user }) => {
@@ -2187,7 +2190,7 @@ export const resolvers = {
       if (personSetCalories) patch.estimated = false;
       const remember = personSetCalories && input?.remember === true && before.food_item_id;
 
-      const log = await FoodLog.findOneAndUpdate({ _id: id, user_id: user.id }, patch, { new: true }).populate('food_item_id');
+      const log = await FoodLog.findOneAndUpdate({ _id: id, user_id: user.id }, patch, { new: true, runValidators: true }).populate('food_item_id');
       if (!log) throw new Error('Food log not found');
       if (remember) await rememberCorrection(before.food_item_id, patch.nutrition, base, user.id);
       await DailySummary.updateFromLogs(user.id, log.log_date);
@@ -2271,7 +2274,7 @@ export const resolvers = {
       // any authenticated user rewrite ownerless (shared) meal rows.
       const update = { ...input, updated_at: new Date() };
       if (input?.food_items) update.food_items = await mealItems(input.food_items, user.id, await Meal.findOne({ _id: id, user_id: user.id }));
-      const meal = await Meal.findOneAndUpdate({ _id: id, user_id: user.id }, update, { new: true }).populate('food_items.food_item_id');
+      const meal = await Meal.findOneAndUpdate({ _id: id, user_id: user.id }, update, { new: true, runValidators: true }).populate('food_items.food_item_id');
       if (!meal) throw new Error('Meal not found or unauthorized');
       return (await withLoggedNumbers([meal], user.id))[0];
     },
@@ -2305,7 +2308,7 @@ export const resolvers = {
       if (problem) throw userError(problem);
       // A client from before `as_of` existed gets UTC's day: at most one off.
       const past = pastSchedulesAfterEdit(before, input, as_of == null ? utcDateString(new Date()) : medicationDay(as_of));
-      const med = await Medication.findOneAndUpdate(mine, { ...input, ...(past ? { past_schedules: past } : {}), updated_at: new Date() }, { new: true });
+      const med = await Medication.findOneAndUpdate(mine, { ...input, ...(past ? { past_schedules: past } : {}), updated_at: new Date() }, { new: true, runValidators: true });
       if (!med) throw new Error('Medication not found');
       return med;
     },
@@ -2359,7 +2362,7 @@ export const resolvers = {
       if (!user) throw new Error('Unauthorized');
       let bp;
       try {
-        bp = await BloodPressure.findOneAndUpdate({ _id: id, userId: user.id }, { ...input, updated_at: new Date() }, { new: true });
+        bp = await BloodPressure.findOneAndUpdate({ _id: id, userId: user.id }, { ...input, updated_at: new Date() }, { new: true, runValidators: true });
       } catch (err) {
         throw bpDuplicateOr(err);
       }
