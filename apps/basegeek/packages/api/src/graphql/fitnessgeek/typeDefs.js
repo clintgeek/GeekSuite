@@ -713,6 +713,8 @@ export const typeDefs = gql`
     protein_g_per_lb_lean: Float
     lean_mass_lb: Float
     keto: Boolean
+    # The plan's own limit, on keto; null off it. Not the split's carb grams.
+    net_carb_limit_g: Float
     calorie_target_mode: String
     activity_eatback_fraction: Float
     activity_eatback_cap_kcal: Float
