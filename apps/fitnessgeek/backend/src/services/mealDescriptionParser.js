@@ -52,7 +52,8 @@ const COMPOUND_NAMES = [
   ['fish', 'chips'], ['salt', 'pepper'], ['biscuits', 'gravy'], ['rice', 'beans'],
   ['chips', 'salsa'], ['surf', 'turf'], ['franks', 'beans'], ['cookies', 'cream'],
   ['pork', 'beans'], ['bread', 'butter'], ['sweet', 'sour'], ['chicken', 'waffles'],
-  ['shrimp', 'grits'], ['ham', 'cheese']
+  ['shrimp', 'grits'], ['ham', 'cheese'], ['beans', 'rice'], ['salt', 'vinegar'],
+  ['oil', 'vinegar']
 ];
 const COMPOUND = new RegExp(
   `(?<![\\w-])(?<!\\b(?:slices?|strips?|pieces?|rashers?)\\s(?:of\\s)?(?=bacon))(${

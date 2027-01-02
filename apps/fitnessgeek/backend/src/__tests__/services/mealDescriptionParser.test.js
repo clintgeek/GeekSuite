@@ -254,6 +254,9 @@ describe('"and" that does not separate foods', () => {
     ['a burger and mac and cheese', [['burger', 1, null], ['mac and cheese', 1, null]]],
     ['rice and beans', [['rice and beans', 1, null]]],
     ['sweet and sour chicken', [['sweet and sour chicken', 1, null]]],
+    ['salt and vinegar chips', [['salt and vinegar chips', 1, null]]],
+    ['oil and vinegar dressing', [['oil and vinegar dressing', 1, null]]],
+    ['black beans and rice', [['black beans and rice', 1, null]]],
     // Still two foods.
     ['eggs and toast', [['eggs', 1, null], ['toast', 1, null]]],
     ['a burger and fries and a coke', [['burger', 1, null], ['fries', 1, null], ['coke', 1, null]]],
