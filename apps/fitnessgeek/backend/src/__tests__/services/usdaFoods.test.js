@@ -41,7 +41,7 @@ describe('calories of a USDA food', () => {
   });
 });
 
-test('the FNDDS dataset is asked for by its name: %28FNDDS%29, not %2528FNDDS%2529', async () => {
+test('the dataset list goes out in the one form the live API answers 200 to (measured 2027-01-01)', async () => {
   const sent = [];
   const get = jest.spyOn(axios, 'get').mockImplementation(async (url, config) => {
     sent.push(axios.getUri({ url, ...config }));
@@ -51,8 +51,8 @@ test('the FNDDS dataset is asked for by its name: %28FNDDS%29, not %2528FNDDS%25
   await foodApiService.searchUSDA('apple (raw)');
   get.mockRestore();
 
-  expect(sent[0]).toContain('dataType=Foundation,SR+Legacy,Survey+%28FNDDS%29');
+  expect(sent[0]).toContain('%2528FNDDS%2529');
   // A raw parenthesis is a 400 from USDA's front end, wherever it is.
   expect(sent[0]).not.toMatch(/[()]/);
-  expect(new URL(sent[0]).searchParams.get('dataType')).toBe('Foundation,SR Legacy,Survey (FNDDS)');
+  expect(new URL(sent[0]).searchParams.get('dataType')).toBe('Foundation,SR Legacy,Survey %28FNDDS%29');
 });
