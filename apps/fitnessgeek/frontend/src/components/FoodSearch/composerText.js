@@ -172,7 +172,9 @@ export const RETRY_MESSAGE = 'That didn’t go through. Tap Log it to try again.
 // later (offline/foodQueue.js).
 export const OFFLINE_COMPOSER_MESSAGE = 'No signal. Log it anyway: I’ll keep it and send it when you’re back online.';
 /** On the end of a toast about food that is still on the phone. */
-export const WAITING_TOO = ' · waiting to send';
+// A comma, not a third dot: "Added to lunch ✓ · Chicken Caesar Salad ·" broke
+// across three lines on a phone with a dot hanging off each.
+export const WAITING_TOO = ', waiting to send';
 /** After Log it with no signal, or a slow answer: where it went and what happens next. `where` is "lunch", "yesterday’s dinner". */
 export const waitingMessage = (where) => `Saved for ${where}. I’ll fill in the calories in a little while.`;
 // Cancel and the deadline: her words are still in the box, and the retry goes
