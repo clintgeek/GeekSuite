@@ -47,7 +47,7 @@ import {
   servingsForAmount
 } from './foodQueryParser.js';
 import { rankFoodResults, isConfidentMatch } from './foodRanker.js';
-import { normalizeOpenFoodFactsNutrition } from './openFoodFactsNutrition.js';
+import { readOpenFoodFactsProduct } from './openFoodFactsNutrition.js';
 
 const { standInsFor } = foodCopiesModule;
 const { mealNameKey } = mealModule;
@@ -1047,25 +1047,16 @@ class UnifiedFoodService {
    * Transform OpenFoodFacts product to standard format
    */
   transformOpenFoodFacts(product) {
-    const n = product.nutriments || {};
-
-    // Get serving size, default to 100g
-    const servingSize = this.parseServingSize(product.serving_size) || 100;
-    const servingUnit = product.serving_unit || 'g';
+    // Shared with foodApiService's text-search path; see openFoodFactsNutrition.js.
+    const { serving, nutrition } = readOpenFoodFactsProduct(product);
 
     return {
       id: `off_${product.code || product._id}`,
       name: product.product_name || product.generic_name || 'Unknown',
       brand: product.brands || '',
       barcode: product.code || '',
-      // Shared with foodApiService's text-search path; this one already had
-      // the sodium conversion but, like the other, treated per-100g values as
-      // per-serving amounts. See openFoodFactsNutrition.js.
-      nutrition: normalizeOpenFoodFactsNutrition(n, servingSize),
-      serving: {
-        size: servingSize,
-        unit: servingUnit
-      },
+      nutrition,
+      serving,
       source: 'openfoodfacts',
       source_id: product.code,
       confidence: product.code ? CONFIDENCE.HIGH : CONFIDENCE.MEDIUM,
@@ -1081,17 +1072,6 @@ class UnifiedFoodService {
   isTooShortForDeepSearch(normalized) {
     const letters = String(normalized || '').match(/\p{L}/gu) || [];
     return letters.length < MIN_DEEP_QUERY_LETTERS;
-  }
-
-  /**
-   * Parse serving size from various string formats
-   */
-  parseServingSize(size) {
-    if (typeof size === 'number') return size;
-    if (!size) return null;
-
-    const match = String(size).match(/(\d+(?:\.\d+)?)/);
-    return match ? parseFloat(match[1]) : null;
   }
 
   /**

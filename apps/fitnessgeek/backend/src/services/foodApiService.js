@@ -3,13 +3,16 @@ import cacheService from './cacheService.js';
 import foodQualityService from './foodQualityService.js';
 import logger from '../config/logger.js';
 import { createBreaker } from '../lib/breakers.js';
-import { normalizeOpenFoodFactsNutrition } from './openFoodFactsNutrition.js';
+import { readOpenFoodFactsProduct } from './openFoodFactsNutrition.js';
 
 // One breaker per upstream, shared across every call site below (and, for
 // 'openfoodfacts', with openFoodFactsService.js — same upstream, same
 // circuit). See src/lib/breakers.js.
 const usdaBreaker = createBreaker('usda', (task) => task());
 const openFoodFactsBreaker = createBreaker('openfoodfacts', (task) => task());
+
+/** Raise when a cached food would be wrong under the current transforms. */
+const CACHE_VERSION = 'v2';
 
 class FoodApiService {
   constructor() {
@@ -27,7 +30,7 @@ class FoodApiService {
     try {
       // Normalize query for cache key (lowercase, trim)
       const normalizedQuery = query.toLowerCase().trim();
-      const cacheKey = cacheService.key('food', 'search', normalizedQuery, limit);
+      const cacheKey = cacheService.key('food', 'search', CACHE_VERSION, normalizedQuery, limit);
 
       // Try cache first - 7 day TTL for food search results
       return cacheService.wrap(cacheKey, async () => {
@@ -143,7 +146,7 @@ class FoodApiService {
    */
   async getFoodByBarcode(barcode) {
     try {
-      const cacheKey = cacheService.key('food', 'barcode', barcode);
+      const cacheKey = cacheService.key('food', 'barcode', CACHE_VERSION, barcode);
       
       // Try cache first - 30 day TTL for barcode lookups (rarely change)
       return cacheService.wrap(cacheKey, async () => {
@@ -246,44 +249,17 @@ class FoodApiService {
       nutriments: nutriments
     }, 'OpenFoodFacts product serving data:');
 
-    // Parse serving size from various formats
-    const parseServingSize = (size) => {
-      if (typeof size === 'number') {
-        return size;
-      }
+    // Shared with unifiedFoodService's barcode path, so a product can't read
+    // differently depending on how it was found.
+    const { serving, nutrition } = readOpenFoodFactsProduct(product);
 
-      if (typeof size !== 'string') {
-        return 100; // default fallback
-      }
-
-      // Try to extract number from strings like "1 pouch (49 g) (49 g)" or "100g" or "1 cup"
-      const numberMatch = size.match(/(\d+(?:\.\d+)?)/);
-      if (numberMatch) {
-        return parseFloat(numberMatch[1]);
-      }
-
-      return 100; // default fallback
-    };
-
-    // Get serving size (default to 100g if not specified)
-    const servingSize = parseServingSize(product.serving_size || product.quantity);
-    const servingUnit = product.serving_unit || product.unit || 'g';
-
-    // Scaling and the grams-to-milligrams sodium conversion both live in
-    // `openFoodFactsNutrition`, shared with unifiedFoodService's barcode
-    // path — the two used to disagree about the same product. The
-    // `servingRatio` that used to be computed here was never referenced, so
-    // per-100g values were stored as if they were per-serving amounts.
     return {
       id: `openfoodfacts_${product.code || product._id}`,
       name: product.product_name || product.generic_name || 'Unknown Product',
       brand: product.brands || product.brand_owner || '',
       barcode: product.code,
-      nutrition: normalizeOpenFoodFactsNutrition(nutriments, servingSize),
-      serving: {
-        size: servingSize,
-        unit: servingUnit
-      },
+      nutrition,
+      serving,
       source: 'openfoodfacts',
       source_id: product.code,
       image_url: product.image_front_url || product.image_url,

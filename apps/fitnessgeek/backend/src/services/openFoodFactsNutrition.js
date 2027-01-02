@@ -83,8 +83,11 @@ export function normalizeOpenFoodFactsNutrition(nutriments = {}, servingSize = 1
   let calories = num(nutriments['energy-kcal_serving']);
   if (calories === null) {
     const kcal100 = num(nutriments['energy-kcal_100g']);
+    const kjServing = num(nutriments.energy_serving);
     if (kcal100 !== null) {
       calories = kcal100 * ratio;
+    } else if (kjServing !== null) {
+      calories = kjServing / 4.184;
     } else {
       const kj100 = num(nutriments.energy_100g);
       calories = kj100 !== null ? (kj100 / 4.184) * ratio : null;
@@ -105,4 +108,82 @@ export function normalizeOpenFoodFactsNutrition(nutriments = {}, servingSize = 1
   };
 }
 
-export default { normalizeOpenFoodFactsNutrition, perServing };
+/** Metric spellings found in `serving_size`, as grams or millilitres. */
+const METRIC = {
+  g: ['g', 1], gr: ['g', 1], gram: ['g', 1], grams: ['g', 1], gramme: ['g', 1], grammes: ['g', 1],
+  kg: ['g', 1000], mg: ['g', 0.001],
+  ml: ['ml', 1], cl: ['ml', 10], dl: ['ml', 100], l: ['ml', 1000]
+};
+/** "12.5", "12,5" and "1 1/2"; never the 4 of "1/4" or the tail of a longer number. */
+const AMOUNT = '(?<![\\d.,/])(\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d+(?:[.,]\\d+)?)';
+const METRIC_AMOUNT = new RegExp(`(?:(?<![\\d.,/])(\\d+)\\s*[x×]\\s*)?${AMOUNT}\\s*(${Object.keys(METRIC).sort((a, b) => b.length - a.length).join('|')})(?![a-z])`, 'i');
+const OUNCES = new RegExp(`${AMOUNT}\\s*(fl\\.?\\s*|fluid\\s+)?(?:oz|ounces?)(?![a-z])`, 'i');
+
+const readAmount = (text) => text.replace(',', '.').split(/\s+/)
+  .reduce((sum, part) => {
+    const [top, bottom] = part.split('/').map(Number);
+    return sum + (bottom === undefined ? top : top / bottom);
+  }, 0);
+
+const tidy = (n) => Math.round(n * 100) / 100;
+/** The smallest serving the food schema will store. */
+const MIN_SERVING = 0.1;
+const usable = (size, unit) => (Number.isFinite(size) && tidy(size) >= MIN_SERVING ? { size: tidy(size), unit } : null);
+
+/** The weight or volume written in a serving's text, or null: "2 tbsp (32 g)" is 32 g. */
+function servingFromText(text) {
+  const metric = text.match(METRIC_AMOUNT);
+  if (metric) {
+    const [unit, factor] = METRIC[metric[3].toLowerCase()];
+    return usable(Number(metric[1] || 1) * readAmount(metric[2]) * factor, unit);
+  }
+  const ounces = text.match(OUNCES);
+  if (!ounces) return null;
+  return ounces[2]
+    ? usable(readAmount(ounces[1]) * 29.57, 'ml')
+    : usable(readAmount(ounces[1]) * 28.35, 'g');
+}
+
+/**
+ * How much one serving of a product is, in grams or millilitres, or null when
+ * OpenFoodFacts doesn't say. Both paths used to take the first number in the
+ * text, so "2 tbsp (32 g)" was 2 g, and search fell back to `quantity`, which
+ * is the whole package.
+ *
+ * @returns {{size: number, unit: 'g'|'ml'}|null}
+ */
+export function openFoodFactsServingSize(product = {}) {
+  const fromText = servingFromText(String(product.serving_size ?? ''));
+  const stated = num(product.serving_quantity);
+  if (stated !== null && stated > 0) {
+    const said = String(product.serving_quantity_unit || '').trim().toLowerCase();
+    // Without a unit it is OFF's own reading of the text, in grams or millilitres.
+    const [unit, factor] = said ? METRIC[said] || [] : [fromText?.unit || 'g', 1];
+    const serving = unit && usable(stated * factor, unit);
+    if (serving) return serving;
+  }
+  return fromText;
+}
+
+/**
+ * A product's serving and the nutrition in that serving, for both the search
+ * and the barcode path. The two always describe the same amount of food.
+ *
+ * With no known serving weight the product is read per 100 g, and its
+ * `*_serving` numbers are left alone: they are for an amount nobody stated. A
+ * product with only those is one "serving".
+ */
+export function readOpenFoodFactsProduct(product = {}) {
+  const nutriments = product.nutriments || {};
+  const serving = openFoodFactsServingSize(product);
+  if (serving) return { serving, nutrition: normalizeOpenFoodFactsNutrition(nutriments, serving.size) };
+
+  const only = (suffix) => Object.fromEntries(Object.entries(nutriments).filter(([key]) => key.endsWith(suffix)));
+  const per100 = normalizeOpenFoodFactsNutrition(only('_100g'), 100);
+  const perOne = normalizeOpenFoodFactsNutrition(only('_serving'), 100);
+  return per100.nutritionMissing && !perOne.nutritionMissing
+    ? { serving: { size: 1, unit: 'serving' }, nutrition: perOne }
+    : { serving: { size: 100, unit: 'g' }, nutrition: per100 };
+}
+
+export default { normalizeOpenFoodFactsNutrition, perServing, openFoodFactsServingSize, readOpenFoodFactsProduct };
