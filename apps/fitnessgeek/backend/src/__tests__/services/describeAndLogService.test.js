@@ -517,9 +517,45 @@ describe('the amount he said', () => {
     expect(result.logged[0]).toMatchObject({ source: 'estimate', loggedServings: 1, calories: 430 });
   });
 
-  test('a branded count is still a count', async () => {
-    tenders({ size: 3, unit: 'oz' });
-    expect((await run('2 kroger chicken tenders')).logged[0]).toMatchObject({ source: 'catalog', loggedServings: 2 });
+  describe('a count of a branded food, against what the catalog calls a serving', () => {
+    const catalogFood = (name, serving, calories) => unifiedSearch.mockImplementation(async () => [{
+      id: 'cat-1', name, source: 'fatsecret', serving, nutrition: { calories_per_serving: calories }
+    }]);
+
+    test.each([
+      // [said, catalog name, serving, kcal per serving, servings logged, kcal logged]
+      ['10 mcdonalds nuggets', 'McDonalds Nuggets', { size: 4, unit: 'pieces' }, 170, 2.5, 425], // was 10 servings, 1,700
+      ['10 mcdonalds nuggets', 'McDonalds Nuggets', { size: 1, unit: '4 pieces (64 g)' }, 170, 2.5, 425],
+      ['8 mcdonalds nuggets', 'McDonalds Nuggets', { size: 4, unit: '4 nuggets' }, 170, 2, 340],
+      ['2 mcdonalds cheeseburgers', 'McDonalds Cheeseburger', { size: 1, unit: '1 burger (119 g)' }, 300, 2, 600],
+      ['2 kroger chicken tenders', 'Kroger Chicken Tenders', { size: 1, unit: 'serving' }, 220, 2, 440],
+      ['half a mcdonalds cheeseburger', 'McDonalds Cheeseburger', { size: 1, unit: 'sandwich' }, 300, 0.5, 150],
+      ['4 slices of kroger bread', 'Kroger Bread', { size: 2, unit: 'slices' }, 140, 2, 280],
+      ['2 servings of kroger cereal', 'Kroger Cereal', { size: 30, unit: 'g' }, 110, 2, 220],
+      ['mcdonalds nuggets', 'McDonalds Nuggets', { size: 4, unit: 'pieces' }, 170, 1, 170],
+      ['kroger chicken tenders', 'Kroger Chicken Tenders', { size: 3, unit: 'oz' }, 220, 1, 220]
+    ])('"%s" of %s by %j at %d kcal is %d servings, %d kcal', async (said, name, serving, each, servings, total) => {
+      catalogFood(name, serving, each);
+      expect((await run(said)).logged[0]).toMatchObject({ source: 'catalog', loggedServings: servings, calories: total });
+    });
+
+    test.each([
+      // A weight says nothing about how much one of them is.
+      ['2 mcdonalds big macs', 'McDonalds Big Macs', { size: 100, unit: 'g' }], // was 200 g
+      ['a mcdonalds big mac', 'McDonalds Big Mac', { size: 100, unit: 'g' }], // was 100 g
+      ['2 kroger chicken tenders', 'Kroger Chicken Tenders', { size: 3, unit: 'oz' }],
+      ['2 kroger chicken tenders', 'Kroger Chicken Tenders', { size: 1, unit: '3 oz (85 g)' }],
+      ['3 kroger burritos', 'Kroger Burritos', { size: 1, unit: '1/2 cup' }],
+      // Nor do these.
+      ['10 mcdonalds nuggets', 'McDonalds Nuggets', { size: 1, unit: 'package' }],
+      ['10 mcdonalds nuggets', 'McDonalds 10 Piece Nuggets', { size: 1, unit: 'serving' }],
+      ['2 kroger pizzas', 'Kroger Pizza', { size: 1, unit: 'slice' }],
+      ['a bowl of kroger cereal', 'Kroger Cereal', { size: 30, unit: 'g' }]
+    ])('"%s" of %s by %j is estimated, and says so', async (said, name, serving) => {
+      catalogFood(name, serving, 250);
+      oneEstimate(name, 777);
+      expect((await run(said)).logged[0]).toMatchObject({ source: 'estimate', estimated: true, loggedServings: 1, calories: 777 });
+    });
   });
 });
 

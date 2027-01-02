@@ -51,6 +51,7 @@ import {
   amountWords,
   servingsForAmount
 } from './foodQueryParser.js';
+import { servingsOfBranded } from './brandedServings.js';
 import { matchSavedItem, matchSavedMealSpans } from './savedItemMatcher.js';
 import foodCorrections from '@geeksuite/schemas/fitnessgeek/foodCorrections';
 import foodLogShared from '@geeksuite/schemas/fitnessgeek/foodLog';
@@ -489,11 +490,10 @@ export async function resolveEntries(entries, { userId, saved } = {}) {
 
     if (detectBrand(entry.description)) {
       const branded = await findInCatalog(entry, userId);
-      // Published facts are per serving, so a weight is converted to servings;
-      // one that can't be is estimated instead, by a model told the amount.
-      const measured = isMeasuredUnit(entry.unit);
-      const servings = branded && measured ? servingsForAmount(entry, branded) : entry.servings;
-      if (branded && servings != null) {
+      // Published facts are per serving, so a weight or a count is converted to
+      // servings; one that can't be is estimated, by a model told the amount.
+      const servings = branded ? servingsOfBranded(entry, branded) : null;
+      if (servings != null) {
         resolved[i] = {
           entry,
           source: 'catalog',
