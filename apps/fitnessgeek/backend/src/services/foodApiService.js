@@ -14,6 +14,29 @@ const openFoodFactsBreaker = createBreaker('openfoodfacts', (task) => task());
 /** Raise when a cached food would be wrong under the current transforms. */
 const CACHE_VERSION = 'v2';
 
+/** USDA's energy entries, best first: id, number. All are kcal but the last. */
+const USDA_ENERGY = [
+  [1008, '208'], // Energy
+  [2047, '957'], // Energy (Atwater General Factors): Foundation foods
+  [2048, '958'], // Energy (Atwater Specific Factors)
+  [1062, '268'] // Energy, in kJ
+];
+
+/**
+ * Calories per 100 g of a USDA food, or null when it states none. Two entries
+ * are both named "Energy", one in kcal and one in kJ, so the name can't say
+ * which is which.
+ */
+function usdaCalories(foodNutrients = []) {
+  for (const [id, number] of USDA_ENERGY) {
+    const entry = foodNutrients.find((n) => n.nutrientId === id || (n.nutrientId == null && String(n.nutrientNumber) === number));
+    if (entry?.value == null || !Number.isFinite(Number(entry.value))) continue;
+    const inKilojoules = entry.unitName ? /^kj$/i.test(entry.unitName) : id === 1062;
+    return inKilojoules ? entry.value / 4.184 : Number(entry.value);
+  }
+  return null;
+}
+
 class FoodApiService {
   constructor() {
     this.usdaApiKey = process.env.USDA_API_KEY;
@@ -77,23 +100,20 @@ class FoodApiService {
           api_key: this.usdaApiKey,
           query: query,
           pageSize: limit,
-          // `Survey (FNDDS)` has to arrive with its parentheses percent-encoded.
-          //
-          // USDA sits behind an nginx that rejects a raw `(` or `)` in the query
-          // string with a 400 and an HTML body — before the API is reached, which
-          // is why the error never looked like an API error. axios's default
-          // serializer leaves parens alone (they are sub-delims, legal per RFC
-          // 3986), so the request went out unencoded and came back 400 every
-          // single time.
-          //
-          // The catch below returns `[]` on error, so this failed SILENTLY:
-          // USDA — the authority for non-branded whole foods, the "banana"
-          // case — contributed nothing to any search, and the only symptom was
-          // thin results. Measured 2026-09-19: dropping the parens entirely
-          // returns 200, and so does this, so the dataset is kept rather than
-          // traded away for a passing request.
-          dataType: 'Foundation,SR Legacy,Survey %28FNDDS%29'
+          dataType: 'Foundation,SR Legacy,Survey (FNDDS)'
         },
+        // `Survey (FNDDS)` has to arrive with its parentheses percent-encoded.
+        //
+        // USDA sits behind an nginx that rejects a raw `(` or `)` in the query
+        // string with a 400 and an HTML body, before the API is reached. axios's
+        // default serializer leaves parens alone, so the request came back 400
+        // every time and the catch below turned that into "no results".
+        //
+        // Writing `%28` into the value (2026-09-19) got a 200, but axios encodes
+        // the percent sign again, so what arrived was `%2528FNDDS%2529`: not the
+        // name of any dataset. axios hands `encode` its strict encoder, which
+        // covers parentheses, once.
+        paramsSerializer: { encode: (value, strict) => strict(value).replace(/%2C/g, ',') },
         timeout: 10000
       }));
 
@@ -208,6 +228,7 @@ class FoodApiService {
 
     // Calculate nutrition per actual serving (not per 100g)
     const servingRatio = servingSize / 100;
+    const calories = usdaCalories(food.foodNutrients);
 
     return {
       id: `usda_${food.fdcId}`,
@@ -215,7 +236,9 @@ class FoodApiService {
       brand: food.brandOwner || food.brandName || '',
       barcode: food.gtinUpc || '',
       nutrition: {
-        calories_per_serving: Math.round((nutrients['energy'] || nutrients['calories'] || 0) * servingRatio),
+        // null is "not known", as for OpenFoodFacts; a stated 0 (water) is 0.
+        calories_per_serving: calories === null ? null : Math.round(calories * servingRatio),
+        ...(calories === null ? { nutritionMissing: true } : {}),
         protein_grams: Math.round((nutrients['protein'] || 0) * servingRatio * 10) / 10,
         carbs_grams: Math.round((nutrients['carbohydrate, by difference'] || nutrients['carbohydrates'] || 0) * servingRatio * 10) / 10,
         fat_grams: Math.round((nutrients['total lipid (fat)'] || nutrients['fat'] || 0) * servingRatio * 10) / 10,
