@@ -5,6 +5,7 @@ const { InfluxUnavailableError } = influxService;
 import UserSettings from '../models/UserSettings.js';
 import { authenticateToken } from '../middleware/auth.js';
 import logger from '../config/logger.js';
+import { mayReadInflux } from '../lib/influxOwner.js';
 
 /**
  * Build a uniform "influx unavailable" 200 response body.
@@ -20,12 +21,12 @@ function influxUnavailableResponse(err, extra = {}) {
 }
 
 /**
- * Check if user has InfluxDB enabled
+ * Only the person whose watch this is, with the switch on — lib/influxOwner.js
  */
 async function checkInfluxEnabled(req, res, next) {
   try {
     const settings = await UserSettings.getOrCreate(req.user.id);
-    if (!settings.influxEnabled) {
+    if (!mayReadInflux(req.user.id, settings)) {
       return res.status(403).json({ error: 'InfluxDB integration not enabled for this user' });
     }
     next();
@@ -42,10 +43,13 @@ async function checkInfluxEnabled(req, res, next) {
 router.get('/status', authenticateToken, async (req, res) => {
   try {
     const settings = await UserSettings.getOrCreate(req.user.id);
+    if (!mayReadInflux(req.user.id, settings)) {
+      return res.json({ userEnabled: false, serverConnected: false, error: null, reason: 'not_enabled' });
+    }
     const pingResult = await influxService.ping();
 
     res.json({
-      userEnabled: !!settings.influxEnabled,
+      userEnabled: true,
       serverConnected: pingResult.connected,
       error: pingResult.error || null
     });
@@ -102,7 +106,7 @@ router.get('/daily/:date', authenticateToken, checkInfluxEnabled, async (req, re
 router.get('/trends', authenticateToken, async (req, res) => {
   try {
     const settings = await UserSettings.getOrCreate(req.user.id);
-    if (!settings.influxEnabled) {
+    if (!mayReadInflux(req.user.id, settings)) {
       return res.json({ available: false, reason: 'not_enabled', days: [], fitnessAge: null, activeKcal30: null });
     }
   } catch (err) {

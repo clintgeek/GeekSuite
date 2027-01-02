@@ -18,6 +18,7 @@ import HealthDaily from '../models/HealthDaily.js';
 import garmin from './garminConnectService.js';
 import influxService, { InfluxUnavailableError } from './influxService.js';
 import UserSettings from '../models/UserSettings.js';
+import { mayReadInflux } from '../lib/influxOwner.js';
 
 export const SOURCES = ['garmin', 'google'];
 
@@ -207,7 +208,7 @@ export async function compare(userId, { end, days = 14, today = localToday(), in
   let garmin = { available: false, reason: 'not_enabled' };
   let points = new Map();
   const settings = await UserSettings.getOrCreate(userId);
-  if (settings?.influxEnabled) {
+  if (mayReadInflux(userId, settings)) {
     try {
       const t = await influx.getDailyTrends(last, n);
       garmin = t.available ? { available: true } : { available: false, reason: 'no_data' };

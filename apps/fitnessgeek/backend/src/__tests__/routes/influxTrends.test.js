@@ -6,6 +6,7 @@ import express from 'express';
 import request from 'supertest';
 
 class InfluxUnavailableError extends Error {}
+process.env.INFLUX_OWNER_USER_ID = 'u1';
 let settings = {};
 const getDailyTrends = jest.fn(async () => ({ available: true, days: [] }));
 

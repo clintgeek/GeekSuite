@@ -1,6 +1,6 @@
 // Phase 2 of DOCS/GOOGLE_HEALTH_PLAN.md: the garmin|google seam. Numbers are
 // made up (public repo); shapes are the HealthDaily rows phase 1 writes.
-import { describe, test, expect, jest, beforeEach } from '@jest/globals';
+import { describe, test, expect, jest, beforeEach, afterAll } from '@jest/globals';
 const mod = (p) => new URL(p, import.meta.url).pathname;
 
 const lean = (v) => ({ lean: async () => v });
@@ -165,7 +165,9 @@ describe('compare (the side-by-side)', () => {
     daily.find.mockReturnValue(lean([g('2026-12-20'), g('2026-12-21', { steps: 9000 })]));
     influx.getDailyTrends.mockResolvedValue({ available: true, days: [p('2026-12-19'), p('2026-12-20'), p('2026-12-21')] });
     settings.getOrCreate.mockResolvedValue({ influxEnabled: true });
+    process.env.INFLUX_OWNER_USER_ID = 'u1';
   });
+  afterAll(() => { delete process.env.INFLUX_OWNER_USER_ID; });
 
   test('one row per day, oldest first, both sides raw, verdicts against the tolerances', async () => {
     const r = await svc.compare('u1', { end: '2026-12-21', days: 3, today: '2026-12-22', influx });
@@ -187,6 +189,14 @@ describe('compare (the side-by-side)', () => {
     expect(influx.getDailyTrends).not.toHaveBeenCalled();
     expect(r.garmin).toEqual({ available: false, reason: 'not_enabled' });
     expect(r.days[1].google.steps).toBe(9000);
+    expect(r.days[1].garmin).toBeNull();
+  });
+
+  test.each([['another account', 'owner'], ['no owner set', '']])('not the owner of the watch data (%s): not enabled, and Influx is never asked', async (_n, owner) => {
+    process.env.INFLUX_OWNER_USER_ID = owner;
+    const r = await svc.compare('u1', { end: '2026-12-21', days: 2, today: '2026-12-22', influx });
+    expect(influx.getDailyTrends).not.toHaveBeenCalled();
+    expect(r.garmin).toEqual({ available: false, reason: 'not_enabled' });
     expect(r.days[1].garmin).toBeNull();
   });
 
