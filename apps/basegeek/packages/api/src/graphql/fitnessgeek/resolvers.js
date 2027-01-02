@@ -39,7 +39,7 @@ import derivationModule from '@geeksuite/schemas/fitnessgeek/bodyCompositionDeri
 import { leanMassFor, loadBodyCompScans, toBodyCompPoint } from './bodyCompPoints.js';
 import medicationSchemaModule from '@geeksuite/schemas/fitnessgeek/medication';
 import { isCalendarDay, pastSchedulesAfterEdit, pastSchedulesAfterRestart, scheduleProblem } from './medicationSchedule.js';
-import { historyQuery, validateClientId, validateExperienceInput, validateFitnessMealsArgs, validateParseFoodEntryArgs, validatePushSubscription, validateReminders } from './validation.js';
+import { historyQuery, validateChat, validateClientId, validateDays, validateExperienceInput, validateFitnessMealsArgs, validateLogRange, validateParseFoodEntryArgs, validatePushSubscription, validateReminders } from './validation.js';
 import reminderService, { reminderPrefs } from './reminderService.js';
 import { runAIFeature } from '../../services/aiFeatureRunner.js';
 import { runInsight, sanitizeChatHistory, CHAT_MAX_CALLS_PER_DAY } from './insightsAI.js';
@@ -1261,6 +1261,7 @@ export const resolvers = {
         if (mealType) return FoodLog.getLogsByMealType(user.id, mealType, date);
         return FoodLog.getLogsForDate(user.id, date);
       } else if (startDate && endDate) {
+        validateLogRange({ startDate, endDate });
         return FoodLog.getLogsForDateRange(user.id, startDate, endDate);
       }
       return FoodLog.getRecentLogs(user.id, 50);
@@ -1498,6 +1499,7 @@ export const resolvers = {
 
     fitnessFoodReportOverview: async (_, { start, end, days = 7 }, { user }) => {
       if (!user) throw new Error('Unauthorized');
+      validateDays(days);
       const { startDate, endDate } = reportWindow({ start, end, days }, 'fitnessFoodReportOverview');
       const logs = await FoodLog.find({ user_id: user.id, log_date: { $gte: startDate, $lte: endDate } }).populate('food_item_id').lean();
       const daily = buildDaily(logs);
@@ -1543,6 +1545,7 @@ export const resolvers = {
 
     fitnessFoodReportTrends: async (_, { start, end, days = 30 }, { user }) => {
       if (!user) throw new Error('Unauthorized');
+      validateDays(days);
       const { startDate, endDate } = reportWindow({ start, end, days }, 'fitnessFoodReportTrends');
       const logs = await FoodLog.find({ user_id: user.id, log_date: { $gte: startDate, $lte: endDate } }).populate('food_item_id').lean();
       const daily = buildDaily(logs);
@@ -1607,7 +1610,7 @@ export const resolvers = {
 
     fitnessInsightsContext: async (_, { days = 7 }, { user }) => {
       if (!user) throw new Error('Unauthorized');
-      return buildUserContext(user.id, { daysBack: days });
+      return buildUserContext(user.id, { daysBack: validateDays(days ?? 7) });
     },
 
     /**
@@ -1804,13 +1807,14 @@ export const resolvers = {
   },
 
   Mutation: {
-    fitnessInsightsChat: async (_, { message, history }, { user }) => {
+    fitnessInsightsChat: async (_, args, { user }) => {
       if (!user) throw new Error('Unauthorized');
+      const { message, history } = validateChat({ message: args.message, history: sanitizeChatHistory(args.history) });
       const context = await buildUserContext(user.id, { daysBack: 30 });
       const systemPrompt = `You are a helpful health assistant with access to the user's health data.\n\nUSER HEALTH DATA (LAST 30 DAYS):\n${ JSON.stringify(context, null, 2) }\n\nAnswer based on the actual data provided.`;
       const messages = [
         { role: 'system', content: systemPrompt },
-        ...sanitizeChatHistory(history),
+        ...history,
         { role: 'user', content: message }
       ];
       return runInsight({ userId: user.id, feature: 'chat', type: 'chat', messages, maxTokens: 2000, maxCallsPerDay: CHAT_MAX_CALLS_PER_DAY });
@@ -1847,7 +1851,7 @@ export const resolvers = {
       // Calendar date at UTC midnight, matching the read path. REST's
       // add-to-log used parseLocalDate() here and wrote LOCAL midnight, which
       // lands on the previous UTC day west of UTC; this is the fixed version.
-      const logDate = toUtcMidnight(date || format(new Date(), 'yyyy-MM-dd'));
+      const logDate = saneLogDate(date || format(new Date(), 'yyyy-MM-dd'));
 
       // A food the caller cannot read (its owner has left the household) is
       // logged as the caller's own copy of it: the meal, which they may read,
@@ -2105,8 +2109,8 @@ export const resolvers = {
       if (earlier) return earlier;
       // eslint-disable-next-line no-unused-vars
       const { food_item, food_item_id, log_date, ...rest } = input;
+      const logDate = saneLogDate(log_date);
       const food = await resolveLogFoodItem(input, user.id);
-      const logDate = toUtcMidnight(log_date);
       // A number this person has corrected replaces the one the client had:
       // the food's old one, or the catalog's when they tapped a search result
       // (a result, not a saved row, when its id isn't one of ours).
@@ -2485,6 +2489,9 @@ export const resolvers = {
       const earlier = clientId && await alreadyLogged(user.id, clientRowsFilter(clientId));
       if (earlier) return earlier;
 
+      const sourceDate = toUtcMidnight(requireCalendarDate(from_date, 'copyFitnessMeal'));
+      const targetDate = saneLogDate(requireCalendarDate(to_date, 'copyFitnessMeal'));
+
       let sourceUserId = user.id;
       if (from_user_id && from_user_id !== user.id) {
         const [userSettings, memberSettings] = await Promise.all([
@@ -2499,7 +2506,7 @@ export const resolvers = {
         sourceUserId = from_user_id;
       }
 
-      const query = { user_id: sourceUserId, log_date: new Date(from_date) };
+      const query = { user_id: sourceUserId, log_date: sourceDate };
       if (from_meal_type) query.meal_type = from_meal_type;
 
       const sourceLogs = await FoodLog.find(query);
@@ -2519,7 +2526,6 @@ export const resolvers = {
       // One per meal the copy lands in: a whole day copied is still breakfast,
       // lunch and dinner, and removing one of them must not take the others.
       const mealLogIds = new Map();
-      const targetDate = new Date(to_date);
 
       for (const sourceLog of sourceLogs) {
         const targetMealType = to_meal_type || sourceLog.meal_type;
@@ -2550,7 +2556,7 @@ export const resolvers = {
         if (raced) return raced;
         throw err;
       }
-      await DailySummary.updateFromLogs(user.id, to_date);
+      await DailySummary.updateFromLogs(user.id, targetDate);
       return newLogs.map(l => l.populate('food_item_id'));
     },
   },

@@ -148,3 +148,28 @@ export const validateReminders = validateInput(z.object({
   meals: reminderGroup(REMINDER_DEFAULT_TIMES.meals),
   meds: reminderGroup(REMINDER_DEFAULT_TIMES.meds),
 }).strict());
+
+/** The most days one report, log range or insight may cover. */
+export const RANGE_DAYS_MAX = 366;
+const validateDaysArgs = validateInput(z.object({ days: z.number().int().min(1).max(RANGE_DAYS_MAX) }));
+export const validateDays = (days) => validateDaysArgs({ days }).days;
+
+/** A start and end day, both included, no further apart than RANGE_DAYS_MAX. */
+export const validateLogRange = validateInput(z.object({ startDate: z.coerce.date(), endDate: z.coerce.date() }).refine(
+  ({ startDate, endDate }) => (endDate - startDate) / 86400000 < RANGE_DAYS_MAX,
+  { message: `at most ${RANGE_DAYS_MAX} days`, path: ['endDate'] }
+));
+
+/**
+ * `fitnessInsightsChat`: what a person types is refused past the limit. An
+ * earlier turn is cut to it instead, because the assistant's own answers can
+ * run longer and one long answer must not end the conversation.
+ */
+export const CHAT_TEXT_MAX = 4000;
+export const validateChat = validateInput(z.object({
+  message: z.string().max(CHAT_TEXT_MAX),
+  history: z.array(z.object({
+    role: z.string(),
+    content: z.string().transform((text) => text.slice(0, CHAT_TEXT_MAX)),
+  })),
+}));
