@@ -212,7 +212,7 @@ class AIInsightsService {
    */
   async getWeightContext(userId, startDate, endDate) {
     const weights = await Weight.find({
-      user_id: userId,
+      userId, // not user_id: this collection's own spelling
       log_date: { $gte: startDate, $lte: endDate }
     }).sort({ log_date: 1 }).lean();
 
@@ -241,7 +241,7 @@ class AIInsightsService {
    */
   async getBPContext(userId, startDate, endDate) {
     const readings = await BloodPressure.find({
-      user_id: userId,
+      userId, // not user_id: this collection's own spelling
       log_date: { $gte: startDate, $lte: endDate }
     }).sort({ log_date: -1 }).lean();
 
