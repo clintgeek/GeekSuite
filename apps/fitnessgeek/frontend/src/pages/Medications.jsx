@@ -253,7 +253,9 @@ export default function Medications() {
     schedule_kind: asNeeded ? 'as_needed' : someDays ? 'some_days' : 'daily',
     schedule_days: someDays ? WEEKDAYS.map(({ value }) => value).filter((d) => scheduleDays.includes(d)) : [],
     suggested_indications: (sameDrug && (details?.suggested || editingMed?.suggested_indications)) || [],
-    user_indications: userTags,
+    // A reason typed but not yet added with its own button is still what she
+    // meant: Save keeps it (it used to be dropped without a word).
+    user_indications: newTag.trim() && !userTags.includes(newTag.trim()) ? [...userTags, newTag.trim()] : userTags,
   });
 
   const saveMedication = async () => {
@@ -731,7 +733,7 @@ export default function Medications() {
                     />
                   ))}
                 </Stack>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 1 }}>
+                <Stack direction="row" spacing={2} sx={{ mt: 1, alignItems: 'stretch' }}>
                   <TextField
                     size="small"
                     fullWidth
@@ -740,7 +742,9 @@ export default function Medications() {
                     onChange={(e) => setNewTag(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitTag(); } }}
                   />
-                  <Button variant="outlined" onClick={commitTag} sx={{ minHeight: 44 }}>Add</Button>
+                  {/* Beside the box, and small: full width under it, it read as a
+                      second Save right above the real one. */}
+                  <Button variant="outlined" onClick={commitTag} disabled={!newTag.trim()} sx={{ minHeight: 44, minWidth: 72, flexShrink: 0 }}>Add</Button>
                 </Stack>
               </Box>
             </Stack>
