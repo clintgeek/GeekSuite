@@ -486,8 +486,8 @@ importers:
         specifier: ^8.0.3
         version: 8.24.15(@aws-sdk/credential-providers@3.990.0)(socks@2.8.11)
       multer:
-        specifier: ^1.4.5-lts.1
-        version: 1.4.5-lts.2
+        specifier: ^2.5.0
+        version: 2.5.0
       opossum:
         specifier: 10.0.0
         version: 10.0.0
