@@ -218,7 +218,7 @@ const BPInsights = ({ bpLogs = [] }) => {
           first={!insights.weekCategory}
           name={BP_LABELS.month}
           amount={`${month.systolic}/${month.diastolic}`}
-          of={`· from ${readingsWord(month.count)}`}
+          of={<Box component="span" sx={{ whiteSpace: 'nowrap' }}>from {readingsWord(month.count)}</Box>}
         />
       )}
       {month && (
