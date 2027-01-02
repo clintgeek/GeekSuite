@@ -6,7 +6,8 @@ import { entryCal, changedWords } from '../FoodLog/estimateWords.js';
 import { TWO_LINES } from './clamp.js';
 
 /**
- * What was just logged, one line per entry: the name, its calories, and Fix.
+ * What was just logged, one row per entry: the name with its calories under
+ * it, and Change.
  * Shared by the composer's result card (Simple) and the "Just added" strip
  * on a meal card (Full), so the two can't drift apart.
  *
@@ -22,11 +23,16 @@ export default function EntryList({ items = [], onFix, busy = false, showMeal = 
           component="li"
           key={item.logId || item.name}
           data-testid="entry-row"
-          sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 48 }}
+          sx={{ display: 'flex', alignItems: 'center', gap: 2, minHeight: 56, py: 0.5 }}
         >
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography title={item.name} sx={{ fontSize: '1.0625rem', fontWeight: 700, color: 'text.primary', lineHeight: 1.3, ...TWO_LINES }}>
               {withAmount(item.name, item.servings)}
+            </Typography>
+            {/* Under the name, not beside it: three things on one line left a
+                phone 100px for the name, and "Chicken soup, 1 bowl" broke in two. */}
+            <Typography data-testid="entry-cal" sx={{ fontSize: '1rem', color: 'text.secondary', lineHeight: 1.35 }}>
+              {entryCal(item.calories, item.estimated)}
             </Typography>
             {showMeal && item.mealType && (
               <Typography data-testid="entry-meal" sx={{ fontSize: '0.9375rem', color: 'text.secondary', lineHeight: 1.3 }}>
@@ -44,9 +50,6 @@ export default function EntryList({ items = [], onFix, busy = false, showMeal = 
               </Typography>
             )}
           </Box>
-          <Typography sx={{ fontSize: '1rem', fontWeight: 700, color: 'text.secondary', whiteSpace: 'nowrap' }}>
-            {entryCal(item.calories, item.estimated)}
-          </Typography>
           {onFix && item.logId && (
             <Button
               variant="outlined"
