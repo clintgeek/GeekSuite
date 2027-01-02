@@ -582,7 +582,8 @@ A dedicated pass over `apps/*/Dockerfile`, `apps/*/docker-compose.yml`, `apps/*/
   this tree.
 - `apps/fitnessgeek/backend/env.example` (nested, one level below this pass's `apps/*/env.example`
   scope) has the same drift as the top-level file did (`DB_HOST`/`DB_USER`/`DB_PASSWORD` instead
-  of `MONGODB_URI`) — not touched, flagged for whoever owns that tree.
+  of `MONGODB_URI`) — not touched, flagged for whoever owns that tree. (Fixed 2027-01-01: it is
+  now a pointer to `apps/fitnessgeek/env.example`.)
 
 ---
 

@@ -297,11 +297,12 @@ npm test -- --grep "food items"
 
 ### Docker
 ```bash
-# Build image
-docker build -t fitnessgeek-backend .
+# One image holds the backend and the built frontend; build it from the repo root.
+# Local use only: production deploys are a push to main (DOCS/CICD.md).
+docker build -f apps/fitnessgeek/Dockerfile -t fitnessgeek-local .
 
 # Run container
-docker run -p 3001:3001 --env-file .env fitnessgeek-backend
+docker run -p 3001:3001 --env-file apps/fitnessgeek/backend/.env fitnessgeek-local
 ```
 
 ### Manual Deployment

@@ -465,10 +465,8 @@ of `packages/`, and `apps/fitnessgeek/**` into the image, then runs
 `workspace:*` ranges into real symlinks under
 `/app/apps/fitnessgeek/backend/node_modules/@geeksuite/`.
 
-`apps/fitnessgeek/backend/Dockerfile` exists but is **not** the production
-build — it installs from `package-lock.json` with the backend directory alone
-as its context, so the `workspace:*` deps do not resolve there. It is kept on
-the same node version as the real one; treat it as a standalone smoke test.
+It is the only Dockerfile this app has. The standalone `backend/` and
+`frontend/` ones were removed on 2027-01-01: nothing built them.
 
 Adding a new `workspace:*` dependency therefore needs a root `pnpm install`
 (so `pnpm-lock.yaml` is in step) or the frozen-lockfile install in the image
