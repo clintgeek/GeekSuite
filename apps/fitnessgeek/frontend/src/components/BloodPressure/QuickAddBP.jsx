@@ -124,7 +124,7 @@ const QuickAddBP = ({ onAdd, autoOpen = false, onAutoOpened }) => {
     if (!duplicate) return;
     const later = oneMinuteLater(duplicate.measured_at);
     const day = localDayOf(later) || duplicate.date;
-    const { time: t } = splitInstantToLocal(later);
+    const { time: t } = splitInstantToLocal({ measured_at: later, log_date: day });
     if (t) setTime(t);
     setPickedDate(day);
     setWhenTouched(true);

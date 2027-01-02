@@ -93,7 +93,7 @@ const AddBPDialog = ({ open, onClose, onAdd, mode = 'add', initialValues = null 
   useEffect(() => {
     if (!open) return;
     if (isEdit && initialValues) {
-      const { date: d, time: t } = splitInstantToLocal(initialValues.measured_at);
+      const { date: d, time: t } = splitInstantToLocal(initialValues);
       setSystolic(String(initialValues.systolic ?? ''));
       setDiastolic(String(initialValues.diastolic ?? ''));
       setPulse(initialValues.pulse != null ? String(initialValues.pulse) : '');
@@ -177,7 +177,7 @@ const AddBPDialog = ({ open, onClose, onAdd, mode = 'add', initialValues = null 
     if (isEdit) {
       // An edit of the numbers only sends the row's own instant back, so it
       // neither moves the reading nor loses its seconds.
-      const hadTime = Boolean(splitInstantToLocal(initialValues?.measured_at).time);
+      const hadTime = Boolean(splitInstantToLocal(initialValues).time);
       measuredAt = !whenTouched && hadTime ? initialValues.measured_at : combineDateTimeToISO(date, time);
     } else {
       measuredAt = measuredAtForSave(date, time, { timeTouched });
@@ -197,7 +197,7 @@ const AddBPDialog = ({ open, onClose, onAdd, mode = 'add', initialValues = null 
     const later = oneMinuteLater(duplicate.measured_at);
     const day = localDayOf(later);
     // Show what is being saved, in case it fails again.
-    const { time: t } = splitInstantToLocal(later);
+    const { time: t } = splitInstantToLocal({ measured_at: later, log_date: day });
     if (t) setTime(t);
     if (day) setDate(day);
     setWhenTouched(true);

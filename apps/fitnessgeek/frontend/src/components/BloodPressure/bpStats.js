@@ -70,7 +70,7 @@ export function bpTrend(logs) {
   return { direction, newer, older };
 }
 
-const timed = (log) => Boolean(log.measured_at) && !isDayResolutionInstant(log.measured_at);
+const timed = (log) => Boolean(log.measured_at) && !isDayResolutionInstant(log);
 
 /** Was `a` certainly taken after `b`? A reading with no time only knows its day. */
 const takenAfter = (a, b) => (timed(a) && timed(b)

@@ -80,7 +80,7 @@ const BPLogList = ({ logs: rawLogs, onDelete, onEdit }) => {
           // An instant, unlike `log_date` — rendered in the viewer's own
           // timezone, not forced to UTC. Empty string (not a fabricated
           // time) when the row has none yet.
-          const timeLabel = formatLocalTime(log.measured_at);
+          const timeLabel = formatLocalTime(log);
 
           return (
             <ListRow component="li" key={log.id || log._id} first={index === 0} data-testid="bp-log-row" sx={{ gap: 1, py: 1.5 }}>

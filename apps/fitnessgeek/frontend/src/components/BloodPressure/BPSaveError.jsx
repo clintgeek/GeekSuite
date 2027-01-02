@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Alert } from '@mui/material';
-import { formatLocalTime, oneMinuteLater } from './bpTimeUtils.js';
+import { formatLocalTime, localDayOf, oneMinuteLater } from './bpTimeUtils.js';
 
 /** What the form's own Save button reads while the duplicate note is showing. */
 export const SAVE_SECOND_READING = 'Save as a second reading';
@@ -35,8 +35,9 @@ const BPSaveError = ({ error, duplicateAt = null, sx }) => {
   }, [duplicateAt]);
 
   if (duplicateAt) {
-    const at = formatLocalTime(duplicateAt);
-    const later = formatLocalTime(oneMinuteLater(duplicateAt));
+    const timeOf = (at) => formatLocalTime({ measured_at: at, log_date: localDayOf(at) });
+    const at = timeOf(duplicateAt);
+    const later = timeOf(oneMinuteLater(duplicateAt));
     return (
       <Alert ref={note} severity="info" role="alert" data-testid="bp-duplicate" sx={{ scrollMarginBottom: 16, ...sx }}>
         {at && later

@@ -52,24 +52,24 @@ const REAL = {
 
 describe('backfilled rows are day-resolution, not 7:00 PM the day before', () => {
   it('recognises a UTC-midnight instant as day-resolution and a real one as not', () => {
-    expect(isDayResolutionInstant(BACKFILLED.measured_at)).toBe(true);
-    expect(isDayResolutionInstant(REAL.measured_at)).toBe(false);
+    expect(isDayResolutionInstant(BACKFILLED)).toBe(true);
+    expect(isDayResolutionInstant(REAL)).toBe(false);
   });
 
   it('shows no time for a backfilled reading', () => {
     // Without the guard this is '7:00 PM' — a measurement that never happened.
-    expect(formatLocalTime(BACKFILLED.measured_at)).toBe('');
+    expect(formatLocalTime(BACKFILLED)).toBe('');
   });
 
   it('still shows the real time for a reading that has one', () => {
     // The guard must not swallow genuine times; 13:01Z is 8:01 AM in Chicago.
-    expect(formatLocalTime(REAL.measured_at)).toBe('8:01 AM');
+    expect(formatLocalTime(REAL)).toBe('8:01 AM');
   });
 
   it('pre-fills the edit dialog with the reading OWN day, not the day before', () => {
     // The data-loss case: local conversion of 2026-10-07T00:00Z yields
     // 2026-10-06 in Chicago, and saving would move the reading back a day.
-    const { date, time } = splitInstantToLocal(BACKFILLED.measured_at);
+    const { date, time } = splitInstantToLocal(BACKFILLED);
     expect(date).toBe('2026-10-07');
     expect(time).toBe('');
   });

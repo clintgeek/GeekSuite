@@ -19,7 +19,7 @@ const FAILED = 'Couldn’t be loaded, so it is missing from this summary.';
 // ── Blood pressure ─────────────────────────────────────────────────────────
 
 /** "5:42 AM", with an ordinary space (some browsers put a narrow one in). */
-const timeOf = (log) => formatLocalTime(log.measured_at).replace(/\s/g, ' ');
+const timeOf = (log) => formatLocalTime(log).replace(/\s/g, ' ');
 const whenOf = (log) => [shortDay(readingDay(log)), timeOf(log)].filter(Boolean).join(', ');
 const pair = (r) => `${r.systolic}/${r.diastolic}`;
 
@@ -32,7 +32,7 @@ function averageText(logs) {
     : `Too few to average: ${readingsWord(avg.count)} on ${avg.days} ${avg.days === 1 ? 'day' : 'days'}`;
 }
 
-const hourOf = (log) => (log.measured_at && !isDayResolutionInstant(log.measured_at) ? new Date(log.measured_at).getHours() : null);
+const hourOf = (log) => (log.measured_at && !isDayResolutionInstant(log) ? new Date(log.measured_at).getHours() : null);
 const between = (from, to) => (log) => { const h = hourOf(log); return h !== null && h >= from && h < to; };
 
 function bloodPressureSection(logs) {
