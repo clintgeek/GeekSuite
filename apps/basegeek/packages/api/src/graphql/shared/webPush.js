@@ -23,6 +23,9 @@ export async function loadWebPush() {
   return webpush;
 }
 
+/** web-push waits for ever unless it is told how long. */
+export const PUSH_TIMEOUT_MS = 10000;
+
 /**
  * Push one payload to one device: 'sent', 'pruned' or 'failed'.
  *
@@ -39,7 +42,7 @@ export async function sendPush({ transport, model, subscription, payload, option
         keys: { p256dh: subscription.keys.p256dh, auth: subscription.keys.auth },
       },
       JSON.stringify(payload),
-      ...(options ? [options] : [])
+      { timeout: PUSH_TIMEOUT_MS, ...options }
     );
     return 'sent';
   } catch (err) {

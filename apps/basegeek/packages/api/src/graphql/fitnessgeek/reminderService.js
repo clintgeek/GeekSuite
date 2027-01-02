@@ -24,6 +24,8 @@ const { REMINDER_DEFAULT_TIMES } = userSettingsModule;
 /** Later than this and it is not sent that day: a server back up is quiet. */
 export const WINDOW_MINUTES = 30;
 export const TICK_INTERVAL_MS = 60 * 1000;
+/** A sweep still going after this is left behind, so the next one can run. */
+export const TICK_DEADLINE_MS = 50 * 1000;
 
 /**
  * What each one says. Lock screens are public, so never what was eaten or
@@ -145,6 +147,7 @@ class FitnessReminderService {
         // rather than sending it every minute.
         if (!await FitnessReminderSent.claim(userId, `${group}.${name}`, date)) continue;
         const transport = await this.getTransport();
+        const results = [];
         for (const subscription of devices) {
           const result = await sendPush({
             transport,
@@ -156,6 +159,12 @@ class FitnessReminderService {
             label: 'FitnessReminders',
           });
           summary[result] += 1;
+          results.push(result);
+        }
+        // No device took it and at least one may yet: the next sweep in the
+        // window tries again. One that took it is never sent it twice.
+        if (results.includes('failed') && !results.includes('sent')) {
+          await FitnessReminderSent.release(userId, `${group}.${name}`, date);
         }
       }
     }
@@ -183,7 +192,7 @@ class FitnessReminderService {
   // ── Scheduler ──────────────────────────────────────────────────────────────
 
   /** Start the 60-second sweep. A logged no-op when VAPID is not configured. */
-  start({ intervalMs = TICK_INTERVAL_MS } = {}) {
+  start({ intervalMs = TICK_INTERVAL_MS, deadlineMs = TICK_DEADLINE_MS } = {}) {
     if (this.timer) return false;
     if (!isPushConfigured()) {
       logger.info('[FitnessReminders] VAPID keys not configured — reminder scheduler disabled');
@@ -193,12 +202,19 @@ class FitnessReminderService {
     this.timer = setInterval(() => {
       if (this.ticking) return; // a slow sweep never stacks on the next
       this.ticking = true;
-      this.tick()
+      let timer;
+      const deadline = new Promise((_, reject) => {
+        timer = setTimeout(reject, deadlineMs, new Error(`no answer after ${deadlineMs}ms`));
+      });
+      Promise.race([this.tick(), deadline])
         .then((summary) => {
           if (summary.sent || summary.pruned || summary.failed) logger.info({ summary }, '[FitnessReminders] tick');
         })
         .catch((err) => logger.error({ err }, '[FitnessReminders] tick failed'))
-        .finally(() => { this.ticking = false; });
+        .finally(() => {
+          clearTimeout(timer);
+          this.ticking = false;
+        });
     }, intervalMs);
     this.timer.unref?.();
     return true;

@@ -87,7 +87,7 @@ describe('a meal', () => {
     expect(sends[0].payload).toEqual({
       title: 'Breakfast', body: 'Nothing logged for breakfast yet.', url: '/', tag: 'fitnessgeek-meals-breakfast',
     });
-    expect(sends[0].options).toEqual({ TTL: 1800 });
+    expect(sends[0].options).toEqual({ TTL: 1800, timeout: 10000 });
     await service.tick(at('08:30', '2026-12-29'));
     expect(sends).toHaveLength(4);
   });
@@ -228,6 +228,34 @@ describe('who is asked', () => {
     expect(await Subscription.countDocuments({})).toBe(0);
   });
 
+  test('a push no device took is tried again in the window, and once taken is not sent again', async () => {
+    await device();
+    await device(ALICE, CHICAGO, 'tablet');
+    await breakfastOn();
+    failWith = Object.assign(new Error('try later'), { statusCode: 503 });
+    await service.tick(at('08:30'));
+    failWith = null;
+    await service.tick(at('08:31'));
+    expect(sends).toHaveLength(4);
+    await service.tick(at('08:32'));
+    expect(sends).toHaveLength(4);
+  });
+
+  test('one device took it and the other failed: it is not sent again', async () => {
+    await device();
+    await device(ALICE, CHICAGO, 'tablet');
+    await breakfastOn();
+    service.setTransport({
+      sendNotification: async ({ endpoint }) => {
+        sends.push({ endpoint });
+        if (endpoint.endsWith('tablet')) throw Object.assign(new Error('try later'), { statusCode: 503 });
+      },
+    });
+    await service.tick(at('08:30'));
+    await service.tick(at('08:31'));
+    expect(sends).toHaveLength(2);
+  });
+
   test('one person’s broken row does not stop the next person’s', async () => {
     await device(ALICE);
     await device(BOB);
@@ -278,6 +306,23 @@ describe('the settings and the devices, over GraphQL', () => {
     expect(await M.removeFitnessPushSubscription(null, { endpoint }, ctx(ALICE))).toBe(true);
     await expect(Q.fitnessReminders(null, {}, {})).rejects.toThrow('Unauthorized');
   });
+});
+
+test('a sweep that never finishes does not stop the ones after it', async () => {
+  const kept = [process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY];
+  process.env.VAPID_PUBLIC_KEY = 'pub';
+  process.env.VAPID_PRIVATE_KEY = 'priv';
+  const tick = jest.spyOn(service, 'tick').mockImplementation(() => new Promise(() => {}));
+  try {
+    service.start({ intervalMs: 10, deadlineMs: 30 });
+    await new Promise((r) => { setTimeout(r, 300); });
+    expect(tick.mock.calls.length).toBeGreaterThan(1);
+  } finally {
+    service.stop();
+    ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY'].forEach((name, i) => {
+      if (kept[i] === undefined) delete process.env[name]; else process.env[name] = kept[i];
+    });
+  }
 });
 
 test('the sweep does not start without keys, starts once with them, and stops', () => {

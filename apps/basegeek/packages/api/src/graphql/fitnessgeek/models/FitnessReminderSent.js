@@ -32,5 +32,14 @@ schema.statics.claim = async function claim(userId, key, localDate) {
   }
 };
 
+/**
+ * Give today's sending back: nobody received it. To the day before rather than
+ * deleted, so no earlier day opens up again.
+ */
+schema.statics.release = async function release(userId, key, localDate) {
+  const dayBefore = new Date(Date.parse(`${localDate}T00:00:00.000Z`) - 86400000).toISOString().slice(0, 10);
+  await this.updateOne({ user_id: userId, key, local_date: localDate }, { $set: { local_date: dayBefore } });
+};
+
 const conn = getAppConnection('fitnessgeek');
 export default conn.models.FitnessReminderSent || conn.model('FitnessReminderSent', schema);
