@@ -44,3 +44,12 @@ describe('MongoDB operators in a request', () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe('body size', () => {
+  test('over 1 MB of JSON is refused', async () => {
+    expect((await request(app).post('/api/not-a-route').send({ a: 'x'.repeat(1.5 * 1024 * 1024) })).status).toBe(413);
+  });
+  test('a large ordinary one is not', async () => {
+    expect((await request(app).post('/api/not-a-route').send({ a: 'x'.repeat(500 * 1024) })).status).toBe(404);
+  });
+});

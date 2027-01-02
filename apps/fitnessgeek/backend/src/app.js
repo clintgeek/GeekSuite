@@ -170,7 +170,10 @@ app.use((req, res, next) => (
   req.path === '/share-target' ? next() : corsMiddleware(req, res, next)
 ));
 
-app.use(express.json({ limit: '10mb' }));
+// Parsed before anyone is authenticated, so the limit is what the app needs and
+// no more. Photos and scans are multipart and have their own limits; the
+// largest JSON a screen sends is a pasted recipe or one log entry, a few KB.
+app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(rejectOperators);
 app.use(cookieParser());
