@@ -23,7 +23,7 @@ const redisClient = {
     finishConnect = () => { ready = true; resolve({}); };
   })),
   isReady: () => ready,
-  quit: jest.fn()
+  disconnect: jest.fn()
 };
 
 let listening;

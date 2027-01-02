@@ -7,14 +7,15 @@
 import { createClient } from 'redis';
 import logger from './logger.js';
 
+const MAX_RECONNECT_WAIT_MS = 30000;
+
 class RedisClient {
   constructor() {
     this.client = null;
-    this.isConnected = false;
   }
 
   async connect() {
-    if (this.isConnected && this.client) {
+    if (this.isReady()) {
       return this.client;
     }
 
@@ -23,14 +24,13 @@ class RedisClient {
       
       this.client = createClient({
         url: redisUrl,
+        // While Redis is away a command fails at once instead of waiting in a
+        // queue: every caller treats the cache as optional.
+        disableOfflineQueue: true,
         socket: {
-          reconnectStrategy: (retries) => {
-            if (retries > 10) {
-              logger.error('Redis reconnection failed after 10 attempts');
-              return new Error('Redis reconnection limit reached');
-            }
-            return Math.min(retries * 100, 3000);
-          }
+          // Never give up: a Redis restart longer than a few seconds used to
+          // leave caching off until the next deploy.
+          reconnectStrategy: (retries) => Math.min(100 * 2 ** retries, MAX_RECONNECT_WAIT_MS)
         }
       });
 
@@ -44,7 +44,6 @@ class RedisClient {
 
       this.client.on('ready', () => {
         logger.info('Redis client connected and ready');
-        this.isConnected = true;
       });
 
       this.client.on('reconnecting', () => {
@@ -53,19 +52,13 @@ class RedisClient {
 
       this.client.on('end', () => {
         logger.info('Redis client disconnected');
-        this.isConnected = false;
       });
 
       await this.client.connect();
-      // Resolving IS the connection being up. Set it here as well as in the
-      // 'ready' handler so a caller awaiting connect() never reads a stale
-      // false because of event ordering.
-      this.isConnected = true;
       return this.client;
 
     } catch (error) {
       logger.error({ error: error.message }, 'Failed to connect to Redis');
-      this.isConnected = false;
       // Don't throw - allow app to continue without cache
       return null;
     }
@@ -76,13 +69,16 @@ class RedisClient {
   }
 
   isReady() {
-    return this.isConnected && this.client;
+    // The client's own answer: it turns false the moment the socket drops.
+    return Boolean(this.client?.isReady);
   }
 
   async disconnect() {
-    if (this.client) {
+    if (this.client?.isReady) {
       await this.client.quit();
-      this.isConnected = false;
+    } else if (this.client?.isOpen) {
+      // Mid-reconnect: QUIT would wait for a reply that never comes.
+      await this.client.disconnect();
     }
   }
 }

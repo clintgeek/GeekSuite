@@ -17,5 +17,5 @@ test('server.js installs the shared shutdown hooks', () => {
 test('onClose runs every cleanup the old handler did', () => {
   expect(onClose).toContain('folderImport.stop');
   expect(onClose).toContain('mongoose.disconnect');
-  expect(onClose).toContain('redisClient.quit');
+  expect(onClose).toContain('redisClient.disconnect()');
 });

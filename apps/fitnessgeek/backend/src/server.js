@@ -76,9 +76,7 @@ async function start() {
         logger.error({ err }, 'Error disconnecting mongoose');
       }
       try {
-        if (typeof redisClient.quit === 'function') {
-          await redisClient.quit();
-        }
+        await redisClient.disconnect();
       } catch (err) {
         logger.error({ err }, 'Error closing Redis client');
       }
