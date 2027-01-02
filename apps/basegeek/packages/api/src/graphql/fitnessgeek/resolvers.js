@@ -1105,17 +1105,78 @@ const buildUserContext = async (userId, options = {}) => {
 
 // --- Garmin Helpers ---
 
-async function buildGarminClient(userId) {
-  const settings = await UserSettings.getOrCreate(userId);
-  if (!settings.garmin || !settings.garmin.enabled) throw new Error('Garmin integration disabled');
+/** As long as the REST backend waits for Garmin (its breaker's timeout). */
+const GARMIN_TIMEOUT_MS = 15000;
+const GARMIN_MESSAGE = 'We couldn’t get an answer from Garmin. Try again in a little while, or check your Garmin sign-in in Settings.';
+
+/** One call to Garmin, given up on after GARMIN_TIMEOUT_MS. */
+async function garminCall(task) {
+  let timer;
+  try {
+    const answer = await Promise.race([
+      task(),
+      new Promise((_, reject) => { timer = setTimeout(reject, GARMIN_TIMEOUT_MS, new Error('no answer in time')); }),
+    ]);
+    // The library answers undefined to a 401 that lands while it is renewing
+    // its token. That is a failed read, not an empty one.
+    if (answer === undefined) throw new Error('no data: the session was being renewed');
+    return answer;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Did Garmin refuse the session, rather than fail? "(401)" and "(403)" are how
+ * the library words it, and a refused renewal is its TypeError on the token it
+ * didn't get. "token refresh failed" is somebody else's renewal (see
+ * packages/patches), which says nothing about this session.
+ */
+const garminRefused = (err) => {
+  const text = String(err?.message || '');
+  return /\((401|403)\)|last_update_date/.test(text) && !/token refresh failed/.test(text);
+};
+
+async function buildGarminClient(userId, settings) {
   const client = new GarminConnect({ username: settings.garmin.username, password: settings.garmin.password });
   if (settings.garmin.oauth1_token && settings.garmin.oauth2_token) {
-    try { client.loadToken(settings.garmin.oauth1_token, settings.garmin.oauth2_token); return { client, settings }; }
-    catch (err) { logger.warn({ err }, 'Failed to load saved Garmin tokens'); }
+    client.loadToken(settings.garmin.oauth1_token, settings.garmin.oauth2_token);
+    return { client, saved: true };
   }
-  await client.login();
+  await garminCall(() => client.login());
   await persistGarminTokens(userId, client);
-  return { client, settings };
+  return { client, saved: false };
+}
+
+/**
+ * Run `read(client, settings)` against the caller's Garmin account. A saved
+ * session Garmin refuses is dropped and the read tried once more after a fresh
+ * sign-in. What Garmin said goes to the log; the client gets one sentence.
+ */
+async function withGarmin(userId, read) {
+  const settings = await UserSettings.getOrCreate(userId);
+  if (!settings.garmin || !settings.garmin.enabled) throw new Error('Garmin integration disabled');
+  try {
+    const { client, saved } = await buildGarminClient(userId, settings);
+    try {
+      const result = await read(client, settings);
+      await persistGarminTokens(userId, client);
+      return result;
+    } catch (err) {
+      if (!saved || !garminRefused(err)) throw err;
+    }
+    const cleared = await UserSettings.findOneAndUpdate(
+      { user_id: userId },
+      { $unset: { 'garmin.oauth1_token': 1, 'garmin.oauth2_token': 1 } },
+      { new: true }
+    );
+    const fresh = await buildGarminClient(userId, cleared);
+    return await read(fresh.client, cleared);
+  } catch (err) {
+    // The message only: an axios error carries the request, token and all.
+    logger.error({ userId, detail: String(err?.message || err) }, '[fitnessgeek] Garmin call failed');
+    throw userError(GARMIN_MESSAGE, 'GARMIN_UNAVAILABLE');
+  }
 }
 
 async function persistGarminTokens(userId, client) {
@@ -1664,15 +1725,23 @@ export const resolvers = {
 
     garminDaily: async (_, { date }, { user }) => {
       if (!user) throw new Error('Unauthorized');
-      const { client, settings } = await buildGarminClient(user.id);
       const d = date ? new Date(date) : new Date();
-      const [hrRes, weightRes, stepsRes, sleepRes, activitiesRes] = await Promise.allSettled([
-        client.getHeartRate(d),
-        client.getDailyWeightInPounds(d),
-        client.getSteps ? client.getSteps(d) : Promise.reject('N/A'),
-        client.getSleepDuration ? client.getSleepDuration(d) : Promise.reject('N/A'),
-        client.getActivities ? client.getActivities(0, 50) : Promise.reject('N/A')
-      ]);
+      const { settings, reads } = await withGarmin(user.id, async (client, garminSettings) => {
+        const settled = await Promise.allSettled([
+          garminCall(() => client.getHeartRate(d)),
+          garminCall(() => client.getDailyWeightInPounds(d)),
+          garminCall(() => client.getSteps(d)),
+          garminCall(() => client.getSleepDuration(d)),
+          garminCall(() => client.getActivities(0, 50)),
+        ]);
+        // Nothing could be read: a failure, never a day of blanks.
+        if (settled.every((s) => s.status === 'rejected')) {
+          const reasons = settled.map((s) => s.reason);
+          throw reasons.find(garminRefused) || reasons[0];
+        }
+        return { settings: garminSettings, reads: settled };
+      });
+      const [hrRes, weightRes, stepsRes, sleepRes, activitiesRes] = reads;
       const result = { date: d.toISOString().split('T')[0], steps: null, activeCalories: null, restingHR: null, weightLbs: null, sleepMinutes: null, fetchedAt: new Date().toISOString(), lastSyncAt: settings?.garmin?.last_connected_at };
       if (hrRes.status === 'fulfilled' && hrRes.value) result.restingHR = hrRes.value.restingHeartRate || hrRes.value.resting_hr || null;
       if (weightRes.status === 'fulfilled') result.weightLbs = weightRes.value;
@@ -1682,16 +1751,13 @@ export const resolvers = {
         const ymd = d.toISOString().split('T')[0];
         result.activeCalories = Math.round(activitiesRes.value.filter(a => (a.startTimeLocal || '').substring(0, 10) === ymd).reduce((sum, a) => sum + (a.calories || 0), 0));
       }
-      await persistGarminTokens(user.id, client);
       return result;
     },
 
     garminSleep: async (_, { date }, { user }) => {
       if (!user) throw new Error('Unauthorized');
-      const { client } = await buildGarminClient(user.id);
       const d = date ? new Date(date) : new Date();
-      const sleepData = await client.getSleepData(d);
-      await persistGarminTokens(user.id, client);
+      const sleepData = await withGarmin(user.id, (client) => garminCall(() => client.getSleepData(d)));
       if (!sleepData) return null;
       const dto = sleepData.dailySleepDTO || sleepData;
       return {
@@ -1718,9 +1784,7 @@ export const resolvers = {
 
     garminActivities: async (_, { start = 0, limit = 20 }, { user }) => {
       if (!user) throw new Error('Unauthorized');
-      const { client } = await buildGarminClient(user.id);
-      const activities = await client.getActivities(start, limit);
-      await persistGarminTokens(user.id, client);
+      const activities = await withGarmin(user.id, (client) => garminCall(() => client.getActivities(start, limit)));
       return (activities || []).map(a => ({
         activityId: a.activityId,
         activityName: a.activityName,
@@ -1754,9 +1818,9 @@ export const resolvers = {
 
     updateGarminWeight: async (_, { date, weightLbs, timezone }, { user }) => {
       if (!user) throw new Error('Unauthorized');
-      const { client } = await buildGarminClient(user.id);
-      await client.updateWeight(date ? new Date(date) : new Date(), weightLbs, timezone || 'America/Los_Angeles');
-      await persistGarminTokens(user.id, client);
+      await withGarmin(user.id, (client) => garminCall(
+        () => client.updateWeight(date ? new Date(date) : new Date(), weightLbs, timezone || 'America/Los_Angeles')
+      ));
       return { success: true };
     },
 
