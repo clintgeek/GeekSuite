@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import logger from './config/logger.js';
 import { breakerStats } from './lib/breakers.js';
 import { authenticateToken } from './middleware/auth.js';
+import { rejectOperators } from './middleware/rejectOperators.js';
 import { csrfGuard, meHandler } from '@geeksuite/user/server';
 
 // Route modules. Under ESM these are static imports; the CommonJS original
@@ -171,6 +172,7 @@ app.use((req, res, next) => (
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
+app.use(rejectOperators);
 app.use(cookieParser());
 
 // Attach request ID and structured logger to every request
