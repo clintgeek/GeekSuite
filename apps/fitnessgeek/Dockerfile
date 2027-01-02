@@ -36,5 +36,12 @@ RUN pnpm install --frozen-lockfile --prod
 WORKDIR /app/apps/fitnessgeek/backend
 COPY --from=build /app/apps/fitnessgeek/frontend/dist ./public
 
+# Run as the image's `node` user (uid 1000). The one place the backend writes
+# is data/body-comp-uploads under the working directory
+# (services/bodyCompUploadStorage.js); everything else stays root-owned and
+# read-only to it.
+RUN mkdir -p data/body-comp-uploads && chown -R node:node data
+USER node
+
 EXPOSE 3001
 CMD ["node", "src/server.js"]

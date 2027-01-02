@@ -4,6 +4,17 @@ services:
     container_name: fitnessgeek
     restart: unless-stopped
 
+    # Changes to this file need `docker compose up -d fitnessgeek` on the
+    # server: Watchtower swaps the image and keeps the container's old settings.
+    # A ceiling so a leak restarts this app instead of starving the host. Node 20
+    # sizes its heap from this (about half), and uploads of up to 10 MB are held
+    # in memory outside that heap.
+    mem_limit: 1g
+    # The app gives itself 15 s to shut down; docker's default is 10.
+    stop_grace_period: 20s
+    # A real PID 1, to pass signals on and reap children.
+    init: true
+
     labels:
       com.centurylinklabs.watchtower.enable: "true"
 
@@ -35,6 +46,8 @@ services:
     # on purpose: the folder is Nextcloud's, and changing it behind
     # Nextcloud's back leaves ghost files. Only this folder is mounted, not
     # all of Files. Needs `docker compose up -d`; Watchtower won't apply it.
+    # The app runs as uid 1000, so the folder and its files must be readable by
+    # uid 1000 (Nextcloud usually writes as another user: check on the server).
     volumes:
       - /mnt/NextCloud/data/Files/fitnessgeek-import:/imports:ro
 
