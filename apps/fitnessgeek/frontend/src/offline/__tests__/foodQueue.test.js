@@ -322,6 +322,66 @@ describe('an answer that is not a yes', () => {
   });
 });
 
+describe('a tap whose session has really ended', () => {
+  const ended = {
+    gateway: () => Promise.reject(Object.assign(new Error('x'), { networkError: { statusCode: 401 } })),
+    resolver: () => refused('Unauthorized', 'UNAUTHENTICATED'),
+    // What the shared REST client rejects with when the refresh is refused.
+    'refused refresh': () => Promise.reject(Object.assign(new Error('Session expired'), { status: 403 })),
+  };
+  it.each(Object.keys(ended))('keeps the food (%s), and it goes after signing in again', async (how) => {
+    await goOnline();
+    addFoodToLog.mockImplementationOnce(ended[how]);
+    getMe.mockResolvedValue(null);
+    await expect(logOrKeep(egg())).resolves.toEqual({ queued: true, ids: ['waiting_c1'] });
+    await waitFor(() => expect(getView().needsSignIn).toBe(true));
+    expect(addFoodToLog).toHaveBeenCalledTimes(1);
+    // Somebody else signs in here first: not theirs to send.
+    getMe.mockResolvedValue({ id: 'u2' });
+    await reopen('u2');
+    await sendNow();
+    expect(addFoodToLog).toHaveBeenCalledTimes(1);
+    getMe.mockResolvedValue({ id: 'u1' });
+    await reopen('u1');
+    await waitFor(() => expect(addFoodToLog).toHaveBeenCalledTimes(2));
+    expect(addFoodToLog.mock.calls.map(([, o]) => o.clientId)).toEqual(['c1', 'c1']);
+  });
+
+  it('a slow one that was written down already stays written down', async () => {
+    await goOnline();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let refuse;
+      addFoodToLog.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject; }));
+      getMe.mockResolvedValue(null);
+      const out = logOrKeep(egg());
+      await vi.advanceTimersByTimeAsync(2000);
+      refuse(Object.assign(new Error('x'), { networkError: { statusCode: 401 } }));
+      await expect(out).resolves.toEqual({ queued: true, ids: ['waiting_c1'] });
+      expect(waitingCount()).toBe(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('is written down before the page leaves for the sign-in screen', async () => {
+    await goOnline();
+    addFoodToLog.mockImplementationOnce(() => new Promise(() => {}));
+    logOrKeep(egg());
+    await waitFor(() => expect(addFoodToLog).toHaveBeenCalled());
+    const waits = [];
+    window.dispatchEvent(new CustomEvent('geeksuite:session-ending', { detail: { reason: 'session-ending', waitUntil: (p) => waits.push(p) } }));
+    await Promise.all(waits);
+    await reopen();
+    await waitFor(() => expect(addFoodToLog).toHaveBeenCalledTimes(2));
+  });
+
+  it('a plain refusal is still an answer: nothing is kept', async () => {
+    await goOnline();
+    addFoodToLog.mockImplementationOnce(() => Promise.reject(Object.assign(new Error('no'), { status: 403, response: { status: 403 } })));
+    await expect(logOrKeep(egg())).rejects.toThrow('no');
+    expect(waitingCount()).toBe(0);
+  });
+});
+
 describe('whose entries they are', () => {
   it('the other person on this phone neither sees nor sends them', async () => {
     await logOrKeep(egg());

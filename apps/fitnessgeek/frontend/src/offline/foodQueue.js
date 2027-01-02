@@ -44,6 +44,8 @@ export const JOURNAL_AFTER_MS = 1500;
 const OWNER_CHECK_MS = 10000;
 /** An entry the server had trouble with is tried again this often (and on open, and on return). */
 const TROUBLE_RETRY_MS = 5 * 60 * 1000;
+/** The shared auth's "save what you have", sent before it leaves for sign-in (packages/auth/src/leaveHooks.js). */
+const SESSION_ENDING_EVENT = 'geeksuite:session-ending';
 const LEDGER_KEY = 'queue:ledger';
 const NOTICES_KEY = 'queue:notices';
 const LEDGER_KEEP = 300;
@@ -182,6 +184,9 @@ const OPS = {
 const sessionOver = (err) => {
   const inner = err?.networkError || err;
   if ((inner?.statusCode ?? inner?.status ?? inner?.response?.status) === 401) return true;
+  // A REST call whose refresh was refused rejects with the refresh's own
+  // error: a status (400 and 403 mean "over" there too), and no response.
+  if (inner && !inner.response && [400, 403].includes(inner.status)) return true;
   return (err?.graphQLErrors || []).some((e) => ['UNAUTHENTICATED', 'UNAUTHORIZED'].includes(e?.extensions?.code) || /^Unauthorized/.test(e?.message || ''));
 };
 
@@ -369,7 +374,8 @@ const isAnyoneThere = () => Promise.race([
 ]);
 
 /**
- * Send one entry now, or keep it when FitnessGeek can't be reached.
+ * Send one entry now, or keep it when FitnessGeek can't be reached or the
+ * session has ended.
  *
  * @param {object} what
  * @param {'addFood'|'logMeal'|'copyMeal'|'describe'} what.op
@@ -410,10 +416,15 @@ export async function logOrKeep({ op, vars, clientId, show, signal }) {
   }, WRITE_TIMEOUT_MS);
 
   let journal = null;
-  const timer = setTimeout(() => {
+  const writeIt = () => {
+    if (journal) return;
     q.direct.add(clientId);
     journal = outbox.enqueue({ ...kept, hold: true }).catch(() => null);
-  }, JOURNAL_AFTER_MS);
+  };
+  const timer = setTimeout(writeIt, JOURNAL_AFTER_MS);
+  // The page is about to go to the sign-in screen: on the phone first.
+  const leaving = (event) => { writeIt(); event.detail?.waitUntil?.(journal); };
+  window.addEventListener(SESSION_ENDING_EVENT, leaving);
   try {
     const result = await OPS[op](vars, { clientId, timeoutMs: WRITE_TIMEOUT_MS, signal: stop.signal });
     clearTimeout(timer);
@@ -426,8 +437,11 @@ export async function logOrKeep({ op, vars, clientId, show, signal }) {
   } catch (err) {
     clearTimeout(timer);
     const entry = await journal;
-    if (isUnreachable(err) || (nobodyThere && !signal?.aborted)) {
-      if (op !== 'describe' || nobodyThere) reach.report(false);
+    const signedOut = sessionOver(err);
+    if (signedOut || isUnreachable(err) || (nobodyThere && !signal?.aborted)) {
+      // Signed out is an answer. The entry waits for the same person's next
+      // sign-in, like any other (`checkOwner`).
+      if (!signedOut && (op !== 'describe' || nobodyThere)) reach.report(false);
       if (!entry) return await keep();
       q.direct.delete(clientId);
       outbox.release(entry.seq);
@@ -438,6 +452,7 @@ export async function logOrKeep({ op, vars, clientId, show, signal }) {
     throw err;
   } finally {
     clearTimeout(ask);
+    window.removeEventListener(SESSION_ENDING_EVENT, leaving);
     signal?.removeEventListener('abort', cancel);
     q.direct.delete(clientId);
   }
